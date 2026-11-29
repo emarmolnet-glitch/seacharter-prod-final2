@@ -639,6 +639,53 @@ export function getCoreProUIContext() {
     ''
   ).trim();
 
+  const cleanVesselType = String(
+    escaneoCompacto?.bloques?.bloque_2_buque_carga_limpieza?.clase_buque ||
+    getSafeVal('#vessel-class') ||
+    getSafeVal('#nombre-buque-calculadora') ||
+    (typeof window !== 'undefined' ? (window.State?.vesselType || window.State?.vesselClass || window.State?.class || window.State?.vessel) : '') ||
+    'Handysize Bulk Carrier'
+  ).trim();
+
+  const cleanFreightTerms = String(
+    (typeof window !== 'undefined' && window.activeExecutiveFreightTerms) ||
+    (typeof window !== 'undefined' && window.State?.freightTerms) ||
+    'FIOST BSS 1/1'
+  ).trim();
+
+  const cleanBallastDays = Number(
+    (typeof window !== 'undefined' && window.State?.ballastDays) ||
+    (typeof window !== 'undefined' && window.State?.distBallast && window.State?.spdBallast ? (Number(window.State.distBallast) / (Math.max(1, Number(window.State.spdBallast)) * 24)) : 0) ||
+    getSafeNum('#res-days-ballast') ||
+    0
+  );
+
+  const cleanMinFreight = Number(
+    escaneoCompacto?.bloques?.bloque_6_resumen_operacion_costes?.break_even_usd_mt ||
+    params.breakEven ||
+    (typeof window !== 'undefined' ? window.State?.breakEven : 0) ||
+    0
+  );
+
+  const cleanDemurrageRate = Number(
+    params.demurrageRate ||
+    getSafeNum('#demurrage-rate') ||
+    (typeof window !== 'undefined' ? (window.State?.demurrageRate || window.State?.demurrage_rate) : 0) ||
+    12000
+  );
+
+  const rawTce = Number(
+    escaneoCompacto?.bloques?.bloque_10_simulador_negociacion_contraofertas?.tce_obtenido_usd_dia ||
+    (typeof window !== 'undefined' ? (window.State?.tceOwner || window.State?.tceDaily) : 0) ||
+    getSafeNum('#res-tce-label') ||
+    0
+  );
+  const validatedTceUsdDay = (Number.isFinite(rawTce) && rawTce > -100000 && rawTce < 500000) ? Math.round(rawTce) : 0;
+
+  const resolvedPortRestrictions = (typeof window !== 'undefined' && (window.State?.portRestrictions || window.SeaCharterPortH16))
+    ? (window.State?.portRestrictions || window.SeaCharterPortH16)
+    : { pol: { name: cleanPol }, pod: { name: cleanPod } };
+
   // Se lo enviamos TODO a MADRE
   return {
     suite: "SeaCharter Core PRO",
@@ -663,6 +710,13 @@ export function getCoreProUIContext() {
     cargo_qty: cleanCargo,
     commodity: cleanCommodity,
     cargoType: cleanCommodity,
+    vesselType: cleanVesselType,
+    freightTerms: cleanFreightTerms,
+    ballastDays: Number(cleanBallastDays.toFixed(2)),
+    minFreightUsdMt: Number(cleanMinFreight.toFixed(2)),
+    recommendedDemurrageUsdDay: cleanDemurrageRate,
+    tceUsdDay: validatedTceUsdDay,
+    portRestrictions: resolvedPortRestrictions,
     breakEvenUnitario: escaneoCompacto?.bloques?.bloque_6_resumen_operacion_costes?.break_even_usd_mt || params.breakEven || 0,
     fleteUnitario: escaneoCompacto?.bloques?.bloque_10_simulador_negociacion_contraofertas?.flete_venta_fletador_mt || escaneoCompacto?.bloques?.bloque_7_analisis_fletes_riesgos?.flete_venta_sugerido_mt || 0,
     loadRate: cleanLoadRate,
@@ -675,7 +729,7 @@ export function getCoreProUIContext() {
     ratePOD: cleanDischargeRate,
     ritmo_descarga: cleanDischargeRate,
     ritmo_descarga_tpd: cleanDischargeRate,
-    tceDiario: escaneoCompacto?.bloques?.bloque_10_simulador_negociacion_contraofertas?.tce_obtenido_usd_dia || 0
+    tceDiario: validatedTceUsdDay
   };
 }
 

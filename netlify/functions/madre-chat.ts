@@ -184,6 +184,137 @@ La Opción B es una única cifra USD/MT idéntica en los tres campos de flete y 
   throw new Error('invalid_llm_audit');
 }
 
+export function auditClausesWithMadre(body: any) {
+  const role = String(body.userRole || body.role || 'OWNER').toUpperCase();
+  const isOwner = role === 'OWNER';
+  const clauses: any[] = Array.isArray(body.clauses) ? body.clauses : [];
+  const cargo = body.cargo || {};
+  const cargoName = String(cargo.type || cargo.commodity || cargo.name || '');
+  const isClinker = /\b(clinker|clinker\s*de\s*cemento|cement\s*clinker|klinker|arido|grava|mineral|chatarra|scrap)\b/i.test(cargoName);
+  const vessel = body.vessel || {};
+  const vesselType = String(vessel.type || vessel.vesselType || '');
+  const portConstraints = body.portConstraints || {};
+  const vesselDraft = Number(vessel.loadedDraftM ?? vessel.vesselDraft ?? vessel.draftM ?? vessel.draft);
+  const podEffectiveDraft = Number(portConstraints.pod?.effectiveDraftM ?? portConstraints.pod?.maxDraftM ?? portConstraints.effectiveDraftM);
+  const draftExceeded = Number.isFinite(vesselDraft) && vesselDraft > 0 && Number.isFinite(podEffectiveDraft) && podEffectiveDraft > 0 && vesselDraft > podEffectiveDraft;
+  const hasDraftRestriction = Boolean(portConstraints.hasDraftRestriction || draftExceeded);
+
+  const alerts: Array<{ clausulaId: string; tipo: 'critico' | 'advertencia' | 'info'; mensaje: string; sugerencia: string }> = [];
+
+  // 1. Incompatibilidad Clinker vs Neumático
+  const equipoClause = clauses.find(c => c.id === 'equipo_buque');
+  const isPneumatic = equipoClause?.selectedOption === 'pneumatic' ||
+                      /\b(pneumatic|neumatico|neumatica|sealed\s*holds|bodegas?\s*selladas?)\b/i.test(`${vesselType} ${equipoClause?.text || ''}`);
+  if (isClinker && isPneumatic) {
+    alerts.push({
+      clausulaId: 'equipo_buque',
+      tipo: 'critico',
+      mensaje: 'Incompatibilidad técnica insubsanable: El clínker es un granel sólido de granulometría gruesa y abrasiva que no puede bombearse ni descargarse mediante instalaciones neumáticas de cemento en polvo.',
+      sugerencia: 'Sustituir por cláusula de buque Geared Bulk Carrier con grúas y cucharas mecánicas (grabs) de alta resistencia.'
+    });
+  }
+
+  // 2. Restricción de Calado y Alije
+  const caladoClause = clauses.find(c => c.id === 'calado_alije');
+  if (hasDraftRestriction && (!caladoClause || !caladoClause.active)) {
+    alerts.push({
+      clausulaId: 'calado_alije',
+      tipo: 'critico',
+      mensaje: 'Restricción náutica de calado detectada en destino: omitir o desactivar la cláusula de Always Safely Afloat y Alije expone a paralización por varada, flete muerto o asunción de costes extraordinarios de alije.',
+      sugerencia: 'Activar obligatoriamente la cláusula de Calado Seguro y Alije estipulando Always Safely Afloat y alije a cargo del fletador.'
+    });
+  }
+
+  // 3. WIBON y Congestión
+  const wibonClause = clauses.find(c => c.id === 'wibon');
+  if (!isOwner && wibonClause?.active) {
+    alerts.push({
+      clausulaId: 'wibon',
+      tipo: 'advertencia',
+      mensaje: 'Riesgo para fletador: Activar WIBON permite al buque presentar NOR desde el fondeadero y empezar a devengar laytime ante congestión portuaria antes de acceder a muelle.',
+      sugerencia: 'Si negocias como fletador en un puerto con demora de atraque, desactiva WIBON o estipula Berth Charter Party.'
+    });
+  } else if (isOwner && (!wibonClause || !wibonClause.active)) {
+    alerts.push({
+      clausulaId: 'wibon',
+      tipo: 'critico',
+      mensaje: 'Riesgo alto para armador: Desactivar WIBON te impide presentar NOR hasta estar atracado, absorbiendo a tu coste todas las esperas por congestión en fondeo.',
+      sugerencia: 'Activar WIBON / WIFPON / WCCON / WIPON para blindar el inicio del laytime ante esperas de atraque.'
+    });
+  }
+
+  // 4. Base de Flete (FIOST)
+  const baseFleteClause = clauses.find(c => c.id === 'base_flete');
+  if (isOwner && (!baseFleteClause || !baseFleteClause.active)) {
+    alerts.push({
+      clausulaId: 'base_flete',
+      tipo: 'critico',
+      mensaje: 'Riesgo operativo severo para armador: Sin estipulación FIOST BSS 1/1, los gastos de estiba y trimado en puerto podrían ser repercutidos al armador bajo términos Liner.',
+      sugerencia: 'Activar y fijar FIOST BSS 1/1 liberando al armador de todo riesgo y coste de estiba/desestiba.'
+    });
+  }
+
+  // 5. Cómputo de Plancha (Laytime)
+  const laytimeClause = clauses.find(c => c.id === 'laytime_base');
+  const isShinc = laytimeClause?.selectedOption === 'PWWD SHINC' || (laytimeClause?.text && /SHINC/i.test(laytimeClause.text));
+  if (!isOwner && isShinc) {
+    alerts.push({
+      clausulaId: 'laytime_base',
+      tipo: 'advertencia',
+      mensaje: 'Desventaja para fletador: PWWD SHINC computa domingos y festivos en contra del fletador aunque la terminal esté inoperativa.',
+      sugerencia: 'Proponer PWWD SHEX para excluir días no laborables de la plancha.'
+    });
+  }
+
+  // 6. Demurrage & Despatch
+  const demurrageClause = clauses.find(c => c.id === 'demurrage_despatch');
+  const isFd = demurrageClause?.selectedOption === 'Free Despatch (FD)' || (demurrageClause?.text && /Free\s*Despatch/i.test(demurrageClause.text));
+  if (!isOwner && isFd) {
+    alerts.push({
+      clausulaId: 'demurrage_despatch',
+      tipo: 'advertencia',
+      mensaje: 'Desventaja para fletador: Con Free Despatch (FD) no se percibe prima económica alguna por optimizar el ritmo de carga y terminar antes de la plancha acordada.',
+      sugerencia: 'Solicitar DHDWTS (Despatch Half Demurrage Working Time Saved).'
+    });
+  }
+
+  // 7. Condiciones de Pago
+  const pagoClause = clauses.find(c => c.id === 'condiciones_pago');
+  const is95BBB = pagoClause?.selectedOption === '95% BBB / 5% saldo' || (pagoClause?.text && /95%\s*BBB/i.test(pagoClause.text));
+  if (isOwner && is95BBB) {
+    alerts.push({
+      clausulaId: 'condiciones_pago',
+      tipo: 'advertencia',
+      mensaje: 'Riesgo de liquidez para armador: Retener el 5% del flete hasta el acuerdo de liquidación final de demoras suele provocar retrasos en la tesorería del viaje.',
+      sugerencia: 'Defender 100% BBB pagadero a los 3 días bancarios de firma de B/L.'
+    });
+  }
+
+  const hasCritical = alerts.some(a => a.tipo === 'critico');
+  const hasWarnings = alerts.some(a => a.tipo === 'advertencia');
+  const verdict = hasCritical ? 'riesgo_critico' : (hasWarnings ? 'requiere_revision' : 'aprobado');
+
+  let resumen = '';
+  if (hasCritical) {
+    resumen = `MADRE · Dictamen Contractual Crítico: Se han identificado ${alerts.filter(a => a.tipo === 'critico').length} vulnerabilidad(es) bloqueante(s) en el paquete de cláusulas presentado bajo rol ${isOwner ? 'Armador' : 'Fletador'}. Corrija inmediatamente la compatibilidad técnica de buque y las salvaguardas de calado antes de emitir la oferta comercial o PDF.\n\nFirmado: MADRE`;
+  } else if (hasWarnings) {
+    resumen = `MADRE · Dictamen de Revisión Contractual: El redactado contractual es técnicamente viable pero contiene ${alerts.length} estipulación(es) asimétrica(s) desfavorables para tu posición de ${isOwner ? 'Armador' : 'Fletador'}. Revise las sugerencias destacadas para optimizar el blindaje frente a demoras y contingencias.\n\nFirmado: MADRE`;
+  } else {
+    resumen = `MADRE · Blindaje Contractual Óptimo: El conjunto de cláusulas estipuladas proporciona un encaje jurídico y operativo 100% simétrico y blindado para tu posición de ${isOwner ? 'Armador' : 'Fletador'}, sin contradicciones con las restricciones náuticas ni el tipo de buque.\n\nFirmado: MADRE`;
+  }
+
+  return {
+    success: true,
+    mode: 'audit_clauses',
+    source: 'madre-audit',
+    veredicto_general: verdict,
+    resumen_ejecutivo: resumen,
+    alertas: alerts,
+    firmado_por: 'MADRE',
+    timestamp: new Date().toISOString()
+  };
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
@@ -193,6 +324,26 @@ export async function handler(req: Request): Promise<Response> {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid_body');
   } catch {
     return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers });
+  }
+  if (body.mode === 'audit_clauses' || body.scanMode === 'audit_clauses') {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+      const res = await fetch(UPSTREAM, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const upstreamData = await res.json();
+        return Response.json(upstreamData, { headers });
+      }
+    } catch {
+      // Fallback a auditoría local si el upstream remoto no responde o produce error
+    }
+    return Response.json(auditClausesWithMadre(body), { headers });
   }
   if (body.current_module === 'decisiones' || body.currentModule === 'decisiones') {
     try {

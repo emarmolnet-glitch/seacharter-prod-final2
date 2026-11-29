@@ -323,4 +323,6 @@ if (typeof window !== 'undefined') {
   window.renderStipulatedClausesHtml = renderStipulatedClausesHtml;
 }
 
+export * from './clause-rules-engine.mjs';
+
 export default DRY_BULK_CLAUSE_MATRIX;
