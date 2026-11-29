@@ -76,6 +76,10 @@ test('full executive report uses the clean cement Recap despite live Handysize s
   const modalModule = { exports: {} };
   const modalRequire = specifier => {
     if (specifier === './VisualStowagePlan.jsx') return module.exports;
+    if (specifier === './ClauseConstructorPanel.jsx') {
+      const Comp = () => null;
+      return { default: Comp, ClauseConstructorPanel: Comp, __esModule: true };
+    }
     if (specifier.startsWith('../')) return dependencies[specifier.slice(3)];
     return require(specifier);
   };
@@ -141,6 +145,10 @@ test('executive annex keeps operational clauses, narrative and SVG synchronized 
   const modal = { exports: {} };
   new Function('require', 'module', 'exports', compiledModal)(specifier => {
     if (specifier === './VisualStowagePlan.jsx') return module.exports;
+    if (specifier === './ClauseConstructorPanel.jsx') {
+      const Comp = () => null;
+      return { default: Comp, ClauseConstructorPanel: Comp, __esModule: true };
+    }
     if (specifier.startsWith('../')) return dependencies[specifier.slice(3)];
     return require(specifier);
   }, modal, modal.exports);

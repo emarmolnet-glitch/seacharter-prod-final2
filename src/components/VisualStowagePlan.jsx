@@ -57,6 +57,9 @@ export function VisualStowagePlan({
   vesselType = '',
   projectRef = '',
   textOnly = false,
+  voyageData = null,
+  hasDraftRestriction = false,
+  lang = 'es',
 }) {
   const model = stowagePlan?.vesselModel;
   const profile = resolveVesselProfile((!vesselType || vesselType === model?.type || vesselType === model?.selectedType) ? (model?.operationalType || vesselType) : vesselType, model?.type || '');
@@ -68,10 +71,10 @@ export function VisualStowagePlan({
 
   // Buque estándar base: 4 bodegas intermedias
   const defaultHolds = [
-    { holdNumber: 1, name: 'Bodega 1 (Proa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
-    { holdNumber: 2, name: 'Bodega 2 (Crujía Proa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
-    { holdNumber: 3, name: 'Bodega 3 (Crujía Popa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
-    { holdNumber: 4, name: 'Bodega 4 (Popa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
+    { holdNumber: 1, name: lang === 'en' ? 'Hold 1 (Forward)' : 'Bodega 1 (Proa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
+    { holdNumber: 2, name: lang === 'en' ? 'Hold 2 (Mid-Forward)' : 'Bodega 2 (Crujía Proa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
+    { holdNumber: 3, name: lang === 'en' ? 'Hold 3 (Mid-Aft)' : 'Bodega 3 (Crujía Popa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
+    { holdNumber: 4, name: lang === 'en' ? 'Hold 4 (Aft)' : 'Bodega 4 (Popa)', weightPercentage: 0, totalWeightTons: 0, totalVolumeCbm: 0 },
   ];
 
   const sourceHolds = rawHolds.length > 0 ? rawHolds : defaultHolds;
@@ -102,19 +105,19 @@ export function VisualStowagePlan({
     displayHolds = [
       {
         holdNumber: 1,
-        name: 'Bodega 1 Diáfana (Proa)',
+        name: lang === 'en' ? 'Box Hold 1 (Forward)' : 'Bodega 1 Diáfana (Proa)',
         totalWeightTons: h1Weight,
         weightPercentage: totalHoldsWeight > 0 ? (h1Weight / totalHoldsWeight) * 100 : 0,
         totalVolumeCbm: Number(sourceHolds[0]?.totalVolumeCbm || 0) + Number(sourceHolds[2]?.totalVolumeCbm || 0),
-        stowageTier: sourceHolds[0]?.stowageTier || 'Bodega Corrida Diáfana',
+        stowageTier: lang === 'en' ? 'Box Single Hold' : (sourceHolds[0]?.stowageTier || 'Bodega Corrida Diáfana'),
       },
       {
         holdNumber: 2,
-        name: 'Bodega 2 Diáfana (Popa)',
+        name: lang === 'en' ? 'Box Hold 2 (Aft)' : 'Bodega 2 Diáfana (Popa)',
         totalWeightTons: h2Weight,
         weightPercentage: totalHoldsWeight > 0 ? (h2Weight / totalHoldsWeight) * 100 : 0,
         totalVolumeCbm: Number(sourceHolds[1]?.totalVolumeCbm || 0) + Number(sourceHolds[3]?.totalVolumeCbm || 0),
-        stowageTier: sourceHolds[1]?.stowageTier || 'Bodega Corrida Diáfana',
+        stowageTier: lang === 'en' ? 'Box Single Hold' : (sourceHolds[1]?.stowageTier || 'Bodega Corrida Diáfana'),
       },
     ];
   } else if (profile === 'RORO') {
@@ -126,9 +129,9 @@ export function VisualStowagePlan({
     const lowerWeight = Math.max(0, rawTotalWeight - weatherWeight - mainWeight);
 
     roroDecks = [
-      { id: 'weather', name: 'Cubierta Superior (Weather Deck)', weightMT: weatherWeight, weightPct: (weatherWeight / totalW) * 100, role: 'Unidades Rodadas / High & Heavy', clearance: '4.80 m' },
-      { id: 'main', name: 'Cubierta Principal (Main Car Deck)', weightMT: mainWeight, weightPct: (mainWeight / totalW) * 100, role: 'Carga Rodada Comercial / Tráilers', clearance: '5.20 m' },
-      { id: 'lower', name: 'Cubierta Inferior (Lower Hold Deck)', weightMT: lowerWeight, weightPct: (lowerWeight / totalW) * 100, role: 'Vehículos Ligeros / Plataformas Mafi', clearance: '3.10 m' },
+      { id: 'weather', name: lang === 'en' ? 'Upper Deck (Weather Deck)' : 'Cubierta Superior (Weather Deck)', weightMT: weatherWeight, weightPct: (weatherWeight / totalW) * 100, role: lang === 'en' ? 'High & Heavy / Ro-Ro Units' : 'Unidades Rodadas / High & Heavy', clearance: '4.80 m' },
+      { id: 'main', name: lang === 'en' ? 'Main Car Deck' : 'Cubierta Principal (Main Car Deck)', weightMT: mainWeight, weightPct: (mainWeight / totalW) * 100, role: lang === 'en' ? 'Commercial Ro-Ro / Trailers' : 'Carga Rodada Comercial / Tráilers', clearance: '5.20 m' },
+      { id: 'lower', name: lang === 'en' ? 'Lower Hold Deck' : 'Cubierta Inferior (Lower Hold Deck)', weightMT: lowerWeight, weightPct: (lowerWeight / totalW) * 100, role: lang === 'en' ? 'Light Vehicles / Mafi Trailers' : 'Vehículos Ligeros / Plataformas Mafi', clearance: '3.10 m' },
     ];
   } else {
     displayHolds = sourceHolds;
@@ -183,15 +186,15 @@ export function VisualStowagePlan({
             UNIVERSAL STOWAGE ENGINE · SEACHARTER PRO
           </span>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold">
-            {textOnly ? 'TECHNICAL STOWAGE DATA' : 'CORTE ESQUEMÁTICO 2D'}
+            {textOnly ? 'TECHNICAL STOWAGE DATA' : (lang === 'en' ? '2D SCHEMATIC PROFILE' : 'CORTE ESQUEMÁTICO 2D')}
           </span>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold uppercase">
             {profileBadgeLabel}
           </span>
         </div>
         <div className="text-[11px] font-mono text-slate-600 flex items-center gap-3">
-          <span><strong className="text-slate-800 uppercase text-[10px]">Carga Total:</strong> {totalWeightTons.toFixed(2)} MT</span>
-          <span><strong className="text-slate-800 uppercase text-[10px]">Buque Activo:</strong> {vesselType}</span>
+          <span><strong className="text-slate-800 uppercase text-[10px]">{lang === 'en' ? 'Total Cargo:' : 'Carga Total:'}</strong> {totalWeightTons.toFixed(2)} MT</span>
+          <span><strong className="text-slate-800 uppercase text-[10px]">{lang === 'en' ? 'Active Vessel:' : 'Buque Activo:'}</strong> {vesselType}</span>
         </div>
       </div>
 
@@ -215,7 +218,9 @@ export function VisualStowagePlan({
           <span>[PROA / BOW - FORWARD]</span>
         </div>
         <div className="text-[9px] text-gray-500 font-sans tracking-normal hidden sm:block">
-          PERFIL LONGITUDINAL DE ESTIBA &amp; SEGREGACIÓN DE BODEGAS (VISTA CLARA)
+          {lang === 'en'
+            ? 'LONGITUDINAL STOWAGE PROFILE & HOLD SEGREGATION (LIGHT SCHEMATIC)'
+            : 'PERFIL LONGITUDINAL DE ESTIBA & SEGREGACIÓN DE BODEGAS (VISTA CLARA)'}
         </div>
         <div className="flex items-center gap-1.5 text-gray-700">
           <span>[POPA / STERN - AFT]</span>
@@ -486,8 +491,10 @@ export function VisualStowagePlan({
                 const isLoaded = weightMT > 0 || weightPct > 0;
                 const holdNum = hold.holdNumber || (idx + 1);
                 const holdTitle = profile === 'COASTER'
-                  ? `Bodega Diáfana ${holdNum}`
-                  : profile === 'PNEUMATIC' ? `Bodega Sellada ${holdNum}` : `Bodega ${holdNum}`;
+                  ? (lang === 'en' ? `Box Hold ${holdNum}` : `Bodega Diáfana ${holdNum}`)
+                  : profile === 'PNEUMATIC'
+                    ? (lang === 'en' ? `Sealed Hold ${holdNum}` : `Bodega Sellada ${holdNum}`)
+                    : (lang === 'en' ? `Hold ${holdNum}` : `Bodega ${holdNum}`);
 
                 return (
                   <g key={`hold-visual-${holdNum}`} className="cursor-default transition-all">
@@ -593,7 +600,18 @@ export function VisualStowagePlan({
                           fontFamily="sans-serif"
                           textAnchor="middle"
                         >
-                          {hold.stowageTier || (profile === 'COASTER' ? 'Bodega Corrida Diáfana' : 'Tanktop / Bloque')}
+                          {hold.stowageTier
+                            ? (lang === 'en'
+                                ? hold.stowageTier
+                                    .replace(/Bodega Corrida Di[aá]fana/i, 'Box Hold Cargo')
+                                    .replace(/Bodega Sellada[^\w]*/i, 'Sealed Hold Cargo')
+                                    .replace(/Bodega Principal/i, 'Main Cargo Hold')
+                                    .replace(/Bodega/i, 'Hold')
+                                    .replace(/Tanktop[^\w]*/i, 'Tanktop / Block')
+                                : hold.stowageTier)
+                            : (profile === 'COASTER'
+                                ? (lang === 'en' ? 'Box Hold Cargo' : 'Bodega Corrida Diáfana')
+                                : (lang === 'en' ? 'Tanktop / Block' : 'Tanktop / Bloque'))}
                         </text>
 
                         <rect
@@ -613,7 +631,7 @@ export function VisualStowagePlan({
                           fontFamily="monospace"
                           textAnchor="middle"
                         >
-                          CARGA ACTIVA
+                          {lang === 'en' ? 'ACTIVE CARGO' : 'CARGA ACTIVA'}
                         </text>
                       </g>
                     ) : (
@@ -648,7 +666,7 @@ export function VisualStowagePlan({
                           fontFamily="monospace"
                           textAnchor="middle"
                         >
-                          DISPONIBLE
+                          {lang === 'en' ? 'AVAILABLE' : 'DISPONIBLE'}
                         </text>
                         <text
                           x={hX + holdWidth / 2}
@@ -659,7 +677,7 @@ export function VisualStowagePlan({
                           fontFamily="sans-serif"
                           textAnchor="middle"
                         >
-                          Bodega Vacía
+                          {lang === 'en' ? 'Empty Hold' : 'Bodega Vacía'}
                         </text>
                       </g>
                     )}
@@ -682,7 +700,9 @@ export function VisualStowagePlan({
           {/* Línea de Tanktop continua */}
           <line x1="165" y1="262" x2="795" y2="262" stroke="#059669" strokeWidth="2" strokeDasharray="4 2" />
           <text x="480" y="274" fill="#047857" fontSize="8.5" fontWeight="bold" fontFamily="monospace" textAnchor="middle">
-            TANKTOP / DOBLE FONDO CONTINUO · RESISTENCIA ESTRUCTURAL MÁXIMA: 20.0 t/m²
+            {lang === 'en'
+              ? 'TANKTOP / CONTINUOUS DOUBLE BOTTOM · MAXIMUM STRUCTURAL RESISTANCE: 20.0 t/m²'
+              : 'TANKTOP / DOBLE FONDO CONTINUO · RESISTENCIA ESTRUCTURAL MÁXIMA: 20.0 t/m²'}
           </text>
         </svg>
       </div>
@@ -691,11 +711,11 @@ export function VisualStowagePlan({
       <div data-stowage-legend data-html2canvas-ignore="true" className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[10px] font-mono text-gray-700 mt-3 pt-3 border-t border-slate-200 print:hidden">
         <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded border border-slate-200">
           <span className="w-2.5 h-2.5 rounded-sm bg-blue-600 border border-blue-700 shrink-0" />
-          <span className="truncate font-semibold">Cargada (&gt;0 MT)</span>
+          <span className="truncate font-semibold">{lang === 'en' ? 'Loaded (>0 MT)' : 'Cargada (>0 MT)'}</span>
         </div>
         <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded border border-slate-200">
           <span className="w-2.5 h-2.5 rounded-sm bg-white border border-slate-400 shrink-0" />
-          <span className="truncate font-semibold text-gray-800">Vacía (0 MT)</span>
+          <span className="truncate font-semibold text-gray-800">{lang === 'en' ? 'Empty (0 MT)' : 'Vacía (0 MT)'}</span>
         </div>
         <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded border border-slate-200">
           <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 shrink-0" />
@@ -703,7 +723,7 @@ export function VisualStowagePlan({
         </div>
         <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded border border-slate-200">
           <span className="w-2.5 h-2.5 rounded-sm bg-blue-500 shrink-0" />
-          <span className="truncate font-semibold">Cubierta {deckWeightTons > 0 ? `${deckWeightTons.toFixed(1)} MT` : 'Libre'}</span>
+          <span className="truncate font-semibold">{lang === 'en' ? 'Deck' : 'Cubierta'} {deckWeightTons > 0 ? `${deckWeightTons.toFixed(1)} MT` : (lang === 'en' ? 'Free' : 'Libre')}</span>
         </div>
         <div className="flex items-center gap-1.5 bg-slate-50 px-2 py-1.5 rounded border border-slate-200 col-span-2 sm:col-span-1">
           <span className="text-amber-600 font-bold">⚓</span>
@@ -715,112 +735,198 @@ export function VisualStowagePlan({
       {/* ==================================================================== */}
       {/* SECCIÓN OBLIGATORIA: TABLA DE VALIDACIÓN TÉCNICA E HIDRODINÁMICA   */}
       {/* ==================================================================== */}
-      <div className="mt-4 pt-4 border-t border-slate-200">
-        <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-            <span className="text-emerald-700">⚖️</span>
-            <span>VALIDACIÓN TÉCNICA E HIDRODINÁMICA (CÓDIGO CSS OMI &amp; ESTABILIDAD INTACTA)</span>
-          </h4>
-          <span className="text-[10px] font-mono text-emerald-800 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
-            COMPLIANCE OMI 100%
-          </span>
-        </div>
+      {(() => {
+        const isEn = lang === 'en';
+        const shipDwt = Number(model?.dwt || stowagePlan?.vesselModel?.dwt || voyageData?.dwt || 32000);
+        const baseDraft = Number(voyageData?.draftM || voyageData?.vesselDraft || voyageData?.draft || (shipDwt > 30000 ? 9.91 : 7.20));
+        const podRest = voyageData?.portRestrictions?.routeRestrictions?.find(p => p.role === 'POD') ||
+                        voyageData?.portRestrictions?.ports?.find(p => p.role === 'POD') ||
+                        {};
+        const podProfile = podRest?.profile || {};
+        const podFit = podRest?.fit || {};
+        const podDensity = Number(podProfile.waterDensity || podProfile.density || 1.025);
+        const isFresh = podDensity < 1.025;
+        const fwaM = isFresh ? (podFit.adjustedDraftM ? (podFit.adjustedDraftM - baseDraft) : (baseDraft * (1.025 - podDensity) / 1.025)) : 0;
+        const arrivalDraft = Number((podFit.adjustedDraftM || (baseDraft + fwaM)).toFixed(2));
+        
+        // Calcular calado efectivo real sin inventar valores ficticios
+        const parseNum = (v) => {
+          const n = Number(v);
+          return Number.isFinite(n) && n > 0 ? n : null;
+        };
+        const draftCandidates = [
+          parseNum(podProfile.effectiveDraftM ?? podProfile.effective_draft_m ?? podProfile.effectiveDraft ?? podProfile.effective_draft),
+          parseNum(podProfile.channelDraftHighM ?? podProfile.channel_draft_high_m ?? podProfile.channelDraftHigh ?? podProfile.channel_draft_high),
+          parseNum(podProfile.berthDraftM ?? podProfile.berth_draft_m ?? podProfile.berthDraft ?? podProfile.berth_draft ?? podProfile.max_draft_m ?? podProfile.max_draft ?? podProfile.draft),
+          parseNum(voyageData?.podEffectiveDraft),
+        ].filter(n => n !== null);
+        const podEffectiveDraft = draftCandidates.length > 0 ? Math.min(...draftCandidates) : null;
 
-        <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-xs">
-          <table className="w-full text-left text-[11px] font-mono text-slate-800">
-            <thead className="bg-slate-100 text-[10px] uppercase text-slate-700 border-b border-slate-300">
-              <tr>
-                <th className="py-2.5 px-3">Parámetro Técnico</th>
-                <th className="py-2.5 px-3">Valor Estimado / Calculado</th>
-                <th className="py-2.5 px-3">Límite Admisible Buque</th>
-                <th className="py-2.5 px-3">Utilización (%)</th>
-                <th className="py-2.5 px-3 text-right">Dictamen de Seguridad</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              <tr className="hover:bg-slate-50">
-                <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
-                  <span className="text-blue-600">📦</span> Volumen Cúbico Ocupado
-                </td>
-                <td className="py-2.5 px-3 font-bold text-blue-700">
-                  {volOccupied.toFixed(2)} m³
-                </td>
-                <td className="py-2.5 px-3 text-slate-600">
-                  {volCapacity.toLocaleString('es-ES')} m³ Grain
-                </td>
-                <td className="py-2.5 px-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-800">{volUtilizationPct.toFixed(1)}%</span>
-                    <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className={`h-1.5 rounded-full ${isVolExceeded ? 'bg-rose-600' : 'bg-blue-600'}`}
-                        style={{ width: `${Math.min(100, Math.max(2, volUtilizationPct))}%` }}
-                      />
-                    </div>
-                  </div>
-                </td>
-                <td className="py-2.5 px-3 text-right">
-                  <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                    !isVolExceeded ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' : 'bg-rose-50 text-rose-800 border border-rose-300'
-                  }`}>
-                    {!isVolExceeded ? '✓ CUMPLE CAPACIDAD CÚBICA' : '⚠ EXCEDIDO'}
-                  </span>
-                </td>
-              </tr>
+        const isDraftRestricted = Boolean(
+          hasDraftRestriction ||
+          voyageData?.hasDraftRestriction ||
+          podFit.isCritical ||
+          (podEffectiveDraft !== null && arrivalDraft > podEffectiveDraft)
+        );
 
-              <tr className="hover:bg-slate-50">
-                <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
-                  <span className="text-emerald-700">⚓</span> Presión Máx. Doble Fondo
-                </td>
-                <td className="py-2.5 px-3 font-bold text-emerald-700">
-                  {maxPressure.toFixed(2)} t/m²
-                </td>
-                <td className="py-2.5 px-3 text-slate-600">
-                  &lt;= {maxAllowablePressure.toFixed(1)} t/m²
-                </td>
-                <td className="py-2.5 px-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-800">{maxAllowablePressure > 0 ? ((maxPressure / maxAllowablePressure) * 100).toFixed(1) : 0}%</span>
-                    <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className={`h-1.5 rounded-full ${isPressureExceeded ? 'bg-rose-600' : 'bg-emerald-600'}`}
-                        style={{ width: `${Math.min(100, Math.max(2, maxAllowablePressure > 0 ? (maxPressure / maxAllowablePressure) * 100 : 0))}%` }}
-                      />
-                    </div>
-                  </div>
-                </td>
-                <td className="py-2.5 px-3 text-right">
-                  <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                    !isPressureExceeded ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' : 'bg-rose-50 text-rose-800 border border-rose-300'
-                  }`}>
-                    {!isPressureExceeded ? '✓ RESISTENCIA T/M² VALIDADA' : '⚠ REQUIERE REPARTO PRESIÓN'}
-                  </span>
-                </td>
-              </tr>
+        return (
+          <div className="mt-4 pt-4 border-t border-slate-200">
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                <span className="text-emerald-700">⚖️</span>
+                <span>
+                  {isEn
+                    ? 'TECHNICAL & HYDRODYNAMIC VALIDATION (IMO CSS CODE & INTACT STABILITY)'
+                    : 'VALIDACIÓN TÉCNICA E HIDRODINÁMICA (CÓDIGO CSS OMI & ESTABILIDAD INTACTA)'}
+                </span>
+              </h4>
+              {isDraftRestricted ? (
+                <span className="text-[10px] font-mono text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
+                  {isEn ? 'VIABLE CONDITIONAL ON DRAFT / LIGHTERING' : 'VIABLE CONDICIONADO A CALADO / ALIJE'}
+                </span>
+              ) : (
+                <span className="text-[10px] font-mono text-emerald-800 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
+                  {isEn ? 'IMO COMPLIANCE 100%' : 'COMPLIANCE OMI 100%'}
+                </span>
+              )}
+            </div>
 
-              <tr className="hover:bg-slate-50">
-                <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
-                  <span className="text-blue-600">📐</span> Altura Metacéntrica (GM)
-                </td>
-                <td className="py-2.5 px-3 font-bold text-blue-700">
-                  {gm.toFixed(2)} m
-                </td>
-                <td className="py-2.5 px-3 text-slate-600">
-                  &gt;= 0.15 m (Código OMI Estabilidad)
-                </td>
-                <td className="py-2.5 px-3">
-                  <span className="text-emerald-700 font-bold">Óptimo (Estable)</span>
-                </td>
-                <td className="py-2.5 px-3 text-right">
-                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                    ✓ ESTABILIDAD INTACTA [OK]
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+            <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white shadow-xs">
+              <table className="w-full text-left text-[11px] font-mono text-slate-800">
+                <thead className="bg-slate-100 text-[10px] uppercase text-slate-700 border-b border-slate-300">
+                  <tr>
+                    <th className="py-2.5 px-3">{isEn ? 'Technical Parameter' : 'Parámetro Técnico'}</th>
+                    <th className="py-2.5 px-3">{isEn ? 'Calculated Value' : 'Valor Estimado / Calculado'}</th>
+                    <th className="py-2.5 px-3">{isEn ? 'Vessel Allowable Limit' : 'Límite Admisible Buque'}</th>
+                    <th className="py-2.5 px-3">{isEn ? 'Utilization (%)' : 'Utilización (%)'}</th>
+                    <th className="py-2.5 px-3 text-right">{isEn ? 'Safety Verdict' : 'Dictamen de Seguridad'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  <tr className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                      <span className="text-blue-600">📦</span> {isEn ? 'Cubic Volume Occupied' : 'Volumen Cúbico Ocupado'}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-blue-700">
+                      {volOccupied.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m³
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      {volCapacity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isEn ? 'm³ Grain' : 'm³ Grano'}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-800">{volUtilizationPct.toFixed(1)}%</span>
+                        <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                          <div
+                            className={`h-1.5 rounded-full ${isVolExceeded ? 'bg-rose-600' : 'bg-blue-600'}`}
+                            style={{ width: `${Math.min(100, Math.max(2, volUtilizationPct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        !isVolExceeded ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' : 'bg-rose-50 text-rose-800 border border-rose-300'
+                      }`}>
+                        {!isVolExceeded ? (isEn ? '✓ WITHIN CUBIC CAPACITY' : '✓ CUMPLE CAPACIDAD CÚBICA') : (isEn ? '⚠ EXCEEDED' : '⚠ EXCEDIDO')}
+                      </span>
+                    </td>
+                  </tr>
+
+                  <tr className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                      <span className="text-emerald-700">⚓</span> {isEn ? 'Max Tanktop Pressure' : 'Presión Máx. Doble Fondo'}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-emerald-700">
+                      {maxPressure.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} t/m²
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      &lt;= {maxAllowablePressure.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} t/m²
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-800">{maxAllowablePressure > 0 ? ((maxPressure / maxAllowablePressure) * 100).toFixed(1) : 0}%</span>
+                        <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                          <div
+                            className={`h-1.5 rounded-full ${isPressureExceeded ? 'bg-rose-600' : 'bg-emerald-600'}`}
+                            style={{ width: `${Math.min(100, Math.max(2, maxAllowablePressure > 0 ? (maxPressure / maxAllowablePressure) * 100 : 0))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        !isPressureExceeded ? 'bg-emerald-50 text-emerald-800 border border-emerald-300' : 'bg-rose-50 text-rose-800 border border-rose-300'
+                      }`}>
+                        {!isPressureExceeded ? (isEn ? '✓ STRUCTURAL RESISTANCE [OK]' : '✓ RESISTENCIA T/M² VALIDADA') : (isEn ? '⚠ REQUIRES LOAD SPREADING' : '⚠ REQUIERE REPARTO PRESIÓN')}
+                      </span>
+                    </td>
+                  </tr>
+
+                  <tr className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                      <span className="text-blue-600">📐</span> {isEn ? 'Metacentric Height (GM)' : 'Altura Metacéntrica (GM)'}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-blue-700">
+                      {gm.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      &gt;= 0.15 m ({isEn ? 'IMO Stability Code' : 'Código OMI Estabilidad'})
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className="text-emerald-700 font-bold">{isEn ? 'Optimal (Stable)' : 'Óptimo (Estable)'}</span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                        {isEn ? '✓ INTACT STABILITY [OK]' : '✓ ESTABILIDAD INTACTA [OK]'}
+                      </span>
+                    </td>
+                  </tr>
+
+                  {/* 4ª FILA OBLIGATORIA: CALADO DE LLEGADA (CON FWA SI APLICA) VS CALADO EFECTIVO POD */}
+                  <tr className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900 flex items-center gap-1.5">
+                      <span className="text-amber-600">🌊</span> {isEn ? 'Arrival Draft (with FWA correction if applicable) vs. Effective POD Draft' : 'Calado de Llegada (con corrección FWA si aplica) vs. Calado Efectivo POD'}
+                    </td>
+                    <td className="py-2.5 px-3 font-bold text-amber-700">
+                      {arrivalDraft.toFixed(2)} m {isFresh ? `(FWA ${podDensity.toFixed(3)})` : ''}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      {podEffectiveDraft !== null ? `<=\u00A0${podEffectiveDraft.toFixed(2)} m (POD)` : (isEn ? 'Not reported' : 'No informado')}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-bold ${isDraftRestricted ? 'text-amber-700' : 'text-slate-800'}`}>
+                          {podEffectiveDraft !== null ? ((arrivalDraft / podEffectiveDraft) * 100).toFixed(1) + '%' : 'N/A'}
+                        </span>
+                        {podEffectiveDraft !== null && (
+                          <div className="w-16 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                            <div
+                              className={`h-1.5 rounded-full ${isDraftRestricted ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                              style={{ width: `${Math.min(100, Math.max(2, (arrivalDraft / podEffectiveDraft) * 100))}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        !isDraftRestricted
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                          : 'bg-amber-50 text-amber-800 border border-amber-300'
+                      }`}>
+                        {!isDraftRestricted
+                          ? (isEn ? '✓ DRAFT COMPLIANCE [OK]' : '✓ CALADO ADMISIBLE OMI [OK]')
+                          : (isEn ? '⚠ CONDITIONAL ON DRAFT / LIGHTERING' : '⚠ CONDICIONADO A CALADO / ALIJE')}
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -3,15 +3,24 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import VisualStowagePlan, { resolveVesselProfile, MemoizedVisualStowagePlan } from './VisualStowagePlan.jsx';
 import { buildVoyageStowagePlan } from '../voyage-stowage-builder.mjs';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.mjs';
+import {
+  buildInitialClauseCatalog,
+  evaluateContractShielding,
+  sanitizePortConstraints,
+} from '../dry-bulk-clause-matrix.mjs';
 import { formatMadreStrategicReportEnglish } from '../madre-report-translator.mjs';
 import { buildPortRestrictionReportModel, resolveReportPortRestrictions } from '../report-port-restrictions.mjs';
 
 export { buildVoyageStowagePlan };
 
+import ClauseConstructorPanel from './ClauseConstructorPanel.jsx';
+export { ClauseConstructorPanel };
+
 /**
  * VoyageExecutiveReportModal
- * Modal del Reporte Ejecutivo del Viaje con Croquis Naval y Modo Cliente (Censura Financiera)
- * Versión Corporativa en Tema Claro (Light Theme) con Flujo Seguro de Impresión Asíncrona
+ * Modal del Reporte Ejecutivo del Viaje con Croquis Naval, Constructor Interactivo de Cláusulas
+ * y Semáforo de Riesgo en Tiempo Real (Capa 1 Determinista + Capa 2 Auditoría MADRE).
+ * Versión Corporativa en Tema Claro (Light Theme) con 3 Páginas Equilibradas sin fugas internas.
  */
 export default function VoyageExecutiveReportModal({
   isOpen = true,
@@ -28,8 +37,54 @@ export default function VoyageExecutiveReportModal({
   const [printPending, setPrintPending] = useState(false);
   const isPrintingRef = useRef(false);
 
-  // Re-mounting with a new mode (window.setExecutiveClientMode) must switch the open modal too,
-  // otherwise "Reporte Cliente" opened from outside would keep showing internal data.
+  // Extraer estado del viaje desde props o desde window.State
+  const data = voyageData ?? (typeof window !== 'undefined' ? window.State || {} : {});
+
+  // Rol comercial activo
+  const [activeRole, setActiveRole] = useState(() => {
+    const raw = data.commercialRole || data.commercial_role || data.role || 'OWNER';
+    const norm = String(raw).toUpperCase();
+    return norm.includes('CHARTERER') || norm.includes('FLETADOR') ? 'CHARTERER' : 'OWNER';
+  });
+
+  const reportVessel = resolveReportVessel(data);
+  const vesselName = reportVessel.name;
+  const vesselClass = reportVessel.type;
+  const resolvedVesselType = reportVessel.type;
+  const vesselDescription = reportVessel.description;
+  const operationalProfile = resolveVesselProfile(reportVessel.operationalType);
+  const isBagged = Boolean(globalThis.FixtureOperatingProfile?.resolve && globalThis.FixtureOperatingProfile.resolve(data).isBagged);
+  const operationalClauses = reportOperationalClauses(operationalProfile, isBagged);
+  const shipProfile = data.shipProfile || data.ship_profile || data.designCategory || data.categoriaDiseno || '';
+  const dwt = reportVessel.dwt;
+  const cargoTons = Number(data.cargo || data.cargoQty || 25000);
+  const cargoType = data.cargoType || 'Granel Sólido (Dry Bulk)';
+  const pol = data.pol || 'Puerto de Carga (POL)';
+  const pod = data.pod || 'Puerto de Descarga (POD)';
+  const ballastPort = data.ballastPort || data.portBallast || 'N/A (Carga Directa)';
+  const totalDays = Number(data.totalDays || 0);
+  const distTotal = Number(data.distTotal || (Number(data.distBallast || 0) + Number(data.distLaden || 0)) || 0);
+  const cpStandard = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
+  const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
+
+  // Catálogo inicial de cláusulas modulares
+  const [clauses, setClauses] = useState(() => {
+    return buildInitialClauseCatalog({
+      ...data,
+      userRole: activeRole,
+      demurrageRate: data.demurrageRate || data.demurrage || 12000,
+      cargoType,
+      vesselType: reportVessel.type,
+      operationalProfile,
+      operationalClauses,
+      isBagged,
+      hasDraftRestriction: Boolean(data.hasDraftRestriction),
+    });
+  });
+
+  const [isAuditingMadre, setIsAuditingMadre] = useState(false);
+  const [madreAuditResult, setMadreAuditResult] = useState(null);
+
   useEffect(() => {
     setIsClientMode(Boolean(initialClientMode));
   }, [initialClientMode]);
@@ -57,10 +112,6 @@ export default function VoyageExecutiveReportModal({
       return () => window.removeEventListener('executive-report-language-changed', handleGlobalLang);
     }
   }, [currentLang]);
-
-  // Extraer estado del viaje desde props o desde window.State
-  // A supplied Recap is the complete report source; never merge live vessel defaults.
-  const data = voyageData ?? (typeof window !== 'undefined' ? window.State || {} : {});
 
   const audit = data.madreUltimaAuditoria || (typeof window !== 'undefined' ? window.madreUltimaAuditoria : null);
   const dss = data.dssFormState || (typeof window !== 'undefined' ? window.dssFormState : null);
@@ -113,8 +164,7 @@ export default function VoyageExecutiveReportModal({
     return madreReporteEstrategico;
   }, [madreReporteEstrategico, currentLang, isClientMode, data]);
 
-  // H16 port restrictions (ports_master.source_payload.h16_port_sheet). The client model is
-  // built from a whitelist: no costs, break-even, margin, TCE, internal buffer or $/MT.
+  // Restricciones portuarias H16
   const portRestrictionSnapshot = resolveReportPortRestrictions(
     data,
     typeof window !== 'undefined' && (!voyageData || voyageData === window.State) ? window.SeaCharterPortH16 : null,
@@ -124,20 +174,23 @@ export default function VoyageExecutiveReportModal({
     lang: currentLang === 'en' ? 'en' : 'es',
   });
 
-  const reportVessel = resolveReportVessel(data);
-  const vesselName = reportVessel.name;
-  const vesselClass = reportVessel.type;
-  const shipProfile = data.shipProfile || data.ship_profile || data.designCategory || data.categoriaDiseno || '';
-  const dwt = reportVessel.dwt;
-  const cargoTons = Number(data.cargo || data.cargoQty || 25000);
-  const cargoType = data.cargoType || 'Granel Sólido (Dry Bulk)';
-  const pol = data.pol || 'Puerto de Carga (POL)';
-  const pod = data.pod || 'Puerto de Descarga (POD)';
-  const ballastPort = data.ballastPort || data.portBallast || 'N/A (Carga Directa)';
-  const totalDays = Number(data.totalDays || 0);
-  const distTotal = Number(data.distTotal || (Number(data.distBallast || 0) + Number(data.distLaden || 0)) || 0);
-  const cpStandard = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
-  const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
+  const baseDraft = Number(data.draftM || data.vesselDraft || data.draft || (dwt > 30000 ? 9.91 : 8.0));
+  const podPortInfo = portRestrictionSnapshot?.routeRestrictions?.find(p => p.role === 'POD') ||
+                      portRestrictionSnapshot?.ports?.find(p => p.role === 'POD') || {};
+  const polPortInfo = portRestrictionSnapshot?.routeRestrictions?.find(p => p.role === 'POL') ||
+                      portRestrictionSnapshot?.ports?.find(p => p.role === 'POL') || {};
+  const podFitInfo = podPortInfo.fit || {};
+  const podProfileInfo = podPortInfo.profile || {};
+
+  const sanitizedPorts = useMemo(() => {
+    return sanitizePortConstraints(
+      polPortInfo,
+      podPortInfo,
+      { loadedDraftM: baseDraft, dwt }
+    );
+  }, [polPortInfo, podPortInfo, baseDraft, dwt]);
+
+  const hasDraftRestriction = Boolean(data.hasDraftRestriction || sanitizedPorts.hasDraftRestriction);
 
   // Métricas financieras
   const freightSell = Number(data.freightSell || 0);
@@ -147,6 +200,10 @@ export default function VoyageExecutiveReportModal({
   const netOwner = Number(data.netProfitOwner || 0);
   const tce = Number(data.tceOwner || data.tceDaily || 0);
 
+  // Redondeo exacto de la tarifa y del precio total de venta: round2(rate) * quantityMt
+  const roundedFreightSell = Math.round(freightSell * 100) / 100;
+  const totalSaleAmount = Math.round(roundedFreightSell * cargoTons * 100) / 100;
+
   // Costes operativos
   const costBunkers = Number(data.costBunkers || data.totalBunkers || data.bunkerCost || 0);
   const costOpex = Number(data.costOpex || data.totalOpex || data.opexCost || (Number(data.opex || data.opexDaily || 0) * totalDays) || 0);
@@ -155,15 +212,7 @@ export default function VoyageExecutiveReportModal({
   const costTotal = Number(data.costTotal || data.totalExpenses || (costBunkers + costOpex + costPda + costEts));
   const opexDaily = Number(data.opexDaily || data.opex || (totalDays > 0 ? costOpex / totalDays : 0));
 
-  const totalSaleAmount = data.fixtureFinancial ? data.fixtureFinancial.totalFreightGross : freightSell * cargoTons;
-
-  // Resolver vesselType exacto (ej. Coaster, Minibulker, Handysize, Ro-Ro, Ro-Lo)
-  const resolvedVesselType = reportVessel.type;
-  const vesselDescription = reportVessel.description;
-  const operationalProfile = resolveVesselProfile(reportVessel.operationalType);
-  const operationalClauses = reportOperationalClauses(operationalProfile, globalThis.FixtureOperatingProfile.resolve(data).isBagged);
-
-  // Memoizar el plan de estiba para evitar re-cálculos o desmontajes innecesarios al alternar isClientMode
+  // Memoizar el plan de estiba para evitar re-cálculos o desmontajes innecesarios
   const stowagePlan = useMemo(() => {
     return buildVoyageStowagePlan({
       ...data,
@@ -175,12 +224,6 @@ export default function VoyageExecutiveReportModal({
     });
   }, [data, resolvedVesselType, shipProfile, vesselClass, dwt, cargoTons]);
 
-  // Determinar rol comercial activo y categoría de carga para la matriz de cláusulas
-  const activeRole = data.commercialRole ||
-                     data.commercial_role ||
-                     data.role ||
-                     'owner';
-
   const cargoIdentifier = data.bulk_category ||
                           data.bulkCategory ||
                           data.cargo_product ||
@@ -190,15 +233,148 @@ export default function VoyageExecutiveReportModal({
                           data.commodity ||
                           cargoType;
 
+  // Cláusulas activadas para renderizar en el reporte (Página 3)
+  const activeClauses = useMemo(() => {
+    return clauses.filter((c) => c.active);
+  }, [clauses]);
+
   const stipulatedClausesData = useMemo(() => {
-    const cargoClauses = getStipulatedClauses(cargoIdentifier, activeRole);
-    // Cargo-only clauses prescribe incompatible handling (grabs, trimming, etc.).
-    // These profiles carry their own complete operational terms.
-    if (!['HANDYSIZE', 'SUPRAMAX'].includes(operationalProfile)) {
-      return { ...cargoClauses, clauses: operationalClauses };
+    const defaultData = getStipulatedClauses(cargoIdentifier, activeRole);
+    const dynamicTexts = activeClauses.map((c) => `${c.title}: ${c.text}`);
+    const resolvedTitle = activeRole === 'CHARTERER'
+      ? (currentLang === 'en'
+          ? "STIPULATED COMMERCIAL & OPERATIONAL CLAUSES (CHARTERERS' TERMS)"
+          : "CLÁUSULAS COMERCIALES Y OPERATIVAS ESTIPULADAS (TÉRMINOS FLETADOR)")
+      : (currentLang === 'en'
+          ? "STIPULATED COMMERCIAL & OPERATIONAL CLAUSES (OWNERS' TERMS)"
+          : "CLÁUSULAS COMERCIALES Y OPERATIVAS ESTIPULADAS (TÉRMINOS ARMADOR)");
+
+    return {
+      title: resolvedTitle,
+      clauses: dynamicTexts.length > 0 ? dynamicTexts : defaultData.clauses,
+      category: defaultData.category,
+      categoryLabel: defaultData.categoryLabel,
+      role: activeRole,
+    };
+  }, [activeClauses, activeRole, currentLang, cargoIdentifier]);
+
+  // Manejo de cambio de rol comercial
+  const handleRoleChange = (newRole) => {
+    setActiveRole(newRole);
+    if (typeof window !== 'undefined' && window.State) {
+      window.State.commercialRole = newRole;
     }
-    return { ...cargoClauses, clauses: [...operationalClauses, ...cargoClauses.clauses.filter(clause => !/grabs?|cranes?|derricks?|trimming/i.test(clause))] };
-  }, [cargoIdentifier, activeRole, operationalProfile]);
+  };
+
+  // Sincronizar window.activeExecutiveFreightTerms cada vez que cambien las cláusulas activas
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const activeList = Array.isArray(clauses) ? clauses.filter((c) => c.active) : [];
+      const termsSummary = activeList
+        .filter((c) => ['base_flete', 'wibon', 'laytime_base', 'condiciones_pago', 'demurrage_despatch', 'calado_alije'].includes(c.id))
+        .map((c) => `${c.title}: ${c.text}`)
+        .join(' | ');
+      window.activeExecutiveFreightTerms = termsSummary || 'FIOST BSS 1/1';
+    }
+  }, [clauses]);
+
+  // Reinicializar clauses cuando cambie el identificador del viaje o el perfil del buque
+  useEffect(() => {
+    setClauses(
+      buildInitialClauseCatalog({
+        ...data,
+        userRole: activeRole,
+        demurrageRate: data.demurrageRate || data.demurrage || 12000,
+        cargoType,
+        vesselType: reportVessel.type,
+        operationalProfile,
+        operationalClauses,
+        isBagged,
+        hasDraftRestriction: Boolean(hasDraftRestriction),
+      })
+    );
+  }, [estId, reportVessel.type, operationalProfile]);
+
+  // Auditoría Capa 2 con MADRE (DataBridge)
+  const MADRE_API_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-chat";
+
+  const handleMadreAudit = async () => {
+    setIsAuditingMadre(true);
+    setMadreAuditResult(null);
+    try {
+      const podEffectiveDraft = sanitizedPorts.pod.effectiveDraftM;
+      const payload = {
+        mode: 'audit_clauses',
+        scanMode: 'audit_clauses',
+        userRole: activeRole,
+        language: currentLang,
+        route: { pol, pod },
+        cargo: { type: cargoType, quantityMt: cargoTons },
+        vessel: {
+          name: vesselName,
+          type: resolvedVesselType,
+          dwt,
+          draft: baseDraft,
+          loadedDraftM: baseDraft,
+        },
+        portConstraints: {
+          ...sanitizedPorts,
+          pod: {
+            ...sanitizedPorts.pod,
+            effectiveDraftM: podEffectiveDraft,
+          },
+        },
+        clauses: clauses.map((c) => ({
+          ...c,
+          enabled: Boolean(c.active),
+          active: Boolean(c.active),
+          isCustom: Boolean(c.custom),
+        })),
+        ballastDays: Number(data.ballastDays || (data.distBallast && data.spdBallast ? data.distBallast / (data.spdBallast * 24) : 0)),
+        minFreightUsdMt: Number(breakEven || freightSell || 0),
+        recommendedDemurrageUsdDay: Number(data.demurrageRate || 12000),
+        tceUsdDay: (Number.isFinite(tce) && tce > -100000 && tce < 500000) ? Math.round(tce) : 0,
+      };
+
+      let res;
+      try {
+        res = await fetch(MADRE_API_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        res = await fetch('/.netlify/functions/madre-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      }
+
+      if (res && res.ok) {
+        const result = await res.json();
+        setMadreAuditResult(result);
+      } else {
+        const status = res ? res.status : 500;
+        setMadreAuditResult({
+          error: true,
+          message: currentLang === 'en'
+            ? `MADRE DataBridge returned HTTP ${status}. Could not complete audit.`
+            : `MADRE DataBridge respondió con HTTP ${status}. No se pudo completar la auditoría.`,
+        });
+      }
+    } catch (err) {
+      console.warn('Error al auditar cláusulas con MADRE:', err);
+      setMadreAuditResult({
+        error: true,
+        message: currentLang === 'en'
+          ? 'Network error reaching MADRE DataBridge. Please check connection and retry.'
+          : 'Error de red al conectar con MADRE DataBridge. Verifique la conexión o intente nuevamente.',
+      });
+    } finally {
+      setIsAuditingMadre(false);
+    }
+  };
 
   // Manejo de impresión reactivo sin setTimeout mágicos
   const handlePrint = (clientMode) => {
@@ -216,7 +392,6 @@ export default function VoyageExecutiveReportModal({
     if (!printPending || isPrintingRef.current) return;
     isPrintingRef.current = true;
 
-    // Disparar la impresión solo cuando el DOM ya haya renderizado con el nuevo estado
     document.body.classList.add('is-printing-modal');
     if (isClientMode) {
       document.body.classList.add('print-client-mode');
@@ -241,10 +416,8 @@ export default function VoyageExecutiveReportModal({
 
     window.addEventListener('afterprint', cleanup);
 
-    // Microtask/frame para permitir que el paint del navegador procese las clases CSS
     const animId = requestAnimationFrame(() => {
       window.print();
-      // Fallback de cleanup si el navegador no emite afterprint inmediatamente
       setTimeout(cleanup, 1000);
     });
 
@@ -259,12 +432,12 @@ export default function VoyageExecutiveReportModal({
   return (
     <div
       id="voyage-executive-report-modal"
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4 pt-10 sm:p-6 sm:pt-14 backdrop-blur-sm print:p-0 print:bg-white print:static print:inset-auto print:overflow-visible"
+      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/60 p-3 pt-6 sm:p-5 sm:pt-10 backdrop-blur-sm print:p-0 print:bg-white print:static print:inset-auto print:overflow-visible"
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-modal-title"
     >
-      <div className="relative w-full max-w-6xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl print:border-none print:shadow-none print:bg-white print:max-w-none print:rounded-none">
+      <div className="relative w-full max-w-7xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl print:border-none print:shadow-none print:bg-white print:max-w-none print:rounded-none">
         
         {/* Cabecera del Reporte (Tema Claro Corporativo) */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 p-5 sm:p-6 bg-slate-50 print:bg-white print:border-b-2 print:border-slate-300">
@@ -276,14 +449,20 @@ export default function VoyageExecutiveReportModal({
                 className="text-lg sm:text-xl font-black uppercase tracking-tight text-slate-800 flex items-center gap-2"
               >
                 <i className="fa-solid fa-file-invoice-dollar text-blue-600 print:hidden"></i>
-                RESUMEN OPERATIVO Y FINANCIERO
+                {isClientMode
+                  ? (currentLang === 'en'
+                      ? `COMMERCIAL CHARTERING PROPOSAL · Ref. ${estId}`
+                      : `PROPUESTA COMERCIAL DE FLETAMENTO · Ref. ${estId}`)
+                  : (currentLang === 'en' ? 'OPERATIONAL AND FINANCIAL SUMMARY' : 'RESUMEN OPERATIVO Y FINANCIERO')}
               </h2>
             </div>
             <p className="mt-1 text-xs text-slate-600">
               ID Estimación: <span className="font-mono font-bold text-slate-800">{estId}</span> · Póliza: <span className="font-bold text-blue-800">{cpStandard}</span>
               {isClientMode && (
                 <span className="ml-2 inline-flex items-center rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-300">
-                  MODO CLIENTE ACTIVO (Censura Financiera)
+                  {currentLang === 'en'
+                    ? `COMMERCIAL CHARTERING PROPOSAL · Ref. ${estId} · Indicative validity: 48h`
+                    : `PROPUESTA COMERCIAL DE FLETAMENTO · Ref. ${estId} · Validez indicativa: 48h`}
                 </span>
               )}
             </p>
@@ -377,297 +556,457 @@ export default function VoyageExecutiveReportModal({
           </div>
         </div>
 
-        {/* Cuerpo del Reporte (Light Theme) */}
-        <div className="p-5 sm:p-6 space-y-6 text-slate-800 text-xs print:p-4">
-
-          {/* Fila 1: Resumen Operativo y Ruta */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Especificaciones Buque & Carga */}
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <h5 className="font-bold text-blue-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
-                <i className="fa-solid fa-ship text-blue-600 print:hidden"></i> ESPECIFICACIONES BUQUE &amp; CARGA
-              </h5>
-              <ul className="space-y-1.5">
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Vessel / Details:' : 'Buque / Detalles:'}</span> <span className="font-bold text-slate-900">{vesselName}</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Capacity / Class:' : 'Capacidad / Clase:'}</span> <span className="font-bold text-slate-900">{vesselDescription}</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo to Transport:' : 'Carga a Transportar:'}</span> <span className="font-bold text-slate-900">{cargoTons.toLocaleString('en-US')} MT</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{cargoType}</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Terms & Conditions:' : 'Condiciones:'}</span> <span className="font-bold text-blue-800">{cpStandard}</span></li>
-              </ul>
-            </div>
-
-            {/* Ruta e Itinerario */}
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <h5 className="font-bold text-blue-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
-                <i className="fa-solid fa-route text-blue-600 print:hidden"></i> RUTA E ITINERARIO
-              </h5>
-              <ul className="space-y-1.5">
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Ballast Port:' : 'Puerto Lastre:'}</span> <span className="font-bold text-slate-900">{ballastPort}</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Load Port / Discharge Port:' : 'Puerto de Carga / Descarga:'}</span> <span className="font-bold text-slate-900">{pol} ➔ {pod}</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Total Distance:' : 'Distancia Total:'}</span> <span className="font-bold text-slate-900">{distTotal.toLocaleString('en-US')} NM</span></li>
-                <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Estimated Duration:' : 'Duración Estimada:'}</span> <span className="font-bold text-slate-900">{totalDays.toFixed(2)} {currentLang === 'en' ? 'Days' : 'Días'}</span></li>
-              </ul>
-            </div>
-          </div>
-
-          {/* Fila 2: Análisis Financiero (Condicional en Modo Cliente) */}
+        {/* ========================================================================= */}
+        {/* LAYOUT DIVIDIDO (SPLIT VIEW): 60% REPORTE 3 PÁGINAS | 40% CONSTRUCTOR     */}
+        {/* ========================================================================= */}
+        <div className="flex flex-col lg:flex-row gap-6 p-4 sm:p-6 items-start">
+          
+          {/* PANEL IZQUIERDO (60% en Desktop, 100% en Impresión): REPORTE 3 PÁGINAS */}
           <div
-            id="executive-financial-row"
-            className={`grid grid-cols-1 ${!isClientMode ? 'md:grid-cols-2' : ''} gap-4 transition-all duration-300`}
+            id="executive-report-document"
+            className="w-full lg:w-[60%] flex-1 bg-white print:w-full print:max-w-none space-y-6"
           >
-            {/* ESTRUCTURA DE COSTES (Oculta al 100% en Modo Cliente) */}
-            {!isClientMode && (
-              <div
-                id="executive-cost-structure-column"
-                className="bg-slate-50 p-4 rounded-xl border border-slate-200"
-              >
-                <h5 className="font-bold text-amber-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
-                  <i className="fa-solid fa-coins text-amber-600 print:hidden"></i> ESTRUCTURA DE COSTES
-                </h5>
-                <ul className="space-y-2">
-                  <li className="flex justify-between"><span className="text-slate-600">Combustible (Bunkers):</span> <span className="font-bold text-slate-900">${costBunkers.toLocaleString('en-US')}</span></li>
-                  <li className="flex justify-between"><span className="text-slate-600">Costo Operativo (OPEX):</span> <span className="font-bold text-slate-900">${costOpex.toLocaleString('en-US')}</span></li>
-                  <li className="flex justify-between"><span className="text-slate-600">Tasas / Gastos (PDAs):</span> <span className="font-bold text-slate-900">${costPda.toLocaleString('en-US')}</span></li>
-                  <li className="flex justify-between"><span className="text-slate-600">Costo ETS Estimado:</span> <span className="font-bold text-slate-900">${costEts.toLocaleString('en-US')}</span></li>
-                  <li className="pt-2 mt-2 border-t border-slate-300 flex justify-between font-bold text-amber-900 text-sm">
-                    <span>Total Gastos Estimados:</span>
-                    <span>${costTotal.toLocaleString('en-US')}</span>
-                  </li>
-                </ul>
-              </div>
-            )}
 
-            {/* VÁLVULAS Y RESULTADOS NETOS / VIABILIDAD COMERCIAL */}
-            <div
-              id="executive-net-results-column"
-              className={`bg-slate-50 p-4 rounded-xl border border-slate-200 ${
-                isClientMode ? 'w-full shadow-sm border-emerald-300 bg-emerald-50/30' : ''
-              }`}
-            >
-              <h5 className="font-bold text-emerald-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
-                <i className="fa-solid fa-briefcase text-emerald-600 print:hidden"></i> {isClientMode ? 'OFERTA Y FLETE DE VENTA' : 'VIABILIDAD & RESULTADOS NETOS'}
-              </h5>
-
-              <ul className="space-y-2">
-                {/* En Modo Cliente: SOLO visible la cifra final de venta */}
-                <li className="flex justify-between items-center text-emerald-950 bg-emerald-50 p-3 rounded-lg border border-emerald-200">
-                  <span className="font-bold text-sm">Flete Sugerido (Tarifa de Venta):</span>
-                  <span className="font-mono text-base font-black text-emerald-700">
-                    ${freightSell.toFixed(2)} / TM
+            {/* =================================================================== */}
+            {/* PÁGINA 1: PROPUESTA COMERCIAL Y RESUMEN OPERATIVO                 */}
+            {/* =================================================================== */}
+            <div id="executive-page-1" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+              
+              {/* Encabezado formal de la Página 1 */}
+              <div className="border-b border-slate-300 pb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-black uppercase tracking-tight text-slate-900">
+                    {isClientMode
+                      ? (currentLang === 'en'
+                          ? `COMMERCIAL CHARTERING PROPOSAL · Ref. ${estId}`
+                          : `PROPUESTA COMERCIAL DE FLETAMENTO · Ref. ${estId}`)
+                      : (currentLang === 'en' ? 'OPERATIONAL AND FINANCIAL SUMMARY' : 'RESUMEN OPERATIVO Y FINANCIERO')}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {isClientMode
+                      ? (currentLang === 'en' ? 'Indicative validity: 48h · Always Safely Afloat (NAABSA excluded)' : 'Validez indicativa: 48h · Buque siempre a flote (Always Safely Afloat)')
+                      : (currentLang === 'en' ? `Internal Audit Model · Reference ${estId}` : `Modelo de Control Interno · Expediente ${estId}`)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold uppercase">
+                    {currentLang === 'en' ? 'PAGE 1 / 3' : 'PÁGINA 1 / 3'}
                   </span>
-                </li>
+                </div>
+              </div>
 
-                {cargoTons > 0 && (
-                  <li className="flex justify-between items-center text-slate-900 bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
-                    <span className="font-bold">Precio Total de Venta:</span>
-                    <span className="font-mono text-base font-black text-blue-900">
-                      ${totalSaleAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </li>
+              {/* Fila 1: Resumen Operativo y Ruta */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Especificaciones Buque & Carga */}
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <h5 className="font-bold text-blue-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
+                    <i className="fa-solid fa-ship text-blue-600 print:hidden"></i> {currentLang === 'en' ? 'VESSEL & CARGO SPECIFICATIONS' : 'ESPECIFICACIONES BUQUE & CARGA'}
+                  </h5>
+                  <ul className="space-y-1.5">
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Vessel / Details:' : 'Buque / Detalles:'}</span> <span className="font-bold text-slate-900">{vesselName}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Capacity / Class:' : 'Capacidad / Clase:'}</span> <span className="font-bold text-slate-900">{vesselDescription}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo to Transport:' : 'Carga a Transportar:'}</span> <span className="font-bold text-slate-900">{cargoTons.toLocaleString('en-US')} {currentLang === 'en' ? 'MT' : 'TM'}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{cargoType}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Terms & Conditions:' : 'Condiciones:'}</span> <span className="font-bold text-blue-800">{cpStandard}</span></li>
+                  </ul>
+                </div>
+
+                {/* Ruta e Itinerario */}
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <h5 className="font-bold text-blue-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
+                    <i className="fa-solid fa-route text-blue-600 print:hidden"></i> {currentLang === 'en' ? 'ROUTE & ITINERARY' : 'RUTA E ITINERARIO'}
+                  </h5>
+                  <ul className="space-y-1.5">
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Ballast Port:' : 'Puerto Lastre:'}</span> <span className="font-bold text-slate-900">{ballastPort}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Load Port / Discharge Port:' : 'Puerto de Carga / Descarga:'}</span> <span className="font-bold text-slate-900">{pol} ➔ {pod}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Total Distance:' : 'Distancia Total:'}</span> <span className="font-bold text-slate-900">{distTotal.toLocaleString('en-US')} NM</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Estimated Duration:' : 'Duración Estimada:'}</span> <span className="font-bold text-slate-900">{totalDays.toFixed(2)} {currentLang === 'en' ? 'Days' : 'Días'}</span></li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Fila 2: Análisis Financiero / Oferta Comercial */}
+              <div
+                id="executive-financial-row"
+                className={`grid grid-cols-1 ${!isClientMode ? 'md:grid-cols-2' : ''} gap-4 transition-all duration-300`}
+              >
+                {/* ESTRUCTURA DE COSTES (Oculta al 100% en Modo Cliente) */}
+                {!isClientMode && (
+                  <div
+                    id="executive-cost-structure-column"
+                    className="bg-slate-50 p-4 rounded-xl border border-slate-200"
+                  >
+                    <h5 className="font-bold text-amber-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
+                      <i className="fa-solid fa-coins text-amber-600 print:hidden"></i> {currentLang === 'en' ? 'COST STRUCTURE' : 'ESTRUCTURA DE COSTES'}
+                    </h5>
+                    <ul className="space-y-2">
+                      <li className="flex justify-between"><span className="text-slate-600">Combustible (Bunkers):</span> <span className="font-bold text-slate-900">${costBunkers.toLocaleString('en-US')}</span></li>
+                      <li className="flex justify-between"><span className="text-slate-600">Costo Operativo (OPEX):</span> <span className="font-bold text-slate-900">${costOpex.toLocaleString('en-US')}</span></li>
+                      <li className="flex justify-between"><span className="text-slate-600">Tasas / Gastos (PDAs):</span> <span className="font-bold text-slate-900">${costPda.toLocaleString('en-US')}</span></li>
+                      <li className="flex justify-between"><span className="text-slate-600">Costo ETS Estimado:</span> <span className="font-bold text-slate-900">${costEts.toLocaleString('en-US')}</span></li>
+                      <li className="pt-2 mt-2 border-t border-slate-300 flex justify-between font-bold text-amber-900 text-sm">
+                        <span>Total Gastos Estimados:</span>
+                        <span>${costTotal.toLocaleString('en-US')}</span>
+                      </li>
+                    </ul>
+                  </div>
                 )}
 
-                {/* En Modo Interno (!isClientMode): Desglose confidencial de compra, break-even, beneficios y TCE */}
-                {!isClientMode && (
-                  <>
-                    <li className="flex justify-between text-indigo-900">
-                      <span className="text-slate-600">Compra Armador:</span>
-                      <span className="font-bold">${freightBuy.toFixed(2)} / TM</span>
+                {/* RESULTADOS NETOS / OFERTA COMERCIAL */}
+                <div
+                  id="executive-net-results-column"
+                  className={`bg-slate-50 p-4 rounded-xl border border-slate-200 ${
+                    isClientMode ? 'w-full shadow-xs border-emerald-300 bg-emerald-50/20' : ''
+                  }`}
+                >
+                  <h5 className="font-bold text-emerald-900 uppercase mb-2 border-b border-slate-200 pb-1 flex items-center gap-1.5">
+                    <i className="fa-solid fa-briefcase text-emerald-600 print:hidden"></i> {isClientMode ? (currentLang === 'en' ? 'COMMERCIAL OFFER & FREIGHT RATE' : 'OFERTA Y FLETE DE VENTA') : (currentLang === 'en' ? 'FEASIBILITY & NET RESULTS' : 'VIABILIDAD & RESULTADOS NETOS')}
+                  </h5>
+
+                  <ul className="space-y-2">
+                    {/* Tarifa de Venta */}
+                    <li className="flex justify-between items-center text-emerald-950 bg-emerald-50 p-3 rounded-lg border border-emerald-200">
+                      <span className="font-bold text-sm">
+                        {currentLang === 'en' ? 'Suggested Freight (Sales Rate):' : 'Flete Sugerido (Tarifa de Venta):'}
+                      </span>
+                      <span className="font-mono text-base font-black text-emerald-700">
+                        ${roundedFreightSell.toFixed(2)} / {currentLang === 'en' ? 'MT' : 'TM'}
+                      </span>
                     </li>
-                    <li className="flex justify-between text-slate-600">
-                      <span>Punto de Equilibrio (Break-Even):</span>
-                      <span className="font-mono font-bold text-slate-900 break-even-result">${breakEven.toFixed(2)} / TM</span>
-                    </li>
-                    <li className="pt-2 mt-2 border-t border-slate-300 flex justify-between font-bold text-emerald-800 text-sm net-profit-charterer">
-                      <span>Beneficio Neto Fletador:</span>
-                      <span>${netCharterer.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
-                    </li>
-                    <li className="flex justify-between font-bold text-indigo-900 text-sm net-profit-owner">
-                      <span>Beneficio Neto Armador:</span>
-                      <span>${netOwner.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
-                    </li>
-                    {tce > 0 && (
-                      <li className="flex justify-between font-bold text-blue-900 text-sm">
-                        <span>TCE Estimado Armador:</span>
-                        <span>${tce.toLocaleString('en-US', { maximumFractionDigits: 0 })} / Día</span>
+
+                    {/* Precio Total de Venta: cálculo exacto round2(rate) * cargoTons */}
+                    {cargoTons > 0 && (
+                      <li className="flex justify-between items-center text-slate-900 bg-white p-3 rounded-lg border border-slate-200 shadow-xs">
+                        <span className="font-bold">
+                          {currentLang === 'en' ? 'Total Sales Price:' : 'Precio Total de Venta:'}
+                        </span>
+                        <span className="font-mono text-base font-black text-blue-900">
+                          ${totalSaleAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
                       </li>
                     )}
-                  </>
-                )}
-              </ul>
 
-              {Number.isFinite(dischargeRate) && dischargeRate > 0 && dischargeRate < optimalDischargeRate && (
-                <section className="mt-4 p-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-900 shadow-sm flex flex-col gap-2 break-inside-avoid" aria-label="Strategic financial impact">
-                  <h5 className="font-black uppercase text-xs tracking-wider flex items-center gap-1.5">
-                    <i className="fa-solid fa-triangle-exclamation text-rose-700" aria-hidden="true"></i> STRATEGIC FINANCIAL IMPACT
-                  </h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-                    <div className="bg-white p-2 border border-rose-200 rounded">
-                      <span className="block text-slate-500 font-sans font-bold text-[10px] uppercase">Current Scenario</span>
-                      <span className="font-bold">{dischargeRate.toLocaleString('en-US')} MT/day</span>
-                      <span className="block text-rose-700 font-black mt-1">High Demurrage Risk</span>
-                    </div>
-                    <div className="bg-emerald-50 p-2 border border-emerald-300 rounded text-emerald-900">
-                      <span className="block text-emerald-700 font-sans font-bold text-[10px] uppercase">Optimized Proposal</span>
-                      <span className="font-bold">{optimalDischargeRate.toLocaleString('en-US')} MT/day</span>
-                      <span className="block font-black mt-1">Maximum TCE Margin</span>
-                    </div>
+                    {/* Desglose confidencial en Modo Interno */}
+                    {!isClientMode && (
+                      <>
+                        <li className="flex justify-between text-indigo-900">
+                          <span className="text-slate-600">Compra Armador:</span>
+                          <span className="font-bold">${freightBuy.toFixed(2)} / TM</span>
+                        </li>
+                        <li className="flex justify-between text-slate-600">
+                          <span>Punto de Equilibrio (Break-Even):</span>
+                          <span className="font-mono font-bold text-slate-900 break-even-result">${breakEven.toFixed(2)} / TM</span>
+                        </li>
+                        <li className="pt-2 mt-2 border-t border-slate-300 flex justify-between font-bold text-emerald-800 text-sm net-profit-charterer">
+                          <span>Beneficio Neto Fletador:</span>
+                          <span>${netCharterer.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+                        </li>
+                        <li className="flex justify-between font-bold text-indigo-900 text-sm net-profit-owner">
+                          <span>Beneficio Neto Armador:</span>
+                          <span>${netOwner.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+                        </li>
+                        {tce > 0 && (
+                          <li className="flex justify-between font-bold text-blue-900 text-sm">
+                            <span>TCE Estimado Armador:</span>
+                            <span>${tce.toLocaleString('en-US', { maximumFractionDigits: 0 })} / Día</span>
+                          </li>
+                        )}
+                      </>
+                    )}
+                  </ul>
+
+                  {/* Comparativa Orientada al Cliente: Optimización de Estancia y Demoras */}
+                  {Number.isFinite(dischargeRate) && dischargeRate > 0 && dischargeRate < optimalDischargeRate && (
+                    <section
+                      className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/60 text-slate-800 shadow-xs flex flex-col gap-2 break-inside-avoid"
+                      aria-label="Port turnaround optimization"
+                    >
+                      <h5 className="font-black uppercase text-xs tracking-wider flex items-center gap-1.5 text-blue-950">
+                        <i className="fa-solid fa-clock-rotate-left text-blue-700" aria-hidden="true"></i>
+                        {currentLang === 'en'
+                          ? 'PORT TURNAROUND OPTIMIZATION & DEMURRAGE RISK MITIGATION'
+                          : 'OPTIMIZACIÓN DE ESTANCIA EN PUERTO Y REDUCCIÓN DE EXPOSICIÓN A DEMORAS'}
+                      </h5>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
+                        <div className="bg-white p-3 border border-amber-200 rounded-lg shadow-xs">
+                          <span className="block text-slate-500 font-sans font-bold text-[10px] uppercase">
+                            {currentLang === 'en' ? 'Current Scenario (Requested Rate)' : 'Escenario Base (Ritmo Solicitado)'}
+                          </span>
+                          <span className="font-bold text-slate-900 text-sm">
+                            {dischargeRate.toLocaleString('en-US')} {currentLang === 'en' ? 'MT/day' : 'TM/día'}
+                          </span>
+                          <span className="block text-amber-800 font-bold mt-1 text-[11px] font-sans">
+                            {currentLang === 'en' ? 'Longer turnaround · Higher demurrage exposure' : 'Mayor estancia en puerto · Mayor exposición a demoras'}
+                          </span>
+                        </div>
+                        <div className="bg-emerald-50 p-3 border border-emerald-300 rounded-lg shadow-xs text-emerald-950">
+                          <span className="block text-emerald-800 font-sans font-bold text-[10px] uppercase">
+                            {currentLang === 'en' ? 'Optimized Proposal (Recommended Target)' : 'Propuesta Optimizada (Ritmo Recomendado)'}
+                          </span>
+                          <span className="font-bold text-emerald-900 text-sm">
+                            {optimalDischargeRate.toLocaleString('en-US')} {currentLang === 'en' ? 'MT/day' : 'TM/día'}
+                          </span>
+                          <span className="block text-emerald-800 font-bold mt-1 text-[11px] font-sans">
+                            {currentLang === 'en'
+                              ? `Est. turnaround saved: ${Math.max(0.1, (cargoTons / dischargeRate) - (cargoTons / optimalDischargeRate)).toFixed(1)} days · Minimized risk`
+                              : `Ahorro estimado: ${Math.max(0.1, (cargoTons / dischargeRate) - (cargoTons / optimalDischargeRate)).toFixed(1)} días · Reducción de riesgo`}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[11px] font-medium text-slate-600">
+                        {currentLang === 'en'
+                          ? 'Increasing discharge productivity reduces berth stay and substantially mitigates commercial exposure to demurrage claims.'
+                          : 'Incrementar la productividad de descarga reduce la estancia en muelle y mitiga sustancialmente la exposición comercial a demoras.'}
+                      </p>
+                    </section>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Salto de página para separar Página 1 y Página 2 */}
+            <div className="page-break my-6 border-b border-dashed border-slate-300 print:border-none" style={{ breakBefore: 'page', pageBreakBefore: 'always' }} />
+
+            {/* =================================================================== */}
+            {/* PÁGINA 2: VALIDACIÓN TÉCNICA E HIDRODINÁMICA & CROQUIS NAVAL      */}
+            {/* =================================================================== */}
+            <div id="executive-page-2" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+              
+              <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
+                    {currentLang === 'en'
+                      ? 'TECHNICAL VALIDATION, HYDRODYNAMICS & NAVAL STOWAGE'
+                      : 'VALIDACIÓN TÉCNICA, ESTABILIDAD HIDRODINÁMICA Y PLANO DE ESTIBA'}
+                  </h3>
+                  <p className="text-[10px] text-slate-500">
+                    {currentLang === 'en' ? 'IMO CSS Code & Intact Stability Criteria' : 'Cumplimiento Código CSS OMI & Criterio de Estabilidad Intacta'}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold uppercase">
+                    {currentLang === 'en' ? 'PAGE 2 / 3' : 'PÁGINA 2 / 3'}
+                  </span>
+                </div>
+              </div>
+
+              {/* CROQUIS DEL BUQUE (VisualStowagePlan) */}
+              <section
+                id="executive-visual-stowage-section"
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs break-inside-avoid"
+              >
+                <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-blue-600 text-sm">📐</span>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      {textOnly
+                        ? 'STOWAGE ALLOCATION AND TECHNICAL VALIDATION'
+                        : (currentLang === 'en' ? 'NAVAL SCHEMATIC & MATRIX STOWAGE PLAN' : 'CROQUIS NAVAL Y PLANO DE ESTIBA MATRICIAL')}
+                    </h4>
                   </div>
-                  <p className="text-[10px] font-bold mt-1 text-rose-800">Slow discharge rates directly erode margins and trigger avoidable demurrage claims.</p>
+                  <span className="text-[10px] font-mono font-bold text-slate-600">
+                    {vesselDescription}
+                  </span>
+                </div>
+
+                <VisualStowagePlan
+                  textOnly={textOnly}
+                  stowagePlan={stowagePlan}
+                  vesselType={resolvedVesselType}
+                  projectRef={estId}
+                  voyageData={data}
+                  hasDraftRestriction={hasDraftRestriction}
+                  lang={currentLang}
+                />
+              </section>
+
+              {/* ACORDEONES DE DATOS Y DESGLOSE INTERNO (Visibles solo en modo interno) */}
+              <section id="executive-data-accordions" className="space-y-3">
+                {/* 1. Desglose Break-Even (OCULTO EN MODO CLIENTE) */}
+                {!isClientMode && (
+                  <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
+                    <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
+                      <span><i className="fa-solid fa-calculator text-indigo-600 mr-1.5 print:hidden"></i> FÓRMULAS Y DESGLOSE DE CÁLCULO BREAK-EVEN</span>
+                      <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
+                    </summary>
+                    <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
+                      <p><strong>Fórmula:</strong> Coste Total Operativo / TM = Break Even</p>
+                      <p><strong>Cálculo:</strong> ${costTotal.toLocaleString('en-US')} / {cargoTons.toLocaleString('en-US')} MT = <strong className="text-slate-900">${breakEven.toFixed(2)} / TM</strong></p>
+                    </div>
+                  </details>
+                )}
+
+                {/* 2. Costes de Combustible (OCULTO EN MODO CLIENTE) */}
+                {!isClientMode && (
+                  <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
+                    <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
+                      <span><i className="fa-solid fa-gas-pump text-amber-600 mr-1.5 print:hidden"></i> COSTOS DE COMBUSTIBLE</span>
+                      <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
+                    </summary>
+                    <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
+                      <p><strong>Gasto Total en Bunkers:</strong> ${costBunkers.toLocaleString('en-US')}</p>
+                      <p><strong>Gasto de Combustible en Mar y Puerto:</strong> ${costBunkers.toLocaleString('en-US')}</p>
+                    </div>
+                  </details>
+                )}
+
+                {/* 3. Cálculos OPEX y Buque (OCULTO EN MODO CLIENTE) */}
+                {!isClientMode && (
+                  <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
+                    <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
+                      <span><i className="fa-solid fa-anchor text-orange-600 mr-1.5 print:hidden"></i> CÁLCULOS OPEX Y CARACTERÍSTICAS BUQUE</span>
+                      <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
+                    </summary>
+                    <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
+                      <p><strong>OPEX Diario Total:</strong> ${Math.round(opexDaily).toLocaleString('en-US')} / día (Total Viaje: ${costOpex.toLocaleString('en-US')})</p>
+                      <p><strong>Especificaciones:</strong> DWT {dwt.toLocaleString('en-US')} · Clase: {vesselClass}</p>
+                    </div>
+                  </details>
+                )}
+              </section>
+            </div>
+
+            {/* Salto de página para separar Página 2 y Página 3 */}
+            <div className="page-break my-6 border-b border-dashed border-slate-300 print:border-none" style={{ breakBefore: 'page', pageBreakBefore: 'always' }} />
+
+            {/* =================================================================== */}
+            {/* PÁGINA 3: INTELIGENCIA PORTUARIA, MAIN TERMS & FIRMAS             */}
+            {/* =================================================================== */}
+            <div id="executive-page-3" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+              
+              <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
+                    {currentLang === 'en'
+                      ? 'PORT INTELLIGENCE & STIPULATED MAIN TERMS'
+                      : 'INTELIGENCIA PORTUARIA Y TÉRMINOS PRINCIPALES ESTIPULADOS'}
+                  </h3>
+                  <p className="text-[10px] text-slate-500">
+                    {currentLang === 'en'
+                      ? 'Nautical restrictions, contractual terms & legal validity'
+                      : 'Restricciones náuticas, condiciones operativas y validez legal'}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold uppercase">
+                    {currentLang === 'en' ? 'PAGE 3 / 3' : 'PÁGINA 3 / 3'}
+                  </span>
+                </div>
+              </div>
+
+              {/* 4. Restricciones Portuarias y Calado (RESTRICCIONES PORTUARIAS Y CONDICIONES OPERATIVAS) */}
+              <details className="bg-slate-50 p-4 rounded-xl border border-slate-200 cursor-pointer group hover:bg-slate-100 transition" open>
+                <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
+                  <span>
+                    <i className="fa-solid fa-circle-exclamation text-emerald-600 mr-1.5 print:hidden"></i>{' '}
+                    {currentLang === 'en' ? 'PORT RESTRICTIONS & OPERATING CONDITIONS' : 'RESTRICCIONES PORTUARIAS Y CONDICIONES OPERATIVAS'}
+                  </span>
+                  <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
+                </summary>
+                {portRestrictionModel ? (
+                  <PortRestrictionReportSection model={portRestrictionModel} />
+                ) : (
+                  <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
+                    <p><strong>{currentLang === 'en' ? 'Load Port (POL):' : 'Puerto de Carga (POL):'}</strong> {pol} · {currentLang === 'en' ? 'Draft and LOA validated as per nautical chart.' : 'Calado y eslora validados conforme a carta náutica.'}</p>
+                    <p><strong>{currentLang === 'en' ? 'Discharge Port (POD):' : 'Puerto de Descarga (POD):'}</strong> {pod} · {operationalProfile === 'PNEUMATIC' ? (currentLang === 'en' ? 'Pneumatic connections and terminal draft to confirm.' : 'Conexiones neumáticas, compatibilidad de terminal y calado a confirmar.') : operationalProfile === 'RORO' ? (currentLang === 'en' ? 'Ramp access, deck space and axle loads to confirm.' : 'Acceso por rampas, superficie de cubierta y límites por eje a confirmar.') : (currentLang === 'en' ? 'Handling equipment and operative draft to confirm.' : 'Medios de manipulación y calado operativo a confirmar.')}</p>
+                  </div>
+                )}
+              </details>
+
+              {/* 5. CLÁUSULAS ESTIPULADAS DINÁMICAS (DEL CONSTRUCTOR DE CLÁUSULAS) */}
+              <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 rounded-xl border border-slate-200 break-inside-avoid">
+                <div className="flex items-center gap-2 mb-3 border-b border-slate-200 pb-2">
+                  <span className="w-1.5 h-3.5 bg-blue-900 rounded-xs inline-block"></span>
+                  <h4 id="executive-clauses-title" className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                    {stipulatedClausesData.title}
+                  </h4>
+                </div>
+                <ul id="executive-clauses-list" className="list-disc pl-5 space-y-2 text-xs text-slate-700 leading-relaxed">
+                  {stipulatedClausesData.clauses.map((clause, idx) => (
+                    <li key={idx} className="pl-1">
+                      {clause}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              {/* 6. MADRE STRATEGIC AUDIT & FIXTURE RECAP */}
+              {formattedMadreReport && (
+                <section id="executive-madre-recap" className="mt-4 bg-slate-50 p-5 rounded-xl border border-teal-200 shadow-xs break-inside-avoid">
+                  <div className="flex items-center gap-2 mb-3 border-b border-teal-200 pb-2">
+                    <span className="w-1.5 h-3.5 bg-teal-800 rounded-xs inline-block"></span>
+                    <span className="text-teal-700 text-base">🛡️</span>
+                    <h4 id="executive-madre-recap-title" className="font-black text-teal-900 text-xs uppercase tracking-wider">
+                      MADRE STRATEGIC AUDIT &amp; FIXTURE RECAP
+                    </h4>
+                  </div>
+                  <div id="executive-madre-recap-content" className="text-xs text-slate-800 leading-relaxed font-sans whitespace-pre-line bg-white p-4 rounded-lg border border-slate-200 shadow-inner">
+                    {formattedMadreReport}
+                  </div>
                 </section>
               )}
+
+              {/* Exención de responsabilidad y firmas */}
+              <div className="mt-4 pt-4 border-t border-slate-300 break-inside-avoid">
+                <h5 className="font-bold text-[10px] uppercase text-slate-700 mb-1">
+                  {currentLang === 'en' ? 'DISCLAIMER & COMMERCIAL SIGNATURES' : 'EXENCIÓN DE RESPONSABILIDAD Y FIRMAS'}
+                </h5>
+                <p className="text-[9px] text-slate-500 leading-normal text-justify mb-4">
+                  {currentLang === 'en'
+                    ? 'Note: This commercial document is generated by SeaCharter Core PRO based on estimated navigational distances, theoretical fuel consumption, and currently applicable port tariffs. Subject to final contract confirmation (Fixture Recap) and formal charter party execution.'
+                    : 'Nota legal: Este informe comercial es una estimación generada por SeaCharter Core PRO basada en distancias náuticas, consumos teóricos y tarifas portuarias vigentes. No constituye compromiso vinculante hasta la firma formal de la póliza de fletamento.'}
+                </p>
+                <div className="grid grid-cols-2 gap-8 text-center pt-2">
+                  <div>
+                    <div className="border-b border-slate-400 w-3/4 mx-auto mb-1.5 h-8"></div>
+                    <p className="text-[10px] font-bold text-slate-800">
+                      {currentLang === 'en' ? 'For and on behalf of Owners' : 'Por el Armador / For Owners'}
+                    </p>
+                    <p className="text-[8px] text-slate-500">
+                      {currentLang === 'en' ? 'Authorized Signature & Stamp' : 'Firma autorizada y sello'}
+                    </p>
+                  </div>
+                  <div>
+                    <div className="border-b border-slate-400 w-3/4 mx-auto mb-1.5 h-8"></div>
+                    <p className="text-[10px] font-bold text-slate-800">
+                      {currentLang === 'en' ? 'For and on behalf of Charterers' : 'Por el Fletador / For Charterers'}
+                    </p>
+                    <p className="text-[8px] text-slate-500">
+                      {currentLang === 'en' ? 'Authorized Signature & Stamp' : 'Firma autorizada y sello'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
             </div>
+
           </div>
 
-          {/* CROQUIS DEL BUQUE (VisualStowagePlan)
-              Renderizado entre el Resumen Operativo/Financiero y los Acordeones de Datos */}
-          <section
-            id="executive-visual-stowage-section"
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm break-inside-avoid"
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
-              <div className="flex items-center gap-2">
-                <span className="text-blue-600 text-sm">📐</span>
-                <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
-                  {textOnly ? 'STOWAGE ALLOCATION AND TECHNICAL VALIDATION' : 'CROQUIS NAVAL Y PLANO DE ESTIBA MATRICIAL'}
-                </h4>
-              </div>
-              <span className="text-[10px] font-mono font-bold text-slate-600">
-                {vesselDescription}
-              </span>
-            </div>
-
-            <VisualStowagePlan
-              textOnly={textOnly}
-              stowagePlan={stowagePlan}
-              vesselType={resolvedVesselType}
-              projectRef={estId}
+          {/* PANEL DERECHO (40% en Desktop, oculto al imprimir): CONSTRUCTOR DE CLÁUSULAS & SEMÁFORO DE RIESGO */}
+          <div className="w-full lg:w-[40%] shrink-0 no-print print:hidden">
+            <ClauseConstructorPanel
+              userRole={activeRole}
+              onRoleChange={handleRoleChange}
+              clauses={clauses}
+              onClausesChange={setClauses}
+              context={{
+                cargoType,
+                vesselType: reportVessel.type,
+                demurrageRate: data.demurrageRate || data.demurrage || 12000,
+                hasDraftRestriction,
+                portConstraints: sanitizedPorts,
+                route: { pol, pod },
+              }}
+              madreAuditResult={madreAuditResult}
+              onMadreAudit={handleMadreAudit}
+              isAuditing={isAuditingMadre}
+              lang={currentLang}
             />
-          </section>
-
-          {/* ACORDEONES DE DATOS Y DESGLOSE INTERNO */}
-          <section id="executive-data-accordions" className="space-y-3">
-            {/* 1. Desglose Break-Even (OCULTO EN MODO CLIENTE) */}
-            {!isClientMode && (
-              <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
-                <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
-                  <span><i className="fa-solid fa-calculator text-indigo-600 mr-1.5 print:hidden"></i> FÓRMULAS Y DESGLOSE DE CÁLCULO BREAK-EVEN</span>
-                  <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
-                </summary>
-                <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
-                  <p><strong>Fórmula:</strong> Coste Total Operativo / TM = Break Even</p>
-                  <p><strong>Cálculo:</strong> ${costTotal.toLocaleString('en-US')} / {cargoTons.toLocaleString('en-US')} MT = <strong className="text-slate-900">${breakEven.toFixed(2)} / TM</strong></p>
-                </div>
-              </details>
-            )}
-
-            {/* 2. Costes de Combustible (OCULTO EN MODO CLIENTE) */}
-            {!isClientMode && (
-              <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
-                <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
-                  <span><i className="fa-solid fa-gas-pump text-amber-600 mr-1.5 print:hidden"></i> COSTOS DE COMBUSTIBLE</span>
-                  <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
-                </summary>
-                <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
-                  <p><strong>Gasto Total en Bunkers:</strong> ${costBunkers.toLocaleString('en-US')}</p>
-                  <p><strong>Gasto de Combustible en Mar y Puerto:</strong> ${costBunkers.toLocaleString('en-US')}</p>
-                </div>
-              </details>
-            )}
-
-            {/* 3. Cálculos OPEX y Buque (OCULTO EN MODO CLIENTE) */}
-            {!isClientMode && (
-              <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition">
-                <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
-                  <span><i className="fa-solid fa-anchor text-orange-600 mr-1.5 print:hidden"></i> CÁLCULOS OPEX Y CARACTERÍSTICAS BUQUE</span>
-                  <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
-                </summary>
-                <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
-                  <p><strong>OPEX Diario Total:</strong> ${Math.round(opexDaily).toLocaleString('en-US')} / día (Total Viaje: ${costOpex.toLocaleString('en-US')})</p>
-                  <p><strong>Especificaciones:</strong> DWT {dwt.toLocaleString('en-US')} · Clase: {vesselClass}</p>
-                </div>
-              </details>
-            )}
-
-            {/* 4. Restricciones Portuarias y Calado (SIEMPRE VISIBLE para verificación técnica) */}
-            <details className="bg-slate-50 p-3 rounded-lg border border-slate-200 cursor-pointer group hover:bg-slate-100 transition" open>
-              <summary className="font-bold text-slate-800 select-none flex justify-between items-center text-xs uppercase tracking-wider">
-                <span><i className="fa-solid fa-circle-exclamation text-emerald-600 mr-1.5 print:hidden"></i> RESTRICCIONES PORTUARIAS Y CONDICIONES OPERATIVAS</span>
-                <i className="fa-solid fa-chevron-down text-slate-500 group-open:rotate-180 transition-transform print:hidden"></i>
-              </summary>
-              {portRestrictionModel ? (
-                <PortRestrictionReportSection model={portRestrictionModel} />
-              ) : (
-                <div className="mt-3 pt-3 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
-                  <p><strong>Puerto de Carga (POL):</strong> {pol} · Calado y eslora validados conforme a carta náutica.</p>
-                  <p><strong>Puerto de Descarga (POD):</strong> {pod} · {operationalProfile === 'PNEUMATIC' ? 'Conexiones neumáticas, compatibilidad de terminal y calado a confirmar.' : operationalProfile === 'RORO' ? 'Acceso por rampas, superficie de cubierta y límites por eje a confirmar.' : 'Medios de manipulación y calado operativo a confirmar.'}</p>
-                </div>
-              )}
-            </details>
-          </section>
-
-          {/* 5. MATRIZ BIDIRECCIONAL DE CLÁUSULAS (DRY BULK CLAUSE MATRIX) */}
-          <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-2 mb-3 border-b border-slate-200 pb-2">
-              <span className="w-1.5 h-3.5 bg-blue-900 rounded-xs inline-block"></span>
-              <h4 id="executive-clauses-title" className="font-bold text-slate-800 text-xs uppercase tracking-wider">
-                {stipulatedClausesData.title}
-              </h4>
-            </div>
-            <ul id="executive-clauses-list" className="list-disc pl-5 space-y-2 text-xs text-slate-700 leading-relaxed">
-              {stipulatedClausesData.clauses.map((clause, idx) => (
-                <li key={idx} className="pl-1">
-                  {clause}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          {/* DSS Strategic Recommendation - justo después de executive-stipulated-clauses */}
-          {dischargeRate > 0 && optimalDischargeRate > dischargeRate && (
-            <section id="executive-dss-recommendation" className="mt-4 bg-slate-50 p-5 rounded-xl border border-blue-200 shadow-sm break-inside-avoid">
-              <div className="flex items-center gap-2 mb-3 border-b border-blue-200 pb-2">
-                <span className="text-blue-700 text-base">💡</span>
-                <h4 className="font-black text-blue-900 text-xs uppercase tracking-wider">DSS STRATEGIC RECOMMENDATION</h4>
-              </div>
-              <div className="flex flex-col gap-3">
-                <p className="text-xs text-slate-700 leading-relaxed font-medium">
-                  Based on our Decision Support System (DSS) algorithmic analysis, the requested discharge rate generates a sub-optimal turnaround time, eroding profit margins and increasing demurrage exposure. We strongly advise adjusting the operational terms to the optimized target below:
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono mt-1">
-                  <div className="bg-white p-3 border border-rose-200 rounded-lg shadow-sm">
-                    <span className="block text-slate-500 font-sans font-bold text-[10px] uppercase mb-1">Current Scenario</span>
-                    <span className="font-black text-rose-700 text-sm">{dischargeRate.toLocaleString()} MT/day</span>
-                    <span className="block text-rose-900 font-semibold mt-1 text-[10px]">Sub-optimal performance / High risk</span>
-                  </div>
-                  <div className="bg-emerald-50 p-3 border border-emerald-300 rounded-lg shadow-sm">
-                    <span className="block text-emerald-700 font-sans font-bold text-[10px] uppercase mb-1">Optimized Target</span>
-                    <span className="font-black text-emerald-700 text-sm">{optimalDischargeRate.toLocaleString()} MT/day</span>
-                    <span className="block text-emerald-900 font-semibold mt-1 text-[10px]">Maximizes TCE &amp; mitigates demurrage</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* 6. MADRE STRATEGIC AUDIT & FIXTURE RECAP */}
-          {formattedMadreReport && (
-            <section id="executive-madre-recap" className="mt-4 bg-slate-50 p-5 rounded-xl border border-teal-200 shadow-sm break-inside-avoid">
-              <div className="flex items-center gap-2 mb-3 border-b border-teal-200 pb-2">
-                <span className="w-1.5 h-3.5 bg-teal-800 rounded-xs inline-block"></span>
-                <span className="text-teal-700 text-base">🛡️</span>
-                <h4 id="executive-madre-recap-title" className="font-black text-teal-900 text-xs uppercase tracking-wider">
-                  MADRE STRATEGIC AUDIT &amp; FIXTURE RECAP
-                </h4>
-              </div>
-              <div id="executive-madre-recap-content" className="text-xs text-slate-800 leading-relaxed font-sans whitespace-pre-line bg-white p-4 rounded-lg border border-slate-200 shadow-inner">
-                {formattedMadreReport}
-              </div>
-            </section>
-          )}
+          </div>
 
         </div>
 
-        {/* Pie del modal: Controles de Acción (Reemplazo del botón único por dos botones vinculados a isClientMode) */}
+        {/* Pie del modal: Controles de Acción */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4 sm:p-5 bg-slate-50">
           <button
             id="btn-close-executive-report"
@@ -675,11 +1014,11 @@ export default function VoyageExecutiveReportModal({
             onClick={onClose}
             className="rounded-lg bg-white hover:bg-slate-100 border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-700 transition"
           >
-            Cerrar
+            {currentLang === 'en' ? 'Close' : 'Cerrar'}
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Selector de Idioma en pie de página junto a Imprimir */}
+            {/* Selector de Idioma en pie de página */}
             <div className="inline-flex items-center rounded-lg p-1 bg-slate-100 border border-slate-200 gap-1">
               <button
                 type="button"
