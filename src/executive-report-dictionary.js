@@ -316,6 +316,20 @@ export const EXECUTIVE_REPORT_DICTIONARY = {
   }
 };
 
+const regexCache = new Map();
+
+function getReplacementRegex(source) {
+  let regex = regexCache.get(source);
+  if (!regex) {
+    const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const startBoundary = /^\w/.test(source) ? '\\b' : '';
+    const endBoundary = /\w$/.test(source) ? '\\b' : '';
+    regex = new RegExp(`${startBoundary}${escaped}${endBoundary}`, 'g');
+    regexCache.set(source, regex);
+  }
+  return regex;
+}
+
 /**
  * Recorre los elementos del DOM del reporte ejecutivo y actualiza su texto según el idioma.
  * @param {string} lang - 'es' o 'en'
@@ -375,8 +389,8 @@ export function toggleExecutiveReportLanguage(lang) {
       if (typeof document.createTreeWalker === 'function') {
         const walker = document.createTreeWalker(container, 4 /* SHOW_TEXT */, {
           acceptNode(node) {
-            // No alterar texto interno de scripts o selectores de idioma
-            if (node.parentElement?.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style')) {
+            // Excluir explícitamente selectores de idioma, scripts y bloques de cláusulas contractuales legales
+            if (node.parentElement?.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style, #executive-stipulated-clauses, #executive-clauses-list, #clause-constructor-panel')) {
               return 2; /* FILTER_REJECT */
             }
             return 1; /* FILTER_ACCEPT */
@@ -393,8 +407,10 @@ export function toggleExecutiveReportLanguage(lang) {
           if (!text || !text.trim()) return;
 
           for (const [source, replacement] of orderedEntries) {
-            if (text.includes(source)) {
-              text = text.split(source).join(replacement);
+            const regex = getReplacementRegex(source);
+            if (regex.test(text)) {
+              regex.lastIndex = 0;
+              text = text.replace(regex, replacement);
             }
           }
           node.nodeValue = text;
@@ -403,13 +419,15 @@ export function toggleExecutiveReportLanguage(lang) {
         // Fallback para entornos simplificados (recorrido de textContent de elementos)
         const allElements = container.querySelectorAll('h1, h2, h3, h4, h5, h6, p, span, td, th, li, button, summary');
         allElements.forEach(el => {
-          if (el.closest('#report-language-toggle-group, .no-print button[id*="lang"]')) return;
+          if (el.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style, #executive-stipulated-clauses, #executive-clauses-list, #clause-constructor-panel')) return;
           if (el.children.length > 0) return; // solo hojas
           let text = el.textContent || '';
           if (!text.trim()) return;
           for (const [source, replacement] of orderedEntries) {
-            if (text.includes(source)) {
-              text = text.split(source).join(replacement);
+            const regex = getReplacementRegex(source);
+            if (regex.test(text)) {
+              regex.lastIndex = 0;
+              text = text.replace(regex, replacement);
             }
           }
           el.textContent = text;

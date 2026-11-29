@@ -61,7 +61,7 @@ export function buildVoyageStowagePlan(voyageState = {}) {
       totalWeightTons: cargoTons / 4,
       totalVolumeCbm: cargoVolumeCbm / 4,
       weightPercentage: cargoTons > 0 ? 25 : 0,
-      stowageTier: 'Bodega Sellada · Sistema Neumático',
+      stowageTier: 'Sellada · Neumático',
     }));
     justification = [
       'Cementero gearless: carga en bodegas selladas mediante sistema neumático, sin grúas de a bordo ni carga en cubierta.',

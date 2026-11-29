@@ -17,6 +17,65 @@ import ClauseConstructorPanel from './ClauseConstructorPanel.jsx';
 export { ClauseConstructorPanel };
 
 /**
+ * Resuelve la tasa de demoras activa consultando el estado del expediente o el DOM de la calculadora antes de caer al fallback de 12000.
+ */
+export function resolveDemurrageRate(stateData) {
+  const d = stateData || {};
+  const candidates = [
+    d.demurrageRate,
+    d.recommendedDemurrage,
+    d.demurrageSuggested,
+    d.demurrageUsdDay,
+    d.demurrage,
+    d.demurrage_rate,
+    d.demurrageDailyRateUsd,
+  ];
+
+  for (const c of candidates) {
+    if (c != null && c !== '') {
+      const val = typeof c === 'string' ? parseFloat(c.replace(/[^0-9.]/g, '')) : Number(c);
+      if (Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const el = document.querySelector('#demurrage-rate, #input-demurrage-rate');
+    if (el) {
+      const raw = el.value ?? el.textContent ?? '';
+      const val = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
+      if (Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.State) {
+    const ws = window.State;
+    const wsCandidates = [
+      ws.demurrageRate,
+      ws.recommendedDemurrage,
+      ws.demurrageSuggested,
+      ws.demurrageUsdDay,
+      ws.demurrage,
+      ws.demurrage_rate,
+      ws.demurrageDailyRateUsd,
+    ];
+    for (const c of wsCandidates) {
+      if (c != null && c !== '') {
+        const val = typeof c === 'string' ? parseFloat(c.replace(/[^0-9.]/g, '')) : Number(c);
+        if (Number.isFinite(val) && val > 0) {
+          return val;
+        }
+      }
+    }
+  }
+
+  return 12000;
+}
+
+/**
  * VoyageExecutiveReportModal
  * Modal del Reporte Ejecutivo del Viaje con Croquis Naval, Constructor Interactivo de Cláusulas
  * y Semáforo de Riesgo en Tiempo Real (Capa 1 Determinista + Capa 2 Auditoría MADRE).
@@ -67,12 +126,14 @@ export default function VoyageExecutiveReportModal({
   const cpStandard = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
   const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
 
+  const resolvedDemurrage = resolveDemurrageRate(data);
+
   // Catálogo inicial de cláusulas modulares
   const [clauses, setClauses] = useState(() => {
     return buildInitialClauseCatalog({
       ...data,
       userRole: activeRole,
-      demurrageRate: data.demurrageRate || data.demurrage || 12000,
+      demurrageRate: resolvedDemurrage,
       cargoType,
       vesselType: reportVessel.type,
       operationalProfile,
@@ -284,7 +345,7 @@ export default function VoyageExecutiveReportModal({
       buildInitialClauseCatalog({
         ...data,
         userRole: activeRole,
-        demurrageRate: data.demurrageRate || data.demurrage || 12000,
+        demurrageRate: resolveDemurrageRate(data),
         cargoType,
         vesselType: reportVessel.type,
         operationalProfile,
@@ -294,6 +355,51 @@ export default function VoyageExecutiveReportModal({
       })
     );
   }, [estId, reportVessel.type, operationalProfile]);
+
+  // Sincronizar cláusula demurrage_despatch si cambia el valor de demoras en el expediente
+  useEffect(() => {
+    const currentRate = resolveDemurrageRate(data);
+    setClauses((prevClauses) => {
+      if (!Array.isArray(prevClauses)) return prevClauses;
+      const demClause = prevClauses.find((c) => c.id === 'demurrage_despatch');
+      if (!demClause || demClause.rateUsdDay === currentRate) {
+        return prevClauses;
+      }
+      const freeDespatchText = `Demurrage at loading and discharging ports shall be USD ${Math.round(currentRate).toLocaleString('en-US')}/day or pro rata. Free Despatch (FD) to apply at both ends.`;
+      const dhdwtsText = `Demurrage at loading and discharging ports shall be USD ${Math.round(currentRate).toLocaleString('en-US')}/day or pro rata. Despatch on all working time saved to be paid at USD ${Math.round(currentRate / 2).toLocaleString('en-US')}/day (DHDWTS) at both ends.`;
+      return prevClauses.map((c) => {
+        if (c.id !== 'demurrage_despatch') return c;
+        const isDhd = c.selectedOption === 'DHDWTS';
+        const newText = isDhd ? dhdwtsText : freeDespatchText;
+        return {
+          ...c,
+          rateUsdDay: currentRate,
+          options: [
+            {
+              id: 'Free Despatch (FD)',
+              label: 'Free Despatch (FD) - Sin bonificación',
+              text: freeDespatchText,
+            },
+            {
+              id: 'DHDWTS',
+              label: 'DHDWTS (Despatch Half Demurrage Working Time Saved)',
+              text: dhdwtsText,
+            },
+          ],
+          text: c.custom ? c.text : newText,
+          defaultText: isDhd ? dhdwtsText : freeDespatchText,
+        };
+      });
+    });
+  }, [
+    data?.demurrageRate,
+    data?.recommendedDemurrage,
+    data?.demurrageSuggested,
+    data?.demurrageUsdDay,
+    data?.demurrage,
+    data?.demurrage_rate,
+    data?.demurrageDailyRateUsd,
+  ]);
 
   // Auditoría Capa 2 con MADRE (DataBridge)
   const MADRE_API_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-chat";
@@ -332,7 +438,7 @@ export default function VoyageExecutiveReportModal({
         })),
         ballastDays: Number(data.ballastDays || (data.distBallast && data.spdBallast ? data.distBallast / (data.spdBallast * 24) : 0)),
         minFreightUsdMt: Number(breakEven || freightSell || 0),
-        recommendedDemurrageUsdDay: Number(data.demurrageRate || 12000),
+        recommendedDemurrageUsdDay: Number(resolveDemurrageRate(data)),
         tceUsdDay: (Number.isFinite(tce) && tce > -100000 && tce < 500000) ? Math.round(tce) : 0,
       };
 
@@ -440,7 +546,7 @@ export default function VoyageExecutiveReportModal({
       <div className="relative w-full max-w-7xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl print:border-none print:shadow-none print:bg-white print:max-w-none print:rounded-none">
         
         {/* Cabecera del Reporte (Tema Claro Corporativo) */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 p-5 sm:p-6 bg-slate-50 print:bg-white print:border-b-2 print:border-slate-300">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 p-5 sm:p-6 bg-slate-50 print:hidden no-print">
           <div>
             <div className="flex items-center gap-2">
               <span className="flex h-3 w-3 rounded-full bg-emerald-500 print:hidden" />
@@ -570,7 +676,7 @@ export default function VoyageExecutiveReportModal({
             {/* =================================================================== */}
             {/* PÁGINA 1: PROPUESTA COMERCIAL Y RESUMEN OPERATIVO                 */}
             {/* =================================================================== */}
-            <div id="executive-page-1" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+            <div id="executive-page-1" className="space-y-5 text-slate-800 text-xs">
               
               {/* Encabezado formal de la Página 1 */}
               <div className="border-b border-slate-300 pb-3 flex items-center justify-between">
@@ -764,13 +870,14 @@ export default function VoyageExecutiveReportModal({
               </div>
             </div>
 
-            {/* Salto de página para separar Página 1 y Página 2 */}
-            <div className="page-break my-6 border-b border-dashed border-slate-300 print:border-none" style={{ breakBefore: 'page', pageBreakBefore: 'always' }} />
-
             {/* =================================================================== */}
             {/* PÁGINA 2: VALIDACIÓN TÉCNICA E HIDRODINÁMICA & CROQUIS NAVAL      */}
             {/* =================================================================== */}
-            <div id="executive-page-2" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+            <div
+              id="executive-page-2"
+              className="space-y-5 text-slate-800 text-xs print:break-before-page"
+              style={{ breakBefore: 'page' }}
+            >
               
               <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
                 <div>
@@ -866,13 +973,14 @@ export default function VoyageExecutiveReportModal({
               </section>
             </div>
 
-            {/* Salto de página para separar Página 2 y Página 3 */}
-            <div className="page-break my-6 border-b border-dashed border-slate-300 print:border-none" style={{ breakBefore: 'page', pageBreakBefore: 'always' }} />
-
             {/* =================================================================== */}
             {/* PÁGINA 3: INTELIGENCIA PORTUARIA, MAIN TERMS & FIRMAS             */}
             {/* =================================================================== */}
-            <div id="executive-page-3" className="space-y-5 text-slate-800 text-xs break-inside-avoid">
+            <div
+              id="executive-page-3"
+              className="space-y-5 text-slate-800 text-xs print:break-before-page print:space-y-2 print:text-[10px]"
+              style={{ breakBefore: 'page' }}
+            >
               
               <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
                 <div>
@@ -914,14 +1022,14 @@ export default function VoyageExecutiveReportModal({
               </details>
 
               {/* 5. CLÁUSULAS ESTIPULADAS DINÁMICAS (DEL CONSTRUCTOR DE CLÁUSULAS) */}
-              <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 rounded-xl border border-slate-200 break-inside-avoid">
-                <div className="flex items-center gap-2 mb-3 border-b border-slate-200 pb-2">
+              <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 print:p-2.5 rounded-xl border border-slate-200 break-inside-avoid">
+                <div className="flex items-center gap-2 mb-3 print:mb-1.5 border-b border-slate-200 pb-2 print:pb-1">
                   <span className="w-1.5 h-3.5 bg-blue-900 rounded-xs inline-block"></span>
-                  <h4 id="executive-clauses-title" className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                  <h4 id="executive-clauses-title" className="font-bold text-slate-800 text-xs print:text-[11px] uppercase tracking-wider">
                     {stipulatedClausesData.title}
                   </h4>
                 </div>
-                <ul id="executive-clauses-list" className="list-disc pl-5 space-y-2 text-xs text-slate-700 leading-relaxed">
+                <ul id="executive-clauses-list" className="list-disc pl-5 space-y-2 print:space-y-1 text-xs print:text-[10px] text-slate-700 leading-relaxed print:leading-snug">
                   {stipulatedClausesData.clauses.map((clause, idx) => (
                     <li key={idx} className="pl-1">
                       {clause}
@@ -992,7 +1100,7 @@ export default function VoyageExecutiveReportModal({
               context={{
                 cargoType,
                 vesselType: reportVessel.type,
-                demurrageRate: data.demurrageRate || data.demurrage || 12000,
+                demurrageRate: resolveDemurrageRate(data),
                 hasDraftRestriction,
                 portConstraints: sanitizedPorts,
                 route: { pol, pod },

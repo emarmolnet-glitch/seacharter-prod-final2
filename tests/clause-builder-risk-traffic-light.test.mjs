@@ -12,6 +12,7 @@ import {
   sanitizePortConstraints,
   isClinkerCargo,
   isPneumaticVesselOrClause,
+  resolveDemurrageRate,
 } from '../src/clause-rules-engine.mjs';
 import { buildVoyageStowagePlan } from '../src/voyage-stowage-builder.mjs';
 
@@ -412,4 +413,135 @@ test('11. ClauseConstructorPanel and normalizeMadreAuditResponse properly normal
   }));
   assert.match(htmlError, /id="madre-audit-error-card"/);
   assert.match(htmlError, /MADRE DataBridge timeout after 15s/);
+});
+
+test('12. Legal clause texts never contain corrupted translation tokens (Sundías, holidías, Flete terms, Buque to arrive, Demoras at loading)', async () => {
+  const { toggleExecutiveReportLanguage } = await import('../src/executive-report-dictionary.mjs');
+  const catalog = buildInitialClauseCatalog({
+    userRole: 'OWNER',
+    demurrageRate: 14500,
+  });
+
+  // 1. Verificar que en el catálogo base todas las cláusulas conservan su texto íntegro en inglés
+  const allTexts = catalog.map(c => `${c.title} ${c.text} ${(c.options || []).map(o => o.text).join(' ')}`).join(' \n ');
+  assert.doesNotMatch(allTexts, /Sundías/i, 'No debe existir Sundías');
+  assert.doesNotMatch(allTexts, /holidías/i, 'No debe existir holidías');
+  assert.doesNotMatch(allTexts, /Flete terms/i, 'No debe existir Flete terms');
+  assert.doesNotMatch(allTexts, /Buque to arrive/i, 'No debe existir Buque to arrive');
+  assert.doesNotMatch(allTexts, /Demoras at loading/i, 'No debe existir Demoras at loading');
+
+  // 2. Simular ejecución real de toggleExecutiveReportLanguage('es') en DOM
+  const mockNodes = {
+    outsideHeader: { textContent: 'Freight / Demurrage / Vessel / 10 days', nodeValue: 'Freight / Demurrage / Vessel / 10 days', parentId: 'outside' },
+    outsideSundays: { textContent: 'Valid on Sundays and holidays for delivery', nodeValue: 'Valid on Sundays and holidays for delivery', parentId: 'outside' },
+    stipulatedClause1: { textContent: 'Laytime: Weather Working Days of 24 consecutive hours, Sundays and Holidays Included (PWWD SHINC).', nodeValue: 'Laytime: Weather Working Days of 24 consecutive hours, Sundays and Holidays Included (PWWD SHINC).', parentId: 'executive-stipulated-clauses' },
+    stipulatedClause2: { textContent: 'Demurrage at loading and discharging ports shall be USD 14,500/day or pro rata. Free Despatch (FD) to apply at both ends.', nodeValue: 'Demurrage at loading and discharging ports shall be USD 14,500/day or pro rata. Free Despatch (FD) to apply at both ends.', parentId: 'executive-clauses-list' },
+    constructorClause: { textContent: 'Freight shall be calculated and paid on 1/1 basis FIOST. Stevedores shall be appointed and paid by Charterers.', nodeValue: 'Freight shall be calculated and paid on 1/1 basis FIOST. Stevedores shall be appointed and paid by Charterers.', parentId: 'clause-constructor-panel' },
+  };
+
+  const createMockContainer = (nodes) => ({
+    id: 'voyage-executive-report-modal',
+    querySelectorAll: () => Object.values(nodes).map(n => ({
+      closest: (sel) => {
+        if (sel.includes(n.parentId)) return true;
+        return null;
+      },
+      children: [],
+      get textContent() { return n.textContent; },
+      set textContent(v) { n.textContent = v; n.nodeValue = v; }
+    }))
+  });
+
+  const originalDoc = globalThis.document;
+  const originalWin = globalThis.window;
+
+  try {
+    const container = createMockContainer(mockNodes);
+    globalThis.document = {
+      getElementById: (id) => id === 'voyage-executive-report-modal' ? container : null,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    };
+    globalThis.window = {
+      currentExecutiveReportLang: 'en',
+      dispatchEvent: () => true,
+    };
+
+    toggleExecutiveReportLanguage('es');
+
+    // Cláusulas legales protegidas e inalteradas
+    assert.match(mockNodes.stipulatedClause1.textContent, /Sundays and Holidays Included/i);
+    assert.doesNotMatch(mockNodes.stipulatedClause1.textContent, /Sundías/i);
+    assert.doesNotMatch(mockNodes.stipulatedClause1.textContent, /holidías/i);
+
+    assert.match(mockNodes.stipulatedClause2.textContent, /Demurrage at loading and discharging ports/i);
+    assert.doesNotMatch(mockNodes.stipulatedClause2.textContent, /Demoras at loading/i);
+
+    assert.match(mockNodes.constructorClause.textContent, /Freight shall be calculated/i);
+    assert.doesNotMatch(mockNodes.constructorClause.textContent, /Flete terms/i);
+
+    // Texto fuera de cláusulas: palabra "days" traducida sin corromper "Sundays" ni "holidays"
+    assert.doesNotMatch(mockNodes.outsideSundays.textContent, /Sundías/i);
+    assert.doesNotMatch(mockNodes.outsideSundays.textContent, /holidías/i);
+  } finally {
+    globalThis.document = originalDoc;
+    globalThis.window = originalWin;
+  }
+});
+
+test('13. VoyageExecutiveReportModal.jsx contains zero empty page-break divs and uses clean print:break-before-page without break-inside-avoid on page containers', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const modalSource = await readFile(new URL('../src/components/VoyageExecutiveReportModal.jsx', import.meta.url), 'utf8');
+
+  // No debe existir ningún <div className="page-break" ... /> vacío generador de páginas en blanco
+  assert.doesNotMatch(modalSource, /<div[^>]*className=["'][^"']*page-break[^"']*["']/i, 'No deben existir divs con page-break vacíos');
+
+  // Los contenedores de página completa no deben tener break-inside-avoid
+  assert.doesNotMatch(modalSource, /id="executive-page-1"[^>]*break-inside-avoid/i, '#executive-page-1 no debe tener break-inside-avoid');
+  assert.doesNotMatch(modalSource, /id="executive-page-2"[^>]*break-inside-avoid/i, '#executive-page-2 no debe tener break-inside-avoid');
+  assert.doesNotMatch(modalSource, /id="executive-page-3"[^>]*break-inside-avoid/i, '#executive-page-3 no debe tener break-inside-avoid');
+
+  // Las páginas 2 y 3 deben tener salto de página directo con print:break-before-page
+  assert.match(modalSource, /id="executive-page-2"[^>]*print:break-before-page/i, '#executive-page-2 debe tener print:break-before-page');
+  assert.match(modalSource, /id="executive-page-3"[^>]*print:break-before-page/i, '#executive-page-3 debe tener print:break-before-page');
+
+  // La cabecera del modal debe ocultarse al imprimir para no duplicar el título
+  assert.match(modalSource, /Cabecera del Reporte[\s\S]*?print:hidden/i, 'La cabecera del modal debe tener print:hidden');
+});
+
+test('14. Demurrage rate resolution inspects all active keys before falling back to 12000 and resolves correctly', () => {
+  assert.equal(resolveDemurrageRate({ demurrageRate: 15500 }), 15500);
+  assert.equal(resolveDemurrageRate({ recommendedDemurrage: 16200 }), 16200);
+  assert.equal(resolveDemurrageRate({ demurrageSuggested: 14000 }), 14000);
+  assert.equal(resolveDemurrageRate({ demurrageUsdDay: 13500 }), 13500);
+  assert.equal(resolveDemurrageRate({ demurrage: '17,500' }), 17500);
+  assert.equal(resolveDemurrageRate({ demurrage_rate: 18000 }), 18000);
+  assert.equal(resolveDemurrageRate({ demurrageDailyRateUsd: 19500 }), 19500);
+  assert.equal(resolveDemurrageRate({}), 12000, 'Fallback debe ser 12000');
+
+  // DOM check: si existe input #demurrage-rate en document
+  const originalDoc = globalThis.document;
+  try {
+    globalThis.document = {
+      querySelector: (sel) => {
+        if (sel.includes('#demurrage-rate')) return { value: '22,500' };
+        return null;
+      }
+    };
+    assert.equal(resolveDemurrageRate({}), 22500, 'Debe leer el valor del DOM de #demurrage-rate');
+  } finally {
+    globalThis.document = originalDoc;
+  }
+});
+
+test('15. VisualStowagePlan hold subtiers are concise and percentage font size prevents A4 clipping', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const stowageSource = await readFile(new URL('../src/components/VisualStowagePlan.jsx', import.meta.url), 'utf8');
+
+  // fontSize de stowageTier reducido a 6.5
+  assert.match(stowageSource, /fontSize="6\.5"/, 'stowageTier debe usar fontSize="6.5"');
+  // Subtítulo acortado a Sellada · Neumático
+  assert.match(stowageSource, /Sellada\s*[·•-]?\s*Neumático/, 'Debe acortar a Sellada · Neumático');
+  // Porcentaje peso holgado con fontSize 9
+  assert.match(stowageSource, /\{weightPct\.toFixed\(1\)\}% peso/, 'Debe formatear el porcentaje de peso');
 });

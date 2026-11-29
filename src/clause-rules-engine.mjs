@@ -35,16 +35,71 @@ export function isPneumaticVesselOrClause(vesselType = '', clauseText = '') {
 }
 
 /**
+ * Resuelve la tasa de demoras activa consultando el estado del expediente o el DOM de la calculadora antes de caer al fallback de 12000.
+ */
+export function resolveDemurrageRate(context = {}) {
+  const d = context || {};
+  const candidates = [
+    d.demurrageRate,
+    d.recommendedDemurrage,
+    d.demurrageSuggested,
+    d.demurrageUsdDay,
+    d.demurrage,
+    d.demurrage_rate,
+    d.demurrageDailyRateUsd,
+    d.recommendedDemurrageUsdDay,
+  ];
+
+  for (const c of candidates) {
+    if (c != null && c !== '') {
+      const val = typeof c === 'string' ? parseFloat(c.replace(/[^0-9.]/g, '')) : Number(c);
+      if (Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const el = document.querySelector('#demurrage-rate, #input-demurrage-rate');
+    if (el) {
+      const raw = el.value ?? el.textContent ?? '';
+      const val = parseFloat(String(raw).replace(/[^0-9.]/g, ''));
+      if (Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.State) {
+    const ws = window.State;
+    const wsCandidates = [
+      ws.demurrageRate,
+      ws.recommendedDemurrage,
+      ws.demurrageSuggested,
+      ws.demurrageUsdDay,
+      ws.demurrage,
+      ws.demurrage_rate,
+      ws.demurrageDailyRateUsd,
+      ws.recommendedDemurrageUsdDay,
+    ];
+    for (const c of wsCandidates) {
+      if (c != null && c !== '') {
+        const val = typeof c === 'string' ? parseFloat(c.replace(/[^0-9.]/g, '')) : Number(c);
+        if (Number.isFinite(val) && val > 0) {
+          return val;
+        }
+      }
+    }
+  }
+
+  return 12000;
+}
+
+/**
  * Crea el catálogo inicial de cláusulas modulares a partir del contexto del viaje.
  */
 export function buildInitialClauseCatalog(context = {}) {
-  const demurrageRate = Number(
-    context.demurrageRate ??
-    context.recommendedDemurrageUsdDay ??
-    context.recommendedDemurrage ??
-    context.demurrage ??
-    12000
-  ) || 12000;
+  const demurrageRate = resolveDemurrageRate(context);
 
   const cargoName = String(context.cargoType || context.cargoProduct || context.commodity || 'Granel Sólido (Dry Bulk)');
   const clinker = isClinkerCargo(cargoName);

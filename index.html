@@ -53977,6 +53977,19 @@ function scheduleReactiveEngine() {
                 }
             });
 
+            const regexCache = new Map();
+            function getReplacementRegex(source) {
+                let regex = regexCache.get(source);
+                if (!regex) {
+                    const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const startBoundary = /^\w/.test(source) ? '\\b' : '';
+                    const endBoundary = /\w$/.test(source) ? '\\b' : '';
+                    regex = new RegExp(`${startBoundary}${escaped}${endBoundary}`, 'g');
+                    regexCache.set(source, regex);
+                }
+                return regex;
+            }
+
             const dict = targetLang === 'en' ? EXECUTIVE_REPORT_DICTIONARY.en : EXECUTIVE_REPORT_DICTIONARY.es;
             const orderedEntries = Object.entries(dict).sort((a, b) => b[0].length - a[0].length);
 
@@ -53992,7 +54005,7 @@ function scheduleReactiveEngine() {
                 if (typeof document.createTreeWalker === 'function') {
                     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
                         acceptNode(node) {
-                            if (node.parentElement?.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style')) {
+                            if (node.parentElement?.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style, #executive-stipulated-clauses, #executive-clauses-list, #clause-constructor-panel')) {
                                 return NodeFilter.FILTER_REJECT;
                             }
                             return NodeFilter.FILTER_ACCEPT;
@@ -54009,8 +54022,10 @@ function scheduleReactiveEngine() {
                         if (!text || !text.trim()) return;
 
                         for (const [source, replacement] of orderedEntries) {
-                            if (text.includes(source)) {
-                                text = text.split(source).join(replacement);
+                            const regex = getReplacementRegex(source);
+                            if (regex.test(text)) {
+                                regex.lastIndex = 0;
+                                text = text.replace(regex, replacement);
                             }
                         }
                         node.nodeValue = text;
@@ -54018,13 +54033,15 @@ function scheduleReactiveEngine() {
                 } else {
                     const allElements = container.querySelectorAll('h1, h2, h3, h4, h5, h6, p, span, td, th, li, button, summary');
                     allElements.forEach(el => {
-                        if (el.closest('#report-language-toggle-group, .no-print button[id*="lang"]')) return;
+                        if (el.closest('#report-language-toggle-group, .no-print button[id*="lang"], script, style, #executive-stipulated-clauses, #executive-clauses-list, #clause-constructor-panel')) return;
                         if (el.children.length > 0) return;
                         let text = el.textContent || '';
                         if (!text.trim()) return;
                         for (const [source, replacement] of orderedEntries) {
-                            if (text.includes(source)) {
-                                text = text.split(source).join(replacement);
+                            const regex = getReplacementRegex(source);
+                            if (regex.test(text)) {
+                                regex.lastIndex = 0;
+                                text = text.replace(regex, replacement);
                             }
                         }
                         el.textContent = text;
