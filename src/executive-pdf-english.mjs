@@ -77,6 +77,19 @@ const labels = {
   'Bloque': 'Block', 'Buque': 'Vessel', 'Días': 'Days', '/ TM': '/ MT'
 };
 const orderedLabels = Object.entries(labels).sort((a, b) => b[0].length - a[0].length);
+const regexCache = new Map();
+function getReplacementRegex(source) {
+  let regex = regexCache.get(source);
+  if (!regex) {
+    const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const startBoundary = /^\w/.test(source) ? '\\b' : '';
+    const endBoundary = /\w$/.test(source) ? '\\b' : '';
+    regex = new RegExp(`${startBoundary}${escaped}${endBoundary}`, 'g');
+    regexCache.set(source, regex);
+  }
+  return regex;
+}
+
 export function translateExecutivePDF(report) {
   const recapContent = report.querySelector?.('#executive-madre-recap-content');
   if (recapContent) {
@@ -92,8 +105,14 @@ export function translateExecutivePDF(report) {
   while (walker.nextNode()) {
     const node = walker.currentNode;
     // Contract clauses and MADRE strategic audit are already supplied in English.
-    if (node.parentElement?.closest('#executive-clauses-list, #executive-madre-recap-content')) continue;
-    for (const [source, target] of orderedLabels) node.nodeValue = node.nodeValue.split(source).join(target);
+    if (node.parentElement?.closest('#executive-stipulated-clauses, #executive-clauses-list, #clause-constructor-panel, #executive-madre-recap-content')) continue;
+    for (const [source, target] of orderedLabels) {
+      const regex = getReplacementRegex(source);
+      if (regex.test(node.nodeValue)) {
+        regex.lastIndex = 0;
+        node.nodeValue = node.nodeValue.replace(regex, target);
+      }
+    }
   }
   const title = report.querySelector('#executive-clauses-title');
   if (title) title.textContent = 'STIPULATED CONTRACTUAL CLAUSES';

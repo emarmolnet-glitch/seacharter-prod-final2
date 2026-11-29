@@ -559,9 +559,9 @@ export function VisualStowagePlan({
                     {isLoaded ? (
                       <g>
                         <rect
-                          x={hX + 10}
+                          x={hX + 6}
                           y={holdY + 36}
-                          width={holdWidth - 20}
+                          width={holdWidth - 12}
                           height="40"
                           rx="4"
                           fill="#1e3a8a"
@@ -570,9 +570,9 @@ export function VisualStowagePlan({
                         />
                         <text
                           x={hX + holdWidth / 2}
-                          y={holdY + 54}
+                          y={holdY + 53}
                           fill="#ffffff"
-                          fontSize="13"
+                          fontSize="12"
                           fontWeight="bold"
                           fontFamily="monospace"
                           textAnchor="middle"
@@ -581,11 +581,11 @@ export function VisualStowagePlan({
                         </text>
                         <text
                           x={hX + holdWidth / 2}
-                          y={holdY + 70}
+                          y={holdY + 69}
                           fill="#ffffff"
-                          fontSize="10"
+                          fontSize="9"
                           fontWeight="bold"
-                          fontFamily="monospace"
+                          fontFamily="sans-serif"
                           textAnchor="middle"
                         >
                           {weightPct.toFixed(1)}% peso
@@ -595,7 +595,7 @@ export function VisualStowagePlan({
                           x={hX + holdWidth / 2}
                           y={holdY + 95}
                           fill="#ffffff"
-                          fontSize="9"
+                          fontSize="6.5"
                           fontWeight="bold"
                           fontFamily="sans-serif"
                           textAnchor="middle"
@@ -603,12 +603,15 @@ export function VisualStowagePlan({
                           {hold.stowageTier
                             ? (lang === 'en'
                                 ? hold.stowageTier
+                                    .replace(/Bodega Sellada\s*[·•-]?\s*Sistema Neumático/i, 'Sealed · Pneumatic')
+                                    .replace(/Sellada\s*[·•-]?\s*Neumático/i, 'Sealed · Pneumatic')
                                     .replace(/Bodega Corrida Di[aá]fana/i, 'Box Hold Cargo')
                                     .replace(/Bodega Sellada[^\w]*/i, 'Sealed Hold Cargo')
                                     .replace(/Bodega Principal/i, 'Main Cargo Hold')
                                     .replace(/Bodega/i, 'Hold')
                                     .replace(/Tanktop[^\w]*/i, 'Tanktop / Block')
-                                : hold.stowageTier)
+                                : hold.stowageTier
+                                    .replace(/Bodega Sellada\s*[·•-]?\s*Sistema Neumático/i, 'Sellada · Neumático'))
                             : (profile === 'COASTER'
                                 ? (lang === 'en' ? 'Box Hold Cargo' : 'Bodega Corrida Diáfana')
                                 : (lang === 'en' ? 'Tanktop / Block' : 'Tanktop / Bloque'))}

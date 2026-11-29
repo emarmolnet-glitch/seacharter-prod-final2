@@ -5,7 +5,7 @@ import { resolveReportVessel } from './report-vessel.mjs';
 import { translateExecutivePDF } from './executive-pdf-english.mjs';
 import { EXECUTIVE_REPORT_DICTIONARY, toggleExecutiveReportLanguage } from './executive-report-dictionary.mjs';
 import VisualStowagePlan from './components/VisualStowagePlan.jsx';
-import VoyageExecutiveReportModal, { buildVoyageStowagePlan } from './components/VoyageExecutiveReportModal.jsx';
+import VoyageExecutiveReportModal, { buildVoyageStowagePlan, resolveDemurrageRate } from './components/VoyageExecutiveReportModal.jsx';
 
 let voyageReportRoot = null;
 let visualStowageRoot = null;
@@ -126,7 +126,8 @@ if (typeof window !== 'undefined') {
   window.VisualStowagePlan = VisualStowagePlan;
   window.EXECUTIVE_REPORT_DICTIONARY = EXECUTIVE_REPORT_DICTIONARY;
   window.toggleExecutiveReportLanguage = toggleExecutiveReportLanguage;
+  window.resolveDemurrageRate = resolveDemurrageRate;
 }
 
-export { VoyageExecutiveReportModal, VisualStowagePlan, buildVoyageStowagePlan, EXECUTIVE_REPORT_DICTIONARY, toggleExecutiveReportLanguage };
+export { VoyageExecutiveReportModal, VisualStowagePlan, buildVoyageStowagePlan, EXECUTIVE_REPORT_DICTIONARY, toggleExecutiveReportLanguage, resolveDemurrageRate };
 export default VoyageExecutiveReportModal;
