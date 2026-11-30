@@ -926,10 +926,14 @@ class StowageH18Manager {
     if (!this.vessel3dViewer) {
       this.vessel3dViewer = new Vessel3DViewer(container);
       await this.vessel3dViewer.init();
+    } else {
+      this.vessel3dViewer.onWindowResize();
     }
 
     if (this.lastCalculationResult) {
       this.vessel3dViewer.loadStowageData(this.lastCalculationResult);
+    } else {
+      this.vessel3dViewer.setViewPreset('threeQuarter');
     }
   }
 

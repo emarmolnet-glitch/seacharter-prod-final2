@@ -18134,7 +18134,7 @@
         <!-- ========================================== -->
         <!-- MODAL 3D FULLSCREEN: VISOR DE CASCO & TIERS-->
         <!-- ========================================== -->
-        <div id="h18-3d-modal" style="z-index: 9999;" class="fixed inset-0 z-[500] bg-slate-900/60 backdrop-blur-md hidden flex flex-col no-print" role="dialog" aria-modal="true" aria-label="Visor 3D Naval de Estiba y Tiers">
+        <div id="h18-3d-modal" style="z-index: 9999;" class="fixed inset-0 z-[500] bg-slate-900/60 backdrop-blur-md hidden flex flex-col no-print" role="dialog" aria-modal="true" aria-label="Visor de Bote / Bodega / Carga y Grúas 3D V2">
             <!-- Header Modal 3D -->
             <div class="px-6 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-sm">
                 <div class="flex items-center gap-3">
@@ -18143,7 +18143,7 @@
                     </span>
                     <div>
                         <h3 class="font-black text-sm text-slate-800 flex items-center gap-2">
-                            <span>Visor 3D Naval · Bodegas, Tiers y Grúas (H18)</span>
+                            <span>Visor de Bote / Bodega / Carga y Grúas 3D V2 (H18)</span>
                             <span class="rounded bg-teal-100 border border-teal-300 px-2 py-0.5 text-[10px] font-bold text-teal-800 uppercase">WebGL 60 FPS</span>
                         </h3>
                         <p class="text-[11px] text-slate-500">Inspección volumétrica diurna de capas apiladas con casco translúcido y despeje de escotillas.</p>
@@ -18159,14 +18159,14 @@
 
                     <!-- Presets de cámara rápida -->
                     <div class="hidden sm:inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs font-semibold text-slate-700">
-                        <button type="button" onclick="setStowageH18Camera3D('threeQuarter')" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">3/4 Proa</button>
-                        <button type="button" onclick="setStowageH18Camera3D('profile')" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Perfil</button>
-                        <button type="button" onclick="setStowageH18Camera3D('top')" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Planta</button>
-                        <button type="button" onclick="setStowageH18Camera3D('stern')" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Popa</button>
+                        <button type="button" onclick="setStowageH18Camera3D('threeQuarter')" title="3D Libre" aria-label="3D Libre" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">3D Libre</button>
+                        <button type="button" onclick="setStowageH18Camera3D('profile')" title="Perfil" aria-label="Perfil" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Perfil</button>
+                        <button type="button" onclick="setStowageH18Camera3D('top')" title="Planta" aria-label="Planta" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Planta</button>
+                        <button type="button" onclick="setStowageH18Camera3D('stern')" title="Popa" aria-label="Popa" class="px-2.5 py-1 rounded hover:bg-white text-slate-700 cursor-pointer">Popa</button>
                     </div>
 
                     <!-- Cerrar modal -->
-                    <button type="button" onclick="closeStowageH183D()" class="text-slate-500 hover:text-slate-800 p-2 rounded-lg hover:bg-slate-100 transition cursor-pointer" aria-label="Cerrar visor 3D">
+                    <button type="button" onclick="closeStowageH183D()" title="Cerrar Simulador Espacial" class="text-slate-500 hover:text-slate-800 p-2 rounded-lg hover:bg-slate-100 transition cursor-pointer" aria-label="Cerrar Simulador Espacial">
                         <i class="fa-solid fa-xmark text-lg"></i>
                     </button>
                 </div>

@@ -21,6 +21,15 @@ export class Vessel3DViewer {
     this.controls = null;
     this.animationFrameId = null;
 
+    // Control de zoom suave y límites dinámicos de cámara
+    this.minDistance = 20;
+    this.maxDistance = 600;
+    this.targetDistance = 200;
+    this.currentDistance = 200;
+    this.boundingRadius = 100;
+    this.abortController = null;
+    this.onWheel = null;
+
     // Materiales del buque y carga
     this.vivaMat = null;
     this.muertaMat = null;
@@ -84,7 +93,7 @@ export class Vessel3DViewer {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#cbd5e1');
 
-    // Cámara de perspectiva
+    // Cámara de perspectiva con plano cercano y lejano calibrados
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 2000);
     this.camera.position.set(120, 85, 140);
 
@@ -99,17 +108,26 @@ export class Vessel3DViewer {
     this.container.innerHTML = '';
     this.container.appendChild(this.renderer.domElement);
 
-    // Controles orbitales
+    // Controles orbitales con inercia suave y zoom normalizado
     const OrbitControls = this.OrbitControls || THREE.OrbitControls || (typeof window !== 'undefined' ? window.THREE?.OrbitControls : null);
     if (OrbitControls) {
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.enableDamping = true;
-      this.controls.dampingFactor = 0.05;
+      this.controls.dampingFactor = 0.08;
+      this.controls.zoomSpeed = 0.4;
       this.controls.maxPolarAngle = Math.PI / 2 + 0.08;
-      this.controls.minDistance = 20;
-      this.controls.maxDistance = 600;
+      this.controls.minDistance = this.minDistance;
+      this.controls.maxDistance = this.maxDistance;
       this.controls.target.set(0, 5, 0);
     }
+
+    // Calcular límites iniciales de cámara según dimensiones
+    this.updateCameraLimitsAndBounds();
+
+    // Sincronizar targetDistance y currentDistance con la cámara actual
+    const target = this.controls?.target || new THREE.Vector3(0, 5, 0);
+    this.currentDistance = this.camera.position.distanceTo(target);
+    this.targetDistance = this.currentDistance;
 
     // Iluminación diurna realista
     this.setupLighting(THREE);
@@ -117,11 +135,61 @@ export class Vessel3DViewer {
     // Superficie del mar diurna celeste claro y rejilla técnica sutil
     this.setupSeaSurface(THREE);
 
-    // Escuchar cambios de tamaño
-    window.addEventListener('resize', this.onWindowResize);
+    // Registrar manejadores de eventos protegidos contra duplicados
+    this.setupEventListeners();
 
     // Bucle de renderizado
     this.animate();
+  }
+
+  /**
+   * Registra los listeners de redimensión y rueda de ratón (wheel)
+   * interceptando en fase de captura para normalizar eventos en Windows y trackpads.
+   */
+  setupEventListeners() {
+    this.removeEventListeners();
+
+    this.abortController = new AbortController();
+    const { signal } = this.abortController;
+
+    window.addEventListener('resize', this.onWindowResize, { signal });
+
+    // Intercepción normalizada del evento de rueda (wheel)
+    this.onWheel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Normalizar el paso: Math.max(-1, Math.min(1, e.deltaY / 100))
+      // Soporta rueda dentada con saltos discretos (±100, ±120) y trackpads continuos
+      const delta = Math.max(-1, Math.min(1, e.deltaY / 100));
+
+      // Multiplicador suave del 9% por paso sobre targetDistance
+      this.targetDistance *= Math.pow(1.09, delta);
+      this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance));
+    };
+
+    if (this.renderer && this.renderer.domElement) {
+      this.renderer.domElement.addEventListener('wheel', this.onWheel, {
+        capture: true,
+        passive: false,
+        signal,
+      });
+    }
+  }
+
+  /**
+   * Limpia los listeners registrados mediante AbortController y remoción directa
+   */
+  removeEventListeners() {
+    if (this.abortController) {
+      this.abortController.abort();
+      this.abortController = null;
+    }
+    window.removeEventListener('resize', this.onWindowResize);
+    if (this.renderer && this.renderer.domElement && this.onWheel) {
+      this.renderer.domElement.removeEventListener('wheel', this.onWheel, { capture: true });
+    }
+    this.onWheel = null;
   }
 
   setupLighting(THREE) {
@@ -278,7 +346,10 @@ export class Vessel3DViewer {
       this.buildInstancedCargo(THREE, stowageResult, L, B, D, draft);
     }
 
-    // Encuadre inicial en 3/4 Proa proporcional a L
+    // Actualizar límites dinámicos de cámara y distancias según la geometría y carga en escena
+    this.updateCameraLimitsAndBounds();
+
+    // Encuadre inicial en 3/4 Proa (3D Libre) proporcional a L
     this.setViewPreset('threeQuarter');
   }
 
@@ -942,35 +1013,127 @@ export class Vessel3DViewer {
   }
 
   /**
-   * Ajusta la posición de cámara según el ángulo seleccionado
-   * @param {'profile'|'threeQuarter'|'top'|'stern'|'bow'} preset
+   * Calcula el tamaño real de la escena (boundingBox y boundingSphere del buque cargado, con radio R),
+   * fija minDistance seguro (detalle de cubierta/bodega sin atravesar estructura ni camiones),
+   * fija maxDistance razonable para que el buque nunca desaparezca en el horizonte, y
+   * calibra camera.near y camera.far ejecutando updateProjectionMatrix() para evitar recortes (clipping).
+   */
+  updateCameraLimitsAndBounds() {
+    const THREE = this.THREE || window.THREE;
+    if (!THREE || !this.camera) return;
+
+    const L = this.vesselDimensions?.length || 180;
+    const B = this.vesselDimensions?.beam || 28;
+    const D = this.vesselDimensions?.depth || 15;
+
+    // Calcular tamaño real de la escena del buque cargado
+    let R = 0;
+    const box = new THREE.Box3();
+    let hasObjects = false;
+
+    if (this.hullGroup && this.hullGroup.children.length > 0) {
+      box.expandByObject(this.hullGroup);
+      hasObjects = true;
+    }
+    if (this.projectCargoGroup && this.projectCargoGroup.children.length > 0) {
+      box.expandByObject(this.projectCargoGroup);
+      hasObjects = true;
+    }
+    if (this.cranesGroup && this.cranesGroup.children.length > 0) {
+      box.expandByObject(this.cranesGroup);
+      hasObjects = true;
+    }
+
+    if (hasObjects && !box.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      box.getBoundingSphere(sphere);
+      R = sphere.radius;
+    }
+
+    // Fallback geométrico naval según dimensiones principales si R no es representativo
+    if (!R || isNaN(R) || R < 10) {
+      R = Math.hypot(L / 2, B / 2, D);
+    }
+    this.boundingRadius = R;
+
+    // Fija minDistance seguro (Math.max(R * 0.18, 6)) para acercarse a cubierta/bodega sin clipping
+    this.minDistance = Math.max(R * 0.18, 6);
+
+    // Fija maxDistance razonable (R * 3.8) para no perder el buque en el horizonte
+    this.maxDistance = R * 3.8;
+
+    // Ajusta camera.near y camera.far evitando recortes al acercarse a los vehículos/bultos
+    this.camera.near = Math.max(0.2, R * 0.005);
+    this.camera.far = Math.max(2000, R * 20);
+    this.camera.updateProjectionMatrix();
+
+    if (this.controls) {
+      this.controls.minDistance = this.minDistance;
+      this.controls.maxDistance = this.maxDistance;
+    }
+
+    if (typeof this.targetDistance === 'number') {
+      this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance));
+    }
+    if (typeof this.currentDistance === 'number') {
+      this.currentDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.currentDistance));
+    }
+  }
+
+  /**
+   * Ajusta la posición de cámara según el ángulo seleccionado (3D Libre, Perfil, Planta, Popa, Proa)
+   * y sincroniza de forma inmediata targetDistance y currentDistance al valor de la vista elegida.
+   * @param {'profile'|'threeQuarter'|'top'|'stern'|'bow'|'3d_libre'|'3D Libre'|string} preset
    */
   setViewPreset(preset = 'threeQuarter') {
     if (!this.camera || !this.controls) return;
     const L = this.vesselDimensions.length;
 
-    switch (preset) {
+    const p = String(preset || '').trim().toLowerCase();
+
+    switch (p) {
       case 'profile':
+      case 'perfil':
         this.camera.position.set(L * 0.95, 12, 0);
         this.controls.target.set(0, 5, 0);
         break;
-      case 'threeQuarter':
-        this.camera.position.set(L * 0.65, L * 0.45, L * 0.65);
-        this.controls.target.set(0, 5, 0);
-        break;
       case 'top':
+      case 'planta':
         this.camera.position.set(0.01, L * 1.1, 0);
         this.controls.target.set(0, 0, 0);
         break;
       case 'stern':
+      case 'popa':
         this.camera.position.set(0, L * 0.25, -L * 0.95);
         this.controls.target.set(0, 5, 0);
         break;
       case 'bow':
+      case 'proa':
         this.camera.position.set(0, L * 0.25, L * 0.95);
         this.controls.target.set(0, 5, 0);
         break;
+      case 'threequarter':
+      case '3d libre':
+      case '3d_libre':
+      case '3dlibre':
+      case 'free':
+      case 'libre':
+      default:
+        this.camera.position.set(L * 0.65, L * 0.45, L * 0.65);
+        this.controls.target.set(0, 5, 0);
+        break;
     }
+
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    this.currentDistance = this.targetDistance;
+
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    if (offset.length() > 0.0001) {
+      offset.setLength(this.targetDistance);
+      this.camera.position.copy(this.controls.target).add(offset);
+    }
+
     this.controls.update();
   }
 
@@ -985,28 +1148,81 @@ export class Vessel3DViewer {
 
   animate() {
     this.animationFrameId = requestAnimationFrame(() => this.animate());
-    if (this.controls) this.controls.update();
+
+    if (this.controls) {
+      this.controls.update();
+    }
+
+    if (this.camera) {
+      const THREE = this.THREE || window.THREE;
+      const target = this.controls?.target || (THREE ? new THREE.Vector3(0, 5, 0) : null);
+
+      if (target && typeof this.targetDistance === 'number' && typeof this.currentDistance === 'number') {
+        const diff = this.targetDistance - this.currentDistance;
+        if (Math.abs(diff) > 0.001) {
+          // Interpola suavemente en cada frame (lerp)
+          this.currentDistance += diff * 0.14;
+          this.currentDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.currentDistance));
+
+          const offset = this.camera.position.clone().sub(target);
+          const currentLen = offset.length();
+          if (currentLen > 0.0001) {
+            offset.setLength(this.currentDistance);
+            this.camera.position.copy(target).add(offset);
+          }
+        } else {
+          // Mantener sincronizada la distancia real cuando no hay interpolación activa
+          const actualDist = this.camera.position.distanceTo(target);
+          this.currentDistance = actualDist;
+          this.targetDistance = actualDist;
+        }
+      }
+    }
+
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
     }
   }
 
   destroy() {
-    if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
-    window.removeEventListener('resize', this.onWindowResize);
+    if (this.animationFrameId) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
+    }
+
+    this.removeEventListeners();
+
+    if (this.controls) {
+      if (typeof this.controls.dispose === 'function') {
+        this.controls.dispose();
+      }
+      this.controls = null;
+    }
 
     if (this.projectCargoGroup && this.scene) {
       this.scene.remove(this.projectCargoGroup);
       this.projectCargoGroup = null;
     }
+    if (this.hullGroup && this.scene) {
+      this.scene.remove(this.hullGroup);
+      this.hullGroup = null;
+    }
+    if (this.cranesGroup && this.scene) {
+      this.scene.remove(this.cranesGroup);
+      this.cranesGroup = null;
+    }
+    if (this.cargoInstancedMesh && this.scene) {
+      this.scene.remove(this.cargoInstancedMesh);
+      this.cargoInstancedMesh = null;
+    }
 
     if (this.renderer && this.renderer.domElement) {
       this.renderer.domElement.remove();
       this.renderer.dispose();
+      this.renderer = null;
     }
     this.scene = null;
     this.camera = null;
-    this.controls = null;
   }
 }
 
