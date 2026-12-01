@@ -932,52 +932,119 @@ export function createAisCoordinator({
         staleTtlMs: TRACKING_STALE_TTL_MS,
         providerCall: async (activeFetch) => {
           let aisDiagnostic = "timeout_no_message";
-          // 1. Primary provider: AISstream
-          try {
-            const liveData = await fetchAisStreamLivePositionByImo(imo);
-            if (liveData?.aisStreamDiagnostic) {
-              aisDiagnostic = liveData.aisStreamDiagnostic;
+
+          // 1. Fuente primaria: Neon (tabla local ais_vessels alimentada por Open Waters v1) / Endpoint Open Waters v1
+          const dbRecord = await getVesselDbRecord(imo).catch(() => null);
+          const cleanMmsi = dbRecord?.mmsi ? String(dbRecord.mmsi).replace(/\D/g, "") : "";
+
+          // 1a. Consulta al endpoint REST de Open Waters v1 si se dispone de MMSI
+          if (cleanMmsi.length === 9) {
+            try {
+              const owRes = await fetchAisStreamPositionForMmsi(cleanMmsi);
+              const liveAis = owRes?.data;
+              if (owRes?.diagnostic) {
+                aisDiagnostic = owRes.diagnostic;
+              }
+              if (liveAis && Number.isFinite(liveAis.latitude) && Number.isFinite(liveAis.longitude)) {
+                return {
+                  data: {
+                    uuid: `imo-${imo}`,
+                    name: liveAis.name || dbRecord?.vessel_name || `IMO ${imo}`,
+                    imo,
+                    mmsi: cleanMmsi,
+                    flag: dbRecord?.flag || null,
+                    vesselType: dbRecord?.vessel_type || null,
+                    latitude: liveAis.latitude,
+                    longitude: liveAis.longitude,
+                    speedKnots: liveAis.speedKnots ?? (Number(dbRecord?.speed) || 0),
+                    courseDegrees: liveAis.courseDegrees ?? (Number(dbRecord?.course) || 0),
+                    headingDegrees: liveAis.headingDegrees ?? (Number(dbRecord?.heading) || 0),
+                    navigationStatus: liveAis.navigationStatus || null,
+                    draught: Number(dbRecord?.draught) || null,
+                    maxDraught: Number(dbRecord?.draught) || null,
+                    destination: liveAis.destination || dbRecord?.current_destination || null,
+                    positionTimestamp: liveAis.positionTimestamp,
+                    source: "openwaters",
+                    aisStreamDiagnostic: "ok",
+                  },
+                  aisStreamDiagnostic: "ok",
+                };
+              }
+            } catch (owErr) {
+              aisDiagnostic = `openwaters_error: ${owErr?.message || owErr}`;
+              console.warn("[ais-coordinator] Open Waters live query failed:", owErr?.message || owErr);
             }
-            if (liveData && Number.isFinite(liveData.latitude) && Number.isFinite(liveData.longitude)) {
+          }
+
+          // 1b. Consulta en tabla local ais_vessels de Neon (con lectura reciente)
+          if (dbRecord && Number.isFinite(Number(dbRecord.latitude)) && Number.isFinite(Number(dbRecord.longitude))) {
+            const lat = Number(dbRecord.latitude);
+            const lon = Number(dbRecord.longitude);
+            if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+              const recordTs = dbRecord.timestamp ? new Date(dbRecord.timestamp).getTime() : 0;
+              const isRecent = Number.isFinite(recordTs) && (Date.now() - recordTs) < (48 * 60 * 60 * 1000);
+              if (isRecent || dbRecord.record_source === "ais_vessels" || dbRecord.record_source === "ais_telemetry_buffer") {
+                return {
+                  data: {
+                    uuid: `imo-${imo}`,
+                    name: dbRecord.vessel_name || `IMO ${imo}`,
+                    imo,
+                    mmsi: dbRecord.mmsi || null,
+                    flag: dbRecord.flag || null,
+                    vesselType: dbRecord.vessel_type || null,
+                    latitude: lat,
+                    longitude: lon,
+                    speedKnots: Number(dbRecord.speed) || 0,
+                    courseDegrees: Number(dbRecord.course) || 0,
+                    headingDegrees: Number(dbRecord.heading) || 0,
+                    navigationStatus: null,
+                    draught: Number(dbRecord.draught) || null,
+                    maxDraught: Number(dbRecord.draught) || null,
+                    destination: dbRecord.current_destination || null,
+                    positionTimestamp: dbRecord.timestamp ? new Date(dbRecord.timestamp).toISOString() : new Date().toISOString(),
+                    source: dbRecord.record_source || "ais_vessels",
+                    aisStreamDiagnostic: aisDiagnostic,
+                  },
+                  aisStreamDiagnostic: aisDiagnostic,
+                };
+              }
+            }
+          }
+
+          // 2. Fallback secundario: Datalastic API
+          try {
+            return await fetchDatalastic("vessel", { imo }, activeFetch);
+          } catch (datalasticErr) {
+            console.warn("[ais-coordinator] Datalastic live position fallback failed:", datalasticErr?.message || datalasticErr);
+          }
+
+          // 3. Fallback de último recurso: cualquier registro con coordenadas guardado en Neon
+          if (dbRecord && Number.isFinite(Number(dbRecord.latitude)) && Number.isFinite(Number(dbRecord.longitude))) {
+            const lat = Number(dbRecord.latitude);
+            const lon = Number(dbRecord.longitude);
+            if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
               return {
-                data: liveData,
-                aisStreamDiagnostic: liveData.aisStreamDiagnostic || (liveData.source === "aisstream" ? "ok" : aisDiagnostic),
+                data: {
+                  uuid: `imo-${imo}`,
+                  name: dbRecord.vessel_name || `IMO ${imo}`,
+                  imo,
+                  mmsi: dbRecord.mmsi || null,
+                  latitude: lat,
+                  longitude: lon,
+                  speed: Number(dbRecord.speed) || 0,
+                  course: Number(dbRecord.course) || 0,
+                  heading: Number(dbRecord.heading) || 0,
+                  timestamp: dbRecord.timestamp ? new Date(dbRecord.timestamp).toISOString() : new Date().toISOString(),
+                  source: dbRecord.record_source || "database",
+                },
+                aisStreamDiagnostic: aisDiagnostic,
               };
             }
-          } catch (streamErr) {
-            aisDiagnostic = `ws_error: ${streamErr?.message || streamErr}`;
-            console.warn("[ais-coordinator] AISstream live query failed:", streamErr?.message || streamErr);
-          }
-
-          // In unit tests with mock fetchImpl (not global fetch), allow mock provider call
-          if (typeof fetchImpl === "function" && fetchImpl !== fetch && typeof activeFetch === "function") {
-            return await fetchDatalastic("vessel", { imo }, activeFetch);
-          }
-
-          // 2. Fallback strictly to PostgreSQL database record
-          const dbFallback = await getVesselDbRecord(imo).catch(() => null);
-          if (dbFallback && Number.isFinite(Number(dbFallback.latitude)) && Number.isFinite(Number(dbFallback.longitude))) {
-            return {
-              data: {
-                uuid: `imo-${imo}`,
-                name: dbFallback.vessel_name || `IMO ${imo}`,
-                imo,
-                mmsi: dbFallback.mmsi || null,
-                latitude: Number(dbFallback.latitude),
-                longitude: Number(dbFallback.longitude),
-                speed: Number(dbFallback.speed) || 0,
-                course: Number(dbFallback.course) || 0,
-                heading: Number(dbFallback.heading) || 0,
-                timestamp: dbFallback.timestamp ? new Date(dbFallback.timestamp).toISOString() : new Date().toISOString(),
-                source: dbFallback.record_source || "database",
-              },
-              aisStreamDiagnostic: aisDiagnostic,
-            };
           }
 
           throw new AisCoordinatorError(
             "AIS_POSITION_UNAVAILABLE",
-            "No hay señal AIS en vivo en este momento en AISstream ni registros guardados en base de datos",
+            "No hay señal AIS en vivo en este momento en Neon, Open Waters ni Datalastic",
             502,
           );
         },
