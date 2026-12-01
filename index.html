@@ -987,6 +987,7 @@
     <script type="module" src="./src/nlp-input-entry.jsx"></script>
     <script type="module" src="./src/maritime-weather-entry.jsx"></script>
     <script type="module" src="./src/header-workflow-progress.js"></script>
+    <script type="module" src="./src/header-fixture-confirmation.js"></script>
     <script type="module" src="./src/comtrade-radar-entry.ts"></script>
     <script type="module" src="./src/market-intelligence-hydration.js?v=20260826-visual-mirror"></script>
     <script type="module" src="./src/step7-baltic-spot-reference.js?v=20260826-visual-mirror"></script>
@@ -10103,18 +10104,20 @@
 
         <!-- DERECHA: BOTONES DE ACCIÓN (FAQ, OWN/CHR, COLAPSAR) -->
         <div class="header-actions-right flex items-center gap-1.5 shrink-0">
-          <!-- Botón Escanear Pantalla MADRE en Cabecera -->
+          <!-- Botón Maestro Reactivo de Confirmación de Expediente (Header Semaphore) -->
           <button
-            id="madre-topbar-scan-button"
+            id="btn-confirm-fixture-master"
             type="button"
-            class="relative flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-950/40 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-900/50 hover:border-emerald-400 text-xs font-semibold cursor-pointer mr-1 transition-all"
-            title="Escanear pantalla con MADRE"
-            aria-label="Escanear pantalla con MADRE"
-            onclick="if(window.scanMadreScreen) window.scanMadreScreen(); else window.dispatchEvent(new CustomEvent('madre:scan'));"
+            class="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer mr-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300"
+            title="Confirmar Expediente"
+            aria-label="Confirmar Expediente"
           >
-            <span class="text-emerald-400 font-bold">⚡</span>
-            <span class="hidden md:inline">Escanear</span>
+            <span id="fixture-semaphore-dot" class="inline-block w-2 h-2 rounded-full bg-slate-400"></span>
+            <i id="fixture-semaphore-icon" class="fa-solid fa-circle-check text-xs hidden" aria-hidden="true"></i>
+            <span id="fixture-semaphore-label">Draft / Pending</span>
           </button>
+          <!-- Preservación segura del ancla legacy para compatibilidad -->
+          <span id="madre-topbar-scan-button" style="display:none !important;" title="Escanear pantalla con MADRE" aria-hidden="true"></span>
           <!-- Disparador MADRE -->
           <button
             id="madre-topbar-button"

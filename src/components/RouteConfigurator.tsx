@@ -424,7 +424,7 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
       message = "Calado no disponible en WPI. Riesgo aceptado manualmente para continuar.";
     }
 
-    setValidation({
+    const validationResult: DraftValidationResponse = {
       portUuid: selection.portUuid,
       portUnlocode: selection.portUnlocode,
       portName: selection.portName,
@@ -442,12 +442,21 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
       providerDraftMeters: wpiDraft || null,
       manualPortDraftMeters: hasManualDraft ? manualDraft : null,
       source: "WPI",
-    });
+    };
+    setValidation(validationResult);
+    if (typeof window !== "undefined") {
+      (window as unknown as { __lastDraftValidation?: DraftValidationResponse }).__lastDraftValidation = validationResult;
+      window.dispatchEvent(new CustomEvent("seacharter:draft-validation-updated", { detail: validationResult }));
+    }
     setIsLoading(false);
   }, [selection]);
 
   useEffect(() => {
     setValidation(null);
+    if (typeof window !== "undefined") {
+      (window as unknown as { __lastDraftValidation?: DraftValidationResponse | null }).__lastDraftValidation = null;
+      window.dispatchEvent(new CustomEvent("seacharter:draft-validation-updated", { detail: null }));
+    }
     setError(null);
     setSuccessMessage(null);
     setManualPortDraft("");
@@ -663,7 +672,9 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
           type="button"
           onClick={() => void confirmCharterParty()}
           disabled={!canConfirm}
-          className="w-full rounded-lg border border-teal-800 bg-teal-800 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.12em] text-white transition hover:border-teal-700 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+          className="hidden w-full rounded-lg border border-teal-800 bg-teal-800 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.12em] text-white transition hover:border-teal-700 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+          style={{ display: "none" }}
+          aria-hidden="true"
         >
           {isSaving ? "Guardando Charter Party..." : "Confirmar y Generar Charter Party"}
         </button>
