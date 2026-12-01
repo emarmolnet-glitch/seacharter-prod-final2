@@ -73219,6 +73219,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
             };
             return isVerified;
         }
+        if (typeof window !== "undefined") { window.setDataBridgeVerifiedConnection = setDataBridgeVerifiedConnection; }
 
         async function restorePersistentDataBridgeConnection() {
             try {
@@ -74451,7 +74452,11 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
             if (isConnected) {
                 updateDataBridgeTransportStatus('connected');
                 updateConnectionStatusBar('secure');
-                setDataBridgeVerifiedConnection(true);
+                if (typeof window !== 'undefined' && typeof window.setDataBridgeVerifiedConnection === 'function') {
+                    window.setDataBridgeVerifiedConnection(true);
+                } else if (typeof setDataBridgeVerifiedConnection === 'function') {
+                    setDataBridgeVerifiedConnection(true);
+                }
             }
 
             if (sessionEpoch !== window.calculatorSessionEpoch || window.dossierSnapshotLocked) return record;
