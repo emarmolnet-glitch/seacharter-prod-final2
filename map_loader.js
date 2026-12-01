@@ -638,6 +638,12 @@
     function normalizeShipFields(ship) {
         if (!ship || typeof ship !== 'object') return null;
         const sourcePayload = parseAisSourcePayload(ship.source_payload || ship.sourcePayload);
+        const properties = ship.properties || sourcePayload.properties || {};
+        const particulars = properties.particulars || ship.particulars || {};
+        const geometry = ship.geometry || sourcePayload.geometry || {};
+        const coords = Array.isArray(geometry.coordinates) ? geometry.coordinates : (Array.isArray(ship.coordinates) ? ship.coordinates : null);
+        const geoLon = Array.isArray(coords) && coords.length >= 2 ? coords[0] : null;
+        const geoLat = Array.isArray(coords) && coords.length >= 2 ? coords[1] : null;
         const message = ship.Message || ship.message || sourcePayload.Message || sourcePayload.message || {};
         const meta = ship.MetaData || ship.metadata || message.MetaData || message.metadata || sourcePayload.MetaData || sourcePayload.metadata || {};
         const position = ship.PositionReport
@@ -653,7 +659,7 @@
             || sourcePayload.ExtendedClassBPositionReport
             || sourcePayload.position
             || {};
-        const scopes = [ship, sourcePayload, message, meta, position, message?.ShipStaticData, sourcePayload?.Message?.ShipStaticData].filter(Boolean);
+        const scopes = [ship, sourcePayload, properties, particulars, message, meta, position, message?.ShipStaticData, sourcePayload?.Message?.ShipStaticData].filter(Boolean);
         const staticData = message?.ShipStaticData || sourcePayload?.Message?.ShipStaticData || ship.ShipStaticData || {};
         const staticDimension = staticData?.Dimension || staticData?.dimension || {};
         const dimA = Number(staticDimension.A ?? staticDimension.a) || 0;
@@ -674,8 +680,8 @@
         const name = firstDefined(read(['vesselName', 'vessel_name', 'ShipName', 'shipName', 'name']), 'Sin nombre');
         const imo = firstDefined(read(['imo', 'IMO', 'imoNumber', 'imo_number', 'ImoNumber']), 'N/A');
         const mmsi = firstDefined(read(['mmsi', 'MMSI', 'UserID', 'userId']), 'N/A');
-        const latitude = normalizeNumeric(read(['latitude', 'lat', 'Latitude', 'AIS_Live_Lat', 'LAT']));
-        const longitude = normalizeNumeric(read(['longitude', 'lon', 'lng', 'Longitude', 'AIS_Live_Lon', 'LON', 'LONG']));
+        const latitude = normalizeNumeric(geoLat !== null ? geoLat : read(['latitude', 'lat', 'Latitude', 'AIS_Live_Lat', 'LAT']));
+        const longitude = normalizeNumeric(geoLon !== null ? geoLon : read(['longitude', 'lon', 'lng', 'Longitude', 'AIS_Live_Lon', 'LON', 'LONG']));
         const normalizedGt = normalizeNumeric(read(['GT', 'gt', 'grossTonnage', 'gross_tonnage']));
         const normalizedDwt = normalizeNumeric(read(['DWT_real', 'dwt_real', 'DWT', 'dwt', 'deadweight', 'deadweight_tonnage']));
         const normalizedDraft = normalizeNumeric(read(['Draft', 'draft', 'maxDraft', 'max_draft', 'draft_meters', 'MaximumStaticDraught', 'maximumStaticDraught', 'draught']));
@@ -1029,25 +1035,79 @@
                 [b.neLat, b.neLon]
             ]];
         }
-        return [[
-            [-90.0, -180.0],
-            [90.0, 180.0]
-        ]];
+        return null;
     }
 
     function getAisStreamSubscriptionPayload() {
-        const key = getAisStreamApiKey();
-        if (!key) return null;
-        const payload = {
-            APIKey: key,
-            BoundingBoxes: Array.isArray(aisStreamState.options.boundingBoxes)
-                ? aisStreamState.options.boundingBoxes
-                : obtenerBoundingBoxesActuales(),
-            FilterMessageTypes: ["PositionReport", "ShipStaticData"]
-        };
         const mmsi = String(aisStreamState.options.mmsi || '').replace(/\D/g, '');
-        if (mmsi.length === 9) payload.FiltersShipMMSI = [mmsi];
-        return payload;
+        if (mmsi.length === 9) {
+            return {
+                type: "subscribe",
+                mmsi: [Number(mmsi)],
+                snapshot: true
+            };
+        }
+
+        const boundingBoxes = Array.isArray(aisStreamState.options.boundingBoxes)
+            ? aisStreamState.options.boundingBoxes
+            : (Array.isArray(aisStreamState.options.bbox) ? aisStreamState.options.bbox : obtenerBoundingBoxesActuales());
+
+        let bbox = null;
+        if (Array.isArray(boundingBoxes) && boundingBoxes.length > 0) {
+            const first = boundingBoxes[0];
+            if (Array.isArray(first) && first.length === 4 && typeof first[0] === 'number') {
+                const minLat = Math.min(Number(first[0]), Number(first[2]));
+                const minLon = Math.min(Number(first[1]), Number(first[3]));
+                const maxLat = Math.max(Number(first[0]), Number(first[2]));
+                const maxLon = Math.max(Number(first[1]), Number(first[3]));
+                const latSpan = Math.abs(maxLat - minLat);
+                const lonSpan = Math.abs(maxLon - minLon);
+                if (latSpan * lonSpan <= 90 && latSpan > 0 && lonSpan > 0) {
+                    bbox = [[minLat, minLon, maxLat, maxLon]];
+                }
+            } else if (Array.isArray(first) && first.length >= 2 && Array.isArray(first[0])) {
+                const minLat = Math.min(Number(first[0][0]), Number(first[1][0]));
+                const minLon = Math.min(Number(first[0][1]), Number(first[1][1]));
+                const maxLat = Math.max(Number(first[0][0]), Number(first[1][0]));
+                const maxLon = Math.max(Number(first[0][1]), Number(first[1][1]));
+                const latSpan = Math.abs(maxLat - minLat);
+                const lonSpan = Math.abs(maxLon - minLon);
+                if (latSpan * lonSpan <= 90 && latSpan > 0 && lonSpan > 0) {
+                    bbox = [[
+                        Number(minLat.toFixed(4)),
+                        Number(minLon.toFixed(4)),
+                        Number(maxLat.toFixed(4)),
+                        Number(maxLon.toFixed(4))
+                    ]];
+                } else if (latSpan > 0 && lonSpan > 0) {
+                    const scale = Math.sqrt(90 / (latSpan * lonSpan));
+                    const boundedLatSpan = latSpan * scale;
+                    const boundedLonSpan = lonSpan * scale;
+                    const centerLat = (minLat + maxLat) / 2;
+                    const centerLon = (minLon + maxLon) / 2;
+                    bbox = [[
+                        Number((centerLat - boundedLatSpan / 2).toFixed(4)),
+                        Number((centerLon - boundedLonSpan / 2).toFixed(4)),
+                        Number((centerLat + boundedLatSpan / 2).toFixed(4)),
+                        Number((centerLon + boundedLonSpan / 2).toFixed(4))
+                    ]];
+                }
+            }
+        }
+
+        if (bbox && bbox.length > 0) {
+            const [bMinLat, bMinLon, bMaxLat, bMaxLon] = bbox[0];
+            const area = Math.abs(bMaxLat - bMinLat) * Math.abs(bMaxLon - bMinLon);
+            if (area > 0 && area <= 90) {
+                return {
+                    type: "subscribe",
+                    bbox,
+                    snapshot: true
+                };
+            }
+        }
+
+        return null;
     }
 
     function getAisStreamApiKey() {
@@ -1190,7 +1250,15 @@
             mapInstance = options.map;
         }
 
-        aisStreamState.endpoint = endpoint || aisStreamState.endpoint || 'wss://stream.aisstream.io/v0/stream';
+        let resolvedEndpoint = endpoint || (options && options.endpoint) || aisStreamState.endpoint || 'wss://ais.openwaters.io/v1/stream';
+        if (typeof resolvedEndpoint === 'string' && resolvedEndpoint.includes('aisstream.io')) {
+            resolvedEndpoint = 'wss://ais.openwaters.io/v1/stream';
+        }
+        if (options && typeof options.endpoint === 'string' && options.endpoint.includes('aisstream.io')) {
+            options.endpoint = 'wss://ais.openwaters.io/v1/stream';
+        }
+
+        aisStreamState.endpoint = resolvedEndpoint;
         aisStreamState.apiKey = apiKey || getAisStreamApiKey();
         aisStreamState.options = options || {};
         aisStreamState.shouldReconnect = true;
@@ -1201,16 +1269,9 @@
         }
 
         const payload = getAisStreamSubscriptionPayload();
-        if (!payload || !payload.APIKey) {
+        if (!payload) {
             aisStreamState.shouldReconnect = false;
-            console.warn('[SeaCharter AIS] Missing browser AISStream API Key; Tracking live socket was not started.');
-            return { started: false, reason: 'missing-client-api-key' };
-        }
-        const hasValidBoxes = Array.isArray(payload.BoundingBoxes) && payload.BoundingBoxes.length > 0;
-        const hasMmsi = Array.isArray(payload.FiltersShipMMSI) && payload.FiltersShipMMSI.length === 1;
-        if (!hasMmsi && !hasValidBoxes) {
-            aisStreamState.shouldReconnect = false;
-            console.warn('[SeaCharter AIS] Tracking requires valid MMSI or BoundingBoxes before opening AISStream.');
+            console.warn('[SeaCharter AIS] Tracking requires valid MMSI or BoundingBoxes before opening AIS stream.');
             return { started: false, reason: 'tracking-target-required' };
         }
 
@@ -1224,9 +1285,10 @@
 
             ws.onmessage = (event) => {
                 try {
-                    const data = JSON.parse(event.data);
-                    if (!data) return;
-                    const ship = normalizeShipFields(data);
+                    const ev = JSON.parse(event.data);
+                    if (!ev || ev.type !== "event") return;
+                    const target = ev.data || ev.vessel || ev;
+                    const ship = normalizeShipFields(target);
                     if (ship) {
                         window.dispatchEvent(new CustomEvent('tracking:aisstream-update', {
                             detail: { vessel: ship, mmsi: ship.mmsi, source: 'aisstream-client' }
@@ -1254,7 +1316,7 @@
             console.warn('[SeaCharter AIS] Tracking WebSocket creation failed.', err);
             return { started: false, reason: 'websocket-creation-failed' };
         }
-        return { started: true, mmsi: payload.FiltersShipMMSI[0] };
+        return { started: true, mmsi: payload.mmsi ? payload.mmsi[0] : null };
     }
 
     const activeMarkers = new Map();

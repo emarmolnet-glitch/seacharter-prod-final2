@@ -145,6 +145,12 @@ function finiteNumber(...values) {
   return null;
 }
 
+function toOptionalNumber(val) {
+  if (val === null || val === undefined || val === "") return undefined;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : undefined;
+}
+
 function textValue(...values) {
   for (const value of values) {
     if (value === null || value === undefined) continue;
@@ -600,150 +606,101 @@ async function getVesselDbRecord(imo) {
   return null;
 }
 
-async function fetchAisStreamPositionForMmsi(mmsi, timeoutMs = 7000) {
-  const apiKey = String(
-    env("AISSTREAM_API_KEY") ||
-    env("AISTREAM_API_KEY") ||
-    process.env.AISSTREAM_API_KEY ||
-    process.env.AISTREAM_API_KEY ||
-    ""
-  ).trim();
-
+async function fetchAisStreamPositionForMmsi(mmsi, timeoutMs = 6000) {
   const cleanMmsi = String(mmsi ?? "").replace(/\D/g, "");
-  if (!apiKey) {
-    const diagnostic = "missing_api_key";
-    console.warn(`[ais-coordinator] AISstream lookup failed: ${diagnostic} (AISSTREAM_API_KEY not configured)`);
-    return { data: null, diagnostic };
-  }
   if (cleanMmsi.length !== 9) {
     const diagnostic = "invalid_mmsi";
-    console.warn(`[ais-coordinator] AISstream lookup failed: ${diagnostic} (${cleanMmsi || mmsi})`);
+    console.warn(`[ais-coordinator] OpenWaters lookup failed: ${diagnostic} (${cleanMmsi || mmsi})`);
     return { data: null, diagnostic };
   }
 
-  const wsUrl = String(
-    env("AISSTREAM_WS_URL") ||
-    process.env.AISSTREAM_WS_URL ||
-    "wss://stream.aisstream.io/v0/stream"
-  ).trim();
+  const url = `https://ais.openwaters.io/v1/vessels/${cleanMmsi}`;
+  const headers = {
+    Accept: "application/json",
+    "User-Agent": "CharterCorePro-SeaCharter-PoC/1.0 (contacto@chartercorepro.com)",
+  };
+  const openwatersApiKey = String(env("OPENWATERS_API_KEY") || process.env.OPENWATERS_API_KEY || "").trim();
+  if (openwatersApiKey) {
+    headers["Authorization"] = `Bearer ${openwatersApiKey}`;
+  }
 
-  let WebSocketClient;
   try {
-    const require = createRequire(import.meta.url);
-    WebSocketClient = require("ws");
-  } catch (err) {
-    const diagnostic = `ws_error: require("ws") failed (${err?.message || err})`;
-    console.warn(`[ais-coordinator] AISstream lookup failed: ${diagnostic}`);
-    return { data: null, diagnostic };
-  }
+    const res = await fetch(url, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(Math.max(1500, Math.min(8000, timeoutMs || 6000))),
+    });
 
-  return new Promise((resolve) => {
-    let ws = null;
-    let timer = null;
-    let closed = false;
-    let result = null;
-    let diagnostic = "timeout_no_message";
+    if (!res.ok) {
+      const diagnostic = `http_error_${res.status}`;
+      console.warn(`[ais-coordinator] OpenWaters lookup failed: ${diagnostic}`);
+      return { data: null, diagnostic };
+    }
 
-    const cleanup = (diag) => {
-      if (closed) return;
-      closed = true;
-      if (diag) diagnostic = diag;
-      if (timer) clearTimeout(timer);
-      try {
-        if (ws?.terminate) ws.terminate();
-        else ws?.close();
-      } catch (_) {}
-      resolve({ data: result, diagnostic });
+    const data = await res.json();
+    if (!data) {
+      return { data: null, diagnostic: "empty_response" };
+    }
+
+    const properties = (data.properties && typeof data.properties === "object" ? data.properties : data);
+    const particulars = (properties.particulars && typeof properties.particulars === "object" ? properties.particulars : (data.particulars && typeof data.particulars === "object" ? data.particulars : {}));
+    const geometry = (data.geometry && typeof data.geometry === "object" ? data.geometry : (properties.geometry && typeof properties.geometry === "object" ? properties.geometry : {}));
+    const coords = Array.isArray(geometry.coordinates) ? geometry.coordinates : (Array.isArray(properties.coordinates) ? properties.coordinates : null);
+
+    let lon = null;
+    let lat = null;
+    if (coords && coords.length >= 2) {
+      lon = Number(coords[0]); // GeoJSON is [lon, lat]
+      lat = Number(coords[1]);
+    } else {
+      lat = Number(properties.latitude ?? properties.lat ?? data.latitude ?? data.lat);
+      lon = Number(properties.longitude ?? properties.lon ?? properties.lng ?? data.longitude ?? data.lon);
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return { data: null, diagnostic: "invalid_coordinates" };
+    }
+
+    const speedKnots = toOptionalNumber(properties.sog ?? properties.speed ?? properties.speedKnots);
+    const courseDegrees = toOptionalNumber(properties.cog ?? properties.course ?? properties.courseDegrees);
+    const headingDegrees = toOptionalNumber(properties.heading ?? properties.headingDegrees ?? properties.trueHeading);
+    const draught = toOptionalNumber(properties.draught ?? properties.draft ?? particulars.draught ?? particulars.draft);
+
+    const vesselType = String(
+      properties.ship_type ||
+      properties.shipType ||
+      properties.type ||
+      particulars.ship_type ||
+      particulars.shipType ||
+      particulars.type ||
+      ""
+    ).trim() || undefined;
+
+    const result = {
+      name: String(properties.name || particulars.name || data.name || "").trim() || undefined,
+      mmsi: String(properties.mmsi || cleanMmsi).trim(),
+      imo: (properties.imo || particulars.imo || data.imo) ? String(properties.imo || particulars.imo || data.imo) : undefined,
+      vesselType,
+      shipType: vesselType,
+      latitude: lat,
+      longitude: lon,
+      speedKnots,
+      courseDegrees,
+      headingDegrees,
+      navigationStatus: properties.nav_status !== undefined ? String(properties.nav_status) : (properties.navStatus !== undefined ? String(properties.navStatus) : undefined),
+      destination: properties.destination ? String(properties.destination).trim() : undefined,
+      eta: properties.eta ? String(properties.eta).trim() : undefined,
+      draught: draught !== undefined && draught > 0 ? draught : undefined,
+      positionTimestamp: properties.seen ? String(properties.seen) : (properties.timestamp ? String(properties.timestamp) : new Date().toISOString()),
+      source: "openwaters",
     };
 
-    timer = setTimeout(() => {
-      console.warn(`[ais-coordinator] AISstream lookup failed: timeout_no_message (${timeoutMs}ms expired without messages for MMSI ${cleanMmsi})`);
-      cleanup("timeout_no_message");
-    }, timeoutMs);
-
-    try {
-      ws = new WebSocketClient(wsUrl);
-      ws.on("open", () => {
-        try {
-          ws.send(JSON.stringify({
-            APIKey: apiKey,
-            BoundingBoxes: [[[-90, -180], [90, 180]]],
-            FilterMessageTypes: [
-              "PositionReport",
-              "StandardClassBPositionReport",
-              "ExtendedClassBPositionReport",
-              "ShipStaticData",
-            ],
-            FiltersShipMMSI: [cleanMmsi],
-          }));
-        } catch (sendErr) {
-          const diag = `ws_error: send failed (${sendErr?.message || sendErr})`;
-          console.warn(`[ais-coordinator] AISstream lookup failed: ${diag}`);
-          cleanup(diag);
-        }
-      });
-
-      ws.on("message", (raw) => {
-        try {
-          const data = JSON.parse(String(raw));
-          if (!data) return;
-
-          if (data.error) {
-            const errMsg = typeof data.error === "string" ? data.error : JSON.stringify(data.error);
-            const diag = `ws_error: ${errMsg}`;
-            console.warn(`[ais-coordinator] AISstream lookup failed: ${diag}`);
-            cleanup(diag);
-            return;
-          }
-
-          const meta = data.MetaData || data.metadata || {};
-          const msg = data.Message || data.message || {};
-          const pos = msg.PositionReport || msg.StandardClassBPositionReport || msg.ExtendedClassBPositionReport || {};
-          const staticData = msg.ShipStaticData || {};
-
-          const lat = Number(pos.Latitude ?? meta.latitude);
-          const lon = Number(pos.Longitude ?? meta.longitude);
-
-          if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
-            result = {
-              name: String(meta.ShipName || staticData.Name || "").trim() || undefined,
-              mmsi: String(meta.MMSI || cleanMmsi).trim(),
-              imo: staticData.ImoNumber && Number(staticData.ImoNumber) > 0 ? String(staticData.ImoNumber) : undefined,
-              latitude: lat,
-              longitude: lon,
-              speedKnots: Number.isFinite(Number(pos.Sog)) ? Number(pos.Sog) : undefined,
-              courseDegrees: Number.isFinite(Number(pos.Cog)) ? Number(pos.Cog) : undefined,
-              headingDegrees: Number.isFinite(Number(pos.TrueHeading)) ? Number(pos.TrueHeading) : undefined,
-              navigationStatus: pos.NavigationalStatus !== undefined ? String(pos.NavigationalStatus) : undefined,
-              destination: staticData.Destination ? String(staticData.Destination).trim() : undefined,
-              positionTimestamp: meta.time_utc ? String(meta.time_utc) : new Date().toISOString(),
-              source: "aisstream",
-            };
-            cleanup("ok");
-          }
-        } catch (_) {}
-      });
-
-      ws.on("error", (err) => {
-        const diag = `ws_error: ${err?.message || "connection error"}`;
-        console.warn(`[ais-coordinator] AISstream lookup failed: ${diag}`);
-        cleanup(diag);
-      });
-
-      ws.on("close", (code, reason) => {
-        if (!result && !closed) {
-          const reasonStr = reason ? String(reason) : `code ${code}`;
-          const diag = `ws_error: connection closed (${reasonStr})`;
-          console.warn(`[ais-coordinator] AISstream lookup failed: ${diag}`);
-          cleanup(diag);
-        }
-      });
-    } catch (wsErr) {
-      const diag = `ws_error: WebSocket open failed (${wsErr?.message || wsErr})`;
-      console.warn(`[ais-coordinator] AISstream lookup failed: ${diag}`);
-      cleanup(diag);
-    }
-  });
+    return { data: result, diagnostic: "ok" };
+  } catch (err) {
+    const diagnostic = `fetch_error: ${err?.message || err}`;
+    console.warn(`[ais-coordinator] OpenWaters lookup failed: ${diagnostic}`);
+    return { data: null, diagnostic };
+  }
 }
 
 export async function fetchAisStreamLivePositionByImo(imo) {
@@ -1035,6 +992,18 @@ export function createAisCoordinator({
       const radius = normalizeRadius(radiusValue);
       const zoneLatitude = Number(latitude.toFixed(RADAR_COORDINATE_PRECISION));
       const zoneLongitude = Number(longitude.toFixed(RADAR_COORDINATE_PRECISION));
+
+      const isDatalastic = (env("AIS_PROVIDER") || process.env.AIS_PROVIDER || "").toLowerCase().trim() === "datalastic" || (Boolean(fetchImpl) && !(env("AIS_PROVIDER") || process.env.AIS_PROVIDER));
+
+      if (!isDatalastic) {
+        return fetchDataBridgeRadarTraffic({
+          lat: zoneLatitude,
+          lon: zoneLongitude,
+          radius,
+          fetchImpl,
+        });
+      }
+
       const radarTtlMs = configuredTtl("DATALASTIC_RADAR_CACHE_TTL_MS", RADAR_TTL_MS);
       try {
         return await execute({
@@ -1081,8 +1050,8 @@ export function createAisCoordinator({
           error instanceof AisCoordinatorError &&
           ["AIS_BUDGET_EXCEEDED", "AIS_PROVIDER_NOT_CONFIGURED", "AIS_PROVIDER_ERROR", "AIS_PROVIDER_UNAVAILABLE"].includes(error.code)
         ) {
-          console.warn(`[ais-coordinator] Datalastic unavailable (${error.code}); executing AISStream + Neon fallback...`);
-          return fetchAisStreamAndNeonFallback({ lat: zoneLatitude, lon: zoneLongitude, radius });
+          console.warn(`[ais-coordinator] Datalastic unavailable (${error.code}); executing DataBridge / Neon fallback...`);
+          return fetchDataBridgeRadarTraffic({ lat: zoneLatitude, lon: zoneLongitude, radius, fetchImpl });
         }
         throw error;
       }
@@ -1256,7 +1225,344 @@ export async function persistMerchantFleetInNeon(vessels, pool) {
   return savedCount;
 }
 
+function haversineDistanceNm(lat1, lon1, lat2, lon2) {
+  const radiusNm = 3440.065;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return Math.round(radiusNm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
+function mapToRadarVessel(vessel, polCoords = {}) {
+  const v = vessel && typeof vessel === "object" ? vessel : {};
+  const rawData = v.raw_data && typeof v.raw_data === "object" ? v.raw_data : {};
+  const meta = v.MetaData || v.metadata || rawData.MetaData || rawData.metadata || {};
+  const properties = v.properties || rawData.properties || {};
+
+  const cleanImo = String(
+    v.imo || v.IMO || v.imo_number || v.imoNumber || meta.IMO || properties.imo || ""
+  ).replace(/\D/g, "");
+  const cleanMmsi = String(
+    v.mmsi || v.MMSI || meta.MMSI || properties.mmsi || ""
+  ).replace(/\D/g, "");
+
+  const name = String(
+    v.name || v.vesselName || v.vessel_name || v.ShipName || meta.ShipName || properties.name || (cleanImo ? `IMO ${cleanImo}` : (cleanMmsi ? `MMSI ${cleanMmsi}` : "VESSEL"))
+  ).trim();
+
+  let lat = Number(v.latitude ?? v.lat ?? meta.latitude ?? properties.latitude ?? properties.lat);
+  let lon = Number(v.longitude ?? v.lon ?? v.lng ?? meta.longitude ?? properties.longitude ?? properties.lon ?? properties.lng);
+  if ((!Number.isFinite(lat) || !Number.isFinite(lon)) && Array.isArray(v.geometry?.coordinates)) {
+    lon = Number(v.geometry.coordinates[0]);
+    lat = Number(v.geometry.coordinates[1]);
+  }
+
+  const polLat = Number(polCoords?.lat);
+  const polLon = Number(polCoords?.lon);
+  const hasPol = Number.isFinite(polLat) && Number.isFinite(polLon);
+  const distanceNm = (hasPol && Number.isFinite(lat) && Number.isFinite(lon))
+    ? haversineDistanceNm(polLat, polLon, lat, lon)
+    : Number(v.distance_nm ?? v.distanceToPolNm ?? v.distance ?? 0);
+
+  const speed = Number(v.speed ?? v.speedKnots ?? v.sog ?? meta.speed ?? properties.sog ?? properties.speed ?? v.service_speed_knots ?? 0);
+  const course = Number(v.course ?? v.cog ?? meta.course ?? properties.cog ?? properties.course ?? 0);
+  const heading = Number(v.heading ?? v.headingDeg ?? meta.heading ?? properties.heading ?? 0);
+
+  const dwt = Number(v.dwt ?? v.DWT ?? v.deadweight ?? meta.dwt ?? properties.dwt ?? 0);
+  const draft = Number(v.draft ?? v.draught ?? v.draft_meters ?? v.currentDraftMeters ?? meta.draft ?? properties.draught ?? properties.draft ?? 0);
+  const vesselType = String(
+    v.vesselType || v.vessel_type || v.shipType || v.tipo_buque || meta.ShipType || properties.ship_type || properties.vesselType || "GENERAL CARGO"
+  ).trim();
+
+  const flag = String(v.flag || meta.flag || properties.flag || properties.country_iso || "🌍").trim();
+  const lastSeenAt = String(v.last_seen_at || v.lastSeenAt || v.seen || v.timestamp || meta.last_seen_at || new Date().toISOString());
+  const destination = String(v.destination || v.Destination || v.current_destination || meta.Destination || properties.destination || "").trim();
+  const eta = String(v.eta || v.ETA || meta.ETA || properties.eta || "").trim();
+
+  const isSpotOpen = draft > 0 && dwt > 0 && (draft / (Number(v.draft_meters || v.maxDraft || draft) || draft)) <= 0.68;
+
+  return {
+    imo: cleanImo || null,
+    IMO: cleanImo || null,
+    imo_number: cleanImo || null,
+    mmsi: cleanMmsi || null,
+    MMSI: cleanMmsi || null,
+    name,
+    vesselName: name,
+    vessel_name: name,
+    ShipName: name,
+    latitude: lat,
+    lat,
+    longitude: lon,
+    lon,
+    lng: lon,
+    speed: Number.isFinite(speed) ? speed : 0,
+    speedKnots: Number.isFinite(speed) ? speed : 0,
+    sog: Number.isFinite(speed) ? speed : 0,
+    course: Number.isFinite(course) ? course : 0,
+    cog: Number.isFinite(course) ? course : 0,
+    heading: Number.isFinite(heading) ? heading : 0,
+    headingDeg: Number.isFinite(heading) ? heading : 0,
+    distance_nm: distanceNm,
+    distanceToPolNm: distanceNm,
+    dwt: Number.isFinite(dwt) ? dwt : 0,
+    DWT: Number.isFinite(dwt) ? dwt : 0,
+    draft: Number.isFinite(draft) ? draft : 0,
+    draught: Number.isFinite(draft) ? draft : 0,
+    draft_meters: Number.isFinite(draft) ? draft : 0,
+    currentDraftMeters: Number.isFinite(draft) ? draft : 0,
+    vesselType,
+    vessel_type: vesselType,
+    tipo_buque: vesselType,
+    shipType: vesselType,
+    flag,
+    last_seen_at: lastSeenAt,
+    lastSeenAt: lastSeenAt,
+    destination,
+    Destination: destination,
+    eta,
+    ETA: eta,
+    source: v.source || "databridge-hub",
+    locationContext: distanceNm <= 30 ? "POL" : "TRANSIT",
+    loadState: isSpotOpen ? "BALLAST" : "LADEN",
+    availability: isSpotOpen ? "SPOT OPEN" : undefined,
+    MetaData: {
+      ...meta,
+      IMO: cleanImo || null,
+      MMSI: cleanMmsi || null,
+      ShipName: name,
+      vesselName: name,
+      latitude: lat,
+      longitude: lon,
+      speed: Number.isFinite(speed) ? speed : 0,
+      dwt: Number.isFinite(dwt) ? dwt : 0,
+      draft: Number.isFinite(draft) ? draft : 0,
+      last_seen_at: lastSeenAt,
+      destination,
+      eta,
+    },
+  };
+}
+
+export async function fetchLocalNeonRadarFallback({ lat, lon, radius = DEFAULT_RADAR_RADIUS_NM } = {}) {
+  const latitude = Number(lat);
+  const longitude = Number(lon);
+  const radiusNm = Math.min(100, Math.max(1, Number(radius) || DEFAULT_RADAR_RADIUS_NM));
+  const deltaLat = radiusNm / 60;
+  const cosLat = Math.cos((latitude * Math.PI) / 180);
+  const deltaLon = radiusNm / (60 * (Math.abs(cosLat) > 0.0001 ? Math.abs(cosLat) : 1));
+
+  const minLat = Number((latitude - deltaLat).toFixed(4));
+  const maxLat = Number((latitude + deltaLat).toFixed(4));
+  const minLon = Number((longitude - deltaLon).toFixed(4));
+  const maxLon = Number((longitude + deltaLon).toFixed(4));
+
+  const connStr = getConnectionString();
+  let dbRows = [];
+  if (connStr) {
+    try {
+      const db = getDatabase({ connectionString: connStr });
+      const pool = db.pool;
+
+      const queryRes = await pool.query(`
+        SELECT
+          av.storage_key,
+          av.imo_number,
+          av.mmsi,
+          COALESCE(av.vessel_name, vm.vessel_name, '') AS vessel_name,
+          COALESCE(vm.vessel_type, av.vessel_type, 'GENERAL CARGO') AS vessel_type,
+          av.latitude,
+          av.longitude,
+          av.source,
+          av.audit_status,
+          av.raw_data,
+          av.last_seen_at,
+          vm.dwt,
+          vm.draft_meters,
+          vm.flag,
+          vm.eta,
+          vm.current_destination,
+          vm.loa_meters,
+          vm.beam_meters,
+          vm.year_built,
+          vm.service_speed_knots
+        FROM ais_vessels av
+        LEFT JOIN vessels_master vm ON (
+          (NULLIF(regexp_replace(av.imo_number, '\\D', '', 'g'), '') IS NOT NULL
+           AND vm.imo_number = NULLIF(regexp_replace(av.imo_number, '\\D', '', 'g'), '')::integer)
+          OR (av.mmsi IS NOT NULL AND vm.mmsi = av.mmsi)
+        )
+        WHERE av.latitude BETWEEN $1 AND $2
+          AND av.longitude BETWEEN $3 AND $4
+          AND av.last_seen_at >= NOW() - INTERVAL '24 hours'
+        ORDER BY av.last_seen_at DESC
+        LIMIT 500
+      `, [minLat, maxLat, minLon, maxLon]);
+
+      dbRows = Array.isArray(queryRes.rows) ? queryRes.rows : [];
+
+      if (dbRows.length === 0) {
+        const masterRes = await pool.query(`
+          SELECT
+            imo_number,
+            mmsi,
+            vessel_name,
+            vessel_type,
+            dwt,
+            draft_meters,
+            loa_meters,
+            beam_meters,
+            latitude,
+            longitude,
+            flag,
+            eta,
+            current_destination,
+            service_speed_knots,
+            fecha_ultima_actualizacion AS last_seen_at
+          FROM vessels_master
+          WHERE latitude BETWEEN $1 AND $2
+            AND longitude BETWEEN $3 AND $4
+          LIMIT 200
+        `, [minLat, maxLat, minLon, maxLon]);
+        dbRows = Array.isArray(masterRes.rows) ? masterRes.rows : [];
+      }
+    } catch (err) {
+      console.warn("[ais-coordinator] Error in local Neon fallback query:", err?.message || err);
+    }
+  }
+
+  const mapped = dbRows.map((r) => mapToRadarVessel(r, { lat: latitude, lon: longitude }));
+  return {
+    success: true,
+    data: mapped,
+    vessels: mapped,
+    sourceCounts: {
+      liveRadar: mapped.length,
+      technicalMatches: mapped.filter((v) => v.dwt && v.dwt > 0).length,
+    },
+    source: "local-neon-fallback",
+  };
+}
+
+export async function fetchDataBridgeRadarTraffic({ lat, lon, radius = DEFAULT_RADAR_RADIUS_NM, fetchImpl } = {}) {
+  const latitude = Number(lat);
+  const longitude = Number(lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new AisCoordinatorError("AIS_INVALID_COORDINATES", "Valid coordinates are required for radar traffic", 400);
+  }
+
+  const radiusNm = Math.min(100, Math.max(1, Number(radius) || DEFAULT_RADAR_RADIUS_NM));
+  const dataBridgeOrigin = String(
+    env("DATA_BRIDGE_API_URL") ||
+    env("DATA_BRIDGE_PROXY_ORIGIN") ||
+    process.env.DATA_BRIDGE_API_URL ||
+    process.env.DATA_BRIDGE_PROXY_ORIGIN ||
+    "https://calm-shortbread-55bcfc.netlify.app"
+  ).trim().replace(/\/+$/, "");
+
+  const targetUrl = new URL(`${dataBridgeOrigin}/api/vessels/lookup`);
+  targetUrl.searchParams.set("lat", String(latitude));
+  targetUrl.searchParams.set("lon", String(longitude));
+  targetUrl.searchParams.set("latitude", String(latitude));
+  targetUrl.searchParams.set("longitude", String(longitude));
+  targetUrl.searchParams.set("radius", String(radiusNm));
+  targetUrl.searchParams.set("radiusNm", String(radiusNm));
+  targetUrl.searchParams.set("polLat", String(latitude));
+  targetUrl.searchParams.set("polLon", String(longitude));
+
+  const apiKey = String(env("DATA_BRIDGE_API_KEY") || process.env.DATA_BRIDGE_API_KEY || "").trim();
+  const authToken = String(env("DATA_BRIDGE_AUTH_TOKEN") || process.env.DATA_BRIDGE_AUTH_TOKEN || env("DATA_BRIDGE_SECRET") || process.env.DATA_BRIDGE_SECRET || "").trim();
+
+  const headers = {
+    Accept: "application/json",
+    "User-Agent": "CharterCorePro-SeaCharter-PoC/1.0 (contacto@chartercorepro.com)",
+  };
+  if (apiKey) {
+    headers["x-api-key"] = apiKey;
+  }
+  if (authToken) {
+    headers["Authorization"] = `Bearer ${authToken}`;
+  } else if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+
+  const activeFetch = fetchImpl || globalThis.fetch;
+  let response = null;
+
+  try {
+    response = await activeFetch(targetUrl.toString(), {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok && response.status === 405) {
+      response = await activeFetch(`${dataBridgeOrigin}/api/vessels/lookup`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat: latitude,
+          lon: longitude,
+          latitude,
+          longitude,
+          radius: radiusNm,
+          radiusNm,
+          polLat: latitude,
+          polLon: longitude,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+    }
+  } catch (fetchErr) {
+    console.warn("[ais-coordinator] DataBridge lookup failed or timed out:", fetchErr?.message || fetchErr);
+    response = null;
+  }
+
+  if (response && response.ok) {
+    try {
+      const body = await response.json();
+      const rawList = Array.isArray(body?.vessels)
+        ? body.vessels
+        : Array.isArray(body?.data)
+        ? body.data
+        : Array.isArray(body?.rows)
+        ? body.rows
+        : Array.isArray(body?.data?.vessels)
+        ? body.data.vessels
+        : Array.isArray(body?.data?.rows)
+        ? body.data.rows
+        : Array.isArray(body)
+        ? body
+        : [];
+      if (rawList.length > 0) {
+        const mapped = rawList.map((v) => mapToRadarVessel(v, { lat: latitude, lon: longitude }));
+        return {
+          success: true,
+          data: mapped,
+          vessels: mapped,
+          sourceCounts: {
+            liveRadar: mapped.length,
+            technicalMatches: mapped.filter((m) => m.dwt && m.dwt > 0).length,
+          },
+          source: "databridge-hub",
+        };
+      }
+    } catch (_) {}
+  }
+
+  // Fallback de solo lectura sobre ais_vessels + vessels_master en Neon (últimas 24h)
+  console.warn("[ais-coordinator] DataBridge unavailable; executing local Neon fallback (ais_vessels + vessels_master)...");
+  return fetchLocalNeonRadarFallback({ lat: latitude, lon: longitude, radius: radiusNm });
+}
+
 export async function fetchAisStreamAndNeonFallback({ lat, lon, radius = DEFAULT_RADAR_RADIUS_NM } = {}) {
+  const isDatalastic = (env("AIS_PROVIDER") || process.env.AIS_PROVIDER || "").toLowerCase().trim() === "datalastic";
+  if (!isDatalastic) {
+    return fetchDataBridgeRadarTraffic({ lat, lon, radius });
+  }
+
   const latitude = Number(lat);
   const longitude = Number(lon);
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {

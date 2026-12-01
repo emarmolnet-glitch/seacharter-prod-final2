@@ -88,6 +88,12 @@ function numberValue(scopes: UnknownRecord[], keys: string[]): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
+function toOptionalNumber(val: unknown): number | undefined {
+  if (val === null || val === undefined || val === "") return undefined;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : undefined;
+}
+
 function isoValue(value: Date | string | null): string | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -172,63 +178,108 @@ export function normalizeAisStreamSnapshot(value: unknown): UnknownRecord {
   };
 }
 
-async function fetchAisStreamSnapshot(mmsi: string, timeoutMs = 4_000): Promise<UnknownRecord | null> {
-  const apiKey = String(process.env.AISSTREAM_API_KEY || process.env.AISTREAM_API_KEY || "").trim();
-  if (!apiKey || !/^\d{9}$/.test(mmsi)) return null;
-  const endpoint = String(process.env.AISSTREAM_WS_URL || "wss://stream.aisstream.io/v0/stream").trim();
-  const WebSocketClient = createRequire(`${process.cwd()}/package.json`)("ws") as AisStreamSocketConstructor;
+async function fetchAisStreamSnapshot(mmsi: string, timeoutMs = 6_000): Promise<UnknownRecord | null> {
+  const cleanMmsi = String(mmsi ?? "").replace(/\D/g, "");
+  if (cleanMmsi.length !== 9) return null;
 
-  return await new Promise((resolve) => {
-    let socket: AisStreamSocket | null = null;
-    let snapshot: UnknownRecord = {};
-    let settled = false;
-    let positionTimer: ReturnType<typeof setTimeout> | null = null;
+  const url = `https://ais.openwaters.io/v1/vessels/${cleanMmsi}`;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "User-Agent": "CharterCorePro-SeaCharter-PoC/1.0 (contacto@chartercorepro.com)",
+  };
+  const apiKey = String(process.env.OPENWATERS_API_KEY || "").trim();
+  if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
 
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutTimer);
-      if (positionTimer) clearTimeout(positionTimer);
-      try {
-        if (socket?.terminate) socket.terminate();
-        else socket?.close();
-      } catch {}
-      const latitude = numberValue([snapshot], ["latitude"]);
-      const longitude = numberValue([snapshot], ["longitude"]);
-      resolve(Number.isFinite(latitude) && Number.isFinite(longitude) ? snapshot : null);
-    };
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(Math.max(1500, Math.min(8000, timeoutMs || 6000))),
+    });
 
-    const timeoutTimer = setTimeout(finish, Math.max(1_500, Math.min(8_000, timeoutMs)));
-    try {
-      socket = new WebSocketClient(endpoint);
-      socket.on("open", () => {
-        socket?.send(JSON.stringify({
-          APIKey: apiKey,
-          BoundingBoxes: [[[-90, -180], [90, 180]]],
-          FilterMessageTypes: ["PositionReport", "ShipStaticData"],
-          FiltersShipMMSI: [mmsi],
-        }));
-      });
-      socket.on("message", (data) => {
-        try {
-          const incoming = normalizeAisStreamSnapshot(JSON.parse(String(data)));
-          if (digitsOnly(incoming.mmsi) !== mmsi) return;
-          snapshot = {
-            ...snapshot,
-            ...Object.fromEntries(Object.entries(incoming).filter(([, fieldValue]) => fieldValue !== null && fieldValue !== "")),
-            rawData: mergeRecord(snapshot.rawData, incoming.rawData),
-          };
-          if (Number.isFinite(Number(snapshot.latitude)) && Number.isFinite(Number(snapshot.longitude)) && !positionTimer) {
-            positionTimer = setTimeout(finish, 600);
-          }
-        } catch {}
-      });
-      socket.on("error", finish);
-      socket.on("close", finish);
-    } catch {
-      finish();
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!data || typeof data !== "object") return null;
+
+    const properties = (data.properties && typeof data.properties === "object" ? data.properties : data) as Record<string, unknown>;
+    const particulars = (properties.particulars && typeof properties.particulars === "object" ? properties.particulars : (data.particulars && typeof data.particulars === "object" ? data.particulars : {})) as Record<string, unknown>;
+    const geometry = (data.geometry && typeof data.geometry === "object" ? data.geometry : (properties.geometry && typeof properties.geometry === "object" ? properties.geometry : {})) as Record<string, unknown>;
+    const coords = Array.isArray(geometry.coordinates) ? geometry.coordinates : (Array.isArray(properties.coordinates) ? properties.coordinates : null);
+
+    let lon: number | null = null;
+    let lat: number | null = null;
+    if (coords && coords.length >= 2) {
+      lon = Number(coords[0]); // GeoJSON: [lon, lat]
+      lat = Number(coords[1]);
+    } else {
+      lat = Number(properties.latitude ?? properties.lat ?? data.latitude ?? data.lat);
+      lon = Number(properties.longitude ?? properties.lon ?? properties.lng ?? data.longitude ?? data.lon);
     }
-  });
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return null;
+    }
+
+    const sog = toOptionalNumber(properties.sog ?? properties.speed ?? properties.speedKnots);
+    const cog = toOptionalNumber(properties.cog ?? properties.course ?? properties.courseDegrees);
+    const heading = toOptionalNumber(properties.heading ?? properties.headingDegrees ?? properties.trueHeading);
+    const draught = toOptionalNumber(properties.draught ?? properties.draft ?? particulars.draught ?? particulars.draft);
+    const navStatus = properties.nav_status !== undefined ? String(properties.nav_status) : (properties.navStatus !== undefined ? String(properties.navStatus) : undefined);
+    const seen = String(properties.seen ?? properties.timestamp ?? new Date().toISOString());
+    const destination = properties.destination ? String(properties.destination).trim() : undefined;
+    const eta = properties.eta ? String(properties.eta).trim() : undefined;
+    const name = String(properties.name || particulars.name || data.name || "").trim() || undefined;
+    const imo = (properties.imo || particulars.imo || data.imo) ? String(properties.imo || particulars.imo || data.imo) : undefined;
+    const vesselType = String(
+      properties.ship_type ||
+      properties.shipType ||
+      properties.type ||
+      particulars.ship_type ||
+      particulars.shipType ||
+      particulars.type ||
+      ""
+    ).trim() || undefined;
+
+    return {
+      latitude: lat,
+      longitude: lon,
+      lat,
+      lon,
+      speed: sog,
+      sog: sog,
+      speed_over_ground: sog,
+      course: cog,
+      cog: cog,
+      course_over_ground: cog,
+      heading: heading,
+      draught: draught !== undefined && draught > 0 ? draught : undefined,
+      draft: draught !== undefined && draught > 0 ? draught : undefined,
+      navStatus,
+      nav_status: navStatus,
+      seen,
+      timestamp: seen,
+      observedAt: seen,
+      destination,
+      Destination: destination,
+      eta,
+      ETA: eta,
+      name,
+      vesselName: name,
+      ShipName: name,
+      imo,
+      IMO: imo,
+      mmsi: cleanMmsi,
+      MMSI: cleanMmsi,
+      vesselType,
+      shipType: vesselType,
+      source: "openwaters",
+      rawData: data,
+    };
+  } catch (error) {
+    return null;
+  }
 }
 
 export default async (request: Request, context: Context) => {
