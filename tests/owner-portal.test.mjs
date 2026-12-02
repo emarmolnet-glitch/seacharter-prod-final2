@@ -1,0 +1,281 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import esbuild from 'esbuild';
+
+const require = createRequire(import.meta.url);
+
+function loadTs(relPath) {
+  const fullPath = path.resolve(relPath);
+  const code = readFileSync(fullPath, 'utf8');
+  const compiled = esbuild.transformSync(code, { loader: 'ts', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  const customRequire = (p) => {
+    if (p.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(fullPath), p);
+      if (path.extname(resolved) === '') {
+        const withTs = resolved + '.ts';
+        return loadTs(withTs);
+      }
+      const withTs = resolved.replace(/\.js$/, '.ts');
+      return loadTs(withTs);
+    }
+    return require(p);
+  };
+  const fn = new Function('module', 'exports', 'require', compiled);
+  fn(mod, mod.exports, customRequire);
+  return mod.exports;
+}
+
+const authHelper = loadTs('./netlify/functions/_shared/owner-auth-helper.ts');
+const fleetHandler = loadTs('./netlify/functions/owner-fleet.ts').default;
+const positionsHandler = loadTs('./netlify/functions/owner-positions.ts').default;
+const inquiriesHandler = loadTs('./netlify/functions/owner-inquiries.ts').default;
+const authHandler = loadTs('./netlify/functions/owner-auth.ts').default;
+
+const workspaceSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+const entrySource = readFileSync(new URL('../src/owner-portal-entry.jsx', import.meta.url), 'utf8');
+const indexHtmlSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+// ---------------------------------------------------------------------------
+// 1. Subscription & Session Middleware Tests
+// ---------------------------------------------------------------------------
+test('1. checkSubscription enforces ACTIVE or valid TRIAL and returns 402 for expired or past due status', () => {
+  const activeSub = authHelper.checkSubscription({ role: 'OWNER', subscriptionStatus: 'ACTIVE' });
+  assert.equal(activeSub.valid, true);
+  assert.equal(activeSub.status, 200);
+
+  const pastDueSub = authHelper.checkSubscription({ role: 'OWNER', subscriptionStatus: 'PAST_DUE' });
+  assert.equal(pastDueSub.valid, false);
+  assert.equal(pastDueSub.status, 402);
+  assert.match(pastDueSub.message, /402/);
+
+  const canceledSub = authHelper.checkSubscription({ role: 'OWNER', subscriptionStatus: 'CANCELED' });
+  assert.equal(canceledSub.valid, false);
+  assert.equal(canceledSub.status, 402);
+
+  const expiredTrial = authHelper.checkSubscription({
+    role: 'OWNER',
+    subscriptionStatus: 'TRIAL',
+    trialEndsAt: '2021-01-01T00:00:00Z',
+  });
+  assert.equal(expiredTrial.valid, false);
+  assert.equal(expiredTrial.status, 402);
+
+  const futureTrial = authHelper.checkSubscription({
+    role: 'OWNER',
+    subscriptionStatus: 'TRIAL',
+    trialEndsAt: '2030-01-01T00:00:00Z',
+  });
+  assert.equal(futureTrial.valid, true);
+  assert.equal(futureTrial.status, 200);
+});
+
+test('2. checkSubscription exempts SUPER_ADMIN from subscription requirements', () => {
+  const adminCanceled = authHelper.checkSubscription({ role: 'SUPER_ADMIN', subscriptionStatus: 'CANCELED' });
+  assert.equal(adminCanceled.valid, true);
+  assert.equal(adminCanceled.status, 200);
+
+  const adminPastDue = authHelper.checkSubscription({ role: 'SUPER_ADMIN', subscriptionStatus: 'PAST_DUE' });
+  assert.equal(adminPastDue.valid, true);
+  assert.equal(adminPastDue.status, 200);
+});
+
+// ---------------------------------------------------------------------------
+// 2. Multi-Tenant Isolation Tests
+// ---------------------------------------------------------------------------
+test('3. checkTenantAccess strictly blocks cross-organization access for OWNER while permitting SUPER_ADMIN', () => {
+  const ownerCross = authHelper.checkTenantAccess({ role: 'OWNER', organizationId: 'org-aaa' }, 'org-bbb');
+  assert.equal(ownerCross, false);
+
+  const ownerSelf = authHelper.checkTenantAccess({ role: 'OWNER', organizationId: 'org-aaa' }, 'org-aaa');
+  assert.equal(ownerSelf, true);
+
+  const adminCross = authHelper.checkTenantAccess({ role: 'SUPER_ADMIN', organizationId: 'org-aaa' }, 'org-bbb');
+  assert.equal(adminCross, true);
+});
+
+test('4. resolveEffectiveOrgId never accepts arbitrary organization_id in query for OWNER role', () => {
+  const ownerReq = new Request('http://localhost/api/v1/owner/fleet?organization_id=foreign-org-id');
+  const resolved = authHelper.resolveEffectiveOrgId(ownerReq, {
+    role: 'OWNER',
+    organizationId: 'owner-org-123',
+  });
+  assert.equal(resolved, 'owner-org-123');
+
+  const adminReq = new Request('http://localhost/api/v1/owner/fleet?organization_id=821aee12-9e1b-4f12-a123-55f04ce8e999');
+  const adminResolved = authHelper.resolveEffectiveOrgId(adminReq, {
+    role: 'SUPER_ADMIN',
+    organizationId: '710ffd09-8d0f-4a04-9c61-68f04ce8e868',
+  });
+  assert.equal(adminResolved, '821aee12-9e1b-4f12-a123-55f04ce8e999');
+});
+
+// ---------------------------------------------------------------------------
+// 3. API Endpoints E2E Integration Tests
+// ---------------------------------------------------------------------------
+test('5. GET /api/v1/owner/fleet returns vessels and voyages filtered by armador organization', async () => {
+  const req = new Request('http://localhost/api/v1/owner/fleet', {
+    headers: { 'x-role': 'OWNER' },
+  });
+  const res = await fleetHandler(req, {});
+  assert.equal(res.status, 200);
+
+  const data = await res.json();
+  assert.equal(data.success, true);
+  assert.ok(Array.isArray(data.fleet));
+  assert.ok(data.fleet.length > 0);
+  assert.ok(Array.isArray(data.voyages));
+
+  const vessel = data.fleet[0];
+  assert.ok(vessel.imoNumber);
+  assert.ok(vessel.openPort);
+  assert.ok(vessel.statusCategory === 'OPEN' || vessel.statusCategory === 'EN_OPERATIVA');
+  assert.ok(vessel.vesselName);
+});
+
+test('6. POST /api/v1/owner/positions validates fields and adds new vessel position by IMO', async () => {
+  const invalidReq = new Request('http://localhost/api/v1/owner/positions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'OWNER' },
+    body: JSON.stringify({ imo_number: 'abc', open_port: '' }),
+  });
+  const invalidRes = await positionsHandler(invalidReq, {});
+  assert.equal(invalidRes.status, 400);
+
+  const validReq = new Request('http://localhost/api/v1/owner/positions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'OWNER' },
+    body: JSON.stringify({
+      imo_number: '9285196',
+      open_port: 'Tarragona',
+      open_date: '2026-12-15',
+      commercial_status: 'OPEN',
+      notes: 'Test vessel position added by automated test',
+    }),
+  });
+  const validRes = await positionsHandler(validReq, {});
+  assert.equal(validRes.status, 201);
+  const data = await validRes.json();
+  assert.equal(data.success, true);
+  assert.equal(data.position.imo_number, '9285196');
+  assert.equal(data.position.open_port, 'Tarragona');
+});
+
+test('7. PATCH /api/v1/owner/positions/:id updates position and enforces 403 on cross-tenant attempts', async () => {
+  const fleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    headers: { 'x-role': 'OWNER' },
+  });
+  const fleetData = await (await fleetHandler(fleetReq, {})).json();
+  const targetPos = fleetData.fleet[0];
+  assert.ok(targetPos);
+
+  // Normal owner updates their position
+  const patchReq = new Request(`http://localhost/api/v1/owner/positions/${targetPos.positionId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'OWNER' },
+    body: JSON.stringify({
+      notes: 'Notas actualizadas por test de integración',
+      commercial_status: 'ON_SUBS',
+    }),
+  });
+  const patchRes = await positionsHandler(patchReq, {});
+  assert.equal(patchRes.status, 200);
+  const patchData = await patchRes.json();
+  assert.equal(patchData.position.commercial_status, 'ON_SUBS');
+
+  // Cross-tenant update blocked with 403
+  const crossReq = new Request(`http://localhost/api/v1/owner/positions/${targetPos.positionId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': '33333333-3333-3333-3333-333333333333', // Charterer org
+      'x-role': 'CHARTERER',
+    },
+    body: JSON.stringify({ notes: 'Intrusive update' }),
+  });
+  const crossRes = await positionsHandler(crossReq, {});
+  assert.equal(crossRes.status, 403);
+});
+
+test('8. GET /api/v1/owner/inquiries returns inquiries with vetting_snapshot_json', async () => {
+  const inqReq = new Request('http://localhost/api/v1/owner/inquiries', {
+    headers: { 'x-role': 'OWNER' },
+  });
+  const inqRes = await inquiriesHandler(inqReq, {});
+  assert.equal(inqRes.status, 200);
+
+  const data = await inqRes.json();
+  assert.equal(data.success, true);
+  assert.ok(Array.isArray(data.inquiries));
+  assert.ok(data.inquiries.length > 0);
+
+  const inquiry = data.inquiries[0];
+  assert.ok(inquiry.id);
+  assert.ok(inquiry.cargoProduct);
+  assert.ok(inquiry.cargoQtyMt > 0);
+  assert.ok(inquiry.vettingSnapshot);
+});
+
+test('9. POST /api/v1/owner/inquiries/:id/decision accepts QUOTED or REJECTED and enforces 403 on cross-tenant access', async () => {
+  const inqReq = new Request('http://localhost/api/v1/owner/inquiries', {
+    headers: { 'x-role': 'OWNER' },
+  });
+  const inqData = await (await inquiriesHandler(inqReq, {})).json();
+  const inquiry = inqData.inquiries[0];
+  assert.ok(inquiry);
+
+  // Quote inquiry
+  const quoteReq = new Request(`http://localhost/api/v1/owner/inquiries/${inquiry.id}/decision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'OWNER' },
+    body: JSON.stringify({ decision: 'QUOTED', quote_freight_usd: 40.0 }),
+  });
+  const quoteRes = await inquiriesHandler(quoteReq, {});
+  assert.equal(quoteRes.status, 200);
+  const quoteData = await quoteRes.json();
+  assert.equal(quoteData.inquiry.status, 'QUOTED');
+
+  // Cross-tenant attempt blocked with 403
+  const crossInqReq = new Request(`http://localhost/api/v1/owner/inquiries/${inquiry.id}/decision`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': '33333333-3333-3333-3333-333333333333',
+      'x-role': 'CHARTERER',
+    },
+    body: JSON.stringify({ decision: 'REJECTED' }),
+  });
+  const crossInqRes = await inquiriesHandler(crossInqReq, {});
+  assert.equal(crossInqRes.status, 403);
+});
+
+// ---------------------------------------------------------------------------
+// 4. UI Components & Layout Verification Tests
+// ---------------------------------------------------------------------------
+test('10. OwnerPortalWorkspace.jsx defines Torre de Control, Consultas & Vetting, and Estimador & Viajes tabs', () => {
+  assert.match(workspaceSource, /Torre de Control/);
+  assert.match(workspaceSource, /Consultas & Vetting/);
+  assert.match(workspaceSource, /Estimador & Viajes/);
+  assert.match(workspaceSource, /OPEN/);
+  assert.match(workspaceSource, /EN_OPERATIVA/);
+  assert.match(workspaceSource, /Alta Buque \(IMO\)/);
+  assert.match(workspaceSource, /Dashboard Ejecutivo/);
+  assert.match(workspaceSource, /Laytime \/ SOF/);
+});
+
+test('11. owner-portal-entry.jsx mounts OwnerPortalWorkspace into owner-portal-root container', () => {
+  assert.match(entrySource, /#owner-portal-root/);
+  assert.match(entrySource, /mountOwnerPortalWorkspace/);
+  assert.match(entrySource, /<OwnerPortalWorkspace\s*\/>/);
+});
+
+test('12. index.html configures view-owner section, navigation tab button, and script entry', () => {
+  assert.match(indexHtmlSource, /id="view-owner"/);
+  assert.match(indexHtmlSource, /id="owner-portal-root"/);
+  assert.match(indexHtmlSource, /tab-btn-owner/);
+  assert.match(indexHtmlSource, /src="\.\/src\/owner-portal-entry\.jsx"/);
+  assert.match(indexHtmlSource, /switchTab\(['"]OWNER['"]\)/);
+});

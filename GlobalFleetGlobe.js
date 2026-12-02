@@ -415,22 +415,36 @@
 
     function createVesselMarker(vessel) {
         const anchor = document.createElement('div');
-        anchor.className = vessel.portAnchored ? 'globe-vessel-anchor is-port-anchored' : 'globe-vessel-anchor';
+        const isOpen = vessel.statusCategory === 'OPEN' || vessel.commercialStatus === 'OPEN';
+        const isOperating = vessel.statusCategory === 'EN_OPERATIVA' || Boolean(vessel.activeVoyage);
+        const markerClass = isOpen ? 'is-owner-open' : (isOperating ? 'is-owner-operating' : (vessel.portAnchored ? 'is-port-anchored' : ''));
+        anchor.className = `globe-vessel-anchor ${markerClass}`;
 
         const name = vessel.vesselName || vessel.name || 'Buque';
         const latitude = Number(vessel.latitude ?? vessel.lat ?? 0);
         const longitude = Number(vessel.longitude ?? vessel.lng ?? 0);
         const coords = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
-        const dwt = vessel.dwt ? `${Number(vessel.dwt).toLocaleString('es-ES')} DWT` : 'N/D';
+        const dwt = vessel.dwt ? `${Number(vessel.dwt).toLocaleString('es-ES')} DWT` : (vessel.dwtRangeLabel || 'N/D');
         const type = vessel.vesselType || vessel.type || 'N/D';
+        const imo = vessel.imoNumber || vessel.imo || 'N/D';
+        const openPort = vessel.openPort || '';
+        const openDate = vessel.openDate || '';
+        const voyage = vessel.activeVoyage;
+
+        const glyphColor = isOpen ? '#059669' : (isOperating ? '#d97706' : '');
+        const glyphStyle = glyphColor ? `style="color: ${glyphColor};"` : '';
+
         const safeName = escapeTooltipText(name);
         const safeDwt = escapeTooltipText(dwt);
         const safeType = escapeTooltipText(type);
         const safeCoords = escapeTooltipText(coords);
+        const statusBadge = isOpen
+            ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:700;border:1px solid #a7f3d0;">OPEN</span>'
+            : (isOperating ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fffbeb;color:#b45309;font-size:10px;font-weight:700;border:1px solid #fde68a;">EN OPERATIVA</span>' : '');
 
         anchor.innerHTML = `
             <button type="button" class="globe-vessel-marker" aria-label="${safeName} localizado">
-                <span class="globe-vessel-marker-glyph" aria-hidden="true">
+                <span class="globe-vessel-marker-glyph" ${glyphStyle} aria-hidden="true">
                     <svg viewBox="0 0 32 38" fill="none">
                         <circle class="globe-vessel-marker-ring" cx="16" cy="14.5" r="11.5"/>
                         <path class="globe-vessel-marker-crosshair" d="M16 1v3M16 25v3M2.5 14.5h3M26.5 14.5h3"/>
@@ -441,9 +455,14 @@
                     </svg>
                 </span>
                 <span class="globe-radar-tooltip" role="tooltip">
-                    <strong>${safeName}</strong>
-                    <span><b>DWT:</b> ${safeDwt}</span>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
+                        <strong>${safeName}</strong>
+                        ${statusBadge}
+                    </div>
+                    <span><b>IMO:</b> ${imo} · <b>DWT:</b> ${safeDwt}</span>
                     <span><b>Tipo:</b> ${safeType}</span>
+                    ${openPort ? `<span><b>Puerto Open:</b> ${openPort} (${openDate || 'Disponible'})</span>` : ''}
+                    ${voyage ? `<span><b>Viaje:</b> ${voyage.contractRef || 'Activo'} (${voyage.polName || ''} ➔ ${voyage.podName || ''})</span>` : ''}
                     <span><b>Posición:</b> <code>${safeCoords}</code></span>
                 </span>
             </button>`;
@@ -636,12 +655,20 @@
         if (!vessel) return;
         setSelectedVessel(view, vessel);
         setAutoRotate(false, view.key);
+        const lat = Number(vessel.originalLatitude ?? vessel.baseLat ?? vessel.lat);
+        const lng = Number(vessel.originalLongitude ?? vessel.baseLng ?? vessel.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            focusCoordinates(lat, lng, view.key, 0.45, 1200);
+        }
+        if (typeof window.dispatchEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('owner-vessel:selected', { detail: { vessel } }));
+        }
         if (typeof window.selectShip === 'function') {
             window.selectShip(
                 vessel.vesselName,
                 vessel.mmsi,
-                vessel.originalLatitude ?? vessel.baseLat ?? vessel.lat,
-                vessel.originalLongitude ?? vessel.baseLng ?? vessel.lng,
+                lat,
+                lng,
                 vessel.imo,
                 vessel.destination
             );

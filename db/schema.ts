@@ -488,3 +488,60 @@ export const tenantContacts = pgTable('tenant_contacts', {
   email: text('email').notNull().default(''),
   pic_name: text('pic_name').notNull().default(''),
 }, (table) => [index('tenant_contacts_tenant_role_idx').on(table.tenant_id, table.role)]);
+
+// ==========================================
+// MULTI-TENANT & OWNER PORTAL SCHEMAS
+// ==========================================
+
+export const organizations = pgTable('organizations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull().unique(),
+  orgType: text('org_type').notNull(), // 'ADMIN', 'OWNER', 'CHARTERER', 'BROKER'
+  subscriptionStatus: text('subscription_status').default('TRIAL').notNull(), // 'TRIAL', 'ACTIVE', 'PAST_DUE', 'CANCELED'
+  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+  stripeCustomerId: text('stripe_customer_id'),
+  vettingStatus: text('vetting_status').default('PENDING').notNull(), // 'PENDING', 'VERIFIED', 'FLAGGED'
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const users = pgTable('users', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  fullName: text('full_name'),
+  role: text('role').notNull(), // 'SUPER_ADMIN', 'OWNER', 'CHARTERER'
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const ownerVesselPositions = pgTable('owner_vessel_positions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  imoNumber: text('imo_number').notNull(),
+  openPort: text('open_port').notNull(),
+  openDate: text('open_date').notNull(), // date type stored as string / ISO
+  publicZoneLabel: text('public_zone_label'),
+  dwtRangeLabel: text('dwt_range_label'),
+  commercialStatus: text('commercial_status').default('OPEN').notNull(), // 'OPEN', 'ON_SUBS', 'FIXED', 'IN_PORT'
+  isPublicAnonymized: boolean('is_public_anonymized').default(true).notNull(),
+  notes: text('notes'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const cargoInquiries = pgTable('cargo_inquiries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  positionId: uuid('position_id').notNull().references(() => ownerVesselPositions.id, { onDelete: 'cascade' }),
+  ownerOrgId: uuid('owner_org_id').notNull().references(() => organizations.id),
+  chartererOrgId: uuid('charterer_org_id').notNull().references(() => organizations.id),
+  cargoProduct: text('cargo_product').notNull(),
+  cargoQtyMt: numeric('cargo_qty_mt', { mode: 'number' }).notNull(),
+  polName: text('pol_name').notNull(),
+  podName: text('pod_name').notNull(),
+  laycanStart: text('laycan_start'), // date
+  laycanEnd: text('laycan_end'), // date
+  vettingSnapshotJson: jsonb('vetting_snapshot_json'),
+  status: text('status').default('PENDING').notNull(), // 'PENDING', 'QUOTED', 'REJECTED'
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+

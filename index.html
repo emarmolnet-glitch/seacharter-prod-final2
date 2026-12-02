@@ -993,6 +993,7 @@
     <script type="module" src="./src/step7-baltic-spot-reference.js?v=20260826-visual-mirror"></script>
     <script type="module" src="./src/compatibilidad-module.js"></script>
     <script type="module" src="./src/forwarder-workspace-entry.jsx"></script>
+    <script type="module" src="./src/owner-portal-entry.jsx"></script>
     <script type="module" src="./src/provider-tariff-sidebar-entry.jsx"></script>
     <script type="module" src="./src/voyage-executive-report-entry.jsx"></script>
     <script type="module" src="./src/dry-bulk-clause-matrix.js"></script>
@@ -15982,6 +15983,13 @@
         <div id="view-forwarders" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Módulo B2B Proyectos Transitarios">
             <div id="forwarder-workspace-root" class="w-full h-full"></div>
             <div id="provider-tariff-drawer-root"></div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- MÓDULO: PORTAL DEL ARMADOR (ROLE: OWNER)   -->
+        <!-- ========================================== -->
+        <div id="view-owner" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Portal del Armador (Owner Portal)">
+            <div id="owner-portal-root" class="w-full h-full"></div>
         </div>
 
         <!-- BOTÓN FLOTANTE (FAB) DEL ASISTENTE IA -->
@@ -32099,6 +32107,7 @@ function createRouteAnchorElement(type) {
             multimodal: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
             fcl: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
             FORWARDERS: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>',
+            owner: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>',
             marketReport: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>'
         };
 
@@ -32228,6 +32237,24 @@ function createRouteAnchorElement(type) {
                     switchTab('FORWARDERS');
                 });
                 tabs.appendChild(forwarderBtn);
+
+                // PORTAL ARMADOR (ROLE: OWNER)
+                const ownerBtn = document.createElement('button');
+                ownerBtn.type = 'button';
+                ownerBtn.id = 'tab-btn-owner';
+                ownerBtn.dataset.moduleId = 'OWNER';
+                ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                ownerBtn.setAttribute('title', 'PORTAL ARMADOR');
+                ownerBtn.setAttribute('aria-label', 'PORTAL ARMADOR');
+                const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
+                ownerBtn.innerHTML = `
+                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">PORTAL ARMADOR</span>
+                `;
+                ownerBtn.addEventListener('click', () => {
+                    switchTab('OWNER');
+                });
+                tabs.appendChild(ownerBtn);
 
                 // Botón Reporte de Mercado en la lista de navegación del Sidebar
                 const marketReportBtn = document.createElement('button');
@@ -32920,11 +32947,42 @@ function createRouteAnchorElement(type) {
             return target.id.replace('view-', '');
         }
 
+        function openTrackingVoyage(contractRef, tab = 'executive') {
+            if (contractRef) {
+                try {
+                    localStorage.setItem('active_contract_ref', contractRef);
+                    sessionStorage.setItem('active_contract_ref', contractRef);
+                    if (window.State) window.State.active_contract_ref = contractRef;
+                } catch (_) {}
+            }
+            if (typeof window.openTrackingLive === 'function') {
+                window.openTrackingLive();
+                if (contractRef) {
+                    const input = document.getElementById('tracking-live-contract-ref');
+                    if (input) input.value = contractRef;
+                    const form = document.getElementById('tracking-reference-search-form');
+                    if (form) {
+                        form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                    }
+                }
+                const targetTabBtn = document.querySelector(`[data-tracking-tab="${tab === 'gis' ? 'gis' : 'executive'}"]`);
+                if (targetTabBtn) targetTabBtn.click();
+                return true;
+            }
+            return false;
+        }
+        window.openTrackingVoyage = openTrackingVoyage;
+
         function switchTab(tabId) {
             if (tabId === 'fcl') tabId = 'multimodal';
+            if (tabId === 'calculadora') tabId = 'estimator';
+            if (tabId === 'laytime') tabId = 'dossiers';
             let targetView = document.getElementById(`view-${tabId}`);
             if (!targetView && (tabId === 'FORWARDERS' || tabId === 'forwarders')) {
                 targetView = document.getElementById('view-forwarders') || document.getElementById('view-FORWARDERS');
+            }
+            if (!targetView && (tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador')) {
+                targetView = document.getElementById('view-owner') || document.getElementById('view-OWNER');
             }
             if (!targetView && (tabId === 'multimodal' || tabId === 'fcl')) {
                 targetView = document.getElementById('view-multimodal') || document.getElementById('view-fcl');
@@ -33032,6 +33090,15 @@ function createRouteAnchorElement(type) {
                 }
                 if (typeof window.mountForwarderWorkspace === 'function') {
                     window.mountForwarderWorkspace(targetView);
+                }
+            }
+            if (tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador') {
+                window.currentView = 'OWNER';
+                if (typeof window.dispatchEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('navigation:view-change', { detail: { view: 'OWNER' } }));
+                }
+                if (typeof window.mountOwnerPortalWorkspace === 'function') {
+                    window.mountOwnerPortalWorkspace(targetView);
                 }
             }
             if (tabId === 'auditor') {
