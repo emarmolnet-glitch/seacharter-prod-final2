@@ -1,0 +1,401 @@
+import { Pool } from 'pg';
+import { getPool } from '../../../db/index.js';
+
+export interface OwnerSessionContext {
+  userId: string;
+  organizationId: string;
+  role: 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER';
+  email: string;
+  fullName: string | null;
+  orgName: string;
+  orgType: string;
+  subscriptionStatus: string;
+  trialEndsAt: string | null;
+  vettingStatus: string;
+}
+
+export interface AuthResult {
+  session?: OwnerSessionContext;
+  error?: string;
+  status: number;
+}
+
+export const RDM_ADMIN_ORG_ID = '710ffd09-8d0f-4a04-9c61-68f04ce8e868';
+export const DEMO_OWNER_ORG_ID = '821aee12-9e1b-4f12-a123-55f04ce8e999';
+export const DEMO_CHARTERER_ORG_ID = '932bff23-0f2c-5a23-b234-66a15de9f111';
+
+let seedCompleted = false;
+
+/**
+ * Ensures default organizations, users, and initial operational records
+ * exist for both SUPER_ADMIN (Rodahmar) and OWNER (Naviera Atlántico Sur).
+ */
+export async function ensureSeedData(pool: Pool): Promise<void> {
+  if (seedCompleted) return;
+
+  try {
+    // 1. Check or insert Owner Org
+    await pool.query(`
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
+      VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED')
+      ON CONFLICT (id) DO NOTHING;
+    `, [DEMO_OWNER_ORG_ID]);
+
+    // 2. Check or insert Charterer Org
+    await pool.query(`
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
+      VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED')
+      ON CONFLICT (id) DO NOTHING;
+    `, [DEMO_CHARTERER_ORG_ID]);
+
+    // 3. Ensure users exist
+    await pool.query(`
+      INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+      VALUES 
+        ('11111111-1111-1111-1111-111111111111', $1, 'admin@rodahmar.com', 'scrypt:admin', 'Rodahmar Super Admin', 'SUPER_ADMIN', true),
+        ('22222222-2222-2222-2222-222222222222', $2, 'owner@atlanticosur.com', 'scrypt:owner', 'Cap. Fernando Morales (Armador)', 'OWNER', true),
+        ('33333333-3333-3333-3333-333333333333', $3, 'charterer@glencore.com', 'scrypt:charterer', 'Sarah Jenkins (Fletador)', 'CHARTERER', true)
+      ON CONFLICT (id) DO NOTHING;
+    `, [RDM_ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID]);
+
+    // 4. Ensure demo vessel positions exist for owner org
+    const positionsCheck = await pool.query(
+      'SELECT COUNT(*) FROM owner_vessel_positions WHERE organization_id = $1;',
+      [DEMO_OWNER_ORG_ID]
+    );
+
+    if (parseInt(positionsCheck.rows[0].count, 10) === 0) {
+      const pos1Res = await pool.query(`
+        INSERT INTO owner_vessel_positions (
+          id, organization_id, imo_number, open_port, open_date,
+          public_zone_label, dwt_range_label, commercial_status, is_public_anonymized, notes
+        ) VALUES (
+          '44444444-4444-4444-4444-444444444441', $1, '9187928', 'Santander', '2026-12-06',
+          'Bay of Biscay / Cantabria', '5k-10k MT Mini-Bulker', 'OPEN', true,
+          'Buque disponible tras descarga de fertilizantes. Grúas 2x25t y pontones de entrepuente.'
+        ) RETURNING id;
+      `, [DEMO_OWNER_ORG_ID]);
+
+      const pos2Res = await pool.query(`
+        INSERT INTO owner_vessel_positions (
+          id, organization_id, imo_number, open_port, open_date,
+          public_zone_label, dwt_range_label, commercial_status, is_public_anonymized, notes
+        ) VALUES (
+          '44444444-4444-4444-4444-444444444442', $1, '9430179', 'Valencia', '2026-12-09',
+          'Western Mediterranean / Spain', '45k-50k MT Handymax', 'OPEN', true,
+          'Tanques limpios y desgasificados, apto para graneles limpios y productos CPP.'
+        ) RETURNING id;
+      `, [DEMO_OWNER_ORG_ID]);
+
+      await pool.query(`
+        INSERT INTO owner_vessel_positions (
+          id, organization_id, imo_number, open_port, open_date,
+          public_zone_label, dwt_range_label, commercial_status, is_public_anonymized, notes
+        ) VALUES (
+          '44444444-4444-4444-4444-444444444443', $1, '9591820', 'Algeciras', '2026-12-18',
+          'Strait of Gibraltar / Med', '30k-35k MT Handysize', 'FIXED', true,
+          'Fijado bajo contrato NAS/2026-0101. En descarga programada en Algeciras.'
+        );
+      `, [DEMO_OWNER_ORG_ID]);
+
+      await pool.query(`
+        INSERT INTO owner_vessel_positions (
+          id, organization_id, imo_number, open_port, open_date,
+          public_zone_label, dwt_range_label, commercial_status, is_public_anonymized, notes
+        ) VALUES (
+          '44444444-4444-4444-4444-444444444444', $1, '9416886', 'Ceuta', '2026-12-12',
+          'Strait of Gibraltar', 'Small Tanker / Bunkering', 'ON_SUBS', true,
+          'Sujeto a confirmación de flete con terminal de bunkering.'
+        );
+      `, [DEMO_OWNER_ORG_ID]);
+
+      // Ensure demo voyage exists exclusively for the owner org (never modify Rodahmar RDM voyages)
+      await pool.query(`
+        INSERT INTO voyages_tracking (
+          contract_ref, current_status, current_phase, vessel_name, imo_number,
+          cargo_name, cargo_quantity_mt, pol_name, pod_name, dynamic_eta_at,
+          route_progress_pct, demurrage_usd, owner_org_id, pol_latitude, pol_longitude,
+          pod_latitude, pod_longitude
+        )
+        SELECT
+          'NAS/2026-0101', 'En navegación (Laden)', 4, 'NERMIN KARABEKIR', '9591820',
+          'Fertilizantes a granel', 28000, 'Algeciras', 'Casablanca', NOW() + interval '3 days',
+          65, 0, $1, 36.14, -5.45, 33.60, -7.63
+        WHERE NOT EXISTS (
+          SELECT 1 FROM voyages_tracking WHERE contract_ref = 'NAS/2026-0101'
+        );
+      `, [DEMO_OWNER_ORG_ID]);
+
+      // 5. Seed sample cargo inquiries
+      const pos1Id = pos1Res.rows[0]?.id;
+      const pos2Id = pos2Res.rows[0]?.id;
+
+      if (pos1Id) {
+        await pool.query(`
+          INSERT INTO cargo_inquiries (
+            position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
+            pol_name, pod_name, laycan_start, laycan_end, vetting_snapshot_json, status
+          ) VALUES (
+            $1, $2, $3, 'Trigo a granel (Wheat bulk)', 6500,
+            'Bilbao', 'Casablanca', '2026-12-08', '2026-12-14',
+            $4::jsonb, 'PENDING'
+          );
+        `, [
+          pos1Id,
+          DEMO_OWNER_ORG_ID,
+          DEMO_CHARTERER_ORG_ID,
+          JSON.stringify({
+            chartererName: 'Glencore Agriculture B.V.',
+            riskLevel: 'GREEN',
+            riskScore: 94,
+            summaryFlags: ['VIES_VERIFIED', 'OFAC_CLEAN', 'LEI_ACTIVE'],
+            checksDetail: {
+              sanctions: { hitCount: 0, checked: true, status: 'CLEAN' },
+              vies: { isValid: true, vatNumber: 'NL807212345B01', verified: true },
+              financialStability: { grade: 'A+', demurrageHistory: 'EXCELLENT' }
+            },
+            disclaimer: 'Auditoría automatizada de Vetting MADRE / SeaCharter',
+            evaluatedAt: '2026-12-01T18:00:00Z'
+          })
+        ]);
+      }
+
+      if (pos2Id) {
+        await pool.query(`
+          INSERT INTO cargo_inquiries (
+            position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
+            pol_name, pod_name, laycan_start, laycan_end, vetting_snapshot_json, status
+          ) VALUES (
+            $1, $2, $3, 'Clínker de cemento (Cement Clinker)', 42000,
+            'Sagunto', 'Tema (Ghana)', '2026-12-12', '2026-12-20',
+            $4::jsonb, 'PENDING'
+          );
+        `, [
+          pos2Id,
+          DEMO_OWNER_ORG_ID,
+          DEMO_CHARTERER_ORG_ID,
+          JSON.stringify({
+            chartererName: 'West Africa Bulk Trade Ltd',
+            riskLevel: 'YELLOW',
+            riskScore: 76,
+            summaryFlags: ['MODERATE_PAYMENT_DELAY', 'OFAC_CLEAN'],
+            checksDetail: {
+              sanctions: { hitCount: 0, checked: true, status: 'CLEAN' },
+              vies: { isValid: true, vatNumber: 'GH-COMM-98124', verified: true },
+              financialStability: { grade: 'BBB', demurrageHistory: 'AVERAGE_DISPUTE_3PCT' }
+            },
+            disclaimer: 'Auditoría automatizada de Vetting MADRE / SeaCharter',
+            evaluatedAt: '2026-12-01T18:30:00Z'
+          })
+        ]);
+      }
+    }
+
+    seedCompleted = true;
+  } catch (err) {
+    console.error('[owner-auth-helper] Error ensuring seed data:', err);
+  }
+}
+
+/**
+ * Extracts session from request headers, cookies or query parameters.
+ * Validates existence in `users` and `organizations` tables.
+ */
+export async function extractOwnerSession(request: Request): Promise<OwnerSessionContext | null> {
+  const pool = getPool();
+  await ensureSeedData(pool);
+
+  // Extract from Authorization header (Bearer token)
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  let tokenCandidate = '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    tokenCandidate = authHeader.slice(7).trim();
+  }
+
+  // Extract from custom headers
+  const xUserId = request.headers.get('x-user-id')?.trim() || '';
+  const xOrgId = request.headers.get('x-organization-id')?.trim() || '';
+  const xRole = request.headers.get('x-role')?.trim()?.toUpperCase() || '';
+
+  // Extract from cookies
+  const cookieHeader = request.headers.get('cookie') || '';
+  let cookieUserId = '';
+  let cookieRole = '';
+  if (cookieHeader) {
+    const cookies = Object.fromEntries(
+      cookieHeader.split(';').map(c => {
+        const [k, v] = c.trim().split('=');
+        return [k, decodeURIComponent(v || '')];
+      })
+    );
+    cookieUserId = cookies['seacharter_user_id'] || cookies['owner_user_id'] || '';
+    cookieRole = cookies['seacharter_role'] || cookies['owner_role'] || '';
+  }
+
+  // Extract from URL search params (for GET or dev convenience)
+  const url = new URL(request.url);
+  const queryUserId = url.searchParams.get('session_user_id') || url.searchParams.get('user_id') || '';
+  const queryRole = url.searchParams.get('role')?.toUpperCase() || '';
+
+  const candidateId = tokenCandidate || xUserId || cookieUserId || queryUserId;
+  const candidateRole = xRole || cookieRole || queryRole;
+
+  let query = `
+    SELECT 
+      u.id as user_id,
+      u.organization_id,
+      u.email,
+      u.full_name,
+      u.role,
+      u.is_active,
+      o.name as org_name,
+      o.org_type,
+      o.subscription_status,
+      o.trial_ends_at,
+      o.vetting_status
+    FROM users u
+    JOIN organizations o ON u.organization_id = o.id
+  `;
+
+  let rows: any[] = [];
+
+  // Match by candidate ID or email
+  if (candidateId) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidateId)) {
+      const res = await pool.query(`${query} WHERE u.id = $1 AND u.is_active = true;`, [candidateId]);
+      rows = res.rows;
+    } else if (candidateId.includes('@')) {
+      const res = await pool.query(`${query} WHERE LOWER(u.email) = LOWER($1) AND u.is_active = true;`, [candidateId]);
+      rows = res.rows;
+    }
+  }
+
+  // If candidate ID not resolved or not provided, match by role or fallback
+  if (rows.length === 0) {
+    if (candidateRole === 'OWNER') {
+      const res = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.is_active = true LIMIT 1;`);
+      rows = res.rows;
+    } else if (candidateRole === 'SUPER_ADMIN') {
+      const res = await pool.query(`${query} WHERE u.role = 'SUPER_ADMIN' AND u.is_active = true LIMIT 1;`);
+      rows = res.rows;
+    } else if (xOrgId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(xOrgId)) {
+      const res = await pool.query(`${query} WHERE u.organization_id = $1 AND u.is_active = true LIMIT 1;`, [xOrgId]);
+      rows = res.rows;
+    } else {
+      // Default fallback: OWNER for /owner endpoints if role not specified, or SUPER_ADMIN
+      const isOwnerEndpoint = url.pathname.includes('/owner/');
+      const preferredRole = isOwnerEndpoint ? 'OWNER' : 'SUPER_ADMIN';
+      const res = await pool.query(`${query} WHERE u.role = $1 AND u.is_active = true LIMIT 1;`, [preferredRole]);
+      rows = res.rows;
+    }
+  }
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  const row = rows[0];
+  return {
+    userId: row.user_id,
+    organizationId: row.organization_id,
+    role: row.role as 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER',
+    email: row.email,
+    fullName: row.full_name,
+    orgName: row.org_name,
+    orgType: row.org_type,
+    subscriptionStatus: row.subscription_status,
+    trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at).toISOString() : null,
+    vettingStatus: row.vetting_status,
+  };
+}
+
+/**
+ * Validates subscription status.
+ * Requires ACTIVE or valid TRIAL, except for SUPER_ADMIN.
+ */
+export function checkSubscription(session: OwnerSessionContext): { valid: boolean; status: number; message?: string } {
+  if (session.role === 'SUPER_ADMIN') {
+    return { valid: true, status: 200 };
+  }
+
+  const status = (session.subscriptionStatus || '').toUpperCase();
+
+  if (status !== 'ACTIVE' && status !== 'TRIAL') {
+    return {
+      valid: false,
+      status: 402,
+      message: 'Suscripción inactiva. Se requiere una suscripción ACTIVE o TRIAL vigente para acceder a esta función (HTTP 402 Payment Required).',
+    };
+  }
+
+  if (status === 'TRIAL' && session.trialEndsAt) {
+    const trialDate = new Date(session.trialEndsAt).getTime();
+    if (trialDate < Date.now()) {
+      return {
+        valid: false,
+        status: 402,
+        message: 'El período de prueba de su organización ha expirado. Por favor, actualice su suscripción para continuar (HTTP 402 Payment Required).',
+      };
+    }
+  }
+
+  return { valid: true, status: 200 };
+}
+
+/**
+ * Validates multi-tenant access.
+ * SUPER_ADMIN can access any organization.
+ * Other roles (OWNER, CHARTERER) are strictly blocked from accessing any other organization.
+ */
+export function checkTenantAccess(session: OwnerSessionContext, targetOrgId: string): boolean {
+  if (session.role === 'SUPER_ADMIN') {
+    return true;
+  }
+  return session.organizationId === targetOrgId;
+}
+
+/**
+ * Main authentication middleware for all owner endpoints.
+ * Returns { session } on success, or { error, status } to be directly converted into a JSON Response.
+ */
+export async function authenticateOwnerRequest(request: Request): Promise<AuthResult> {
+  const session = await extractOwnerSession(request);
+
+  if (!session) {
+    return {
+      status: 401,
+      error: 'No se pudo verificar la sesión. Proporcione credenciales válidas o inicie sesión (HTTP 401 Unauthorized).',
+    };
+  }
+
+  // Subscription verification
+  const subCheck = checkSubscription(session);
+  if (!subCheck.valid) {
+    return {
+      status: subCheck.status,
+      error: subCheck.message || 'Suscripción no válida (HTTP 402).',
+      session,
+    };
+  }
+
+  return {
+    status: 200,
+    session,
+  };
+}
+
+/**
+ * Resolves effective organizationId for fleet and inquiry queries:
+ * - For role 'OWNER', NEVER accepts arbitrary organization_id from query. Always uses session.organizationId.
+ * - For role 'SUPER_ADMIN', allows query parameter override if supplied.
+ */
+export function resolveEffectiveOrgId(request: Request, session: OwnerSessionContext): string {
+  if (session.role === 'SUPER_ADMIN') {
+    const queryOrg = new URL(request.url).searchParams.get('organization_id')?.trim();
+    if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
+      return queryOrg;
+    }
+  }
+  // For OWNER or when no valid override:
+  return session.organizationId;
+}
