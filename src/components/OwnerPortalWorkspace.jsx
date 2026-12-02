@@ -1,7 +1,70 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-cartography-loader.js';
+import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 
 const OWNER_GLOBE_KEY = 'owner';
+
+// Parses numbers formatted with Spanish or English thousands / decimal conventions (e.g. "$288.589" -> 288589, "$38.350" -> 38350)
+export const parseFormattedNumber = (raw) => {
+  if (raw === null || raw === undefined) return 0;
+  if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
+  let str = String(raw).trim();
+  if (!str) return 0;
+
+  // Preserve digits, dots, commas, minus sign
+  str = str.replace(/[^0-9.,-]/g, '');
+  if (!str) return 0;
+
+  const hasComma = str.includes(',');
+  const hasDot = str.includes('.');
+
+  if (hasComma && hasDot) {
+    const lastComma = str.lastIndexOf(',');
+    const lastDot = str.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      // Spanish/European format: e.g. 1.234.567,89 -> remove dots, comma to dot
+      str = str.replace(/\./g, '').replace(',', '.');
+    } else {
+      // English format: e.g. 1,234,567.89 -> remove commas
+      str = str.replace(/,/g, '');
+    }
+  } else if (hasDot) {
+    const parts = str.split('.');
+    if (parts.length > 2) {
+      // Multiple dots: Spanish thousands separators e.g. 1.234.567
+      str = parts.join('');
+    } else if (parts.length === 2) {
+      // Exactly one dot: if 3 digits after dot and not leading zero (e.g. 288.589 or 38.350), it is a Spanish thousands separator
+      if (parts[1].length === 3 && parts[0] !== '0' && parts[0] !== '') {
+        str = parts[0] + parts[1];
+      }
+    }
+  } else if (hasComma) {
+    const parts = str.split(',');
+    if (parts.length > 2) {
+      // Multiple commas: English thousands separators e.g. 1,234,567
+      str = parts.join('');
+    } else if (parts.length === 2) {
+      if (parts[1].length === 3 && parts[0] !== '0' && parts[0] !== '') {
+        str = parts[0] + parts[1];
+      } else {
+        str = parts[0] + '.' + parts[1];
+      }
+    }
+  }
+
+  const val = parseFloat(str);
+  return isNaN(val) ? 0 : Math.abs(val);
+};
+
+export const parseDomNumber = (idOrEl) => {
+  if (typeof document === 'undefined' || !idOrEl) return 0;
+  const el = typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
+  if (!el) return 0;
+  const raw = el.value !== undefined && el.value !== '' ? el.value : (el.textContent || el.innerText || '');
+  return parseFormattedNumber(raw);
+};
 
 export function OwnerPortalWorkspace() {
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
@@ -25,6 +88,12 @@ export function OwnerPortalWorkspace() {
 
   // Selected vetting modal
   const [selectedVettingInquiry, setSelectedVettingInquiry] = useState(null);
+
+  // Cerebro.ia DataBridge estimation state for cargo inquiries
+  const [calculatingInquiryId, setCalculatingInquiryId] = useState(null);
+  const [inquiryEstimations, setInquiryEstimations] = useState({});
+  const [activeEstimationModal, setActiveEstimationModal] = useState(null);
+  const [calculationError, setCalculationError] = useState('');
 
   // Selected quick edit position
   const [editingPosId, setEditingPosId] = useState(null);
@@ -313,7 +382,7 @@ export function OwnerPortalWorkspace() {
         },
         body: JSON.stringify({
           decision,
-          quote_freight_usd: quoteData.freightUsd || 35.0,
+          quote_freight_usd: quoteData.freightUsd != null ? quoteData.freightUsd : null,
           notes: quoteData.notes || (decision === 'QUOTED' ? 'Cotizado vía SeaCharter TCE Estimator' : 'Rechazado por armador'),
         }),
       });
@@ -326,32 +395,653 @@ export function OwnerPortalWorkspace() {
     }
   };
 
-  // Transfer inquiry to SeaCharter Calculator & Estimator
-  const handleTransferToEstimator = (inq) => {
-    if (typeof window !== 'undefined') {
-      if (window.State) {
-        window.State.pol = inq.polName;
-        window.State.pod = inq.podName;
-        window.State.cargo = inq.cargoProduct;
-        window.State.cargoVolume = inq.cargoQtyMt;
+  // Normalizes port text by stripping country names in parentheses e.g. "Tema (Ghana)" -> "Tema"
+  const cleanPortName = (p) => String(p || '').replace(/\s*\([^)]*\)/g, '').trim();
+
+  // Remove NLP warning and styles if present
+  const removePortWarning = (inputId) => {
+    if (typeof document === 'undefined') return;
+    const warning = document.getElementById(`${inputId}-nlp-port-warning`);
+    if (warning) warning.remove();
+    const input = document.getElementById(inputId);
+    if (input) {
+      input.classList.remove('border-amber-400', 'bg-amber-50');
+      input.removeAttribute('aria-invalid');
+    }
+  };
+
+  // Hydrate technical calculator state (window.State and DOM inputs)
+  const hydrateCalculatorInputs = (inq) => {
+    if (typeof window === 'undefined' || !inq) return;
+    const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.vessel?.imoNumber || inq.imoNumber)) || {};
+    const vetting = inq.vettingSnapshot || {};
+    const loadRate = Number(inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 5000);
+    const dischargeRate = Number(inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2500);
+
+    const polClean = cleanPortName(inq.polName);
+    const podClean = cleanPortName(inq.podName);
+    const ballastClean = cleanPortName(vessel.openPort || inq.polName);
+
+    // Active session vessel registration for Cerebro.ia and technical modules
+    if (vessel.imoNumber) {
+      window.__ACTIVE_SESSION_VESSEL__ = {
+        imo: String(vessel.imoNumber).replace(/\D/g, ''),
+        imoNumber: vessel.imoNumber,
+        vesselName: vessel.vesselName || `M/V IMO ${vessel.imoNumber}`,
+        openPort: vessel.openPort || '',
+        openDate: vessel.openDate || '',
+        source: 'OwnerPortal'
+      };
+    }
+
+    if (!window.State) window.State = {};
+    window.State.pol = polClean || inq.polName || '';
+    window.State.pod = podClean || inq.podName || '';
+    window.State.portBallast = ballastClean || '';
+    window.State.cargo = Number(inq.cargoQtyMt) || 0;
+    window.State.cargoQty = Number(inq.cargoQtyMt) || 0;
+    window.State.cargoVolume = Number(inq.cargoQtyMt) || 0;
+    window.State.cargoProduct = inq.cargoProduct || '';
+    window.State.cargoType = inq.cargoProduct || '';
+    window.State.vessel = vessel.vesselName || `M/V IMO ${vessel.imoNumber || ''}`;
+    window.State.imo = vessel.imoNumber || '';
+    window.State.loadRate = loadRate;
+    window.State.ratePOL = loadRate;
+    window.State.dischargeRate = dischargeRate;
+    window.State.dischRate = dischargeRate;
+    window.State.ratePOD = dischargeRate;
+    if (inq.laycanStart) window.State.laydays = inq.laycanStart;
+    if (inq.laycanEnd) window.State.cancelling = inq.laycanEnd;
+
+    const setDomVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && val !== undefined && val !== null) {
+        el.value = String(val);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      const polInput = document.getElementById('port-pol');
-      const podInput = document.getElementById('port-pod');
-      const cargoInput = document.getElementById('cargo-name');
-      const qtyInput = document.getElementById('cargo-qty');
-      if (polInput) polInput.value = inq.polName;
-      if (podInput) podInput.value = inq.podName;
-      if (cargoInput) cargoInput.value = inq.cargoProduct;
-      if (qtyInput) qtyInput.value = inq.cargoQtyMt;
+    };
+    setDomVal('port-pol', polClean || inq.polName);
+    setDomVal('port-pod', podClean || inq.podName);
+    setDomVal('port-ballast', ballastClean);
+    setDomVal('cargo-qty', inq.cargoQtyMt);
+    setDomVal('cargo-product', inq.cargoProduct);
+    setDomVal('cargo-name', inq.cargoProduct);
+    setDomVal('rate-load', loadRate);
+    setDomVal('rate-disch', dischargeRate);
+    if (vessel.imoNumber) setDomVal('vessel-identity-imo', vessel.imoNumber);
+    if (vessel.vesselName) setDomVal('nombre-buque-calculadora', vessel.vesselName);
 
-      // Mark inquiry as QUOTED
-      handleInquiryDecision(inq.id, 'QUOTED', { notes: 'Cotización iniciada en Estimador de Viajes SeaCharter' });
+    removePortWarning('port-ballast');
+    removePortWarning('port-pol');
+    removePortWarning('port-pod');
 
-      // Switch view to calculator
+    if (typeof window.injectVoyageScenario === 'function') {
+      try {
+        window.injectVoyageScenario({
+          pol: polClean || inq.polName,
+          pod: podClean || inq.podName,
+          cargo_qty: Number(inq.cargoQtyMt),
+          cargo_product: inq.cargoProduct,
+          laydays: inq.laycanStart,
+          cancelling: inq.laycanEnd,
+          ratePOL: loadRate,
+          ratePOD: dischargeRate,
+          vessel: vessel.vesselName,
+          imo: vessel.imoNumber,
+        }, { deferFinalActions: true });
+      } catch (e) {
+        console.warn('[OwnerPortal] injectVoyageScenario warning:', e);
+      }
+    }
+
+    if (typeof window.recalcularDiasPuerto === 'function') {
+      window.recalcularDiasPuerto();
+    }
+    if (typeof window.runEngine === 'function') {
+      window.runEngine();
+    }
+  };
+
+  // Calculate inquiry with Cerebro.ia ➔ DataBridge (cerebro-ia.js)
+  const handleCalculateWithCerebro = async (inq) => {
+    if (!inq || calculatingInquiryId) return;
+    setCalculatingInquiryId(inq.id);
+    setCalculationError('');
+
+    try {
+      const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.imoNumber)) || {};
+      const vetting = inq.vettingSnapshot || {};
+      const loadRate = Number(inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 5000);
+      const dischargeRate = Number(inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2500);
+
+      // 1. Reset residual results from previous calculations in window.State & DOM
+      if (typeof window !== 'undefined' && window.State) {
+        window.State.distBallast = 0;
+        window.State.distLaden = 0;
+        window.State.totalMiles = 0;
+        window.State.seaDays = 0;
+        window.State.portDays = 0;
+        window.State.totalDays = 0;
+        window.State.costBunkers = 0;
+        window.State.costPda = 0;
+        window.State.costTotal = 0;
+        window.State.tceOwner = 0;
+        window.State.tceOwnerTotal = 0;
+        window.State.freightSell = 0;
+        window.State.sugOwner = 0;
+        window.State.breakEven = 0;
+        window.State.netProfitOwner = 0;
+        window.State.demurrage = 0;
+        window.State.demurrageExposure = null;
+        window.State.routeGeometry = null;
+      }
+
+      // 2. Hydrate technical calculator state and inputs
+      hydrateCalculatorInputs(inq);
+
+      // Disparar automáticamente la carga completa del buque por IMO (igual que pulsar Enter en #vessel-identity-imo)
+      const targetImo = String(vessel.imoNumber || inq.imoNumber || inq.vessel?.imoNumber || '').replace(/\D/g, '');
+      if (targetImo && /^\d{7}$/.test(targetImo)) {
+        const imoInput = typeof document !== 'undefined' ? document.getElementById('vessel-identity-imo') : null;
+        if (imoInput) {
+          imoInput.value = targetImo;
+          imoInput.dispatchEvent(new Event('input', { bubbles: true }));
+          imoInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (typeof window !== 'undefined' && typeof window.fetchVesselByImo === 'function') {
+          try {
+            await window.fetchVesselByImo(targetImo);
+          } catch (imoErr) {
+            console.warn('[OwnerPortal] Error al buscar buque por IMO:', imoErr);
+          }
+        } else if (imoInput) {
+          imoInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          imoInput.blur();
+        }
+      }
+      if (vessel.dwt && typeof window !== 'undefined') {
+        const dwtVal = Number(vessel.dwt);
+        if (dwtVal > 0) {
+          if (!window.State?.dwt) window.State = { ...window.State, dwt: dwtVal };
+          const dwtEl = document.getElementById('vessel-dwt');
+          if (dwtEl && (!dwtEl.value || Number(dwtEl.value) <= 0)) {
+            dwtEl.value = String(dwtVal);
+          }
+        }
+      }
+
+      // 3. Resolve and validate WPI ports from catalog
+      const polClean = cleanPortName(inq.polName);
+      const podClean = cleanPortName(inq.podName);
+      const ballastClean = cleanPortName(vessel.openPort || inq.polName);
+
+      if (typeof window !== 'undefined' && typeof window.selectFirstWpiAutocompleteMatch === 'function') {
+        try {
+          if (ballastClean) await window.selectFirstWpiAutocompleteMatch('port-ballast', ballastClean);
+          if (polClean) await window.selectFirstWpiAutocompleteMatch('port-pol', polClean);
+          if (podClean) await window.selectFirstWpiAutocompleteMatch('port-pod', podClean);
+        } catch (wpiErr) {
+          console.warn('[OwnerPortal] Error al resolver autocompletado WPI:', wpiErr);
+        }
+      }
+      removePortWarning('port-ballast');
+      removePortWarning('port-pol');
+      removePortWarning('port-pod');
+
+      // Construct structured and textual query for Cerebro.ia
+      const vesselLabel = vessel.vesselName || `Buque IMO ${vessel.imoNumber || 'N/A'}`;
+      let promptText = `Transportar ${Number(inq.cargoQtyMt || 0).toLocaleString('en-US')} MT de ${inq.cargoProduct || 'Carga General'} desde ${polClean || inq.polName} hasta ${podClean || inq.podName}`;
+      if (vessel.vesselName || vessel.imoNumber) {
+        promptText += ` con buque ${vesselLabel}`;
+        if (vessel.imoNumber) promptText += ` (IMO ${vessel.imoNumber})`;
+      }
+      if (ballastClean) {
+        promptText += ` abierto en ${ballastClean}${vessel.openDate ? ` el ${vessel.openDate}` : ''}`;
+      }
+      if (inq.laycanStart || inq.laycanEnd) {
+        promptText += `. Laycan: ${inq.laycanStart || 'Inmediato'} a ${inq.laycanEnd || 'Abierto'}`;
+      }
+      promptText += `. Ritmo de carga ${loadRate} MT/día y descarga ${dischargeRate} MT/día. Cotizar viaje para armador, calcular flete sugerido USD/MT, TCE diario, costes bunker y PDA, plancha laytime, demoras y cláusulas protectoras.`;
+
+      const requestPayload = {
+        mensaje: promptText,
+        UserContext: promptText,
+        activeVessel: {
+          imo: String(vessel.imoNumber || '').replace(/\D/g, ''),
+          imoNumber: vessel.imoNumber,
+          vesselName: vessel.vesselName,
+          openPort: ballastClean,
+          openDate: vessel.openDate,
+          source: 'OwnerPortal'
+        },
+        sessionVessel: {
+          imo: String(vessel.imoNumber || '').replace(/\D/g, ''),
+          imoNumber: vessel.imoNumber,
+          vesselName: vessel.vesselName,
+          openPort: ballastClean,
+          openDate: vessel.openDate,
+          source: 'OwnerPortal'
+        },
+        CalculationData: {
+          route: {
+            pol: polClean || inq.polName,
+            pod: podClean || inq.podName,
+            ballastPort: ballastClean,
+            laycanStart: inq.laycanStart,
+            laycanEnd: inq.laycanEnd
+          },
+          cargo: {
+            tonnes: Number(inq.cargoQtyMt),
+            type: inq.cargoProduct
+          },
+          operations: {
+            loadingRateTonnesDay: loadRate,
+            dischargeRateTonnesDay: dischargeRate
+          }
+        },
+        contexto: {
+          pol: polClean || inq.polName,
+          pod: podClean || inq.podName,
+          cargoQty: Number(inq.cargoQtyMt),
+          cargoProduct: inq.cargoProduct,
+          commodity: inq.cargoProduct,
+          imo: vessel.imoNumber,
+          vesselName: vessel.vesselName,
+          openPort: ballastClean,
+          openDate: vessel.openDate,
+          loadRate,
+          dischargeRate,
+          laycanStart: inq.laycanStart,
+          laycanEnd: inq.laycanEnd,
+          inquiryId: inq.id
+        },
+        contexto_ui: {
+          pol: polClean || inq.polName,
+          pod: podClean || inq.podName,
+          cargoQty: Number(inq.cargoQtyMt),
+          commodity: inq.cargoProduct,
+          loadRate,
+          dischargeRate,
+          allInRateGross: 0
+        },
+        uiLanguage: 'es-ES'
+      };
+
+      // Call DataBridge cerebro-ia.js endpoint (exact Cerebro.ia channel)
+      let cerebroData = null;
+      try {
+        cerebroData = await fetchJsonSafe('/.netlify/functions/cerebro-ia', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestPayload)
+        });
+      } catch (endpointErr) {
+        console.warn('[OwnerPortal] Intentando conexión con Data Bridge URL remota:', endpointErr);
+        const remoteUrl = (typeof window !== 'undefined' && window.SeaCharterDataBridgeAIEndpoint)
+          || 'https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia';
+        cerebroData = await fetchJsonSafe(remoteUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestPayload)
+        });
+      }
+
+      // Execute actionable AI action if returned by Cerebro.ia
+      const actionToExecute = cerebroData?.action || cerebroData?.data?.action;
+      if (actionToExecute && typeof window !== 'undefined' && typeof window.executeActionableAiAction === 'function') {
+        try {
+          await window.executeActionableAiAction(actionToExecute);
+        } catch (actErr) {
+          console.warn('[OwnerPortal] Error al ejecutar executeActionableAiAction:', actErr);
+        }
+      }
+
+      // 4. Calculate real nautical distances and sea days
+      if (typeof window !== 'undefined') {
+        if (typeof window.calculateVoyageRouteService === 'function') {
+          try {
+            const routeResult = await window.calculateVoyageRouteService({
+              portBallast: ballastClean,
+              pol: polClean || inq.polName,
+              pod: podClean || inq.podName,
+              geocode: true
+            });
+            if (routeResult) {
+              const applyFn = typeof window.applyRouteServiceResult === 'function' ? window.applyRouteServiceResult : null;
+              if (applyFn) {
+                applyFn(routeResult);
+              } else {
+                // Apply directly to inputs and State
+                const setInputValue = (id, val) => {
+                  const el = document.getElementById(id);
+                  if (el && val !== undefined && val !== null) {
+                    el.value = String(val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                  }
+                };
+                setInputValue('dist-ballast', routeResult.distBallast || 0);
+                setInputValue('dist-laden', routeResult.distLaden || 0);
+                setInputValue('dist-total', routeResult.totalMiles || 0);
+                if (window.State) {
+                  window.State.distBallast = routeResult.distBallast || 0;
+                  window.State.distLaden = routeResult.distLaden || 0;
+                  window.State.totalMiles = routeResult.totalMiles || 0;
+                  window.State.routeGeometry = routeResult;
+                }
+              }
+            }
+          } catch (routeErr) {
+            console.warn('[OwnerPortal] calculateVoyageRouteService error:', routeErr);
+          }
+        }
+
+        // Clean any remaining warning and recompute days and costs
+        removePortWarning('port-ballast');
+        removePortWarning('port-pol');
+        removePortWarning('port-pod');
+
+        // Secuencia sincronizada de cálculo:
+        // 1) Recálculo inicial de días de puerto y corrida del motor base
+        if (typeof window.recalcularDiasPuerto === 'function') window.recalcularDiasPuerto();
+        if (typeof window.runEngine === 'function') window.runEngine();
+
+        // 2) Aplicación automática de tarifas en Negociación Comercial (FLETE COMPRA ARMADOR y FLETE VENTA FLETADOR)
+        const btnOwnerFreight = document.getElementById('btn-calc-owner-freight');
+        if (btnOwnerFreight && typeof btnOwnerFreight.click === 'function') {
+          btnOwnerFreight.click();
+        } else if (typeof window.handleFreightMasterTrigger === 'function') {
+          window.handleFreightMasterTrigger('owner');
+        } else if (typeof window.useAlgorithmicFreight === 'function') {
+          window.useAlgorithmicFreight('owner');
+        }
+
+        const btnCharterFreight = document.getElementById('btn-calc-charter-freight');
+        if (btnCharterFreight && typeof btnCharterFreight.click === 'function') {
+          btnCharterFreight.click();
+        } else if (typeof window.handleFreightMasterTrigger === 'function') {
+          window.handleFreightMasterTrigger('charterer');
+        } else if (typeof window.useAlgorithmicFreight === 'function') {
+          window.useAlgorithmicFreight('charterer');
+        }
+
+        // Pasada intermedia de runEngine() para fijar el TCE con las tarifas comerciales negociadas
+        if (typeof window.runEngine === 'function') window.runEngine();
+
+        // 3) Cálculo y actualización automática de Demurrage (Módulo 8 #demurrage-rate y botón #btn-estimate-demurrage)
+        const demurrageBtn = document.getElementById('btn-estimate-demurrage');
+        if (demurrageBtn && typeof demurrageBtn.click === 'function') {
+          demurrageBtn.click();
+        } else if (typeof window.sugerirDemoraAutomatica === 'function') {
+          window.sugerirDemoraAutomatica(false);
+        }
+
+        const demurrageInput = document.getElementById('demurrage-rate');
+        let currentDemurrage = parseDomNumber(demurrageInput) || Number(window.State?.demurrage) || 0;
+        if (currentDemurrage <= 0) {
+          const tceCurrent = Number(window.State?.tceOwner || window.State?.tceOwnerTotal || 0);
+          if (tceCurrent > 0) {
+            currentDemurrage = Math.round(tceCurrent * 1.10);
+          }
+        }
+        if (demurrageInput && currentDemurrage > 0) {
+          demurrageInput.value = String(currentDemurrage);
+          demurrageInput.dispatchEvent(new Event('input', { bubbles: true }));
+          demurrageInput.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (window.State && currentDemurrage > 0) {
+          window.State.demurrage = currentDemurrage;
+          if (window.SeaCharterState) window.SeaCharterState.demurrage = currentDemurrage;
+        }
+
+        // 4) Actualizar Demurrage Recomendado (Módulo 7) y Exposición a Demurrage (Módulos 8 y 10)
+        if (typeof window.updateDemurrageExposureAlert === 'function') {
+          window.updateDemurrageExposureAlert();
+        }
+        if (typeof window.calculateInverseTce === 'function') {
+          window.calculateInverseTce();
+        }
+        if (typeof window.updateChartererNegotiationSimulator === 'function') {
+          window.updateChartererNegotiationSimulator();
+        }
+
+        // 5) Pasada final de runEngine()
+        if (typeof window.runEngine === 'function') window.runEngine();
+
+        // Tick asíncrono para asentar el DOM y callbacks
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (typeof window.updateChartererNegotiationSimulator === 'function') {
+          window.updateChartererNegotiationSimulator();
+        }
+      }
+
+      const st = (typeof window !== 'undefined' && window.State) || {};
+      const recap = cerebroData?.modificaciones_recap || cerebroData?.data?.modificaciones_recap || {};
+      const canonical = (typeof window !== 'undefined' && typeof window.getCanonicalVoyageFinancials === 'function')
+        ? window.getCanonicalVoyageFinancials(st)
+        : null;
+
+      // Flete Armador USD/MT desde la Calculadora (Módulo 8 #freight-rate, State.freightRate, State.sugOwner o breakEvenArmador canónico)
+      const domFreightRate = parseDomNumber('freight-rate');
+      const freightVal = Number(
+        recap.flete || recap.fleteUnitario || domFreightRate || st.freightRate || st.sugOwner || canonical?.breakEvenArmador || canonical?.breakEvenFreight || 0
+      );
+      const freightUsdMt = freightVal > 0 ? Number(freightVal.toFixed(2)) : null;
+      const freightTotalUsd = freightUsdMt && Number(inq.cargoQtyMt) > 0 ? Math.round(freightUsdMt * Number(inq.cargoQtyMt)) : null;
+
+      // Real TCE daily projected desde Módulo 8 (#res-tce-label o State.tceOwner)
+      let tceVal = 0;
+      if (typeof document !== 'undefined') {
+        const tceLabelText = document.getElementById('res-tce-label')?.textContent || '';
+        const tceMatch = tceLabelText.match(/TCE\s+Obtenido:\s*\$?([\d,.]+)/i);
+        if (tceMatch) {
+          tceVal = parseFormattedNumber(tceMatch[1]);
+        }
+      }
+      if (!tceVal || isNaN(tceVal) || tceVal <= 0) {
+        tceVal = Number(st.tceOwner || st.tceOwnerTotal || (st.totalDays > 0 && st.netProfitOwner ? st.netProfitOwner / st.totalDays : 0));
+      }
+      const tceDailyUsd = tceVal > 0 ? Math.round(tceVal) : null;
+
+      // Bunkers: primero desde valores numéricos puros de canonical / window.State, luego DOM
+      const stateBunker = Number(
+        st.costBunkers ||
+        st.totalBunkers ||
+        st.costBreakdown?.bunkers ||
+        0
+      );
+      const domBunker = parseDomNumber('res-cost-bunker');
+      const bunkerCostUsd = stateBunker > 0
+        ? Math.round(stateBunker)
+        : (domBunker > 0 ? Math.round(domBunker) : null);
+
+      // PDAs / Costes portuarios: primero desde valores numéricos puros de canonical / window.State (costPda, adjustedCostPda, portExpenses, pdaPol + pdaPod), luego DOM
+      const rawPdaPol = Number(st.pdaPol ?? (typeof document !== 'undefined' ? document.getElementById('pda-pol')?.value : 0)) || 0;
+      const rawPdaPod = Number(st.pdaPod ?? (typeof document !== 'undefined' ? document.getElementById('pda-pod')?.value : 0)) || 0;
+      const sumPdaPolPod = (rawPdaPol + rawPdaPod) > 0 ? (rawPdaPol + rawPdaPod) : 0;
+
+      const statePda = Number(
+        st.costPda ||
+        st.adjustedCostPda ||
+        st.portExpenses ||
+        st.costBreakdown?.pda ||
+        sumPdaPolPod ||
+        0
+      );
+      const domPda = parseDomNumber('res-cost-pda');
+      const pdaCostUsd = statePda > 0
+        ? Math.round(statePda)
+        : (domPda > 0 ? Math.round(domPda) : null);
+
+      // Costes Totales del Viaje: canonical / window.State primero, luego DOM
+      const stateTotalCost = Number(
+        canonical?.totalVoyageCost ||
+        st.costTotal ||
+        st.totalCosts ||
+        st.costBreakdown?.total ||
+        st.voyageFinancials?.totalVoyageCost ||
+        0
+      );
+      const domTotalCost = parseDomNumber('res-cost-total');
+      const totalVoyageCostsUsd = stateTotalCost > 0
+        ? Math.round(stateTotalCost)
+        : (domTotalCost > 0
+          ? Math.round(domTotalCost)
+          : ((bunkerCostUsd || 0) + (pdaCostUsd || 0) > 0 ? (bunkerCostUsd || 0) + (pdaCostUsd || 0) : null));
+
+      // Real Laytime & Demurrage desde Módulos 7, 8 y 10 (#res-days-port, #demurrage-rate, #negotiation-demurrage-summary)
+      const loadDays = loadRate > 0 && Number(inq.cargoQtyMt) > 0 ? Number(inq.cargoQtyMt) / loadRate : null;
+      const dischDays = dischargeRate > 0 && Number(inq.cargoQtyMt) > 0 ? Number(inq.cargoQtyMt) / dischargeRate : null;
+      const domPortDays = parseDomNumber('res-days-port');
+      const portDaysVal = domPortDays > 0 ? domPortDays : Number(st.totalPortDays || st.portDays || (loadDays && dischDays ? loadDays + dischDays : 0));
+      const laytimeDays = portDaysVal > 0 ? Number(portDaysVal.toFixed(1)) : null;
+
+      // Tarifa Demurrage ($/día): input #demurrage-rate o State.demurrage
+      const domDemurrage = parseDomNumber('demurrage-rate');
+      const demurrageRateUsdDay = domDemurrage > 0
+        ? Math.round(domDemurrage)
+        : (Number(st.demurrage) > 0 ? Math.round(Number(st.demurrage)) : null);
+
+      // Exposición a demoras (Módulo 10 y State)
+      const stateExposureCost = Number(st.demurrageExposure?.financialExposure ?? st.costBreakdown?.demurrageExposure ?? 0);
+      let domExposureCost = 0;
+      if (typeof document !== 'undefined') {
+        const mod10Summary = document.getElementById('negotiation-demurrage-summary')?.textContent || '';
+        const matchCost = mod10Summary.match(/\$\s*([\d.,]+)/);
+        if (matchCost) {
+          domExposureCost = parseFormattedNumber(matchCost[1]);
+        }
+      }
+      const demurrageExposureUsd = stateExposureCost > 0
+        ? Math.round(stateExposureCost)
+        : (domExposureCost > 0 ? Math.round(domExposureCost) : 0);
+
+      // Real Distances and Navigation Days
+      const domDistBallast = parseDomNumber('dist-ballast');
+      const domDistLaden = parseDomNumber('dist-laden');
+      const domDistTotal = parseDomNumber('dist-total');
+      const distBallastNm = domDistBallast > 0 ? Math.round(domDistBallast) : (Number(st.distBallast) > 0 ? Math.round(Number(st.distBallast)) : 0);
+      const distLadenNm = domDistLaden > 0 ? Math.round(domDistLaden) : (Number(st.distLaden) > 0 ? Math.round(Number(st.distLaden)) : 0);
+      const totalMilesNm = domDistTotal > 0 ? Math.round(domDistTotal) : (Number(st.totalMiles) > 0 ? Math.round(Number(st.totalMiles)) : (distBallastNm + distLadenNm));
+      const domSeaDays = parseDomNumber('res-days-sea') || parseDomNumber('res-days-laden');
+      const seaDaysVal = domSeaDays > 0 ? Number(domSeaDays.toFixed(1)) : (Number(st.seaDays || st.tSea) > 0 ? Number((st.seaDays || st.tSea).toFixed(1)) : null);
+
+      // Real Recommended Clauses: from AI/recap or populated from SeaCharter dry bulk matrix & contract
+      const rawClauses = recap.clausulas || cerebroData?.clausulas || cerebroData?.data?.clausulas || [];
+      let clauses = Array.isArray(rawClauses)
+        ? rawClauses.filter(Boolean)
+        : (typeof rawClauses === 'string' && rawClauses.trim() ? rawClauses.split(/\s*-\s*|\s*;\s*|\n/).map((s) => s.trim()).filter(Boolean) : []);
+
+      if (clauses.length === 0) {
+        // 1. Matriz real de cláusulas dry-bulk para armador
+        try {
+          const matrixRes = getStipulatedClauses(inq.cargoProduct || st.cargoProduct || st.cargoType || 'Carga General', 'owner');
+          if (matrixRes && Array.isArray(matrixRes.clauses) && matrixRes.clauses.length > 0) {
+            clauses = [...matrixRes.clauses];
+          }
+        } catch (matErr) {
+          console.warn('[OwnerPortal] Error al resolver cláusulas de matriz dry-bulk:', matErr);
+        }
+
+        // 2. Póliza estándar de fletamento seleccionada
+        const cpStandard = st.charterPartyStandard
+          || (typeof document !== 'undefined' && document.getElementById('charter-party-standard')?.value)
+          || (st.cargoType === 'Granel Líquido (Liquid Bulk)' ? 'ASBATANKVOY' : 'GENCON');
+        clauses.unshift(`Póliza Estándar de Fletamento: ${cpStandard} (Términos Generales de Fletamento).`);
+
+        // 3. Cláusula de Despacho (Despatch Clause)
+        const dispatchEl = typeof document !== 'undefined' ? (document.getElementById('dispatch-clause-active') || document.getElementById('check-despatch')) : null;
+        const isDispatchActive = dispatchEl ? dispatchEl.checked : Boolean(st.dispatchClauseActive ?? true);
+        const dispatchPct = typeof document !== 'undefined' ? (document.getElementById('dispatch-pct')?.value || '50') : '50';
+        if (isDispatchActive) {
+          clauses.push(`Cláusula Despacho: Despacho a abonar al ${dispatchPct}% de la tarifa de demoras (DHD - Despatch Half Demurrage) por tiempo de plancha salvado.`);
+        } else {
+          clauses.push('Cláusula Demoras y Despacho: Demoras según tarifa acordada; Libre de Despacho (Free Despatch para armador).');
+        }
+      }
+
+      const verdict = cerebroData?.veredicto_general || cerebroData?.data?.veredicto_general || 'Análisis completado';
+      const reportText = cerebroData?.reporte_estrategico || cerebroData?.respuesta || cerebroData?.reply || cerebroData?.message || '';
+
+      const estimation = {
+        inquiryId: inq.id,
+        inquiry: inq,
+        calculatedAt: new Date().toISOString(),
+        chartererName: inq.chartererName,
+        cargoProduct: inq.cargoProduct,
+        cargoQtyMt: Number(inq.cargoQtyMt),
+        polName: polClean || inq.polName,
+        podName: podClean || inq.podName,
+        ballastPort: ballastClean,
+        vesselName: vessel.vesselName || `M/V IMO ${vessel.imoNumber}`,
+        imoNumber: vessel.imoNumber,
+        freightUsdMt,
+        freightTotalUsd,
+        tceDailyUsd,
+        bunkerCostUsd,
+        pdaCostUsd,
+        totalVoyageCostsUsd,
+        distBallastNm,
+        distLadenNm,
+        totalMilesNm,
+        seaDaysVal,
+        laytimeDays,
+        loadDays: loadDays !== null ? Number(loadDays.toFixed(1)) : null,
+        dischDays: dischDays !== null ? Number(dischDays.toFixed(1)) : null,
+        demurrageRateUsdDay,
+        demurrageExposureUsd,
+        clauses,
+        verdict,
+        reportText,
+        rawResponse: cerebroData
+      };
+
+      setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
+      setActiveEstimationModal(estimation);
+    } catch (err) {
+      console.error('[OwnerPortal] Error calculando con Cerebro.ia:', err);
+      setCalculationError(err.message || 'Error al conectar con Cerebro.ia / DataBridge');
+      alert('Error en cálculo con Cerebro.ia: ' + (err.message || 'Error de conexión'));
+    } finally {
+      setCalculatingInquiryId(null);
+    }
+  };
+
+  // Open inquiry parameters directly in technical Calculator view without resetting or overwriting calculated state
+  const handleOpenInCalculator = (inq) => {
+    if (!inq) return;
+    // If not yet estimated, hydrate initial parameters into calculator
+    if (!inquiryEstimations[inq.id]) {
+      hydrateCalculatorInputs(inq);
+    }
+    if (typeof window !== 'undefined') {
+      if (typeof window.runEngine === 'function') {
+        window.runEngine();
+      }
       if (typeof window.switchTab === 'function') {
         window.switchTab('estimator');
       }
     }
+  };
+
+  // Confirm quotation and persist decision (POST /api/v1/owner/inquiries/:id/decision)
+  const handleConfirmAndQuote = async (est) => {
+    if (!est) return;
+    const freightText = est.freightUsdMt != null ? `$${est.freightUsdMt.toFixed(2)} USD/MT` : 'Flete N/D';
+    const tceText = est.tceDailyUsd != null ? `TCE: $${est.tceDailyUsd.toLocaleString()}/día` : 'TCE: N/D';
+    const clausesText = Array.isArray(est.clauses) && est.clauses.length > 0 ? ` Cláusulas: ${est.clauses.slice(0, 3).join('; ')}` : '';
+    await handleInquiryDecision(est.inquiryId, 'QUOTED', {
+      freightUsd: est.freightUsdMt != null ? est.freightUsdMt : 0,
+      notes: `Cotización formal calculada con Cerebro.ia (DataBridge): ${freightText} (${tceText}).${clausesText}`
+    });
+    setActiveEstimationModal(null);
+  };
+
+  // Legacy / Direct Transfer inquiry to SeaCharter Calculator & Estimator
+  const handleTransferToEstimator = (inq) => {
+    handleOpenInCalculator(inq);
+    handleInquiryDecision(inq.id, 'QUOTED', { notes: 'Cotización iniciada en Estimador de Viajes SeaCharter' });
   };
 
   // Switch Role / Session toggle helper (for demo and admin access)
@@ -947,6 +1637,50 @@ export function OwnerPortalWorkspace() {
                               ))}
                             </div>
                           </div>
+                          {/* Cerebro.ia Estimation summary badge if already calculated */}
+                          {inquiryEstimations[inq.id] && (
+                            <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 mb-3 text-xs shadow-2xs">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
+                                  <span>🧠 Estimación Cerebro.ia:</span>
+                                </span>
+                                <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
+                                  {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
+                                <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">TCE Proyectado</span>
+                                  <strong className="text-emerald-700 font-mono">
+                                    {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
+                                  </strong>
+                                </div>
+                                <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">Plancha Laytime</span>
+                                  <strong className="text-slate-900 font-mono">
+                                    {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} días` : 'Pendiente / N/D'}
+                                  </strong>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
+                                  className="flex-1 py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
+                                >
+                                  Ver Resultado Completo
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenInCalculator(inq)}
+                                  className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
+                                  title="Abrir en Calculadora Técnica (Modo Técnico)"
+                                >
+                                  Modo Técnico ➔
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Action buttons */}
@@ -960,27 +1694,41 @@ export function OwnerPortalWorkspace() {
                             <span>Ver Informe Vetting</span>
                           </button>
 
-                          {isPending && (
+                          {inq.status !== 'REJECTED' ? (
                             <>
                               <button
                                 type="button"
-                                onClick={() => handleTransferToEstimator(inq)}
-                                style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
-                                className="flex-1 py-2 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                                disabled={calculatingInquiryId === inq.id}
+                                onClick={() => handleCalculateWithCerebro(inq)}
+                                style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
+                                className="flex-1 py-2 px-3 rounded-xl !bg-indigo-600 hover:!bg-indigo-700 !text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                               >
-                                <span>📈 Cotizar (Estimador)</span>
+                                {calculatingInquiryId === inq.id ? (
+                                  <>
+                                    <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                    </svg>
+                                    <span>Calculando viaje con Cerebro.ia...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>🧠</span>
+                                    <span>{inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia'}</span>
+                                  </>
+                                )}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
-                                className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
-                              >
-                                ✕ Rechazar
-                              </button>
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
+                                  className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                                >
+                                  ✕ Rechazar
+                                </button>
+                              )}
                             </>
-                          )}
-
-                          {!isPending && (
+                          ) : (
                             <span className="flex-1 text-right text-xs text-slate-400 font-mono">
                               Decisión procesada ({inq.status})
                             </span>
@@ -1115,9 +1863,9 @@ export function OwnerPortalWorkspace() {
       {/* ========================================================================= */}
       {/* MODAL: ALTA DE BUQUE (IMO)                                                */}
       {/* ========================================================================= */}
-      {showAddVesselModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+      {showAddVesselModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
                 <span>⚓ Alta de Buque por IMO</span>
@@ -1212,15 +1960,16 @@ export function OwnerPortalWorkspace() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ========================================================================= */}
       {/* MODAL: INFORME VETTING MADRE COMPLETO                                     */}
       {/* ========================================================================= */}
-      {selectedVettingInquiry && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      {selectedVettingInquiry && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
@@ -1334,18 +2083,233 @@ export function OwnerPortalWorkspace() {
                 Cerrar
               </button>
               {selectedVettingInquiry.status === 'PENDING' && (
-                <button
-                  type="button"
-                  onClick={() => handleTransferToEstimator(selectedVettingInquiry)}
-                  style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
-                  className="px-5 py-2 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-bold shadow-xs cursor-pointer"
-                >
-                  📈 Cotizar Carga en Estimador
-                </button>
+                <>
+                  {inquiryEstimations[selectedVettingInquiry.id] && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveEstimationModal(inquiryEstimations[selectedVettingInquiry.id])}
+                      className="px-4 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition cursor-pointer"
+                    >
+                      Ver Estimación Cerebro.ia
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={calculatingInquiryId === selectedVettingInquiry.id}
+                    onClick={() => handleCalculateWithCerebro(selectedVettingInquiry)}
+                    style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
+                    className="px-5 py-2 rounded-xl !bg-indigo-600 hover:!bg-indigo-700 !text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {calculatingInquiryId === selectedVettingInquiry.id ? (
+                      <>
+                        <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                        </svg>
+                        <span>Calculando viaje con Cerebro.ia...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>🧠</span>
+                        <span>{inquiryEstimations[selectedVettingInquiry.id] ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia'}</span>
+                      </>
+                    )}
+                  </button>
+                </>
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ----------------------------------------------------------------------- */}
+      {/* MODAL: RESULTADO COMPLETO DE ESTIMACIÓN CON CEREBRO.IA                   */}
+      {/* ----------------------------------------------------------------------- */}
+      {activeEstimationModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[85vh]">
+            {/* Header */}
+            <div className="p-5 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/80 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    🧠 Cerebro.ia · DataBridge Pipeline
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {activeEstimationModal.vesselName} (IMO {activeEstimationModal.imoNumber || 'N/A'})
+                  </span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Estimación de Viaje & Análisis de Fletes
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {activeEstimationModal.chartererName} · {activeEstimationModal.cargoProduct} ({activeEstimationModal.cargoQtyMt.toLocaleString()} MT) · {activeEstimationModal.polName} ➔ {activeEstimationModal.podName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveEstimationModal(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Content Body */}
+            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+              {/* Veredicto Banner */}
+              <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Veredicto Operativo & Riesgo</span>
+                  <span className="font-bold text-slate-900 text-sm mt-0.5 block">{activeEstimationModal.verdict}</span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Flete Total Proyectado</span>
+                  <span className="font-mono font-bold text-indigo-600 text-base">
+                    {activeEstimationModal.freightTotalUsd ? `$${activeEstimationModal.freightTotalUsd.toLocaleString()} USD` : 'Pendiente / N/D'}
+                  </span>
+                </div>
+              </div>
+
+              {/* 4 KPI Grid Cards */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* 1. Flete */}
+                <div className="bg-gradient-to-br from-indigo-50/50 to-white p-3.5 rounded-xl border border-indigo-100 shadow-2xs">
+                  <span className="block text-[10px] font-bold text-indigo-600 uppercase">Flete Estimado Unitario</span>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-2xl font-black font-mono text-slate-900">
+                      {activeEstimationModal.freightUsdMt ? `$${activeEstimationModal.freightUsdMt.toFixed(2)}` : 'Pendiente / N/D'}
+                    </span>
+                    {activeEstimationModal.freightUsdMt && <span className="text-xs font-semibold text-slate-500">USD / MT</span>}
+                  </div>
+                  <span className="block text-[11px] text-slate-500 mt-1">
+                    Ingreso Bruto: <strong>{activeEstimationModal.freightTotalUsd ? `$${activeEstimationModal.freightTotalUsd.toLocaleString()} USD` : 'Pendiente / N/D'}</strong>
+                  </span>
+                </div>
+
+                {/* 2. TCE Diario */}
+                <div className="bg-gradient-to-br from-emerald-50/50 to-white p-3.5 rounded-xl border border-emerald-100 shadow-2xs">
+                  <span className="block text-[10px] font-bold text-emerald-600 uppercase">TCE Diario Proyectado</span>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-2xl font-black font-mono text-emerald-700">
+                      {activeEstimationModal.tceDailyUsd ? `$${activeEstimationModal.tceDailyUsd.toLocaleString()}` : 'Pendiente / N/D'}
+                    </span>
+                    {activeEstimationModal.tceDailyUsd && <span className="text-xs font-semibold text-emerald-600">USD / día</span>}
+                  </div>
+                  <span className="block text-[11px] text-slate-500 mt-1">
+                    Rendimiento neto de operación para armador
+                  </span>
+                </div>
+
+                {/* 3. Costes Totales del Viaje */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Costes Totales del Viaje</span>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-lg font-bold font-mono text-slate-900">
+                      {activeEstimationModal.totalVoyageCostsUsd ? `$${activeEstimationModal.totalVoyageCostsUsd.toLocaleString()}` : 'Pendiente / N/D'}
+                    </span>
+                    {activeEstimationModal.totalVoyageCostsUsd && <span className="text-xs text-slate-500">USD total</span>}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-200/60 font-mono">
+                    <div>Bunkers: {activeEstimationModal.bunkerCostUsd ? `$${activeEstimationModal.bunkerCostUsd.toLocaleString()}` : 'Pendiente / N/D'}</div>
+                    <div>PDA Puertos: {activeEstimationModal.pdaCostUsd ? `$${activeEstimationModal.pdaCostUsd.toLocaleString()}` : 'Pendiente / N/D'}</div>
+                  </div>
+                </div>
+
+                {/* 4. Plancha & Demoras */}
+                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Plancha (Laytime) & Demoras</span>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-lg font-bold font-mono text-slate-900">
+                      {activeEstimationModal.laytimeDays ? `${activeEstimationModal.laytimeDays} días` : 'Pendiente / N/D'}
+                    </span>
+                    {activeEstimationModal.loadDays !== null && activeEstimationModal.dischDays !== null && (
+                      <span className="text-[11px] text-slate-500">
+                        ({activeEstimationModal.loadDays}d carga / {activeEstimationModal.dischDays}d descarga)
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-200/60 font-mono">
+                    Demurrage: {activeEstimationModal.demurrageRateUsdDay ? `$${activeEstimationModal.demurrageRateUsdDay.toLocaleString()} USD/d` : 'Pendiente / N/D'}
+                    {activeEstimationModal.demurrageExposureUsd > 0 && (
+                      <span className="text-rose-600 ml-1">(Exp: ${activeEstimationModal.demurrageExposureUsd.toLocaleString()})</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Cláusulas Aplicables */}
+              <div>
+                <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-2 flex items-center gap-1.5">
+                  <span>📜 Cláusulas Aplicables Recomendadas por Cerebro.ia</span>
+                </h4>
+                {activeEstimationModal.clauses && activeEstimationModal.clauses.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeEstimationModal.clauses.map((clause, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 bg-indigo-50/70 border border-indigo-200 text-indigo-900 rounded-lg text-[11px] font-mono flex items-center gap-1"
+                      >
+                        <span>✓</span>
+                        <span>{clause}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-slate-400 italic text-[11px]">No especificadas por Cerebro.ia para esta consulta.</p>
+                )}
+              </div>
+
+              {/* Narrative report */}
+              {activeEstimationModal.reportText && (
+                <div>
+                  <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1.5">
+                    Análisis Estratégico & Recomendaciones Técnicas
+                  </h4>
+                  <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-slate-700 leading-relaxed text-[11px] whitespace-pre-wrap max-h-48 overflow-y-auto">
+                    {activeEstimationModal.reportText}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveEstimationModal(null)}
+                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 font-medium text-xs transition cursor-pointer w-full sm:w-auto"
+              >
+                ✕ Descartar
+              </button>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleOpenInCalculator(activeEstimationModal.inquiry);
+                    setActiveEstimationModal(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer flex-1 sm:flex-initial"
+                >
+                  <span>📈 Ver en Calculadora (Modo Técnico)</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!activeEstimationModal.freightUsdMt}
+                  onClick={() => handleConfirmAndQuote(activeEstimationModal)}
+                  style={{ backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' }}
+                  className="px-5 py-2 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer flex-1 sm:flex-initial disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span>✅ Confirmar y Cotizar (QUOTED)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );
