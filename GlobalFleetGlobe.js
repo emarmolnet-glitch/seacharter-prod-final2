@@ -4,6 +4,7 @@
     const views = new Map();
     const vesselMarkerViews = new WeakMap();
     const pendingMountFrames = new Map();
+    const pendingMountObservers = new Map();
     const activeVesselFocusTimers = new Map();
     const DEFAULT_KEY = 'main';
     const INITIAL_VIEW = Object.freeze({ lat: 24, lng: -24, altitude: 2.5 });
@@ -1270,7 +1271,9 @@
         });
     }
 
+    let _webglSupportCached = null;
     function isWebGLSupported() {
+        if (_webglSupportCached !== null) return _webglSupportCached;
         if (typeof window === 'undefined') return false;
         // Si document o createElement no están disponibles o es entorno de pruebas sin canvas real
         if (!document || typeof document.createElement !== 'function') return true;
@@ -1280,8 +1283,12 @@
             const gl = canvas.getContext('webgl2')
                 || canvas.getContext('webgl')
                 || canvas.getContext('experimental-webgl');
-            return Boolean(gl && typeof gl.getParameter === 'function');
+            const supported = Boolean(gl && typeof gl.getParameter === 'function');
+            gl?.getExtension?.('WEBGL_lose_context')?.loseContext?.();
+            _webglSupportCached = supported;
+            return supported;
         } catch (_e) {
+            _webglSupportCached = false;
             return false;
         }
     }
@@ -1361,6 +1368,9 @@
     }
 
     function destroy(key = DEFAULT_KEY) {
+        const pendingMountObserver = pendingMountObservers.get(key);
+        if (pendingMountObserver) pendingMountObserver.disconnect();
+        pendingMountObservers.delete(key);
         const pendingMountFrameId = pendingMountFrames.get(key);
         if (pendingMountFrameId) cancelAnimationFrame(pendingMountFrameId);
         pendingMountFrames.delete(key);
@@ -1377,7 +1387,11 @@
         view.rotationButton?.removeEventListener?.('click', view.handleRotationToggle);
         view.rotationButton?.removeEventListener?.('pointerdown', view.handleRotationControlPointerDown);
         
-        // Desvincular manejadores de contexto WebGL
+        // Desvincular manejadores de contexto WebGL y cancelar temporizador de restauración
+        if (view.contextRestoreTimer) {
+            clearTimeout(view.contextRestoreTimer);
+            view.contextRestoreTimer = null;
+        }
         if (view.canvasElement) {
             if (view.handleContextLost) view.canvasElement.removeEventListener('webglcontextlost', view.handleContextLost);
             if (view.handleContextRestored) view.canvasElement.removeEventListener('webglcontextrestored', view.handleContextRestored);
@@ -1426,6 +1440,32 @@
             mapboxTokenRequired: false,
             checkedAt: Date.now()
         };
+        // 2. Bloquear creación de nuevos contextos WebGL si el contenedor de la vista está oculto (width === 0 o height === 0)
+        if (size.width === 0 || size.height === 0) {
+            const existing = getView(key);
+            if (existing && existing.container === container && existing.globe) {
+                return existing.adapter;
+            }
+            container.dataset.renderKey = 'hidden';
+            if (typeof ResizeObserver !== 'undefined' && !pendingMountObservers.has(key)) {
+                const observer = new ResizeObserver(() => {
+                    const currentSize = getContainerSize(container);
+                    if (currentSize.width > 0 && currentSize.height > 0) {
+                        observer.disconnect();
+                        pendingMountObservers.delete(key);
+                        mount(options);
+                    }
+                });
+                observer.observe(container);
+                pendingMountObservers.set(key, observer);
+            }
+            return null;
+        }
+
+        const pendingMountObserver = pendingMountObservers.get(key);
+        if (pendingMountObserver) pendingMountObserver.disconnect();
+        pendingMountObservers.delete(key);
+
         if (typeof window.Globe !== 'function') {
             console.error('[GlobalFleetGlobe] globe.gl 2.46.1 no está disponible.', window.globalFleetGlobeDiagnostics);
             createWebGlFallbackUI(container, 'El componente de visualización cartográfica Globe.gl no está disponible.');
@@ -1446,19 +1486,15 @@
 
         if (size.width <= 1 || size.height <= 1) {
             container.dataset.renderKey = 'loading';
-            const pendingMountFrameId = pendingMountFrames.get(key);
-            if (pendingMountFrameId) cancelAnimationFrame(pendingMountFrameId);
-            pendingMountFrames.set(key, requestAnimationFrame(() => {
-                pendingMountFrames.delete(key);
-                mount(options);
-            }));
             return null;
         }
         const pendingMountFrameId = pendingMountFrames.get(key);
         if (pendingMountFrameId) cancelAnimationFrame(pendingMountFrameId);
         pendingMountFrames.delete(key);
+
+        // 1. Comprobar si esa vista ya tiene un globo activo: reutilizarlo o destruir primero el anterior con dispose() y forceContextLoss()
         const existing = getView(key);
-        if (existing && existing.container === container) {
+        if (existing && existing.container === container && existing.globe) {
             updateVessels(options.vesselsData ?? null, key);
             if (options.restoreRouteState === false) {
                 setRouteSegments({}, key, { focus: false, persist: false }, { ballast: [], laden: [] });
@@ -1466,7 +1502,12 @@
             resize(key);
             return existing.adapter;
         }
-        if (existing) destroy(key);
+        if (existing) {
+            const prevRenderer = existing.globe?.renderer?.();
+            prevRenderer?.dispose?.();
+            prevRenderer?.forceContextLoss?.();
+            destroy(key);
+        }
         container.dataset.renderKey = 'mounted';
         container.replaceChildren();
         const view = {
@@ -1594,19 +1635,39 @@
             view.controls.addEventListener?.('start', view.handleInteractionStart);
             view.container.addEventListener('pointerdown', view.handleContainerPointerDown);
 
-            // Manejo seguro para pérdida de contexto WebGL (webglcontextlost)
+            // Manejo seguro para pérdida de contexto WebGL (webglcontextlost) con candado de reintentos y debounce
             const canvas = (typeof container?.querySelector === 'function' ? container.querySelector('canvas') : null)
                 || (typeof view.globe?.renderer === 'function' ? view.globe.renderer()?.domElement : null);
             if (canvas && typeof canvas.addEventListener === 'function') {
                 view.canvasElement = canvas;
+                view.contextRestoreAttempts = view.contextRestoreAttempts || 0;
+                view.contextRestoreTimer = null;
+                const MAX_CONTEXT_RESTORE_ATTEMPTS = 3;
+                const CONTEXT_RESTORE_DEBOUNCE_MS = 800;
+
                 view.handleContextLost = (event) => {
                     event?.preventDefault?.();
+                    if (view.contextRestoreTimer) {
+                        clearTimeout(view.contextRestoreTimer);
+                        view.contextRestoreTimer = null;
+                    }
                     console.warn(`[GlobalFleetGlobe] Evento webglcontextlost capturado en vista [${key}]. Degradando a fallback UI.`);
                     createWebGlFallbackUI(container, 'Contexto WebGL perdido temporalmente por el sistema gráfico o cambio de GPU.');
                 };
                 view.handleContextRestored = () => {
-                    console.info(`[GlobalFleetGlobe] Evento webglcontextrestored capturado en vista [${key}]. Reiniciando globo.`);
-                    mount(options);
+                    if (view.contextRestoreAttempts >= MAX_CONTEXT_RESTORE_ATTEMPTS) {
+                        console.warn(`[GlobalFleetGlobe] Límite de reintentos de restauración WebGL alcanzado (${MAX_CONTEXT_RESTORE_ATTEMPTS}) en vista [${key}]. Se cancela reinicio para evitar bucle infinito.`);
+                        return;
+                    }
+                    if (view.contextRestoreTimer) {
+                        clearTimeout(view.contextRestoreTimer);
+                    }
+                    view.contextRestoreTimer = setTimeout(() => {
+                        view.contextRestoreTimer = null;
+                        view.contextRestoreAttempts += 1;
+                        console.info(`[GlobalFleetGlobe] Evento webglcontextrestored capturado en vista [${key}] (intento ${view.contextRestoreAttempts}/${MAX_CONTEXT_RESTORE_ATTEMPTS}). Reiniciando globo.`);
+                        mount(options);
+                    }, CONTEXT_RESTORE_DEBOUNCE_MS);
                 };
                 canvas.addEventListener('webglcontextlost', view.handleContextLost, false);
                 canvas.addEventListener('webglcontextrestored', view.handleContextRestored, false);
