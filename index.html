@@ -32952,10 +32952,10 @@ function createRouteAnchorElement(type) {
                 try {
                     localStorage.setItem('active_contract_ref', contractRef);
                     sessionStorage.setItem('active_contract_ref', contractRef);
-                    if (window.State) window.State.active_contract_ref = contractRef;
+                    if (typeof window !== 'undefined' && window.State) window.State.active_contract_ref = contractRef;
                 } catch (_) {}
             }
-            if (typeof window.openTrackingLive === 'function') {
+            if (typeof window !== 'undefined' && typeof window.openTrackingLive === 'function') {
                 window.openTrackingLive();
                 if (contractRef) {
                     const input = document.getElementById('tracking-live-contract-ref');
@@ -32971,7 +32971,9 @@ function createRouteAnchorElement(type) {
             }
             return false;
         }
-        window.openTrackingVoyage = openTrackingVoyage;
+        if (typeof window !== 'undefined') {
+            window.openTrackingVoyage = openTrackingVoyage;
+        }
 
         function switchTab(tabId) {
             if (tabId === 'fcl') tabId = 'multimodal';

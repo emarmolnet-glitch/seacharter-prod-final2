@@ -1,4 +1,4 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import StatementOfFactsEditor from './StatementOfFactsEditor.jsx';
 import { trackingStore } from '../stores/tracking-store.js';
 
@@ -70,31 +70,102 @@ export default function DashboardExecutive({ contractData }) {
     () => trackingStore.getState().operationalMetrics,
     () => trackingStore.getState().operationalMetrics
   );
-  const voyageData = contractData?.voyage || null;
+  const selectedVessel = contractData?.selectedVessel || null;
+  const rawVoyage = contractData?.voyage || null;
   const isLoading = Boolean(contractData?.isLoading);
   const loadError = contractData?.loadError || '';
   const [sofEvents, setSofEvents] = useState([]);
-  const baseSystemAlerts = Array.isArray(voyageData?.alerts) ? voyageData.alerts : [];
+
+  // Formulario editable para parámetros operativos clave en vivo
+  const [operationalForm, setOperationalForm] = useState({
+    pol: rawVoyage?.loadPort || '',
+    pod: rawVoyage?.dischargePort || '',
+    laydaysStartAt: rawVoyage?.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : '',
+    cancellingAt: rawVoyage?.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : '',
+    cargoQty: rawVoyage?.cargoQty != null ? String(rawVoyage.cargoQty) : '',
+    cargoType: rawVoyage?.cargoType || 'Granel / General Cargo',
+    loadingRateMtDay: rawVoyage?.loadingRateMtDay != null ? String(rawVoyage.loadingRateMtDay) : '',
+    dischargeRateMtDay: rawVoyage?.dischargeRateMtDay != null ? String(rawVoyage.dischargeRateMtDay) : '',
+    demurrageUsd: rawVoyage?.demurrageUsd != null ? String(rawVoyage.demurrageUsd) : (contractData?.laytime?.demurrageRateUSD != null ? String(contractData.laytime.demurrageRateUSD) : ''),
+  });
+
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [saveErrorMsg, setSaveErrorMsg] = useState('');
+
+  // Sincronizar campos cuando cambien los datos de viaje recibidos desde Neon
+  useEffect(() => {
+    if (rawVoyage) {
+      setOperationalForm((prev) => ({
+        pol: prev.pol || rawVoyage.loadPort || '',
+        pod: prev.pod || rawVoyage.dischargePort || '',
+        laydaysStartAt: prev.laydaysStartAt || (rawVoyage.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : ''),
+        cancellingAt: prev.cancellingAt || (rawVoyage.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : ''),
+        cargoQty: prev.cargoQty !== '' ? prev.cargoQty : (rawVoyage.cargoQty != null ? String(rawVoyage.cargoQty) : ''),
+        cargoType: prev.cargoType && prev.cargoType !== 'Granel / General Cargo' ? prev.cargoType : (rawVoyage.cargoType || 'Granel / General Cargo'),
+        loadingRateMtDay: prev.loadingRateMtDay !== '' ? prev.loadingRateMtDay : (rawVoyage.loadingRateMtDay != null ? String(rawVoyage.loadingRateMtDay) : ''),
+        dischargeRateMtDay: prev.dischargeRateMtDay !== '' ? prev.dischargeRateMtDay : (rawVoyage.dischargeRateMtDay != null ? String(rawVoyage.dischargeRateMtDay) : ''),
+        demurrageUsd: prev.demurrageUsd !== '' ? prev.demurrageUsd : (rawVoyage.demurrageUsd != null ? String(rawVoyage.demurrageUsd) : ''),
+      }));
+    }
+  }, [rawVoyage?.reference, rawVoyage?.imo, rawVoyage?.updatedAt]);
 
   if (isLoading) return <DashboardLoading />;
 
-  if (!voyageData) {
+  // Eliminación de bloqueo: SOLO se muestra pantalla vacía si NO hay viaje ni buque seleccionado
+  if (!rawVoyage && !selectedVessel) {
     return (
       <div className="flex min-h-full w-full items-center justify-center bg-[#0B3040] p-4 text-slate-100">
         <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-6 text-center text-slate-900 shadow-lg">
           <h1 className="text-base font-bold">Sin viaje activo</h1>
-          <p className="mt-2 text-sm leading-6 text-slate-600">El Dashboard Ejecutivo permanece vacío hasta que Neon devuelva un viaje válido.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-600">El Dashboard Ejecutivo permanece vacío hasta que Neon devuelva un viaje válido o selecciones un buque.</p>
           {loadError && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">{loadError}</p>}
         </div>
       </div>
     );
   }
 
+  // Objeto de viaje activo (recuperado de Neon o inicializado a partir del buque nominado)
+  const voyageData = rawVoyage || {
+    reference: `OP-${selectedVessel?.imo || selectedVessel?.imoNumber || 'ACTIVA'}`,
+    vesselName: selectedVessel?.name || selectedVessel?.vesselName || '',
+    imo: selectedVessel?.imo || selectedVessel?.imoNumber || '',
+    mmsi: selectedVessel?.mmsi || '',
+    vesselType: selectedVessel?.vesselType || 'Bulk Carrier',
+    dwt: selectedVessel?.dwt || null,
+    cargoType: operationalForm.cargoType || 'Granel / General Cargo',
+    cargoQty: operationalForm.cargoQty ? Number(operationalForm.cargoQty) : null,
+    loadPort: operationalForm.pol || '',
+    dischargePort: operationalForm.pod || '',
+    operationalPhase: 'APPROACHING_POL',
+    operationalPhaseLabel: 'Aproximación a puerto de carga',
+    routeProgressPct: 0,
+    laydaysStartAt: operationalForm.laydaysStartAt || null,
+    cancellingAt: operationalForm.cancellingAt || null,
+    loadingRateMtDay: operationalForm.loadingRateMtDay ? Number(operationalForm.loadingRateMtDay) : null,
+    dischargeRateMtDay: operationalForm.dischargeRateMtDay ? Number(operationalForm.dischargeRateMtDay) : null,
+    demurrageUsd: operationalForm.demurrageUsd ? Number(operationalForm.demurrageUsd) : null,
+    live: {
+      aisUpdatedAt: selectedVessel?.lastSeenAt || null,
+      latitude: selectedVessel?.latitude,
+      longitude: selectedVessel?.longitude,
+      speedKnots: selectedVessel?.speed,
+    },
+    alerts: [],
+  };
+
+  const baseSystemAlerts = Array.isArray(voyageData?.alerts) ? voyageData.alerts : [];
+
+  // Cálculos de Laytime y Exposición Financiera
   const laytime = contractData?.laytime || {};
-  const allowedHours = finiteNumber(laytime?.allowedHours);
+  const cargoQuantity = Number(operationalForm.cargoQty) || Number(voyageData?.cargoQty) || 0;
+  const loadingRate = Number(operationalForm.loadingRateMtDay) || Number(voyageData?.loadingRateMtDay) || 10000;
+  const calculatedAllowedHours = cargoQuantity > 0 && loadingRate > 0 ? (cargoQuantity / loadingRate) * 24 : 0;
+  const allowedHours = finiteNumber(laytime?.allowedHours) > 0 ? finiteNumber(laytime?.allowedHours) : calculatedAllowedHours;
   const grossUsedHours = finiteNumber(laytime?.usedHours);
   const grossProjectedHours = finiteNumber(laytime?.projectedUsedHours, grossUsedHours);
-  const demurrageRateUSD = finiteNumber(laytime?.demurrageRateUSD);
+  const inputDemurrage = Number(operationalForm.demurrageUsd);
+  const demurrageRateUSD = Number.isFinite(inputDemurrage) && inputDemurrage > 0 ? inputDemurrage : finiteNumber(laytime?.demurrageRateUSD);
   const rawTerms = String(laytime.laytimeRule || laytime.terms || contractData?.laytimeRule || 'SHINC').toUpperCase();
   const terms = ['SHINC', 'SHEX', 'FHEX'].includes(rawTerms) ? rawTerms : 'SHINC';
   const deductedHours = sofEvents.reduce(
@@ -113,18 +184,19 @@ export default function DashboardExecutive({ contractData }) {
     : demurrageRateUSD;
   const estimatedDemurrageUSD = (demurrageHours / 24) * effectiveDemurrageRateUSD;
   const isDelayed = demurrageHours > 0;
-  const vesselName = displayText(voyageData?.vesselName);
-  const vesselImo = displayText(voyageData?.imo);
-  const loadPort = displayText(voyageData?.loadPort);
-  const dischargePort = displayText(voyageData?.dischargePort);
-  const cargoType = displayText(voyageData?.cargoType);
-  const cargoUnit = displayText(voyageData?.cargoUnit);
+  const vesselName = displayText(voyageData?.vesselName || selectedVessel?.name || selectedVessel?.vesselName);
+  const vesselImo = displayText(voyageData?.imo || selectedVessel?.imo || selectedVessel?.imoNumber);
+  const vesselMmsi = displayText(voyageData?.mmsi || selectedVessel?.mmsi);
+  const vesselType = displayText(voyageData?.vesselType || selectedVessel?.vesselType || 'Bulk Carrier');
+  const vesselDwt = voyageData?.dwt || selectedVessel?.dwt || null;
+  const loadPort = displayText(operationalForm.pol || voyageData?.loadPort);
+  const dischargePort = displayText(operationalForm.pod || voyageData?.dischargePort);
+  const cargoType = displayText(operationalForm.cargoType || voyageData?.cargoType);
   const hasVesselData = Boolean(vesselName || vesselImo);
   const hasRouteData = Boolean(loadPort && dischargePort);
-  const hasCargoData = Boolean(cargoType || Number.isFinite(Number(voyageData?.cargoQty)));
-  const cargoQuantity = Number(voyageData?.cargoQty);
-  const cargoQuantityLabel = Number.isFinite(cargoQuantity)
-    ? `${formatNumber(cargoQuantity, 'es-ES', { maximumFractionDigits: 2 })}${cargoUnit ? ` ${cargoUnit}` : ''}`
+  const hasCargoData = Boolean(cargoType || Number.isFinite(Number(cargoQuantity)));
+  const cargoQuantityLabel = cargoQuantity > 0
+    ? `${formatNumber(cargoQuantity, 'es-ES', { maximumFractionDigits: 2 })} MT`
     : '—';
   const operationalPhase = voyageData?.operationalPhaseLabel || phaseLabels[voyageData?.operationalPhase] || voyageData?.operationalPhase || '—';
   const routeProgress = hasRouteData ? Math.min(100, Math.max(0, finiteNumber(voyageData?.routeProgressPct))) : 0;
@@ -139,7 +211,7 @@ export default function DashboardExecutive({ contractData }) {
   const dynamicEta = remainingDistanceNm > 0 && speedKnots > 0
     ? new Date(Date.now() + (remainingDistanceNm / speedKnots) * 60 * 60 * 1000)
     : new Date(voyageData?.live?.dynamicEtaAt || '');
-  const cancellingDate = new Date(voyageData?.cancellingAt || '');
+  const cancellingDate = operationalForm.cancellingAt ? new Date(operationalForm.cancellingAt) : new Date(voyageData?.cancellingAt || '');
   const hasDynamicEta = !Number.isNaN(dynamicEta.getTime());
   const hasCancellingDate = !Number.isNaN(cancellingDate.getTime());
   const cancellationRisk = hasDynamicEta && hasCancellingDate && dynamicEta.getTime() > cancellingDate.getTime();
@@ -156,6 +228,68 @@ export default function DashboardExecutive({ contractData }) {
     detectedAt: voyageData?.live?.aisUpdatedAt || new Date().toISOString()
   } : null;
   const systemAlerts = predictiveAlert ? [predictiveAlert, ...baseSystemAlerts] : baseSystemAlerts;
+
+  const aisLat = selectedVessel?.latitude ?? voyageData?.live?.latitude ?? null;
+  const aisLon = selectedVessel?.longitude ?? voyageData?.live?.longitude ?? null;
+  const aisSpeed = speedKnots ?? selectedVessel?.speed ?? null;
+  const aisLastSeen = voyageData?.live?.aisUpdatedAt || selectedVessel?.lastSeenAt || null;
+
+  // Persistencia directa en Neon (upsert por IMO)
+  const handleUpdateData = async (e) => {
+    e?.preventDefault?.();
+    const effectiveImo = voyageData?.imo || selectedVessel?.imo || selectedVessel?.imoNumber;
+    if (!effectiveImo) {
+      setSaveErrorMsg('No se detectó un número IMO de buque válido.');
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveSuccessMsg('');
+    setSaveErrorMsg('');
+
+    try {
+      const payload = {
+        imo: effectiveImo,
+        vesselName: voyageData?.vesselName || selectedVessel?.name || selectedVessel?.vesselName,
+        mmsi: voyageData?.mmsi || selectedVessel?.mmsi,
+        pol: operationalForm.pol,
+        pod: operationalForm.pod,
+        laydaysStartAt: operationalForm.laydaysStartAt ? new Date(operationalForm.laydaysStartAt).toISOString() : null,
+        cancellingAt: operationalForm.cancellingAt ? new Date(operationalForm.cancellingAt).toISOString() : null,
+        cargoQuantityMt: operationalForm.cargoQty ? Number(operationalForm.cargoQty) : 0,
+        cargoName: operationalForm.cargoType || 'Granel / General Cargo',
+        loadingRateMtDay: operationalForm.loadingRateMtDay ? Number(operationalForm.loadingRateMtDay) : null,
+        dischargeRateMtDay: operationalForm.dischargeRateMtDay ? Number(operationalForm.dischargeRateMtDay) : null,
+        demurrageUsd: operationalForm.demurrageUsd ? Number(operationalForm.demurrageUsd) : 0,
+        aisLatitude: selectedVessel?.latitude ?? voyageData?.live?.latitude ?? null,
+        aisLongitude: selectedVessel?.longitude ?? voyageData?.live?.longitude ?? null,
+      };
+
+      const res = await fetch('/api/v1/owner/voyage-active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) {
+        throw new Error(result.error || 'Error al persistir operativa en Neon');
+      }
+
+      setSaveSuccessMsg(result.message || `Operativa actualizada en Neon con referencia ${result.reference}`);
+      setTimeout(() => setSaveSuccessMsg(''), 5000);
+
+      // Notificar al controlador de tracking para refrescar rutas y métricas globales
+      if (typeof window !== 'undefined' && typeof window.notifyOperationalDataUpdated === 'function') {
+        window.notifyOperationalDataUpdated(result.voyage, result.laytime);
+      }
+    } catch (err) {
+      setSaveErrorMsg(err.message || 'Error al guardar los datos en Neon.');
+      setTimeout(() => setSaveErrorMsg(''), 5000);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleInjectAlert = (alert) => {
     if (!alert?.draftEvent) return;
@@ -214,6 +348,229 @@ export default function DashboardExecutive({ contractData }) {
             </div>
           </div>
         </div>
+
+        {/* Cabecera del Buque con Telemetría AIS en Tiempo Real y Panel de Edición en Vivo */}
+        <section className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm text-slate-900 break-inside-avoid print:border-slate-300 print:shadow-none print:text-black">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-100 pb-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-300 flex items-center justify-center text-amber-600 text-lg shrink-0">
+                🚢
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 uppercase">
+                    {vesselName || 'Buque Nominado'}
+                  </h2>
+                  {vesselImo && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-xs font-mono font-bold">
+                      IMO {vesselImo}
+                    </span>
+                  )}
+                  {vesselMmsi && (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-xs font-mono">
+                      MMSI {vesselMmsi}
+                    </span>
+                  )}
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    Telemetría AIS Activa
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {vesselType} · {vesselDwt ? `${formatNumber(vesselDwt)} MT DWT` : 'Capacidad asignada'} · Referencia Operativa: <span className="font-mono font-bold text-cyan-700">{voyageData?.reference || contractData?.reference || '—'}</span>
+                </p>
+              </div>
+            </div>
+
+            {/* Telemetría AIS en vivo */}
+            <div className="flex flex-wrap items-center gap-4 text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Coordenadas AIS</span>
+                <span className="font-mono font-bold text-slate-800">
+                  {aisLat != null && aisLon != null ? `${formatNumber(aisLat, 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}°, ${formatNumber(aisLon, 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}°` : 'Señal GPS en curso'}
+                </span>
+              </div>
+              <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Velocidad</span>
+                <span className="font-mono font-bold text-cyan-700">
+                  {aisSpeed != null ? `${formatNumber(aisSpeed, 'es-ES', { maximumFractionDigits: 1 })} kn` : '—'}
+                </span>
+              </div>
+              <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Última Señal AIS</span>
+                <span className="font-mono text-slate-600">
+                  {aisLastSeen ? formatAlertDate(aisLastSeen) : 'Recibida'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Panel de Edición Operativa en Vivo */}
+          <form onSubmit={handleUpdateData} className="mt-3.5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <span>⚙️</span>
+                  <span>Parámetros Operativos del Viaje (Edición en Vivo)</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Ajusta los términos operativos y guarda directamente en Neon (upsert por IMO) para recalcular Laytime y alertas.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 active:bg-amber-800 px-4 py-2 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-50"
+              >
+                {isSaving ? (
+                  <>
+                    <span className="animate-spin text-sm">⏳</span>
+                    <span>Guardando en Neon…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>💾</span>
+                    <span>Actualizar datos</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Notification messages */}
+            {saveSuccessMsg && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+                <span>✓</span>
+                <span>{saveSuccessMsg}</span>
+              </div>
+            )}
+            {saveErrorMsg && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 flex items-center gap-2">
+                <span>⚠️</span>
+                <span>{saveErrorMsg}</span>
+              </div>
+            )}
+
+            {/* Grid de Inputs Operativos */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2.5 pt-1">
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  POL (Carga)
+                </label>
+                <input
+                  type="text"
+                  value={operationalForm.pol}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, pol: e.target.value })}
+                  placeholder="Puerto de carga"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-semibold focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  POD (Descarga)
+                </label>
+                <input
+                  type="text"
+                  value={operationalForm.pod}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, pod: e.target.value })}
+                  placeholder="Puerto de descarga"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-semibold focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Laycan Inicio
+                </label>
+                <input
+                  type="date"
+                  value={operationalForm.laydaysStartAt}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, laydaysStartAt: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-medium focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Laycan Fin (Canc.)
+                </label>
+                <input
+                  type="date"
+                  value={operationalForm.cancellingAt}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, cancellingAt: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-900 font-medium focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Carga (MT)
+                </label>
+                <input
+                  type="number"
+                  value={operationalForm.cargoQty}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, cargoQty: e.target.value })}
+                  placeholder="Ej: 50000"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-semibold focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500 font-mono"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Tipo Carga
+                </label>
+                <input
+                  type="text"
+                  value={operationalForm.cargoType}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, cargoType: e.target.value })}
+                  placeholder="Granel / General"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Ritmo Carga (MT/d)
+                </label>
+                <input
+                  type="number"
+                  value={operationalForm.loadingRateMtDay}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, loadingRateMtDay: e.target.value })}
+                  placeholder="Ej: 12000"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500 font-mono"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Ritmo Desc. (MT/d)
+                </label>
+                <input
+                  type="number"
+                  value={operationalForm.dischargeRateMtDay}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, dischargeRateMtDay: e.target.value })}
+                  placeholder="Ej: 10000"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-medium focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500 font-mono"
+                />
+              </div>
+
+              <div className="col-span-1 sm:col-span-1 lg:col-span-1">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Demurrage ($/d)
+                </label>
+                <input
+                  type="number"
+                  value={operationalForm.demurrageUsd}
+                  onChange={(e) => setOperationalForm({ ...operationalForm, demurrageUsd: e.target.value })}
+                  placeholder="Ej: 18500"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-semibold focus:bg-white focus:ring-1 focus:ring-amber-500 focus:border-amber-500 font-mono"
+                />
+              </div>
+            </div>
+          </form>
+        </section>
 
         {/* Grid Superior de Telemetría y Control Contractual */}
         <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">

@@ -321,6 +321,43 @@ export function OwnerPortalWorkspace() {
     }
   };
 
+  // Direct access to Dashboard Ejecutivo & Laytime with full vessel identity & live telemetry
+  const handleOpenOperativa = (vessel) => {
+    if (!vessel) return;
+    const vesselIdentity = {
+      imo: vessel.imoNumber || vessel.imo,
+      mmsi: vessel.mmsi,
+      name: vessel.vesselName || vessel.name,
+      vesselName: vessel.vesselName || vessel.name,
+      vesselType: vessel.vesselType || 'Bulk Carrier',
+      dwt: vessel.dwt,
+      latitude: vessel.latitude,
+      longitude: vessel.longitude,
+      speed: vessel.speed,
+      heading: vessel.heading,
+      lastSeenAt: vessel.lastSeenAt,
+      openPort: vessel.openPort,
+      contractRef: vessel.activeVoyage?.contractRef || null,
+      statusCategory: vessel.statusCategory,
+    };
+
+    if (typeof window !== 'undefined') {
+      if (typeof window.openTrackingVesselOperativa === 'function') {
+        window.openTrackingVesselOperativa(vesselIdentity);
+        return;
+      }
+      if (typeof window.openTrackingVoyage === 'function') {
+        window.openTrackingVoyage(vesselIdentity, 'executive');
+        return;
+      }
+      if (typeof window.openTrackingLive === 'function') {
+        window.openTrackingLive();
+        const targetTabBtn = document.querySelector('[data-tracking-tab="executive"]');
+        targetTabBtn?.click();
+      }
+    }
+  };
+
   // Handle Add Vessel (POST /api/v1/owner/positions)
   const handleAddVessel = async (e) => {
     e.preventDefault();
@@ -1450,14 +1487,14 @@ export function OwnerPortalWorkspace() {
                                 <div className="flex items-center gap-2 pt-1">
                                   <button
                                     type="button"
-                                    onClick={() => navigateToTrackingVoyage(v.activeVoyage.contractRef, 'executive')}
+                                    onClick={() => handleOpenOperativa(v)}
                                     className="flex-1 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 text-[10px] font-bold text-center border border-slate-200 transition cursor-pointer shadow-2xs"
                                   >
                                     📊 Dashboard Ejecutivo
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => navigateToTrackingVoyage(v.activeVoyage.contractRef, 'executive')}
+                                    onClick={() => handleOpenOperativa(v)}
                                     className="flex-1 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-amber-800 text-[10px] font-bold text-center border border-amber-200 transition cursor-pointer shadow-2xs"
                                   >
                                     ⏱️ Laytime / SOF
@@ -1471,7 +1508,22 @@ export function OwnerPortalWorkspace() {
                               <span className="text-[10px] text-slate-400">
                                 Actualizado: {v.updatedAt ? new Date(v.updatedAt).toLocaleDateString() : 'Hoy'}
                               </span>
-                              <div className="flex items-center gap-3">
+                              <div className="flex items-center gap-2">
+                                {v.statusCategory === 'EN_OPERATIVA' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenOperativa(v);
+                                    }}
+                                    style={{ backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold !bg-amber-600 hover:!bg-amber-700 !text-white flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+                                    title="Ver Operativa y Laytime en vivo"
+                                  >
+                                    <span>⚡</span>
+                                    <span>Ver Operativa</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={(e) => {
