@@ -1090,22 +1090,44 @@ function basicVesselNavigation(vessel = trackingState.basicVessel) {
 
 function syncBasicVesselMap(focus = false) {
     const vessel = trackingState.basicVessel;
+    const activeVoyage = trackingState.activeVoyage || {};
+    const manualContext = getManualTrackingContext() || {};
+    const globalVessel = window.GlobalStore?.activeVessel || window.activeVessel || {};
     const position = getBasicVesselPosition();
     if (!position && trackingState.data) return;
+    const speed = vessel?.speedKnots ?? vessel?.speed ?? vessel?.speedOverGround ?? globalVessel?.speedKnots ?? globalVessel?.speed ?? null;
+    const heading = vessel?.heading ?? vessel?.trueHeading ?? globalVessel?.heading ?? null;
+    const course = vessel?.course ?? vessel?.cog ?? vessel?.courseOverGround ?? globalVessel?.course ?? globalVessel?.cog ?? null;
+    const cog = vessel?.cog ?? vessel?.course ?? vessel?.courseOverGround ?? globalVessel?.cog ?? null;
+    const name = vessel?.name || vessel?.vesselName || vessel?.shipName || vessel?.vessel_name || activeVoyage.vesselName || manualContext.vessel || globalVessel?.name || globalVessel?.vesselName || '';
+    const imo = vessel?.imo || vessel?.imoNumber || vessel?.vesselImo || vessel?.imo_number || activeVoyage.imo || globalVessel?.imo || globalVessel?.imoNumber || '';
+    const destination = vessel?.destination || vessel?.dest || vessel?.current_destination || vessel?.currentDestination || activeVoyage.destination || activeVoyage.podName || globalVessel?.destination || '';
     const mapVessel = position ? {
         ...vessel,
-        name: vessel.name,
-        vesselName: vessel.name,
-        imo: vessel.imo,
-        mmsi: vessel.mmsi,
+        name,
+        vesselName: name,
+        imo,
+        imoNumber: imo,
+        mmsi: vessel?.mmsi || vessel?.mmsiNumber || vessel?.vesselMmsi || activeVoyage.mmsi || globalVessel?.mmsi || '',
+        dwt: vessel?.dwt || vessel?.deadweight || globalVessel?.dwt || null,
+        vesselType: vessel?.vesselType || vessel?.type || vessel?.shipType || globalVessel?.vesselType || '',
+        speed,
+        speedKnots: speed,
+        speedOverGround: speed,
+        courseOverGround: course ?? cog,
+        course: course ?? cog,
+        cog: cog ?? course,
+        heading,
+        destination,
         lat: position.lat,
         lng: position.lng,
         latitude: position.lat,
         longitude: position.lng,
-        speedOverGround: vessel.speedKnots,
-        courseOverGround: vessel.course,
-        heading: vessel.heading,
     } : null;
+    if (mapVessel) {
+        if (window.GlobalStore) window.GlobalStore.activeVessel = mapVessel;
+        window.activeVessel = mapVessel;
+    }
     replaceTrackingMapVessels(mapVessel ? [mapVessel] : [], focus ? mapVessel : null);
 }
 
@@ -1133,11 +1155,23 @@ function hydrateTrackingFromActiveVessel(activeVessel, focus = false) {
         };
     if (!normalized.name && !normalized.imo && !normalized.mmsi) return false;
     const hasPosition = Number.isFinite(normalized.lat) && Number.isFinite(normalized.lon);
+    const speed = activeVessel.speed ?? activeVessel.speedKnots ?? activeVessel.sog ?? activeVessel.speedOverGround;
     trackingState.basicVessel = {
         ...activeVessel,
-        name: normalized.name || activeVessel.vesselName || 'Buque seleccionado',
-        imo: normalized.imo,
-        mmsi: normalized.mmsi,
+        name: normalized.name || activeVessel.vesselName || activeVessel.name || 'Buque seleccionado',
+        vesselName: normalized.name || activeVessel.vesselName || activeVessel.name || 'Buque seleccionado',
+        imo: normalized.imo || activeVessel.imo || activeVessel.imoNumber || activeVessel.vesselImo,
+        imoNumber: normalized.imo || activeVessel.imo || activeVessel.imoNumber || activeVessel.vesselImo,
+        mmsi: normalized.mmsi || activeVessel.mmsi || activeVessel.mmsiNumber,
+        dwt: activeVessel.dwt || activeVessel.deadweight,
+        vesselType: activeVessel.vesselType || activeVessel.type || activeVessel.shipType,
+        speed,
+        speedKnots: speed,
+        speedOverGround: speed,
+        heading: activeVessel.heading ?? activeVessel.trueHeading,
+        course: activeVessel.course ?? activeVessel.cog,
+        cog: activeVessel.cog ?? activeVessel.course,
+        destination: activeVessel.destination || activeVessel.dest,
         position: hasPosition
             ? { lat: normalized.lat, lng: normalized.lon, latitude: normalized.lat, longitude: normalized.lon }
             : normalizeMapPoint(activeVessel.position),
@@ -1446,6 +1480,8 @@ async function loadTrackingVessel(rawQuery, silent = false, options = {}) {
         const coordinatedVessel = payload.vessel;
         syncCoordinatorPositionState(coordinatedVessel);
         trackingStore.getState().setVessel(trackingState.basicVessel);
+        if (window.GlobalStore) window.GlobalStore.activeVessel = trackingState.basicVessel;
+        window.activeVessel = trackingState.basicVessel;
         if (input && coordinatedVessel.name) input.value = coordinatedVessel.name;
         syncBasicVesselMap(!silent);
         if (!trackingState.data) {
@@ -1561,13 +1597,41 @@ function syncTrackingMap(data) {
     const route = data.route || {};
     const ports = route.ports || {};
     const position = normalizeMapPoint(data.live?.position);
+    const live = data.live || {};
+    const basic = trackingState.basicVessel || {};
+    const contract = data.contract || {};
+    const activeVoyage = trackingState.activeVoyage || {};
+    const globalVessel = window.GlobalStore?.activeVessel || window.activeVessel || {};
+    const vesselName = contract.vesselName || live.name || live.vesselName || live.vessel_name || basic.name || basic.vesselName || activeVoyage.vesselName || globalVessel?.name || '';
+    const vesselImo = contract.vesselImo || live.imo || live.imoNumber || live.imo_number || basic.imo || basic.imoNumber || activeVoyage.imo || globalVessel?.imo || '';
+    const vesselMmsi = contract.vesselMmsi || live.mmsi || live.mmsiNumber || basic.mmsi || basic.mmsiNumber || activeVoyage.mmsi || globalVessel?.mmsi || '';
+    const vesselDwt = contract.dwt || live.dwt || basic.dwt || globalVessel?.dwt || null;
+    const vesselType = live.vesselType || live.type || basic.vesselType || basic.type || contract.vesselType || globalVessel?.vesselType || '';
+    const speed = live.speed ?? live.speedKnots ?? live.speedOverGround ?? basic.speed ?? basic.speedKnots ?? globalVessel?.speed ?? null;
+    const speedKnots = live.speedKnots ?? live.speed ?? basic.speedKnots ?? basic.speed ?? globalVessel?.speedKnots ?? null;
+    const heading = live.heading ?? basic.heading ?? globalVessel?.heading ?? null;
+    const course = live.course ?? live.cog ?? basic.course ?? basic.cog ?? globalVessel?.course ?? null;
+    const cog = live.cog ?? live.course ?? basic.cog ?? basic.course ?? globalVessel?.cog ?? null;
+    const destination = contract.pod?.name || live.destination || basic.destination || live.current_destination || basic.current_destination || activeVoyage.destination || globalVessel?.destination || '';
     const vessel = position ? [{
+        ...basic,
+        ...live,
         ...position,
-        name: data.contract?.vesselName,
-        vesselName: data.contract?.vesselName,
-        imo: data.contract?.vesselImo,
-        mmsi: data.contract?.vesselMmsi,
-        destination: data.contract?.pod?.name,
+        name: vesselName,
+        vesselName,
+        imo: vesselImo,
+        imoNumber: vesselImo,
+        mmsi: vesselMmsi,
+        dwt: vesselDwt,
+        vesselType,
+        speed,
+        speedKnots,
+        speedOverGround: speedKnots ?? speed,
+        heading,
+        course,
+        cog,
+        courseOverGround: course ?? cog,
+        destination,
     }] : [];
     trackingState.routes = { ballast: asTrackingArray(route.ballast), laden: asTrackingArray(route.laden) };
     replaceTrackingMapVessels(vessel, position ? vessel[0] : null);

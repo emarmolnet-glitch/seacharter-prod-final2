@@ -88,10 +88,12 @@
         return scopes;
     }
 
-    function firstValue(scopes, keys) {
+    function firstValue(scopes, keys, predicate = null) {
         for (const scope of scopes) {
             for (const key of keys) {
-                if (scope[key] !== undefined && scope[key] !== null && scope[key] !== '') return scope[key];
+                if (scope[key] !== undefined && scope[key] !== null && scope[key] !== '') {
+                    if (!predicate || predicate(scope[key])) return scope[key];
+                }
             }
         }
         return null;
@@ -201,6 +203,41 @@
         return NOISE_VESSEL_COLOR;
     }
 
+    function getSemanticAisColor(vesselType) {
+        if (vesselType === null || vesselType === undefined || vesselType === '') return '#0ea5e9';
+        const num = Number(String(vesselType).trim());
+        if (Number.isFinite(num) && num > 0) {
+            if (num >= 70 && num <= 79) return '#10b981';
+            if (num >= 80 && num <= 89) return '#ef4444';
+            if (num >= 60 && num <= 69) return '#3b82f6';
+            return '#0ea5e9';
+        }
+        const str = String(vesselType).trim().toLowerCase();
+        if (str.includes('cargo') || str.includes('bulk')) return '#10b981';
+        if (str.includes('tanker') || /\b(liquid|gas|oil|chemical|lng|lpg)\b/.test(str)) return '#ef4444';
+        if (str.includes('passenger') || str.includes('ferry') || str.includes('cruise')) return '#3b82f6';
+        return '#0ea5e9';
+    }
+
+    function formatAisVesselType(typeInput) {
+        if (typeInput === null || typeInput === undefined || typeInput === '') return 'N/D';
+        const num = Number(String(typeInput).trim());
+        if (Number.isFinite(num) && num > 0) {
+            if (num >= 70 && num <= 79) return `Cargo (${num})`;
+            if (num >= 80 && num <= 89) return `Tanker (${num})`;
+            if (num >= 60 && num <= 69) return `Passenger (${num})`;
+            if (num >= 40 && num <= 49) return `High Speed Craft (${num})`;
+            if (num >= 50 && num <= 59) return `Special Craft (${num})`;
+            if (num === 30) return `Fishing (${num})`;
+            if (num === 31 || num === 32 || num === 52) return `Tug / Towing (${num})`;
+            if (num >= 33 && num <= 37) return `Special / Pleasure (${num})`;
+            if (num >= 20 && num <= 29) return `WIG (${num})`;
+            if (num >= 90 && num <= 99) return `Other (${num})`;
+            return `Vessel (${num})`;
+        }
+        return String(typeInput).trim() || 'N/D';
+    }
+
     function isInboundToPolVessel(vessel) {
         const scopes = getObjectScopes(vessel);
         const matchReason = String(firstValue(scopes, ['matchReason', 'match_reason', 'searchVector', 'search_vector', 'aisRadarZone']) || '').toUpperCase();
@@ -222,13 +259,33 @@
         const coordinates = resolveVesselCoordinates(vessel);
         if (!coordinates) return null;
         const { lat, lng } = coordinates;
-        const rawName = firstValue(scopes, ['name', 'vesselName', 'VesselName', 'vessel_name', 'ShipName', 'shipName', 'ship_name', 'NAME']);
-        const rawImo = firstValue(scopes, ['imo', 'IMO', 'imoNumber', 'imo_number', 'imo_no', 'IMO_Number']);
-        const rawMmsi = firstValue(scopes, ['mmsi', 'MMSI', 'mmsiNumber', 'mmsi_number']);
+        const rawImo = firstValue(scopes, ['imo', 'IMO', 'imoNumber', 'imo_number', 'imo_no', 'IMO_Number', 'vesselImo', 'vessel_imo']);
+        const rawMmsi = firstValue(scopes, ['mmsi', 'MMSI', 'mmsiNumber', 'mmsi_number', 'vesselMmsi', 'vessel_mmsi']);
         const rawDwt = firstValue(scopes, ['dwt', 'DWT', 'DWT_real', 'dwt_real', 'deadweight', 'deadweightTonnage', 'deadweight_tonnage']);
         const rawVesselType = firstValue(scopes, ['vesselType', 'vessel_type', 'shipType', 'ship_type', 'ShipType', 'type', 'category', 'vesselClass', 'specialtyType']);
+        const rawSpeed = firstValue(scopes, ['speed', 'Speed', 'speedKnots', 'speed_knots', 'sog', 'SOG', 'speedOverGround', 'SpeedOverGround']);
+        const rawDestination = firstValue(scopes, ['destination', 'Destination', 'dest', 'current_destination', 'currentDestination', 'pod', 'podName', 'destinationDisplay']);
         const dwt = toFiniteNumber(rawDwt);
+        const speedVal = toFiniteNumber(rawSpeed);
         const navigation = resolveVesselHeading(scopes);
+
+        let rawName = firstValue(scopes, ['vessel_name', 'ShipName', 'shipName', 'ship_name', 'vesselName', 'VesselName', 'name', 'NAME']);
+        if (rawName && /^Expediente\s*:/i.test(String(rawName).trim())) {
+            const alternative = firstValue(scopes, [
+                'vessel_name', 'ShipName', 'shipName', 'ship_name', 'vesselName', 'VesselName', 'realVesselName', 'ship'
+            ], (val) => val && typeof val === 'string' && !/^Expediente\s*:/i.test(String(val).trim()) && !/^(?:Sin nombre|Buque sin nombre|Sin buque)$/i.test(String(val).trim()));
+            if (alternative) rawName = alternative;
+        }
+
+        const cleanImo = normalizeVesselIdentifier(rawImo, 7);
+        if (rawName && /^Expediente\s*:/i.test(String(rawName).trim()) && cleanImo && window.GlobalStore) {
+            const storeMatch = (window.GlobalStore.matchingVessels || window.GlobalStore.rawVessels || window.GlobalStore.vessels || [])
+                .find(v => String(v.imo || v.imoNumber || v.imo_number || '').replace(/\D/g, '') === cleanImo && v.vesselName && !/^Expediente\s*:/i.test(String(v.vesselName).trim()));
+            if (storeMatch) rawName = storeMatch.vesselName || storeMatch.name;
+        }
+
+        const cleanName = rawName && !/^(?:Sin nombre|Buque sin nombre|Sin buque)$/i.test(String(rawName).trim()) ? String(rawName).trim() : '';
+        const resolvedName = cleanName || (cleanImo ? `Buque IMO ${cleanImo}` : 'Buque sin nombre');
         return {
             ...vessel,
             lat,
@@ -239,14 +296,19 @@
             baseLng: lng,
             originalLatitude: lat,
             originalLongitude: lng,
-            name: rawName ? String(rawName).trim() : 'Buque sin nombre',
-            vesselName: rawName ? String(rawName).trim() : 'Buque sin nombre',
+            name: resolvedName,
+            vesselName: resolvedName,
             imo: normalizeVesselIdentifier(rawImo, 7) || 'N/A',
-            mmsi: normalizeVesselIdentifier(rawMmsi, 9),
+            mmsi: normalizeVesselIdentifier(rawMmsi, 9) || (rawMmsi ? String(rawMmsi).trim() : ''),
             dwt,
-            vesselType: rawVesselType ? String(rawVesselType).trim() : 'Other',
+            vesselType: rawVesselType !== null && rawVesselType !== undefined ? String(rawVesselType).trim() : 'Other',
+            speed: speedVal,
+            speedKnots: speedVal,
+            speedOverGround: speedVal,
+            destination: rawDestination ? String(rawDestination).trim() : '',
             heading: navigation.value,
             course: navigation.source === 'COG' ? navigation.value : null,
+            cog: navigation.source === 'COG' ? navigation.value : null,
             headingSource: navigation.source,
             hasHeading: navigation.value !== null,
             inboundToPol: isInboundToPolVessel(vessel),
@@ -416,43 +478,161 @@
 
     function createVesselMarker(vessel) {
         const anchor = document.createElement('div');
+        const view = vesselMarkerViews.get(vessel);
         const isOpen = vessel.statusCategory === 'OPEN' || vessel.commercialStatus === 'OPEN';
-        const isOperating = vessel.statusCategory === 'EN_OPERATIVA' || Boolean(vessel.activeVoyage);
-        const markerClass = isOpen ? 'is-owner-open' : (isOperating ? 'is-owner-operating' : (vessel.portAnchored ? 'is-port-anchored' : ''));
-        anchor.className = `globe-vessel-anchor ${markerClass}`;
+        const isOperating = vessel.statusCategory === 'EN_OPERATIVA' || vessel.commercialStatus === 'EN_OPERATIVA' || Boolean(vessel.activeVoyage);
+        const isExplicitlyAnchored = vessel.statusCategory === 'FONDEADO'
+            || vessel.statusCategory === 'ANCHORED'
+            || vessel.commercialStatus === 'FONDEADO'
+            || String(vessel.navigationStatus ?? vessel.navStatus ?? '').trim() === '1'
+            || /anchor|fondead/i.test(String(vessel.navigationStatus ?? vessel.navStatus ?? ''));
+        const isAnchored = isExplicitlyAnchored || (!isOpen && !isOperating && Boolean(vessel.portAnchored));
 
-        const name = vessel.vesselName || vessel.name || 'Buque';
+        let markerColor;
+        if (isExplicitlyAnchored) {
+            markerColor = '#7c3aed';
+        } else if (isOpen) {
+            markerColor = '#10b981';
+        } else if (isOperating) {
+            markerColor = '#f59e0b';
+        } else if (isAnchored) {
+            markerColor = '#7c3aed';
+        } else {
+            const rawTypeCandidate = vessel.vesselType || vessel.type || vessel.shipType || '';
+            markerColor = getSemanticAisColor(rawTypeCandidate);
+        }
+
+        const isSelected = Boolean(
+            vessel.isActive
+            || vessel.isFocused
+            || vessel.selected
+            || (view && (view.selectedVessel === vessel || findMatchingVessel([vessel], view.selectedVessel)))
+            || (window.GlobalStore?.activeVessel && findMatchingVessel([vessel], window.GlobalStore.activeVessel))
+        );
+        const markerClass = [
+            isAnchored ? 'is-owner-anchored is-port-anchored' : (isOpen ? 'is-owner-open' : (isOperating ? 'is-owner-operating' : '')),
+            isSelected ? 'is-focused-vessel' : ''
+        ].filter(Boolean).join(' ');
+        anchor.className = `globe-vessel-anchor ${markerClass}`.trim();
+        anchor.setAttribute?.('style', 'background: transparent !important; background-color: transparent !important; border: none !important; box-shadow: none !important; padding: 0 !important;');
+        if (anchor.style) {
+            anchor.style.background = 'transparent';
+            anchor.style.backgroundColor = 'transparent';
+            anchor.style.border = 'none';
+            anchor.style.boxShadow = 'none';
+            anchor.style.padding = '0';
+        }
+
+        const elevatedParents = [];
+        anchor.addEventListener('mouseenter', () => {
+            if (anchor.style) anchor.style.zIndex = '99999';
+            let p = anchor.parentElement;
+            while (p && p !== view?.container && p !== document.body) {
+                if (p.parentElement === view?.container || p.classList?.contains?.('scene-container')) {
+                    if (p.style) {
+                        p.dataset.prevZIndex = p.style.zIndex || '';
+                        p.style.zIndex = '99999';
+                        elevatedParents.push(p);
+                    }
+                    break;
+                }
+                if (p.style) {
+                    p.dataset.prevZIndex = p.style.zIndex || '';
+                    p.style.zIndex = '99999';
+                    elevatedParents.push(p);
+                }
+                p = p.parentElement;
+            }
+        });
+        anchor.addEventListener('mouseleave', () => {
+            if (anchor.style) anchor.style.zIndex = '';
+            while (elevatedParents.length > 0) {
+                const el = elevatedParents.pop();
+                if (el && el.style) {
+                    el.style.zIndex = el.dataset.prevZIndex || '';
+                    delete el.dataset.prevZIndex;
+                }
+            }
+        });
+
+        let rawName = vessel.vessel_name || vessel.ShipName || vessel.shipName || vessel.ship_name || vessel.vesselName || vessel.name
+            || window.GlobalStore?.activeVessel?.name || window.GlobalStore?.activeVessel?.vesselName || window.activeVessel?.name;
+        if (rawName && /^Expediente\s*:/i.test(String(rawName).trim())) {
+            const alternative = [
+                vessel.vessel_name, vessel.ShipName, vessel.shipName, vessel.ship_name, vessel.vesselName,
+                vessel.realVesselName, window.GlobalStore?.activeVessel?.name, window.GlobalStore?.activeVessel?.vesselName,
+                window.activeVessel?.name, window.activeVessel?.vesselName
+            ].find(n => n && typeof n === 'string' && !/^Expediente\s*:/i.test(n.trim()) && !/^(?:Sin nombre|Buque sin nombre|Sin buque)$/i.test(n.trim()));
+            if (alternative) rawName = alternative;
+        }
+
+        const rawImo = vessel.imo || vessel.imoNumber || vessel.vesselImo || vessel.imo_number || vessel.cleanImo
+            || window.GlobalStore?.activeVessel?.imo || window.GlobalStore?.activeVessel?.imoNumber || window.activeVessel?.imo;
+        const cleanImo = rawImo ? String(rawImo).replace(/\D/g, '') : '';
+        const imo = (cleanImo.length === 7)
+            ? cleanImo
+            : (rawImo && rawImo !== 'N/A' && rawImo !== 'N/D' ? String(rawImo).trim() : 'N/D');
+
+        if (rawName && /^Expediente\s*:/i.test(String(rawName).trim()) && cleanImo && window.GlobalStore) {
+            const storeMatch = (window.GlobalStore.matchingVessels || window.GlobalStore.rawVessels || window.GlobalStore.vessels || [])
+                .find(v => String(v.imo || v.imoNumber || v.imo_number || '').replace(/\D/g, '') === cleanImo && v.vesselName && !/^Expediente\s*:/i.test(String(v.vesselName).trim()));
+            if (storeMatch) rawName = storeMatch.vesselName || storeMatch.name;
+        }
+
+        const cleanName = rawName && !/^(?:Sin nombre|Buque sin nombre|Sin buque)$/i.test(String(rawName).trim()) ? String(rawName).trim() : '';
+        const name = cleanName || (imo !== 'N/D' ? `Buque IMO ${imo}` : 'Buque');
+
         const latitude = Number(vessel.latitude ?? vessel.lat ?? 0);
         const longitude = Number(vessel.longitude ?? vessel.lng ?? 0);
         const coords = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
         const dwt = vessel.dwt ? `${Number(vessel.dwt).toLocaleString('es-ES')} DWT` : (vessel.dwtRangeLabel || 'N/D');
-        const type = vessel.vesselType || vessel.type || 'N/D';
-        const imo = vessel.imoNumber || vessel.imo || 'N/D';
+
+        const rawType = vessel.vesselType || vessel.type || vessel.shipType || '';
+        const readableType = formatAisVesselType(rawType);
+
+        const rawSpeed = vessel.speed ?? vessel.speedKnots ?? vessel.speedOverGround ?? vessel.sog;
+        const speedVal = rawSpeed !== null && rawSpeed !== undefined && rawSpeed !== '' ? Number(rawSpeed) : null;
+        const speed = Number.isFinite(speedVal) ? speedVal : null;
+
+        const rawHeading = vessel.heading ?? vessel.cog ?? vessel.course ?? vessel.courseOverGround;
+        const headingVal = rawHeading !== null && rawHeading !== undefined && rawHeading !== '' ? Number(rawHeading) : null;
+        const hasValidHeading = Number.isFinite(headingVal) && headingVal >= 0 && headingVal < 360;
+        const headingDegrees = hasValidHeading ? Math.round(headingVal) : 0;
+
+        const isUnderway = (speed !== null && speed > 0.5) || (speed === null && hasValidHeading);
+        const semanticColor = getSemanticAisColor(rawType);
+
         const openPort = vessel.openPort || '';
         const openDate = vessel.openDate || '';
         const voyage = vessel.activeVoyage;
-
-        const glyphColor = isOpen ? '#059669' : (isOperating ? '#d97706' : '');
-        const glyphStyle = glyphColor ? `style="color: ${glyphColor};"` : '';
+        const destination = vessel.destination || vessel.dest || vessel.current_destination || vessel.currentDestination
+            || window.GlobalStore?.activeVessel?.destination || '';
 
         const safeName = escapeTooltipText(name);
         const safeDwt = escapeTooltipText(dwt);
-        const safeType = escapeTooltipText(type);
+        const safeType = escapeTooltipText(readableType);
         const safeCoords = escapeTooltipText(coords);
-        const statusBadge = isOpen
-            ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:700;border:1px solid #a7f3d0;">OPEN</span>'
-            : (isOperating ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fffbeb;color:#b45309;font-size:10px;font-weight:700;border:1px solid #fde68a;">EN OPERATIVA</span>' : '');
+        const safeDestination = destination ? escapeTooltipText(destination) : '';
+        const speedText = speed !== null ? `${speed.toFixed(1)} kn${hasValidHeading ? ` · ${headingDegrees}°` : ''}` : (hasValidHeading ? `${headingDegrees}°` : '');
+
+        const statusBadge = isAnchored
+            ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#f5f3ff;color:#6d28d9;font-size:10px;font-weight:700;border:1px solid #ddd6fe;">FONDEADO</span>'
+            : (isOpen
+                ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:700;border:1px solid #a7f3d0;">OPEN</span>'
+                : (isOperating ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fffbeb;color:#b45309;font-size:10px;font-weight:700;border:1px solid #fde68a;">EN OPERATIVA</span>' : ''));
+
+        const markerGraphicSvg = `<g style="transform: rotate(${headingDegrees}deg); transform-origin: 16px 19px; transition: transform 200ms ease-out;">
+             <path class="globe-vessel-marker-hull" d="M16 6 C17.8 10 22 17 22 24.5 C22 27.5 19.5 28.5 16 28.5 C12.5 28.5 10 27.5 10 24.5 C10 17 14.2 10 16 6 Z"
+                   style="fill: ${markerColor}; stroke: #ffffff; stroke-width: 1.5px; stroke-linejoin: round;"
+                   fill="${markerColor}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round" />
+           </g>`;
 
         anchor.innerHTML = `
-            <button type="button" class="globe-vessel-marker" aria-label="${safeName} localizado">
-                <span class="globe-vessel-marker-glyph" ${glyphStyle} aria-hidden="true">
+            <div role="button" tabindex="0" class="globe-vessel-marker" style="background: transparent !important; background-color: transparent !important; border: none !important; box-shadow: none !important; padding: 0 !important; cursor: pointer;" aria-label="${safeName} localizado">
+                <span class="globe-vessel-marker-glyph" style="display: block; background: transparent !important; background-color: transparent !important; border: none !important; box-shadow: none !important; padding: 0 !important; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));" aria-hidden="true">
                     <svg viewBox="0 0 32 38" fill="none">
-                        <circle class="globe-vessel-marker-ring" cx="16" cy="14.5" r="11.5"/>
-                        <path class="globe-vessel-marker-crosshair" d="M16 1v3M16 25v3M2.5 14.5h3M26.5 14.5h3"/>
-                        <path class="globe-vessel-marker-hull" d="M9.5 15.8h13l-2.1 4.65a2.1 2.1 0 0 1-1.91 1.23h-4.98a2.1 2.1 0 0 1-1.91-1.23L9.5 15.8Z"/>
-                        <path class="globe-vessel-marker-deck" d="M12.35 14.65v-3.8h2.45v-2.6h3.95v2.6h2.5v3.8h-8.9Z"/>
-                        <path class="globe-vessel-marker-anchor-line" d="M16 26v8"/>
-                        <circle class="globe-vessel-marker-anchor-point" cx="16" cy="36" r="1.5"/>
+                        <g class="globe-vessel-marker-ring" style="display:none;" aria-hidden="true"></g>
+                        ${markerGraphicSvg}
                     </svg>
                 </span>
                 <span class="globe-radar-tooltip" role="tooltip">
@@ -462,15 +642,25 @@
                     </div>
                     <span><b>IMO:</b> ${imo} · <b>DWT:</b> ${safeDwt}</span>
                     <span><b>Tipo:</b> ${safeType}</span>
+                    ${speedText ? `<span><b>Velocidad:</b> ${speedText}</span>` : ''}
+                    <span><b>Destino:</b> ${safeDestination || 'N/D'}</span>
                     ${openPort ? `<span><b>Puerto Open:</b> ${openPort} (${openDate || 'Disponible'})</span>` : ''}
                     ${voyage ? `<span><b>Viaje:</b> ${voyage.contractRef || 'Activo'} (${voyage.polName || ''} ➔ ${voyage.podName || ''})</span>` : ''}
                     <span><b>Posición:</b> <code>${safeCoords}</code></span>
                 </span>
-            </button>`;
+            </div>`;
         anchor.addEventListener('click', (event) => {
             if (!event.target?.closest?.('.globe-vessel-marker')) return;
-            const view = vesselMarkerViews.get(vessel);
-            if (view) handleVesselClick(view, vessel);
+            const currentView = vesselMarkerViews.get(vessel);
+            if (currentView) handleVesselClick(currentView, vessel);
+        });
+        anchor.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                if (!event.target?.closest?.('.globe-vessel-marker')) return;
+                event.preventDefault();
+                const currentView = vesselMarkerViews.get(vessel);
+                if (currentView) handleVesselClick(currentView, vessel);
+            }
         });
         return anchor;
     }

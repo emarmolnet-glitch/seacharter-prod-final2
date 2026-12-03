@@ -373,6 +373,10 @@
   width: 0;
   height: 0;
   pointer-events: none;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 
 .globe-vessel-marker {
@@ -381,13 +385,18 @@
   top: 0;
   width: 30px;
   height: 36px;
-  border: 0;
-  padding: 0;
-  background: transparent;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   cursor: pointer;
   pointer-events: auto;
   transform: translate(-50%, -100%);
   transform-origin: 50% 100%;
+  outline: none !important;
 }
 
 .globe-vessel-marker-glyph {
@@ -396,6 +405,10 @@
   height: 36px;
   color: #67e8f9;
   transition: color 120ms ease;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 
 .globe-vessel-marker-glyph svg {
@@ -403,12 +416,12 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+  background: transparent !important;
 }
 
 .globe-vessel-marker-ring {
-  fill: rgba(3, 16, 31, 0.88);
-  stroke: currentColor;
-  stroke-width: 1.5;
+  fill: none !important;
+  stroke: none !important;
 }
 
 .globe-vessel-marker-crosshair {
@@ -430,7 +443,7 @@
 }
 
 .globe-vessel-marker-hull {
-  fill: currentColor;
+  /* color and stroke defined inline via semantic AIS type */
 }
 
 .globe-vessel-marker-deck {
@@ -444,10 +457,27 @@
 .globe-vessel-marker:hover .globe-vessel-marker-glyph,
 .globe-vessel-marker:focus-visible .globe-vessel-marker-glyph {
   color: #a5f3fc;
+  background: transparent !important;
 }
 
-.globe-vessel-marker:focus-visible {
-  outline: none;
+.globe-vessel-anchor,
+.globe-vessel-anchor::before,
+.globe-vessel-anchor::after,
+.globe-vessel-marker::before,
+.globe-vessel-marker::after,
+.globe-vessel-marker:hover,
+.globe-vessel-marker:focus,
+.globe-vessel-marker:focus-visible,
+.globe-vessel-anchor.is-focused-vessel .globe-vessel-marker,
+.globe-vessel-anchor.is-focused-vessel .globe-vessel-marker-glyph {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 0 !important;
+  outline: none !important;
 }
 
 .globe-radar-tooltip {
@@ -499,9 +529,12 @@
 }
 
 .globe-vessel-marker:hover .globe-radar-tooltip,
-.globe-vessel-marker:focus-visible .globe-radar-tooltip {
+.globe-vessel-marker:focus .globe-radar-tooltip,
+.globe-vessel-marker:focus-visible .globe-radar-tooltip,
+.globe-vessel-anchor:hover .globe-radar-tooltip {
   opacity: 1;
   transform: translate(-50%, 0);
+  pointer-events: auto;
 }
 
 #view-map .map-command-shell,
