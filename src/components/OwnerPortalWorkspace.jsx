@@ -1224,6 +1224,10 @@ export function OwnerPortalWorkspace() {
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                   En Operativa ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
                 </span>
+                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#7c3aed]"></span>
+                  Fondeado ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
+                </span>
               </div>
 
               {/* Native SeaCharter 3D Globe Canvas Container */}
