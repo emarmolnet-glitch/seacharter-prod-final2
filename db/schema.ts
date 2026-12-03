@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  char,
   check,
+  date,
   doublePrecision,
   index,
   integer,
@@ -10,6 +12,7 @@ import {
   pgEnum,
   pgTable,
   serial,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -501,8 +504,19 @@ export const organizations = pgTable('organizations', {
   trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
   stripeCustomerId: text('stripe_customer_id'),
   vettingStatus: text('vetting_status').default('PENDING').notNull(), // 'PENDING', 'VERIFIED', 'FLAGGED'
+  databridgeCompanyId: integer('databridge_company_id'),
+  taxIdVat: text('tax_id_vat'),
+  countryCode: char('country_code', { length: 2 }),
+  fiscalAddress: text('fiscal_address'),
+  contactEmail: text('contact_email'),
+  kycLevel: smallint('kyc_level').default(0).notNull(),
+  kycStatus: text('kyc_status').default('UNVERIFIED').notNull(),
+  kycValidUntil: date('kyc_valid_until'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  index('organizations_tax_id_vat_idx').on(table.taxIdVat),
+  index('organizations_databridge_company_id_idx').on(table.databridgeCompanyId),
+]);
 
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),

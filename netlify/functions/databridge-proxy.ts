@@ -122,6 +122,20 @@ export default async (req: Request) => {
   const requestUrl = new URL(req.url);
   const forwardPath = getForwardPath(requestUrl);
 
+  // KYC Route Hardening: Block administrative, review, company, documents and unvalidated onboarding endpoints
+  const isKycRequest = forwardPath.startsWith("kyc/") || requestUrl.pathname.includes("/kyc/");
+  if (isKycRequest) {
+    const isSafeOwnerTrust = req.method === "GET" && (forwardPath === "kyc/owner-trust" || requestUrl.pathname.endsWith("/kyc/owner-trust"));
+    const isSafeLookup = req.method === "GET" && (forwardPath === "kyc/lookup" || requestUrl.pathname.endsWith("/kyc/lookup"));
+
+    if (!isSafeOwnerTrust && !isSafeLookup) {
+      return Response.json(
+        { success: false, error: "Acceso denegado: endpoint KYC protegido o administrativo (HTTP 403 Forbidden)." },
+        { status: 403, headers: { "cache-control": "no-store" } }
+      );
+    }
+  }
+
   const targetUrl = resolveTargetUrl(requestUrl);
   if (!targetUrl) {
     return Response.json({ success: false, error: "Data Bridge target is not configured." }, { status: 503 });
