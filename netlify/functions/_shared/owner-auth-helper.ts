@@ -34,6 +34,20 @@ export async function ensureSeedData(pool: Pool): Promise<void> {
   if (seedCompleted) return;
 
   try {
+    // 0. Ensure KYC columns on organizations table exist
+    await pool.query(`
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS databridge_company_id integer;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS tax_id_vat text;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS country_code char(2);
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS fiscal_address text;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS contact_email text;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS kyc_level smallint DEFAULT 0 NOT NULL;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS kyc_status text DEFAULT 'UNVERIFIED' NOT NULL;
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS kyc_valid_until date;
+      CREATE INDEX IF NOT EXISTS organizations_tax_id_vat_idx ON organizations (tax_id_vat);
+      CREATE INDEX IF NOT EXISTS organizations_databridge_company_id_idx ON organizations (databridge_company_id);
+    `);
+
     // 1. Check or insert Owner Org
     await pool.query(`
       INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
@@ -43,9 +57,13 @@ export async function ensureSeedData(pool: Pool): Promise<void> {
 
     // 2. Check or insert Charterer Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
-      VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED')
-      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, kyc_level, kyc_status)
+      VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED', 'NL807212345B01', 'NL', 2, 'VERIFIED_L2')
+      ON CONFLICT (id) DO UPDATE SET
+        tax_id_vat = COALESCE(organizations.tax_id_vat, EXCLUDED.tax_id_vat),
+        country_code = COALESCE(organizations.country_code, EXCLUDED.country_code),
+        kyc_level = CASE WHEN organizations.kyc_level = 0 THEN EXCLUDED.kyc_level ELSE organizations.kyc_level END,
+        kyc_status = CASE WHEN organizations.kyc_status = 'UNVERIFIED' THEN EXCLUDED.kyc_status ELSE organizations.kyc_status END;
     `, [DEMO_CHARTERER_ORG_ID]);
 
     // 3. Ensure users exist

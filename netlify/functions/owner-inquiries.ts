@@ -30,8 +30,181 @@ export default async (request: Request, context: Context) => {
   const pathId = inqIdx >= 0 && segments.length > inqIdx + 1 ? segments[inqIdx + 1] : null;
   const inquiryId = (context?.params as any)?.id || pathId;
   const isDecisionAction = url.pathname.endsWith('/decision') || (inqIdx >= 0 && segments.length > inqIdx + 2 && segments[inqIdx + 2] === 'decision');
+  const isTrustAction = url.pathname.endsWith('/trust') || (inqIdx >= 0 && segments.length > inqIdx + 2 && segments[inqIdx + 2] === 'trust');
 
   try {
+    // ------------------------------------------------------------------------
+    // GET /api/v1/owner/inquiries/:id/trust -> Zero-Leak Live KYC from DataBridge
+    // ------------------------------------------------------------------------
+    if (request.method === 'GET' && isTrustAction) {
+      if (!inquiryId) {
+        return Response.json({ success: false, error: 'Debe especificar el ID de la consulta.' }, { status: 400 });
+      }
+
+      const existingRes = await pool.query(`
+        SELECT 
+          ci.*,
+          o.name as charterer_name,
+          o.databridge_company_id,
+          o.tax_id_vat,
+          o.country_code,
+          o.fiscal_address,
+          o.contact_email,
+          o.kyc_level,
+          o.kyc_status,
+          o.kyc_valid_until
+        FROM cargo_inquiries ci
+        LEFT JOIN organizations o ON ci.charterer_org_id = o.id
+        WHERE ci.id = $1;
+      `, [inquiryId]);
+
+      if (existingRes.rows.length === 0) {
+        return Response.json({ success: false, error: 'Consulta de carga no encontrada.' }, { status: 404 });
+      }
+
+      const existing = existingRes.rows[0];
+
+      if (!checkTenantAccess(session, existing.owner_org_id)) {
+        return Response.json({ success: false, error: 'Acceso denegado (HTTP 403 Forbidden).' }, { status: 403 });
+      }
+
+      const apiOrigin = process.env.DATA_BRIDGE_PROXY_ORIGIN || process.env.DATA_BRIDGE_API_URL || process.env.VITE_DATA_BRIDGE_API_URL || "https://calm-shortbread-55bcfc.netlify.app";
+      const apiSecret = process.env.DATA_BRIDGE_API_SECRET || process.env.VITE_DATA_BRIDGE_API_SECRET || "";
+      const apiKey = process.env.DATA_BRIDGE_API_KEY || process.env.VITE_DATA_BRIDGE_API_KEY || "";
+
+      let trustView: any = null;
+      let isSynced = false;
+      try {
+        const trustParams = new URLSearchParams();
+        if (existing.databridge_company_id) trustParams.set('company_id', String(existing.databridge_company_id));
+        if (existing.tax_id_vat) trustParams.set('tax_id_vat', existing.tax_id_vat);
+        if (existing.charterer_name) trustParams.set('name', existing.charterer_name);
+
+        const headers: Record<string, string> = { Accept: 'application/json' };
+        if (apiSecret) headers['Authorization'] = `Bearer ${apiSecret}`;
+        if (apiKey) headers['x-api-key'] = apiKey;
+
+        const upstreamRes = await fetch(`${apiOrigin.replace(/\/+$/, '')}/api/kyc/owner-trust?${trustParams.toString()}`, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(6000),
+        });
+
+        if (upstreamRes.ok) {
+          const upstreamJson = await upstreamRes.json();
+          const candidate = upstreamJson.trust || upstreamJson.data || upstreamJson;
+          if (candidate && typeof candidate === 'object' && (candidate.kyc_level !== undefined || candidate.kycLevel !== undefined || candidate.legal_name || candidate.legalName)) {
+            trustView = candidate;
+            isSynced = true;
+          }
+        }
+      } catch (err) {
+        console.warn('[owner-inquiries] Error consultando DataBridge owner-trust:', err);
+      }
+
+      // Si DataBridge no responde, da 404 o no tiene ficha: NO inventar datos ni sobrescribir BD
+      if (!isSynced || !trustView) {
+        const existingSnapshot = existing.vetting_snapshot_json || {};
+        const fallbackTrust = {
+          legal_name: String(existing.charterer_name || ''),
+          country_code: existing.country_code ? String(existing.country_code) : '',
+          incorporation_date: existingSnapshot.incorporationDate || null,
+          kyc_level: Number(existing.kyc_level ?? 0),
+          kyc_status: String(existing.kyc_status || 'UNVERIFIED'),
+          valid_until: existing.kyc_valid_until || null,
+          is_verified_entity: Boolean(Number(existing.kyc_level || 0) > 0 && existing.kyc_status !== 'UNVERIFIED' && existing.kyc_status !== 'PENDING_REVIEW'),
+          sanctions_status: String(existingSnapshot.sanctionsStatus || 'UNCHECKED').toUpperCase(),
+          risk_score: (existingSnapshot.riskScore !== undefined && existingSnapshot.riskScore !== null) ? Number(existingSnapshot.riskScore) : null,
+          risk_level: String(existingSnapshot.riskLevel || 'YELLOW').toUpperCase(),
+          commercial_verdict: String(existingSnapshot.commercialVerdict || 'Sin expediente sincronizado en DataBridge'),
+          verified_badges: Array.isArray(existingSnapshot.verifiedBadges) ? existingSnapshot.verifiedBadges : [],
+        };
+
+        return Response.json({
+          success: true,
+          synced: false,
+          inquiryId,
+          trust: fallbackTrust,
+        }, {
+          headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
+        });
+      }
+
+      // DataBridge respondió con ficha real válida: sanitizar para Zero-Leak estricto
+      const rawScore = trustView.risk_score ?? trustView.riskScore;
+      const parsedRiskScore = (rawScore !== undefined && rawScore !== null) ? Number(rawScore) : null;
+
+      const sanitizedTrust = {
+        legal_name: String(trustView.legal_name || trustView.legalName || existing.charterer_name || ''),
+        country_code: String(trustView.country_code || trustView.countryCode || existing.country_code || ''),
+        incorporation_date: trustView.incorporation_date || trustView.incorporationDate || null,
+        kyc_level: Number(trustView.kyc_level ?? trustView.kycLevel ?? existing.kyc_level ?? 0),
+        kyc_status: String(trustView.kyc_status || trustView.kycStatus || existing.kyc_status || 'PENDING_REVIEW'),
+        valid_until: trustView.valid_until || trustView.validUntil || existing.kyc_valid_until || null,
+        is_verified_entity: Boolean(trustView.is_verified_entity ?? trustView.isVerifiedEntity),
+        sanctions_status: String(trustView.sanctions_status || trustView.sanctionsStatus || 'UNCHECKED').toUpperCase(),
+        risk_score: parsedRiskScore, // Preservar null si es null (NO convertir a 0 ni a 5)
+        risk_level: String(trustView.risk_level || trustView.riskLevel || (parsedRiskScore !== null && parsedRiskScore <= 25 ? 'GREEN' : 'YELLOW')).toUpperCase(),
+        commercial_verdict: String(trustView.commercial_verdict || trustView.commercialVerdict || 'Expediente sincronizado con Bóveda DataBridge'),
+        verified_badges: Array.isArray(trustView.verified_badges || trustView.verifiedBadges) ? (trustView.verified_badges || trustView.verifiedBadges) : [],
+      };
+
+      // Sincronizar en DB local únicamente tras respuesta válida
+      try {
+        if (existing.charterer_org_id) {
+          const orgVettingStatus = (sanitizedTrust.kyc_level >= 1 && sanitizedTrust.kyc_status !== 'PENDING_REVIEW') ? 'VERIFIED' : 'PENDING';
+          await pool.query(`
+            UPDATE organizations
+            SET 
+              kyc_level = $1,
+              kyc_status = $2,
+              kyc_valid_until = $3,
+              vetting_status = $4
+            WHERE id = $5;
+          `, [sanitizedTrust.kyc_level, sanitizedTrust.kyc_status, sanitizedTrust.valid_until, orgVettingStatus, existing.charterer_org_id]);
+        }
+
+        const updatedSnapshot = {
+          ...(existing.vetting_snapshot_json || {}),
+          source: 'DATABRIDGE_KYC_5_PILLARS',
+          syncedAt: new Date().toISOString(),
+          chartererName: sanitizedTrust.legal_name,
+          countryCode: sanitizedTrust.country_code,
+          incorporationDate: sanitizedTrust.incorporation_date,
+          validUntil: sanitizedTrust.valid_until,
+          isVerifiedEntity: sanitizedTrust.is_verified_entity,
+          sanctionsStatus: sanitizedTrust.sanctions_status,
+          riskScore: sanitizedTrust.risk_score,
+          riskLevel: sanitizedTrust.risk_level,
+          commercialVerdict: sanitizedTrust.commercial_verdict,
+          verifiedBadges: sanitizedTrust.verified_badges,
+          summaryFlags: sanitizedTrust.verified_badges.length > 0 ? sanitizedTrust.verified_badges : ['KYC_SYNCED'],
+          checksDetail: {
+            sanctions: { status: sanitizedTrust.sanctions_status === 'BLOCKED' ? 'BLOCKED' : sanitizedTrust.sanctions_status === 'CLEAR' ? 'CLEAN' : 'UNCHECKED' },
+            vies: { isValid: sanitizedTrust.kyc_level > 0, vatNumber: existing.tax_id_vat || 'ACTIVO' },
+            financialStability: { grade: sanitizedTrust.kyc_level >= 2 ? 'A+' : sanitizedTrust.kyc_level === 1 ? 'B+' : 'PENDING' },
+          },
+        };
+
+        await pool.query(`
+          UPDATE cargo_inquiries
+          SET vetting_snapshot_json = $1::jsonb
+          WHERE id = $2;
+        `, [JSON.stringify(updatedSnapshot), inquiryId]);
+      } catch (dbSyncErr) {
+        console.warn('[owner-inquiries] Error sincronizando trust en base de datos:', dbSyncErr);
+      }
+
+      return Response.json({
+        success: true,
+        synced: true,
+        inquiryId,
+        trust: sanitizedTrust,
+      }, {
+        headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
+      });
+    }
+
     // ------------------------------------------------------------------------
     // GET /api/v1/owner/inquiries -> List cargo inquiries with vetting snapshots
     // ------------------------------------------------------------------------
@@ -59,7 +232,15 @@ export default async (request: Request, context: Context) => {
           p.commercial_status,
           p.dwt_range_label,
           o.name as charterer_name,
-          o.vetting_status as charterer_vetting_status
+          o.vetting_status as charterer_vetting_status,
+          o.databridge_company_id,
+          o.tax_id_vat,
+          o.country_code,
+          o.fiscal_address,
+          o.contact_email,
+          o.kyc_level,
+          o.kyc_status,
+          o.kyc_valid_until
         FROM cargo_inquiries ci
         JOIN owner_vessel_positions p ON ci.position_id = p.id
         LEFT JOIN organizations o ON ci.charterer_org_id = o.id
@@ -85,6 +266,14 @@ export default async (request: Request, context: Context) => {
           chartererOrgId: row.charterer_org_id,
           chartererName: row.charterer_name || 'Fletador Internacional',
           chartererVettingStatus: row.charterer_vetting_status || 'VERIFIED',
+          databridgeCompanyId: row.databridge_company_id || null,
+          taxIdVat: row.tax_id_vat || null,
+          countryCode: row.country_code || null,
+          fiscalAddress: row.fiscal_address || null,
+          contactEmail: row.contact_email || null,
+          kycLevel: row.kyc_level !== null && row.kyc_level !== undefined ? Number(row.kyc_level) : 0,
+          kycStatus: row.kyc_status || 'UNVERIFIED',
+          kycValidUntil: row.kyc_valid_until ? String(row.kyc_valid_until).slice(0, 10) : null,
           cargoProduct: row.cargo_product,
           cargoQtyMt: Number(row.cargo_qty_mt) || 0,
           polName: row.pol_name,
@@ -220,6 +409,7 @@ export const config: Config = {
   path: [
     '/api/v1/owner/inquiries',
     '/api/v1/owner/inquiries/:id/decision',
+    '/api/v1/owner/inquiries/:id/trust',
     '/api/v1/owner/inquiries/:id',
   ],
 };

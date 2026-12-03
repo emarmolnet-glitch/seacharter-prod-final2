@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-cartography-loader.js';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
+import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
+import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 
 const OWNER_GLOBE_KEY = 'owner';
 
@@ -88,6 +90,9 @@ export function OwnerPortalWorkspace() {
 
   // Selected vetting modal
   const [selectedVettingInquiry, setSelectedVettingInquiry] = useState(null);
+  const [showKycOnboardingModal, setShowKycOnboardingModal] = useState(false);
+  const [isSyncingLiveTrust, setIsSyncingLiveTrust] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
 
   // Cerebro.ia DataBridge estimation state for cargo inquiries
   const [calculatingInquiryId, setCalculatingInquiryId] = useState(null);
@@ -412,6 +417,12 @@ export function OwnerPortalWorkspace() {
   // Handle Inquiry Decision (POST /api/v1/owner/inquiries/:id/decision)
   const handleInquiryDecision = async (inquiryId, decision, quoteData = {}) => {
     try {
+      const inqObj = inquiries.find((i) => i.id === inquiryId);
+      if (decision === 'QUOTED' && inqObj?.vettingSnapshot?.sanctionsStatus === 'BLOCKED') {
+        alert('Acción bloqueada: No está permitido cotizar a una entidad sujeta a sanciones internacionales.');
+        return;
+      }
+
       await fetchJsonSafe(`/api/v1/owner/inquiries/${inquiryId}/decision`, {
         method: 'POST',
         headers: {
@@ -429,6 +440,94 @@ export function OwnerPortalWorkspace() {
       }
     } catch (err) {
       alert('Error en decisión: ' + (err.message || 'Error al procesar'));
+    }
+  };
+
+  // Live Trust sync with DataBridge Zero-Leak endpoint
+  const handleSyncLiveTrust = async (inquiryId) => {
+    if (!inquiryId) return;
+    setIsSyncingLiveTrust(true);
+    setSyncNotice('');
+    try {
+      const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inquiryId}/trust`);
+      if (res?.success && res.synced && res.trust) {
+        const trust = res.trust;
+        setSyncNotice('');
+        setSelectedVettingInquiry((prev) => {
+          if (!prev || prev.id !== inquiryId) return prev;
+          return {
+            ...prev,
+            chartererName: trust.legal_name || prev.chartererName,
+            countryCode: trust.country_code || prev.countryCode,
+            kycLevel: trust.kyc_level,
+            kycStatus: trust.kyc_status,
+            kycValidUntil: trust.valid_until,
+            vettingSnapshot: {
+              ...(prev.vettingSnapshot || {}),
+              source: 'DATABRIDGE_KYC_5_PILLARS',
+              syncedAt: new Date().toISOString(),
+              chartererName: trust.legal_name || prev.chartererName,
+              countryCode: trust.country_code || prev.countryCode,
+              incorporationDate: trust.incorporation_date,
+              validUntil: trust.valid_until,
+              isVerifiedEntity: trust.is_verified_entity,
+              sanctionsStatus: trust.sanctions_status,
+              riskScore: trust.risk_score,
+              riskLevel: trust.risk_level,
+              commercialVerdict: trust.commercial_verdict,
+              verifiedBadges: trust.verified_badges || [],
+            },
+          };
+        });
+
+        setInquiries((prevList) =>
+          prevList.map((item) => {
+            if (item.id !== inquiryId) return item;
+            return {
+              ...item,
+              chartererName: trust.legal_name || item.chartererName,
+              countryCode: trust.country_code || item.countryCode,
+              kycLevel: trust.kyc_level,
+              kycStatus: trust.kyc_status,
+              kycValidUntil: trust.valid_until,
+              vettingSnapshot: {
+                ...(item.vettingSnapshot || {}),
+                source: 'DATABRIDGE_KYC_5_PILLARS',
+                syncedAt: new Date().toISOString(),
+                chartererName: trust.legal_name || item.chartererName,
+                countryCode: trust.country_code || item.countryCode,
+                incorporationDate: trust.incorporation_date,
+                validUntil: trust.valid_until,
+                isVerifiedEntity: trust.is_verified_entity,
+                sanctionsStatus: trust.sanctions_status,
+                riskScore: trust.risk_score,
+                riskLevel: trust.risk_level,
+                commercialVerdict: trust.commercial_verdict,
+                verifiedBadges: trust.verified_badges || [],
+              },
+            };
+          })
+        );
+      } else if (res?.success && res.synced === false) {
+        setSyncNotice('Esta empresa aún no dispone de expediente en la Bóveda KYC de DataBridge');
+      }
+    } catch (err) {
+      console.warn('[OwnerPortal] Error al sincronizar Vetting Live DataBridge:', err);
+      setSyncNotice('No se pudo sincronizar con DataBridge en este momento');
+    } finally {
+      setIsSyncingLiveTrust(false);
+    }
+  };
+
+  const handleKycCreated = async () => {
+    setShowKycOnboardingModal(false);
+    try {
+      const inqData = await fetchJsonSafe('/api/v1/owner/inquiries');
+      if (inqData?.inquiries) {
+        setInquiries(inqData.inquiries);
+      }
+    } catch (err) {
+      console.warn('[OwnerPortal] Error al recargar consultas tras alta KYC:', err);
     }
   };
 
@@ -1031,7 +1130,9 @@ export function OwnerPortalWorkspace() {
         clauses,
         verdict,
         reportText,
-        rawResponse: cerebroData
+        rawResponse: cerebroData,
+        sanctionsStatus: inq.vettingSnapshot?.sanctionsStatus,
+        inquiry: inq,
       };
 
       setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
@@ -1584,21 +1685,33 @@ export function OwnerPortalWorkspace() {
                   </p>
                 </div>
 
-                {/* Status Filter */}
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                  {['ALL', 'PENDING', 'QUOTED', 'REJECTED'].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setInquiryFilter(st)}
-                      style={inquiryFilter === st ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
-                      className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
-                        inquiryFilter === st ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas'}
-                    </button>
-                  ))}
+                {/* Actions & Filters */}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowKycOnboardingModal(true)}
+                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <span>🛡️</span>
+                    <span>+ Alta KYC Cargador / Nueva Carga</span>
+                  </button>
+
+                  {/* Status Filter */}
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+                    {['ALL', 'PENDING', 'QUOTED', 'REJECTED'].map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setInquiryFilter(st)}
+                        style={inquiryFilter === st ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+                          inquiryFilter === st ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1672,26 +1785,9 @@ export function OwnerPortalWorkspace() {
                             </span>
                           </div>
 
-                          {/* Vetting Snapshot Badge */}
-                          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 mb-4">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                                <span>🛡️ Vetting Snapshot MADRE:</span>
-                              </span>
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${riskColor}`}>
-                                RIESGO {vetting.riskLevel || 'EVALUADO'} ({vetting.riskScore || 85}/100)
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {(vetting.summaryFlags || ['VIES_OK', 'OFAC_CLEAN']).map((f, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-0.5 bg-white border border-slate-200 text-slate-600 rounded text-[10px] font-mono"
-                                >
-                                  {f}
-                                </span>
-                              ))}
-                            </div>
+                          {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
+                          <div className="mb-4">
+                            <OwnerChartererTrustBadge inquiry={inq} />
                           </div>
                           {/* Cerebro.ia Estimation summary badge if already calculated */}
                           {inquiryEstimations[inq.id] && (
@@ -1743,7 +1839,10 @@ export function OwnerPortalWorkspace() {
                         <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                           <button
                             type="button"
-                            onClick={() => setSelectedVettingInquiry(inq)}
+                            onClick={() => {
+                              setSelectedVettingInquiry(inq);
+                              setSyncNotice('');
+                            }}
                             className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                           >
                             <span>🔍</span>
@@ -1754,7 +1853,7 @@ export function OwnerPortalWorkspace() {
                             <>
                               <button
                                 type="button"
-                                disabled={calculatingInquiryId === inq.id}
+                                disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
                                 onClick={() => handleCalculateWithCerebro(inq)}
                                 style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
                                 className="flex-1 py-2 px-3 rounded-xl !bg-indigo-600 hover:!bg-indigo-700 !text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
@@ -2021,119 +2120,136 @@ export function OwnerPortalWorkspace() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: INFORME VETTING MADRE COMPLETO                                     */}
+      {/* MODAL: INFORME VETTING MADRE COMPLETO (DATABRIDGE ZERO-LEAK)              */}
       {/* ========================================================================= */}
       {selectedVettingInquiry && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
-                  <span>🛡️ Auditoría de Vetting MADRE</span>
+                  <span>🛡️ Auditoría de Vetting MADRE · Zero-Leak</span>
                 </h3>
                 <p className="text-xs text-slate-500">
                   Fletador: <strong>{selectedVettingInquiry.chartererName}</strong>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedVettingInquiry(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
-              >
-                ✕
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSyncingLiveTrust}
+                  onClick={() => handleSyncLiveTrust(selectedVettingInquiry.id)}
+                  className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                  title="Consultar en tiempo real el estado de verificación en DataBridge"
+                >
+                  <span className={isSyncingLiveTrust ? 'animate-spin' : ''}>🔄</span>
+                  <span>{isSyncingLiveTrust ? 'Sincronizando...' : 'Sincronizar Vetting Live (DataBridge)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedVettingInquiry(null);
+                    setSyncNotice('');
+                  }}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Nivel de Riesgo Global</span>
-                  <span className={`inline-block mt-0.5 px-2.5 py-0.5 rounded text-xs font-bold border ${
-                    selectedVettingInquiry.vettingSnapshot?.riskLevel === 'GREEN'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : selectedVettingInquiry.vettingSnapshot?.riskLevel === 'YELLOW'
-                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}>
-                    {selectedVettingInquiry.vettingSnapshot?.riskLevel || 'GREEN'}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="block text-[10px] font-bold text-slate-500 uppercase">Score de Cumplimiento</span>
-                  <span className="text-base font-mono font-bold text-blue-600">
-                    {selectedVettingInquiry.vettingSnapshot?.riskScore || 90} / 100
-                  </span>
-                </div>
-              </div>
+              {/* Trust Badge Zero-Leak */}
+              <OwnerChartererTrustBadge inquiry={selectedVettingInquiry} />
 
-              <div>
-                <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1.5">
-                  Comprobaciones y Listas de Control (Datos Reales)
+              {/* Aviso discreto si DataBridge aún no dispone de expediente */}
+              {syncNotice && (
+                <div className="p-3 bg-amber-50 border border-amber-200/90 rounded-2xl text-amber-900 text-xs font-medium flex items-center gap-2">
+                  <span className="text-base">ℹ️</span>
+                  <span>{syncNotice}</span>
+                </div>
+              )}
+
+              {/* Sanctions Critical Alert if Blocked */}
+              {(selectedVettingInquiry.vettingSnapshot?.sanctionsStatus === 'BLOCKED' ||
+                selectedVettingInquiry.vettingSnapshot?.checksDetail?.sanctions?.status === 'BLOCKED') && (
+                <div className="p-3 bg-red-100 border border-red-300 rounded-2xl text-red-900 text-xs font-bold flex items-center gap-2 animate-pulse">
+                  <span className="text-lg">🛑</span>
+                  <div>
+                    <span className="block uppercase tracking-wider text-[10px]">Alerta Crítica de Cumplimiento</span>
+                    <span>Empresa incluida en listas internacionales de sanciones. Operativa estrictamente bloqueada.</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Detalle Corporativo Zero-Leak */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
+                <h4 className="font-bold text-slate-900 uppercase text-[10px] tracking-wider">
+                  Verificación de Identidad Corporativa (5 Pilares DataBridge)
                 </h4>
-                {(() => {
-                  const details = selectedVettingInquiry.vettingSnapshot?.checksDetail || {};
-                  const sanctions = details.sanctions || {};
-                  const vies = details.vies || {};
-                  const fin = details.financialStability || {};
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
+                  <div><strong>Razón Social:</strong> {selectedVettingInquiry.chartererName}</div>
+                  <div><strong>País / Jurisdicción:</strong> {selectedVettingInquiry.countryCode || selectedVettingInquiry.vettingSnapshot?.countryCode || '—'}</div>
+                  <div><strong>Nivel KYC:</strong> {selectedVettingInquiry.kycLevel === 2 ? 'Nivel 2 (Auditado formal)' : selectedVettingInquiry.kycLevel === 1 ? 'Nivel 1 (Estándar)' : 'Nivel 0 (Sin Bóveda / Pendiente)'}</div>
+                  <div>
+                    <strong>Estado Sanciones:</strong>{' '}
+                    <span className={
+                      selectedVettingInquiry.vettingSnapshot?.sanctionsStatus === 'BLOCKED'
+                        ? 'text-rose-700 font-bold'
+                        : selectedVettingInquiry.vettingSnapshot?.sanctionsStatus === 'CLEAR'
+                        ? 'text-emerald-700 font-bold'
+                        : 'text-amber-700 font-bold'
+                    }>
+                      {selectedVettingInquiry.vettingSnapshot?.sanctionsStatus || 'UNCHECKED'}
+                    </span>
+                  </div>
+                  <div><strong>Vigencia Documental:</strong> {selectedVettingInquiry.kycValidUntil || selectedVettingInquiry.vettingSnapshot?.validUntil || '—'}</div>
+                  <div><strong>Veredicto Comercial:</strong> {selectedVettingInquiry.vettingSnapshot?.commercialVerdict || 'Pendiente de sincronización'}</div>
+                </div>
 
-                  return (
-                    <div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                      <div className="flex items-center justify-between text-slate-700">
-                        <span>Sanciones Internacionales (OFAC / EU):</span>
-                        <span className={`font-bold ${sanctions.status === 'CLEAN' || (sanctions.hitCount === 0) ? 'text-emerald-700' : 'text-rose-700'}`}>
-                          {sanctions.status === 'CLEAN' || (sanctions.hitCount === 0)
-                            ? `✓ CLEAN (${sanctions.hitCount ?? 0} Coincidencias)`
-                            : `ALERTA (${sanctions.hitCount} coincidencias)`}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-700">
-                        <span>Registro Fiscal VIES / IVA Intracomunitario:</span>
-                        <span className={`font-bold ${vies.isValid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                          {vies.isValid
-                            ? `✓ VÁLIDO (${vies.vatNumber || 'ACTIVO'})`
-                            : (vies.vatNumber ? `PENDIENTE (${vies.vatNumber})` : 'NO REGISTRADO')}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-700">
-                        <span>Grado de Estabilidad Financiera:</span>
-                        <span className="text-slate-900 font-mono font-bold">
-                          {fin.grade || 'A+'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-slate-700">
-                        <span>Historial de Demoras y Disputas:</span>
-                        <span className="text-slate-800 font-semibold">
-                          {fin.demurrageHistory === 'EXCELLENT'
-                            ? 'Excelente (Sin demoras ni disputas)'
-                            : (fin.demurrageHistory || 'Verificado')}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })()}
+                {/* Verified badges chips */}
+                {Array.isArray(selectedVettingInquiry.vettingSnapshot?.verifiedBadges) && selectedVettingInquiry.vettingSnapshot.verifiedBadges.length > 0 && (
+                  <div className="pt-2 border-t border-slate-200/60 flex flex-wrap gap-1.5">
+                    {selectedVettingInquiry.vettingSnapshot.verifiedBadges.map((badge, idx) => (
+                      <span key={idx} className="px-2 py-0.5 bg-white border border-blue-200 text-blue-800 rounded text-[10px] font-mono font-bold">
+                        ✓ {badge}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
+              {/* Aviso de Confidencialidad Zero-Leak */}
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-emerald-900 text-[11px] space-y-0.5">
+                <p className="font-bold flex items-center gap-1.5">
+                  <span>🔒 Custodia Documental Zero-Leak</span>
+                </p>
+                <p>
+                  Entidad mercantil validada mediante Bóveda KYC DataBridge. Escrituras, balances y datos bancarios custodiados bajo confidencialidad estricta (Zero-Leak).
+                </p>
+              </div>
+
+              {/* Parámetros de Carga */}
               <div>
                 <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1.5">
                   Parámetros de la Consulta Comercial
                 </h4>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-slate-700">
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-slate-700">
                   <div><strong>Mercancía:</strong> {selectedVettingInquiry.cargoProduct}</div>
                   <div><strong>Volumen:</strong> {Number(selectedVettingInquiry.cargoQtyMt).toLocaleString()} MT</div>
                   <div><strong>POL:</strong> {selectedVettingInquiry.polName}</div>
                   <div><strong>POD:</strong> {selectedVettingInquiry.podName}</div>
                 </div>
               </div>
-
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 text-[11px]">
-                ℹ️ Informe generado por el motor de inteligencia regulatoria de SeaCharter. Apto para cotización comercial.
-              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setSelectedVettingInquiry(null)}
+                onClick={() => {
+                  setSelectedVettingInquiry(null);
+                  setSyncNotice('');
+                }}
                 className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium cursor-pointer"
               >
                 Cerrar
@@ -2151,7 +2267,10 @@ export function OwnerPortalWorkspace() {
                   )}
                   <button
                     type="button"
-                    disabled={calculatingInquiryId === selectedVettingInquiry.id}
+                    disabled={
+                      calculatingInquiryId === selectedVettingInquiry.id ||
+                      selectedVettingInquiry.vettingSnapshot?.sanctionsStatus === 'BLOCKED'
+                    }
                     onClick={() => handleCalculateWithCerebro(selectedVettingInquiry)}
                     style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
                     className="px-5 py-2 rounded-xl !bg-indigo-600 hover:!bg-indigo-700 !text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -2354,7 +2473,11 @@ export function OwnerPortalWorkspace() {
 
                 <button
                   type="button"
-                  disabled={!activeEstimationModal.freightUsdMt}
+                  disabled={
+                    !activeEstimationModal.freightUsdMt ||
+                    activeEstimationModal.sanctionsStatus === 'BLOCKED' ||
+                    activeEstimationModal.inquiry?.vettingSnapshot?.sanctionsStatus === 'BLOCKED'
+                  }
                   onClick={() => handleConfirmAndQuote(activeEstimationModal)}
                   style={{ backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' }}
                   className="px-5 py-2 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer flex-1 sm:flex-initial disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2367,6 +2490,13 @@ export function OwnerPortalWorkspace() {
         </div>,
         document.body
       )}
+
+      {/* Modal de Alta KYC de Cargador y Documentación (DataBridge) */}
+      <ShipperKycOnboardingModal
+        isOpen={showKycOnboardingModal}
+        onClose={() => setShowKycOnboardingModal(false)}
+        onCreated={handleKycCreated}
+      />
     </div>
   );
 }
