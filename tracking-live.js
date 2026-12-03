@@ -42,6 +42,7 @@ const trackingState = {
     mapMounted: false,
     data: null,
     basicVessel: null,
+    selectedVessel: null,
     routeDistance: null,
     routes: { ballast: [], laden: [] },
     laytimeStatements: [],
@@ -219,16 +220,18 @@ function getExecutiveContractData() {
     const contract = source.contract || {};
     const live = source.live || {};
     const activeVoyage = trackingState.activeVoyage || {};
+    const selectedVessel = trackingState.selectedVessel || null;
     const pol = contract.pol || {};
     const pod = contract.pod || {};
-    const loadPort = pol.name || pol.id || activeVoyage.loadPort?.name || '';
-    const dischargePort = pod.name || pod.id || activeVoyage.dischargePort?.name || '';
-    const vesselName = contract.vesselName || activeVoyage.vesselName || '';
-    const vesselImo = contract.vesselImo || activeVoyage.imo || '';
+    const loadPort = pol.name || pol.id || (typeof activeVoyage.loadPort === 'object' ? activeVoyage.loadPort?.name : activeVoyage.loadPort) || '';
+    const dischargePort = pod.name || pod.id || (typeof activeVoyage.dischargePort === 'object' ? activeVoyage.dischargePort?.name : activeVoyage.dischargePort) || '';
+    const vesselName = contract.vesselName || activeVoyage.vesselName || selectedVessel?.name || selectedVessel?.vesselName || trackingState.basicVessel?.name || '';
+    const vesselImo = contract.vesselImo || activeVoyage.imo || selectedVessel?.imo || selectedVessel?.imoNumber || trackingState.basicVessel?.imo || '';
+    const vesselMmsi = contract.vesselMmsi || activeVoyage.mmsi || selectedVessel?.mmsi || trackingState.basicVessel?.mmsi || '';
     const cargoType = contract.cargoName || activeVoyage.cargoType || '';
     const cargoQty = Number.isFinite(Number(contract.cargoQuantityMt)) ? Number(contract.cargoQuantityMt) : activeVoyage.cargoQty;
     const operationalPhase = live.status || activeVoyage.operationalPhase || '';
-    const routeProgressPct = Number.isFinite(Number(live.progressPct)) ? Number(live.progressPct) : activeVoyage.routeProgressPct;
+    const routeProgressPct = Number.isFinite(Number(live.progressPct)) ? Number(live.progressPct) : (activeVoyage.routeProgressPct || 0);
     const liveRemainingDistanceNm = Number(live.remainingDistanceNm);
     const recalculatedDistanceNm = Number(trackingState.routeDistance);
     const remainingDistanceNm = Number.isFinite(liveRemainingDistanceNm) && liveRemainingDistanceNm > 0
@@ -237,6 +240,7 @@ function getExecutiveContractData() {
     const currentSpeedKnots = [
         trackingState.basicVessel?.speedKnots,
         trackingState.basicVessel?.speed,
+        selectedVessel?.speed,
         live.speedKnots,
         live.averageSpeedKnots,
     ].map(Number).find((value) => Number.isFinite(value) && value > 0) ?? null;
@@ -246,11 +250,11 @@ function getExecutiveContractData() {
         calculatedAt: new Date(),
     });
     const laytimeProjection = calculateLaytimeProjection(trackingState.laytimeStatements, liveMetrics.dynamicEtaAt);
-    const hasVoyageData = Boolean(trackingState.activeVoyage || source.contract);
+    const hasVoyageData = Boolean(trackingState.activeVoyage || source.contract || selectedVessel);
     const voyageAlerts = hasVoyageData ? asTrackingArray(source.alerts || activeVoyage.alerts) : [];
     return {
         ...contractData,
-        reference: contract.reference || activeVoyage.reference || trackingState.contractRef || '',
+        reference: contract.reference || activeVoyage.reference || trackingState.contractRef || (selectedVessel ? `OP-${vesselImo}` : ''),
         vessel: {
             ...contractData.vessel,
             name: vesselName,
@@ -266,9 +270,12 @@ function getExecutiveContractData() {
         phase: live.phase ? `Fase ${live.phase} de 6` : activeVoyage.currentPhase ? `Fase ${activeVoyage.currentPhase} de 6` : '',
         lastSync: source.generatedAt || activeVoyage.updatedAt ? `Sync ${formatTrackingTime(source.generatedAt || activeVoyage.updatedAt)}` : '',
         voyage: hasVoyageData ? {
-            reference: contract.reference || activeVoyage.reference || trackingState.contractRef || '',
+            reference: contract.reference || activeVoyage.reference || trackingState.contractRef || (selectedVessel ? `OP-${vesselImo}` : ''),
             vesselName,
             imo: vesselImo,
+            mmsi: vesselMmsi,
+            vesselType: selectedVessel?.vesselType || activeVoyage.vesselType || 'Bulk Carrier',
+            dwt: selectedVessel?.dwt || activeVoyage.dwt || null,
             cargoType,
             cargoQty,
             cargoUnit: activeVoyage.cargoUnit || '',
@@ -279,12 +286,19 @@ function getExecutiveContractData() {
             routeProgressPct,
             laydaysStartAt: contract.laydaysStartAt || activeVoyage.laydaysStartAt || null,
             cancellingAt: contract.cancellingAt || activeVoyage.cancellingAt || null,
+            loadingRateMtDay: activeVoyage.loadingRateMtDay || null,
+            dischargeRateMtDay: activeVoyage.dischargeRateMtDay || null,
+            demurrageUsd: activeVoyage.demurrageUsd || null,
             live: {
                 ...liveMetrics,
-                aisUpdatedAt: trackingState.basicVessel?.timestamp || live.aisUpdatedAt || null,
+                aisUpdatedAt: selectedVessel?.lastSeenAt || trackingState.basicVessel?.timestamp || live.aisUpdatedAt || null,
+                latitude: selectedVessel?.latitude ?? trackingState.basicVessel?.latitude ?? null,
+                longitude: selectedVessel?.longitude ?? trackingState.basicVessel?.longitude ?? null,
+                speedKnots: currentSpeedKnots ?? null,
             },
             alerts: voyageAlerts,
         } : null,
+        selectedVessel,
         laytime: laytimeProjection || source.laytime || activeVoyage.laytime || {},
         isLoading: trackingState.activeVoyageLoading || trackingState.loading,
         loadError: trackingState.activeVoyageError,
@@ -1967,7 +1981,7 @@ async function loadActiveVoyage() {
     message.dataset.state = 'loading';
 
     try {
-        const response = await fetch(getApiUrl('/api/voyage/active'), {
+        const response = await fetch('/api/voyage/active', {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
         });
@@ -2233,8 +2247,128 @@ document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && document.getElementById('tracking-live-overlay')?.classList.contains('is-open')) closeTrackingLive();
 });
 
+async function openTrackingVesselOperativa(vesselIdentity) {
+    if (!vesselIdentity) return;
+    const cleanImo = String(vesselIdentity.imo || vesselIdentity.imoNumber || '').replace(/\D/g, '');
+    const cleanMmsi = String(vesselIdentity.mmsi || '').replace(/\D/g, '');
+    const vesselName = vesselIdentity.name || vesselIdentity.vesselName || `Buque IMO ${cleanImo}`;
+
+    // 1. Open tracking live overlay
+    openTrackingLive();
+
+    // 2. Switch tab to executive dashboard
+    setTrackingActiveTab('executive');
+
+    // 3. Register selected vessel into trackingState
+    trackingState.selectedVessel = {
+        imo: cleanImo,
+        mmsi: cleanMmsi,
+        name: vesselName,
+        vesselName,
+        vesselType: vesselIdentity.vesselType || 'Bulk Carrier',
+        dwt: vesselIdentity.dwt || null,
+        latitude: vesselIdentity.latitude != null ? Number(vesselIdentity.latitude) : null,
+        longitude: vesselIdentity.longitude != null ? Number(vesselIdentity.longitude) : null,
+        speed: vesselIdentity.speed != null ? Number(vesselIdentity.speed) : null,
+        heading: vesselIdentity.heading != null ? Number(vesselIdentity.heading) : null,
+        lastSeenAt: vesselIdentity.lastSeenAt || null,
+    };
+
+    trackingState.basicVessel = {
+        name: vesselName,
+        imo: cleanImo,
+        mmsi: cleanMmsi,
+        destination: vesselIdentity.openPort || '',
+        speedKnots: vesselIdentity.speed != null ? Number(vesselIdentity.speed) : null,
+        latitude: vesselIdentity.latitude != null ? Number(vesselIdentity.latitude) : null,
+        longitude: vesselIdentity.longitude != null ? Number(vesselIdentity.longitude) : null,
+        timestamp: vesselIdentity.lastSeenAt || null,
+        positionSource: 'owner_portal',
+    };
+
+    if (vesselIdentity.activeVoyage?.contractRef || vesselIdentity.contractRef) {
+        trackingState.contractRef = vesselIdentity.activeVoyage?.contractRef || vesselIdentity.contractRef;
+    }
+
+    // 4. Render immediately so vessel telemetry shows up without empty state blocker
+    renderExecutiveDashboard();
+
+    // 5. Query Neon to load active voyage for this IMO
+    if (cleanImo) {
+        try {
+            const res = await fetch(`/api/v1/owner/voyage-active?imo=${encodeURIComponent(cleanImo)}`, {
+                cache: 'no-store',
+                headers: { Accept: 'application/json' },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (data.success) {
+                if (data.voyage) {
+                    trackingState.activeVoyage = data.voyage;
+                    trackingState.contractRef = data.voyage.reference;
+                    if (data.voyage.loadPort && data.voyage.dischargePort) {
+                        setInputPort('pol', data.voyage.loadPort);
+                        setInputPort('pod', data.voyage.dischargePort);
+                        void calculateTrackingRoute();
+                    }
+                }
+                if (data.vessel) {
+                    trackingState.selectedVessel = {
+                        ...trackingState.selectedVessel,
+                        ...data.vessel,
+                    };
+                }
+                if (data.laytime) {
+                    trackingState.laytimeStatements = data.laytime;
+                }
+            }
+        } catch (err) {
+            console.warn('[tracking-live] Error loading active voyage for IMO:', err);
+        } finally {
+            renderExecutiveDashboard();
+        }
+    }
+}
+
+function notifyOperationalDataUpdated(updatedVoyage, updatedLaytime) {
+    if (updatedVoyage) {
+        trackingState.activeVoyage = updatedVoyage;
+        trackingState.contractRef = updatedVoyage.reference;
+        if (updatedVoyage.loadPort && updatedVoyage.dischargePort) {
+            setInputPort('pol', updatedVoyage.loadPort);
+            setInputPort('pod', updatedVoyage.dischargePort);
+            void calculateTrackingRoute();
+        }
+        if (updatedLaytime) {
+            trackingState.laytimeStatements = updatedLaytime;
+        }
+        renderExecutiveDashboard();
+        renderManualTrackingState();
+    }
+}
+
+function openTrackingVoyage(contractRefOrVessel, tab = 'executive') {
+    if (contractRefOrVessel && typeof contractRefOrVessel === 'object') {
+        return openTrackingVesselOperativa(contractRefOrVessel);
+    }
+    const contractRef = String(contractRefOrVessel || '').trim();
+    if (/^\d{7}$/.test(contractRef)) {
+        return openTrackingVesselOperativa({ imo: contractRef });
+    }
+    openTrackingLive();
+    if (contractRef) {
+        const input = document.getElementById('tracking-live-contract-ref');
+        if (input) input.value = contractRef;
+        const form = document.getElementById('tracking-reference-search-form');
+        form?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    }
+    setTrackingActiveTab(tab === 'gis' ? 'gis' : 'executive');
+}
+
 window.openTrackingLive = openTrackingLive;
 window.closeTrackingLive = closeTrackingLive;
+window.openTrackingVesselOperativa = openTrackingVesselOperativa;
+window.notifyOperationalDataUpdated = notifyOperationalDataUpdated;
+window.openTrackingVoyage = openTrackingVoyage;
 
 window.locateTrackingVesselByImo = async ({ imo, vesselName = '' } = {}) => {
     const cleanImo = String(imo || '').replace(/\D/g, '');
