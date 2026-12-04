@@ -805,6 +805,15 @@ export default function App(props) {
   const [isMadreOpen, setIsMadreOpen] = useState(false);
   const [lang, setLang] = useState(() => {
     if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      const urlLang = window.location?.search
+        ? new URLSearchParams(window.location.search).get('lang')?.toLowerCase()
+        : null;
+      const validLangs = ['es', 'en', 'fr', 'de', 'it', 'pt', 'tr', 'zh', 'ar'];
+      if (urlLang && validLangs.includes(urlLang)) {
+        localStorage.setItem('seacharter_lang', urlLang);
+        localStorage.setItem('rodahmar_lang', urlLang);
+        return urlLang;
+      }
       const saved = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
       if (saved && saved !== 'auto') return saved;
       const navLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || '')) || '';

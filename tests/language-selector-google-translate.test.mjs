@@ -4,11 +4,14 @@ import test from 'node:test';
 import {
   clearGoogleTranslateCookies,
   setGoogTransCookie,
-  setNotranslateProtection
+  setNotranslateProtection,
+  NATIVE_LANGS,
+  isNativeLang
 } from '../src/utils/googleTranslateHelper.mjs';
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const appJsx = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const i18nContextJsx = readFileSync(new URL('../src/context/I18nContext.jsx', import.meta.url), 'utf8');
 
 // ---------------------------------------------------------------------------
 // 1. clearGoogleTranslateCookies utilitaria (expiración con y sin dominio)
@@ -81,9 +84,21 @@ test('1. clearGoogleTranslateCookies exists and expires googtrans with and witho
 });
 
 // ---------------------------------------------------------------------------
-// 2. Comportamiento al seleccionar ES, EN, FR y control de dirección RTL / LTR
+// 2. Comportamiento al seleccionar ES, EN (100% nativos) y secundarios (widget Google Translate)
 // ---------------------------------------------------------------------------
-test('2. Language switching cycle: ES clears googtrans and restores dir=ltr, EN/FR set googtrans and dir=ltr, AR sets dir=rtl', () => {
+test('2. Language switching cycle: ES and EN are 100% native (no Google Translate), wasGoogleTranslateActive evaluated before DOM cleanup, and secondary langs use widget', () => {
+  // 1. NATIVE_LANGS contiene únicamente ['es', 'en']
+  assert.deepEqual(NATIVE_LANGS, ['es', 'en']);
+  assert.match(
+    indexHtml,
+    /const NATIVE_LANGS = \['es',\s*'en'\];/,
+    'index.html must define NATIVE_LANGS containing strictly es and en'
+  );
+  assert.equal(isNativeLang('es'), true, 'es must be identified as native');
+  assert.equal(isNativeLang('en'), true, 'en must be identified as native');
+  assert.equal(isNativeLang('fr'), false, 'fr must NOT be in native langs list');
+  assert.equal(isNativeLang('de'), false, 'de must NOT be in native langs list');
+
   // Verificación en código fuente index.html de las rutinas críticas
   assert.match(
     indexHtml,
@@ -101,29 +116,52 @@ test('2. Language switching cycle: ES clears googtrans and restores dir=ltr, EN/
     'window.syncGoogleTranslateWidget must be exposed globally'
   );
 
-  // Verificación de selección de ES:
-  // - limpia cookies googtrans
-  // - actualiza lang a 'es' y dir a 'ltr'
-  // - intenta restaurar el DOM y preserva sessionStorage/recarga si sigue activo
+  // 2. Seleccionar 'es' o 'en' NUNCA invoca Google Translate y limpia googtrans
   assert.match(
     indexHtml,
-    /clearGoogleTranslateCookies\(\);[\s\S]*?translatePage\('es'\);/,
-    'Selecting ES must clear googtrans cookies and translate native dictionary to es'
+    /if\s*\(\s*isNative\s*\)\s*\{[\s\S]*?clearGoogTransCookie\(\);[\s\S]*?clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(true\);[\s\S]*?translatePage\(effectiveLang\);/,
+    'Selecting native lang (es or en) must clear googtrans cookies, activate notranslate and run native translation'
   );
   assert.match(
     indexHtml,
-    /sessionStorage\.setItem\('seacharter_active_tab', tabId\);/,
-    'Must persist active tab in sessionStorage before clean reload'
+    /function syncGoogleTranslateWidget\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*NATIVE_LANGS\.includes\(targetLang\)\)\s*return;/,
+    'syncGoogleTranslateWidget must immediately abort if targetLang is native (es or en)'
+  );
+  assert.match(
+    indexHtml,
+    /function activateGoogleTranslateForSecondary\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*NATIVE_LANGS\.includes\(targetLang\)\)\s*return;/,
+    'activateGoogleTranslateForSecondary must immediately abort if targetLang is native (es or en)'
   );
 
-  // Verificación de selección de EN y FR:
-  // - limpia cookies previas (no queda bloqueado por /es/tr o /es/ar)
-  // - sincroniza explícitamente widget Google Translate
-  // - fuerza dir="ltr"
+  // 3. La detección wasGoogleTranslateActive se evalúa ANTES de eliminar translated-ltr/translated-rtl
   assert.match(
     indexHtml,
-    /clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(false\);[\s\S]*?translatePage\(effectiveLang\);[\s\S]*?activateGoogleTranslateForSecondary\(effectiveLang\);/,
-    'Non-es selection must clear previous googtrans, disable notranslate protection, and sync Google Translate widget'
+    /const wasGoogleTranslateActive = Boolean\([\s\S]*?\);[\s\S]*?if\s*\(wasGoogleTranslateActive\)\s*\{[\s\S]*?htmlEl\.classList\.remove\('translated-ltr',\s*'translated-rtl'\);[\s\S]*?sessionStorage\.setItem\('seacharter_active_tab',\s*tabId\);[\s\S]*?window\.location\.reload\(\);/,
+    'wasGoogleTranslateActive must be evaluated BEFORE mutating classes/DOM and trigger clean reload'
+  );
+
+  // 4. initLanguage() y I18nContext leen URLSearchParams para soportar ?lang=en
+  assert.match(
+    indexHtml,
+    /function initLanguage\(\)\s*\{[\s\S]*?new URLSearchParams\(window\.location\.search\)[\s\S]*?\.get\('lang'\)/,
+    'initLanguage must read ?lang= param from URLSearchParams'
+  );
+  assert.match(
+    i18nContextJsx,
+    /new URLSearchParams\(window\.location\.search\)\.get\('lang'\)/,
+    'I18nContext.jsx must read ?lang= param from URLSearchParams'
+  );
+  assert.match(
+    appJsx,
+    /new URLSearchParams\(window\.location\.search\)\.get\('lang'\)/,
+    'App.jsx must read ?lang= param from URLSearchParams'
+  );
+
+  // Idiomas secundarios (fr, de, it, pt, tr, zh, ar) continúan usando el widget de Google Translate
+  assert.match(
+    indexHtml,
+    /\} else \{[\s\S]*?clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(false\);[\s\S]*?translatePage\(effectiveLang\);[\s\S]*?activateGoogleTranslateForSecondary\(effectiveLang\);/,
+    'Secondary languages must disable notranslate protection and activate Google Translate widget'
   );
 
   // Verificación del control de dirección RTL / LTR:
