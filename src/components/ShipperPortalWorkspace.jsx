@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
@@ -29,7 +29,12 @@ export default function ShipperPortalWorkspace() {
   const [selectedOrgId, setSelectedOrgId] = useState('');
   const [availableOrgs, setAvailableOrgs] = useState([]);
 
-  // Modals
+  // Modals & Refs
+  const modalProofInputRef = useRef(null);
+  const cardProofInputRef = useRef(null);
+  const [targetInquiryIdForProof, setTargetInquiryIdForProof] = useState(null);
+  const [showUnverifiedWarning, setShowUnverifiedWarning] = useState(false);
+
   const [isNewCargoModalOpen, setIsNewCargoModalOpen] = useState(false);
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [upgradeModal, setUpgradeModal] = useState({
@@ -51,6 +56,10 @@ export default function ShipperPortalWorkspace() {
     discharge_rate_mt_day: '2000',
     discharge_laytime_terms: 'SHINC',
     freight_terms: 'FIOST',
+    isActiveCargo: false,
+    shipperRole: 'PRINCIPAL', // 'PRINCIPAL' | 'BROKER_MANDATE'
+    mandateProofFile: null,
+    mandateProofName: '',
   });
   const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
   const [cargoSubmitError, setCargoSubmitError] = useState('');
@@ -164,8 +173,8 @@ export default function ShipperPortalWorkspace() {
   };
 
   // Quick Submit Cargo
-  const handleQuickPublishSubmit = async (e) => {
-    e.preventDefault();
+  const handleQuickPublishSubmit = async (e, bypassUnverified = false) => {
+    if (e && e.preventDefault) e.preventDefault();
     setCargoSubmitError('');
     if (!newCargoForm.cargo_product || !newCargoForm.cargo_qty_mt || !newCargoForm.pol_name || !newCargoForm.pod_name) {
       setCargoSubmitError('Por favor complete los campos obligatorios (*).');
@@ -182,6 +191,22 @@ export default function ShipperPortalWorkspace() {
       return;
     }
 
+    // 1. Verificación obligatoria de Carga Activa en firme
+    if (!newCargoForm.isActiveCargo) {
+      setCargoSubmitError('Debes confirmar que se trata de una Carga Activa en firme para poder publicar a la bolsa de armadores.');
+      return;
+    }
+
+    // 2. Si es activa pero no tiene prueba documental y no ha aceptado el riesgo previo, interceptar
+    if (!newCargoForm.mandateProofFile && !newCargoForm.mandateProofName && !bypassUnverified) {
+      setShowUnverifiedWarning(true);
+      return;
+    }
+
+    const verificationStatus = (newCargoForm.mandateProofFile || newCargoForm.mandateProofName)
+      ? 'PROOF_ATTACHED'
+      : 'UNVERIFIED';
+
     setIsSubmittingCargo(true);
     try {
       const orgPayload = selectedOrgId ? { charterer_org_id: selectedOrgId } : {};
@@ -189,16 +214,28 @@ export default function ShipperPortalWorkspace() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...newCargoForm,
+          cargo_product: newCargoForm.cargo_product,
           cargo_qty_mt: Number(newCargoForm.cargo_qty_mt),
+          pol_name: newCargoForm.pol_name,
+          pod_name: newCargoForm.pod_name,
+          laycan_start: newCargoForm.laycan_start || null,
+          laycan_end: newCargoForm.laycan_end || null,
           load_rate_mt_day: loadRate,
+          load_laytime_terms: newCargoForm.load_laytime_terms,
           discharge_rate_mt_day: dischRate,
+          discharge_laytime_terms: newCargoForm.discharge_laytime_terms,
+          freight_terms: newCargoForm.freight_terms,
+          is_active_cargo: true,
+          shipper_role: newCargoForm.shipperRole,
+          verification_status: verificationStatus,
+          mandate_proof_name: newCargoForm.mandateProofName || null,
           ...orgPayload,
         }),
       });
 
       if (res?.success) {
         setIsNewCargoModalOpen(false);
+        setShowUnverifiedWarning(false);
         setNewCargoForm({
           cargo_product: '',
           cargo_qty_mt: '',
@@ -211,6 +248,10 @@ export default function ShipperPortalWorkspace() {
           discharge_rate_mt_day: '2000',
           discharge_laytime_terms: 'SHINC',
           freight_terms: 'FIOST',
+          isActiveCargo: false,
+          shipperRole: 'PRINCIPAL',
+          mandateProofFile: null,
+          mandateProofName: '',
         });
         await loadPortalData();
         setActiveTab('inquiries');
@@ -219,6 +260,104 @@ export default function ShipperPortalWorkspace() {
       setCargoSubmitError(err.message || 'Error al publicar la carga.');
     } finally {
       setIsSubmittingCargo(false);
+    }
+  };
+
+  // Modal proof file change handler
+  const handleModalProofChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setCargoSubmitError('El archivo excede el tamaño máximo permitido de 15 MB.');
+      return;
+    }
+    setNewCargoForm((prev) => ({
+      ...prev,
+      mandateProofFile: file,
+      mandateProofName: file.name,
+    }));
+    setShowUnverifiedWarning(false);
+    setCargoSubmitError('');
+  };
+
+  // Attach proof to existing card
+  const handleTriggerAttachProof = (inquiryId) => {
+    setTargetInquiryIdForProof(inquiryId);
+    if (cardProofInputRef.current) {
+      cardProofInputRef.current.value = '';
+      cardProofInputRef.current.click();
+    }
+  };
+
+  const handleCardProofSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !targetInquiryIdForProof) return;
+    if (file.size > 15 * 1024 * 1024) {
+      alert('El archivo excede el límite de 15 MB.');
+      return;
+    }
+
+    try {
+      const res = await fetchJsonSafe(`/api/v1/charterer/inquiries/${targetInquiryIdForProof}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mandate_proof_name: file.name,
+          verification_status: 'PROOF_ATTACHED',
+        }),
+      });
+      if (res?.success) {
+        setInquiries((prev) =>
+          prev.map((item) =>
+            item.id === targetInquiryIdForProof
+              ? {
+                  ...item,
+                  mandateProofName: file.name,
+                  mandate_proof_name: file.name,
+                  verificationStatus: 'PROOF_ATTACHED',
+                  verification_status: 'PROOF_ATTACHED',
+                }
+              : item
+          )
+        );
+      }
+    } catch (err) {
+      console.error('Error subiendo prueba:', err);
+      alert('Error al adjuntar la prueba documental: ' + (err.message || 'Error de conexión'));
+    } finally {
+      setTargetInquiryIdForProof(null);
+      if (cardProofInputRef.current) cardProofInputRef.current.value = '';
+    }
+  };
+
+  // Toggle active cargo from card
+  const handleToggleActiveCargo = async (inq) => {
+    const newActive = inq.isActiveCargo === false ? true : false;
+    setInquiries((prev) =>
+      prev.map((item) =>
+        item.id === inq.id
+          ? { ...item, isActiveCargo: newActive, is_active_cargo: newActive }
+          : item
+      )
+    );
+
+    try {
+      await fetchJsonSafe(`/api/v1/charterer/inquiries/${inq.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          is_active_cargo: newActive,
+        }),
+      });
+    } catch (err) {
+      console.error('Error actualizando estado de carga:', err);
+      setInquiries((prev) =>
+        prev.map((item) =>
+          item.id === inq.id
+            ? { ...item, isActiveCargo: inq.isActiveCargo !== false, is_active_cargo: inq.isActiveCargo !== false }
+            : item
+        )
+      );
     }
   };
 
@@ -239,7 +378,7 @@ export default function ShipperPortalWorkspace() {
   const planLabel = capabilities.planLabel || 'Plan Publicación de Cargas (60 €/mes)';
 
   return (
-    <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#f8fafc]">
+    <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
       {/* ------------------------------------------------------------------- */}
       {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
       {/* ------------------------------------------------------------------- */}
@@ -390,14 +529,38 @@ export default function ShipperPortalWorkspace() {
       {/* ------------------------------------------------------------------- */}
       {/* 3. CONTENIDO PRINCIPAL POR PESTAÑAS                                 */}
       {/* ------------------------------------------------------------------- */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-7xl mx-auto w-full space-y-6">
+      <div className="flex-1 overflow-y-auto p-6 min-h-full bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+        {/* =============================================================== */}
+        {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
+        {/* =============================================================== */}
+        {activeTab === 'inquiries' && (
+          <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
+            {/* Panel Izquierdo de Confianza */}
+            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <span className="text-base">🛡️</span>
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                  PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL
+                </h3>
+              </div>
+              <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <span className="text-blue-600 font-bold shrink-0">1.</span>
+                  <span>PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="text-blue-600 font-bold shrink-0">2.</span>
+                  <span>NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="text-blue-600 font-bold shrink-0">3.</span>
+                  <span>ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.</span>
+                </li>
+              </ul>
+            </aside>
 
-          {/* =============================================================== */}
-          {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
-          {/* =============================================================== */}
-          {activeTab === 'inquiries' && (
-            <div className="space-y-6">
+            {/* Contenido Central: KPIs, Filtros, Listado de Cargas */}
+            <div className="col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0">
               {/* 3 KPIs Resumen */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
@@ -547,6 +710,49 @@ export default function ShipperPortalWorkspace() {
                             </span>
                           </div>
 
+                          {/* Barra de Verificación de Carga Activa y Mandato */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 mb-3 text-xs">
+                            <div className="flex items-center gap-2">
+                              {(inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.mandateProofName || inq.mandate_proof_name) ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
+                                  <span>🛡️</span>
+                                  <span>Carga Activa · Prueba Adjunta</span>
+                                </span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
+                                    <span>⚠️</span>
+                                    <span>Sin verificar · Riesgo de bloqueo</span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    data-allow-charterer-60="true"
+                                    onClick={() => handleTriggerAttachProof(inq.id)}
+                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-2xs transition flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <span>📎</span>
+                                    <span>Adjuntar prueba</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              data-allow-charterer-60="true"
+                              onClick={() => handleToggleActiveCargo(inq)}
+                              title={inq.isActiveCargo !== false ? 'Carga activa en firme. Haz clic para pausar o alternar estado.' : 'Carga inactiva / pausada. Haz clic para reactivar.'}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition border cursor-pointer ${
+                                inq.isActiveCargo !== false
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                              }`}
+                            >
+                              <span className={`w-2 h-2 rounded-full ${inq.isActiveCargo !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+                              <span>{inq.isActiveCargo !== false ? 'Carga Activa' : 'Carga Inactiva'}</span>
+                            </button>
+                          </div>
+
                           {/* Parámetros Operativos */}
                           <div className="grid grid-cols-2 gap-3 text-xs mb-4">
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
@@ -657,13 +863,34 @@ export default function ShipperPortalWorkspace() {
                 </div>
               )}
             </div>
-          )}
 
-          {/* =============================================================== */}
-          {/* PESTAÑA 2: MI EXPEDIENTE KYC                                    */}
-          {/* =============================================================== */}
-          {activeTab === 'kyc' && (
-            <div className="space-y-6">
+            {/* Panel Derecho de Confianza */}
+            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <span className="text-base">🔒</span>
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                  TU OPERACIÓN NO SE QUEMA EN EL MERCADO
+                </h3>
+              </div>
+              <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <span className="text-emerald-600 font-bold shrink-0">1.</span>
+                  <span>ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="text-emerald-600 font-bold shrink-0">2.</span>
+                  <span>TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.</span>
+                </li>
+              </ul>
+            </aside>
+          </div>
+        )}
+
+        {/* =============================================================== */}
+        {/* PESTAÑA 2: MI EXPEDIENTE KYC                                    */}
+        {/* =============================================================== */}
+        {activeTab === 'kyc' && (
+          <div className="max-w-5xl mx-auto w-full space-y-6">
               {/* Notificación de Sync si existe */}
               {syncNotice && (
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs flex items-center justify-between">
@@ -782,8 +1009,6 @@ export default function ShipperPortalWorkspace() {
               </div>
             </div>
           )}
-
-        </div>
       </div>
 
       {/* ------------------------------------------------------------------- */}
@@ -792,13 +1017,13 @@ export default function ShipperPortalWorkspace() {
       {isNewCargoModalOpen && (
         <div
           data-allow-charterer-60="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          className="fixed inset-0 z-[99980] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
           <div
             data-allow-charterer-60="true"
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden"
           >
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase">
                   📦 Publicar Requerimiento de Carga
@@ -809,19 +1034,21 @@ export default function ShipperPortalWorkspace() {
               </div>
               <button
                 type="button"
+                data-allow-charterer-60="true"
                 onClick={() => setIsNewCargoModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 font-bold text-sm"
+                className="text-slate-400 hover:text-slate-700 font-bold text-sm cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleQuickPublishSubmit} className="p-6 space-y-4 text-xs">
-              {cargoSubmitError && (
-                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold">
-                  {cargoSubmitError}
-                </div>
-              )}
+            <form onSubmit={handleQuickPublishSubmit} className="flex flex-col flex-1 overflow-hidden">
+              <div className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
+                {cargoSubmitError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold">
+                    {cargoSubmitError}
+                  </div>
+                )}
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
@@ -885,7 +1112,7 @@ export default function ShipperPortalWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Laycan Inicio (opcional)
+                    Laycan Inicio (Recomendado para carga activa)
                   </label>
                   <input
                     type="date"
@@ -897,7 +1124,7 @@ export default function ShipperPortalWorkspace() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Laycan Fin (opcional)
+                    Laycan Fin (Recomendado para carga activa)
                   </label>
                   <input
                     type="date"
@@ -990,36 +1217,156 @@ export default function ShipperPortalWorkspace() {
                 </select>
               </div>
 
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+              {/* Bloque: Declaración de Carga Activa y Mandato */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                  Declaración de Carga Activa y Mandato
+                </span>
+
+                {/* Checkbox obligatorio isActiveCargo */}
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-allow-charterer-60="true"
+                    checked={newCargoForm.isActiveCargo}
+                    onChange={(e) => {
+                      setNewCargoForm({ ...newCargoForm, isActiveCargo: e.target.checked });
+                      setCargoSubmitError('');
+                    }}
+                    className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4"
+                  />
+                  <div>
+                    <span className="font-bold text-slate-900 text-xs block">
+                      Confirmo que esta es una Carga Activa en firme (no un tanteo de precio) *
+                    </span>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
+                      Los tanteos de mercado deben hacerse en la Calculadora.
+                    </span>
+                  </div>
+                </label>
+
+                {/* Selector de rol shipperRole */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Rol del Cargador / Fletador *
+                  </label>
+                  <select
+                    data-allow-charterer-60="true"
+                    value={newCargoForm.shipperRole}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, shipperRole: e.target.value })}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                  >
+                    <option value="PRINCIPAL">Principal Directo (Comprador / Vendedor)</option>
+                    <option value="BROKER_MANDATE">Broker con Mandato Directo</option>
+                  </select>
+                </div>
+
+                {/* Adjunto de prueba documental confidencial */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Prueba Documental Confidencial (Mandato / Cargo Document)
+                  </label>
+                  <input
+                    ref={modalProofInputRef}
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    onChange={handleModalProofChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-allow-charterer-60="true"
+                      onClick={() => modalProofInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <span>📎</span>
+                      <span>{newCargoForm.mandateProofName ? 'Cambiar archivo' : 'Adjuntar prueba (.pdf, .jpg, .png)'}</span>
+                    </button>
+                    {newCargoForm.mandateProofName && (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-mono bg-white px-2.5 py-1 rounded-xl border border-slate-200">
+                        <span className="truncate max-w-[200px]">{newCargoForm.mandateProofName}</span>
+                        <button
+                          type="button"
+                          data-allow-charterer-60="true"
+                          onClick={() => setNewCargoForm({ ...newCargoForm, mandateProofFile: null, mandateProofName: '' })}
+                          className="text-slate-400 hover:text-rose-600 font-bold ml-1 cursor-pointer"
+                          title="Eliminar archivo"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Documento confidencial de verificación (puedes tachar precios y datos del comprador). Nunca se muestra a terceros.
+                  </p>
+                </div>
+
+                {/* Cuadro de alerta destacado si se intentó publicar sin prueba */}
+                {showUnverifiedWarning && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 space-y-2.5">
+                    <p className="text-xs font-semibold leading-relaxed">
+                      ⚠️ PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato. Si publicas sin esta prueba, los armadores recibirán una alarma de publicación sin verificar, rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente, impidiéndote recibir futuras ofertas de armadores de confianza.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        data-allow-charterer-60="true"
+                        onClick={() => modalProofInputRef.current?.click()}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>📎</span>
+                        <span>Adjuntar prueba ahora</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-allow-charterer-60="true"
+                        onClick={() => handleQuickPublishSubmit(null, true)}
+                        className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs transition cursor-pointer"
+                      >
+                        <span>Publicar sin verificar bajo mi responsabilidad</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Botones de pie siempre visibles */}
+            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs shrink-0">
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                onClick={() => {
+                  setIsNewCargoModalOpen(false);
+                  setIsKycModalOpen(true);
+                }}
+                className="text-blue-600 hover:text-blue-800 text-[11px] leading-tight text-left font-bold cursor-pointer"
+              >
+                ¿No has subido tu expediente KYC? Pulsa aquí
+              </button>
+
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsNewCargoModalOpen(false);
-                    setIsKycModalOpen(true);
-                  }}
-                  className="text-blue-600 hover:text-blue-800 text-[11px] font-bold cursor-pointer"
+                  data-allow-charterer-60="true"
+                  onClick={() => setIsNewCargoModalOpen(false)}
+                  className="px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 border border-slate-300 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
                 >
-                  ¿No has subido tu expediente KYC? Pulsa aquí
+                  Cancelar
                 </button>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsNewCargoModalOpen(false)}
-                    className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-600 font-bold hover:bg-slate-50"
-                  >
-                    Cancelar
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={isSubmittingCargo}
-                    className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5"
-                  >
-                    {isSubmittingCargo ? 'Publicando...' : 'Publicar Carga'}
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  data-allow-charterer-60="true"
+                  disabled={isSubmittingCargo}
+                  className="px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isSubmittingCargo ? 'Publicando...' : 'Publicar Carga'}
+                </button>
               </div>
+            </div>
             </form>
           </div>
         </div>
@@ -1172,6 +1519,15 @@ export default function ShipperPortalWorkspace() {
         </div>,
         document.body
       )}
+
+      {/* Input oculto para adjuntar prueba documental a posteriori desde las tarjetas */}
+      <input
+        ref={cardProofInputRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png"
+        onChange={handleCardProofSelected}
+        className="hidden"
+      />
     </div>
   );
 }

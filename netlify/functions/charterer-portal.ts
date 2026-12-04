@@ -99,6 +99,10 @@ export default async (request: Request, _context: Context) => {
 
   const isProfile = url.pathname.endsWith('/profile') || url.pathname.endsWith('/profile/');
   const isInquiries = url.pathname.endsWith('/inquiries') || url.pathname.endsWith('/inquiries/');
+  const segments = url.pathname.split('/').filter(Boolean);
+  const inqIdx = segments.indexOf('inquiries');
+  const isChartererInquiriesPath = inqIdx >= 0 && segments[inqIdx - 1] === 'charterer';
+  const singleInquiryId = isChartererInquiriesPath && segments.length > inqIdx + 1 ? segments[inqIdx + 1] : null;
 
   try {
     // ------------------------------------------------------------------------
@@ -274,6 +278,11 @@ export default async (request: Request, _context: Context) => {
           };
         }
 
+        const isActiveCargo = snapshot.isActiveCargo !== undefined ? Boolean(snapshot.isActiveCargo) : (snapshot.is_active_cargo !== undefined ? Boolean(snapshot.is_active_cargo) : true);
+        const shipperRole = snapshot.shipperRole || snapshot.shipper_role || 'PRINCIPAL';
+        const mandateProofName = snapshot.mandateProofName || snapshot.mandate_proof_name || null;
+        const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+
         return {
           id: row.id,
           cargoProduct: row.cargo_product,
@@ -287,6 +296,14 @@ export default async (request: Request, _context: Context) => {
           loadLaytimeTerms: row.load_laytime_terms || 'SHINC',
           dischargeLaytimeTerms: row.discharge_laytime_terms || 'SHINC',
           freightTerms: row.freight_terms || 'FIOST',
+          isActiveCargo,
+          shipperRole,
+          verificationStatus,
+          mandateProofName,
+          is_active_cargo: isActiveCargo,
+          shipper_role: shipperRole,
+          verification_status: verificationStatus,
+          mandate_proof_name: mandateProofName,
           status: row.status, // 'PENDING' | 'QUOTED' | 'REJECTED'
           createdAt: row.created_at,
           ownerName: row.owner_name || 'Armador Verificado',
@@ -455,6 +472,16 @@ export default async (request: Request, _context: Context) => {
       const kycStatus = String(chartOrg.kyc_status || 'UNVERIFIED');
       const isRealVerified = kycLevel > 0 && kycStatus !== 'UNVERIFIED' && kycStatus !== 'PENDING_REVIEW';
 
+      const rawIsActive = body.is_active_cargo ?? body.isActiveCargo;
+      const isActiveCargo = rawIsActive !== undefined ? Boolean(rawIsActive) : true;
+      const rawRole = String(body.shipper_role || body.shipperRole || 'PRINCIPAL').trim().toUpperCase();
+      const shipperRole = rawRole === 'BROKER_MANDATE' ? 'BROKER_MANDATE' : 'PRINCIPAL';
+      const mandateProofName = body.mandate_proof_name || body.mandateProofName ? String(body.mandate_proof_name || body.mandateProofName).trim() : null;
+      const rawVerif = String(body.verification_status || body.verificationStatus || '').trim().toUpperCase();
+      const verificationStatus = (rawVerif === 'PROOF_ATTACHED' || rawVerif === 'VERIFIED_PENDING_REVIEW')
+        ? rawVerif
+        : (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+
       const vettingSnapshot = {
         source: 'DATABRIDGE_KYC_5_PILLARS',
         chartererName: chartOrg.name,
@@ -481,6 +508,14 @@ export default async (request: Request, _context: Context) => {
         },
         disclaimer: 'Validado mediante Bóveda KYC DataBridge (Zero-Leak)',
         evaluatedAt: new Date().toISOString(),
+        isActiveCargo,
+        shipperRole,
+        verificationStatus,
+        mandateProofName,
+        is_active_cargo: isActiveCargo,
+        shipper_role: shipperRole,
+        verification_status: verificationStatus,
+        mandate_proof_name: mandateProofName,
       };
 
       const inqInsert = await pool.query(`
@@ -532,12 +567,107 @@ export default async (request: Request, _context: Context) => {
           loadLaytimeTerms: inserted.load_laytime_terms,
           dischargeLaytimeTerms: inserted.discharge_laytime_terms,
           freightTerms: inserted.freight_terms,
+          isActiveCargo,
+          shipperRole,
+          verificationStatus,
+          mandateProofName,
+          is_active_cargo: isActiveCargo,
+          shipper_role: shipperRole,
+          verification_status: verificationStatus,
+          mandate_proof_name: mandateProofName,
           status: inserted.status,
           createdAt: inserted.created_at,
           ownerResponse: null,
         }
       }, {
         status: 201,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+        }
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. PATCH/POST /api/v1/charterer/inquiries/:id -> Update active status or attach proof
+    // ------------------------------------------------------------------------
+    if ((request.method === 'PATCH' || request.method === 'PUT' || (request.method === 'POST' && singleInquiryId)) && isChartererInquiriesPath && singleInquiryId) {
+      const existingRes = await pool.query(
+        'SELECT * FROM cargo_inquiries WHERE id = $1;',
+        [singleInquiryId]
+      );
+      if (existingRes.rows.length === 0) {
+        return Response.json({ success: false, error: 'Requerimiento de carga no encontrado (HTTP 404).' }, { status: 404 });
+      }
+      const existing = existingRes.rows[0];
+
+      if (session.role === 'CHARTERER' && existing.charterer_org_id !== session.organizationId) {
+        return Response.json({
+          success: false,
+          error: 'Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).'
+        }, { status: 403 });
+      }
+
+      let body: any = {};
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ success: false, error: 'JSON no válido (HTTP 400)' }, { status: 400 });
+      }
+
+      let snapshot = existing.vetting_snapshot_json || {};
+      if (typeof snapshot !== 'object') snapshot = {};
+
+      if (body.is_active_cargo !== undefined || body.isActiveCargo !== undefined) {
+        const val = Boolean(body.is_active_cargo ?? body.isActiveCargo);
+        snapshot.isActiveCargo = val;
+        snapshot.is_active_cargo = val;
+      }
+      if (body.shipper_role || body.shipperRole) {
+        const rVal = String(body.shipper_role || body.shipperRole).trim().toUpperCase() === 'BROKER_MANDATE' ? 'BROKER_MANDATE' : 'PRINCIPAL';
+        snapshot.shipperRole = rVal;
+        snapshot.shipper_role = rVal;
+      }
+      if (body.mandate_proof_name || body.mandateProofName) {
+        const pName = String(body.mandate_proof_name || body.mandateProofName).trim();
+        snapshot.mandateProofName = pName;
+        snapshot.mandate_proof_name = pName;
+        snapshot.verificationStatus = 'PROOF_ATTACHED';
+        snapshot.verification_status = 'PROOF_ATTACHED';
+      }
+      if (body.verification_status || body.verificationStatus) {
+        const vStatus = String(body.verification_status || body.verificationStatus).trim().toUpperCase();
+        snapshot.verificationStatus = vStatus;
+        snapshot.verification_status = vStatus;
+      }
+
+      const updateRes = await pool.query(
+        `UPDATE cargo_inquiries SET vetting_snapshot_json = $1::jsonb WHERE id = $2 RETURNING *;`,
+        [JSON.stringify(snapshot), singleInquiryId]
+      );
+
+      const updated = updateRes.rows[0];
+      const updatedSnapshot = updated.vetting_snapshot_json || {};
+      const isActiveCargo = updatedSnapshot.isActiveCargo !== undefined ? Boolean(updatedSnapshot.isActiveCargo) : true;
+      const shipperRole = updatedSnapshot.shipperRole || 'PRINCIPAL';
+      const mandateProofName = updatedSnapshot.mandateProofName || null;
+      const verificationStatus = updatedSnapshot.verificationStatus || (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+
+      return Response.json({
+        success: true,
+        message: 'Requerimiento de carga actualizado correctamente.',
+        inquiry: {
+          id: updated.id,
+          isActiveCargo,
+          shipperRole,
+          verificationStatus,
+          mandateProofName,
+          is_active_cargo: isActiveCargo,
+          shipper_role: shipperRole,
+          verification_status: verificationStatus,
+          mandate_proof_name: mandateProofName,
+        }
+      }, {
         headers: {
           'Access-Control-Allow-Origin': '*',
           'Cache-Control': 'no-store',

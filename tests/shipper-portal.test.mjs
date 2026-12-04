@@ -287,7 +287,9 @@ test('6. ShipperPortalWorkspace.jsx and shipper-portal-entry.jsx define tabs, mo
   assert.match(workspaceSource, /window\.isCharterer60Mode/);
   assert.match(workspaceSource, /window\.setCharterer60Mode/);
   assert.match(workspaceSource, /data-allow-charterer-60="true"/);
-  assert.match(workspaceSource, /max-h-\[90vh\]\s+overflow-y-auto/);
+  assert.match(workspaceSource, /max-h-\[88vh\]/);
+  assert.match(workspaceSource, /z-\[99980\]/);
+  assert.match(workspaceSource, /overflow-y-auto flex-1/);
 
   // ShipperKycOnboardingModal allows interaction under Mode 60
   assert.match(kycModalSource, /data-allow-charterer-60="true"/);
@@ -443,4 +445,179 @@ test('10. OwnerPortalWorkspace and ShipperPortalWorkspace handle operational par
   assert.match(ownerWorkspaceSource, /dischargeLaytimeTerms/);
   assert.match(ownerWorkspaceSource, /freightTerms/);
   assert.match(ownerWorkspaceSource, /Condiciones:/);
+});
+
+// ---------------------------------------------------------------------------
+// 11. Declaración de Carga Activa, Selector de Mandato y Alerta Previa en UI
+// ---------------------------------------------------------------------------
+test('11. ShipperPortalWorkspace and OwnerPortalWorkspace enforce Active Cargo, Mandate Alert and Zero-Leak confidentiality', () => {
+  const currentWorkspaceSource = readFileSync(new URL('../src/components/ShipperPortalWorkspace.jsx', import.meta.url), 'utf8');
+  const currentOwnerSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Control de Carga Activa obligatorio con subtítulo explicativo
+  assert.match(currentWorkspaceSource, /isActiveCargo/);
+  assert.match(currentWorkspaceSource, /Confirmo que esta es una Carga Activa en firme \(no un tanteo de precio\)/);
+  assert.match(currentWorkspaceSource, /Los tanteos de mercado deben hacerse en la Calculadora/);
+
+  // 2. Selector de rol de fletador/cargador (Principal vs Broker)
+  assert.match(currentWorkspaceSource, /shipperRole/);
+  assert.match(currentWorkspaceSource, /PRINCIPAL/);
+  assert.match(currentWorkspaceSource, /Principal Directo \(Comprador \/ Vendedor\)/);
+  assert.match(currentWorkspaceSource, /BROKER_MANDATE/);
+  assert.match(currentWorkspaceSource, /Broker con Mandato Directo/);
+
+  // 3. Adjunto de prueba documental confidencial
+  assert.match(currentWorkspaceSource, /mandateProofFile/);
+  assert.match(currentWorkspaceSource, /\.pdf,\.jpg,\.jpeg,\.png/);
+  assert.match(currentWorkspaceSource, /Documento confidencial de verificación \(puedes tachar precios y datos del comprador\)\. Nunca se muestra a terceros\./);
+
+  // 4. Laycan deja de mostrar (OPCIONAL) y se recomienda para cargas activas
+  assert.doesNotMatch(currentWorkspaceSource, /Laycan Inicio \(opcional\)/i);
+  assert.doesNotMatch(currentWorkspaceSource, /Laycan Fin \(opcional\)/i);
+  assert.match(currentWorkspaceSource, /Laycan Inicio \(Recomendado para carga activa\)/i);
+  assert.match(currentWorkspaceSource, /Laycan Fin \(Recomendado para carga activa\)/i);
+
+  // 5. Alerta disuasoria destacada previa a publicar sin prueba documental con aviso de bloqueo
+  assert.match(currentWorkspaceSource, /showUnverifiedWarning/);
+  assert.match(currentWorkspaceSource, /PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato/);
+  assert.match(currentWorkspaceSource, /rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente/);
+  assert.match(currentWorkspaceSource, /Adjuntar prueba ahora/);
+  assert.match(currentWorkspaceSource, /Publicar sin verificar bajo mi responsabilidad/);
+
+  // 6. Tarjetas de Mis Cargas & Respuestas
+  assert.match(currentWorkspaceSource, /Carga Activa · Prueba Adjunta/);
+  assert.match(currentWorkspaceSource, /Sin verificar · Riesgo de bloqueo/);
+  assert.match(currentWorkspaceSource, /Adjuntar prueba/);
+  assert.match(currentWorkspaceSource, /Carga Activa/);
+
+  // 7. Portal del Armador (OwnerPortalWorkspace.jsx)
+  assert.match(currentOwnerSource, /ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker\. Riesgo de tanteo de precio\./);
+  assert.match(currentOwnerSource, /Carga Activa Verificada ·/);
+  assert.match(currentOwnerSource, /Bloquear cargador/);
+  assert.match(currentOwnerSource, /¿Bloquear permanentemente a/);
+  assert.match(currentOwnerSource, /Bloqueados/);
+  assert.match(currentOwnerSource, /seacharter_owner_blocked_shippers/);
+  assert.match(currentOwnerSource, /Desbloquear/);
+
+  // Protección estricta: OwnerPortalWorkspace NUNCA expone el archivo confidencial ni su nombre
+  assert.doesNotMatch(currentOwnerSource, /mandateProofName/);
+  assert.doesNotMatch(currentOwnerSource, /mandateProofFile/);
+  assert.doesNotMatch(currentOwnerSource, /mandate_proof_name/);
+
+  // 8. Fondo oscuro petróleo #0B3040 en ShipperPortalWorkspace.jsx
+  assert.match(currentWorkspaceSource, /#0B3040/);
+
+  // 9. Botones compactos con whitespace-nowrap en pies de ambos portales
+  assert.match(currentWorkspaceSource, /whitespace-nowrap/);
+  assert.match(currentOwnerSource, /whitespace-nowrap/);
+
+  // 10. Paneles laterales en MAYÚSCULAS en ShipperPortalWorkspace.jsx
+  assert.match(currentWorkspaceSource, /PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL/);
+  assert.match(currentWorkspaceSource, /PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO/);
+  assert.match(currentWorkspaceSource, /NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA/);
+  assert.match(currentWorkspaceSource, /ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES/);
+  assert.match(currentWorkspaceSource, /TU OPERACIÓN NO SE QUEMA EN EL MERCADO/);
+  assert.match(currentWorkspaceSource, /ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS/);
+  assert.match(currentWorkspaceSource, /TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD/);
+
+  // 11. Paneles laterales en MAYÚSCULAS en OwnerPortalWorkspace.jsx
+  assert.match(currentOwnerSource, /CONTROL DE CARGAS REALES/);
+  assert.match(currentOwnerSource, /CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL/);
+  assert.match(currentOwnerSource, /LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR/);
+  assert.match(currentOwnerSource, /PROTECCIÓN FRENTE A TANTEOS DE PRECIO/);
+  assert.match(currentOwnerSource, /PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES/);
+  assert.match(currentOwnerSource, /TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA/);
+});
+
+// ---------------------------------------------------------------------------
+// 12. Backend Persistence & Zero-Leak Isolation for Active Cargo & Mandate Proof
+// ---------------------------------------------------------------------------
+test('12. Backend persists active cargo, role, verification status and protects confidential proof from owner', async () => {
+  // A. Publicar con prueba documental -> PROOF_ATTACHED
+  const verifiedPostRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'CHARTERER',
+      'x-user-id': '33333333-3333-3333-3333-333333333333',
+    },
+    body: JSON.stringify({
+      cargo_product: 'Maíz a Granel Certificado',
+      cargo_qty_mt: 12000,
+      pol_name: 'Constanta',
+      pod_name: 'Cartagena',
+      laycan_start: '2026-12-24',
+      laycan_end: '2026-12-30',
+      load_rate_mt_day: 3000,
+      discharge_rate_mt_day: 2500,
+      load_laytime_terms: 'SHINC',
+      discharge_laytime_terms: 'SHINC',
+      freight_terms: 'FIOST',
+      is_active_cargo: true,
+      shipper_role: 'PRINCIPAL',
+      mandate_proof_name: 'contrato_compraventa_confidencial.pdf',
+      verification_status: 'PROOF_ATTACHED',
+    }),
+  }), {});
+  assert.equal(verifiedPostRes.status, 201);
+  const verifiedData = await verifiedPostRes.json();
+  assert.equal(verifiedData.success, true);
+  assert.equal(verifiedData.inquiry.isActiveCargo, true);
+  assert.equal(verifiedData.inquiry.shipperRole, 'PRINCIPAL');
+  assert.equal(verifiedData.inquiry.verificationStatus, 'PROOF_ATTACHED');
+  assert.equal(verifiedData.inquiry.mandateProofName, 'contrato_compraventa_confidencial.pdf');
+  const inquiryId = verifiedData.inquiryId;
+
+  // B. GET /api/v1/charterer/inquiries retorna los campos para el cargador
+  const charRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
+    headers: {
+      'x-role': 'CHARTERER',
+      'x-user-id': '33333333-3333-3333-3333-333333333333',
+    },
+  }), {});
+  assert.equal(charRes.status, 200);
+  const charData = await charRes.json();
+  const charInq = charData.inquiries.find((i) => i.id === inquiryId);
+  assert.ok(charInq);
+  assert.equal(charInq.isActiveCargo, true);
+  assert.equal(charInq.shipperRole, 'PRINCIPAL');
+  assert.equal(charInq.verificationStatus, 'PROOF_ATTACHED');
+  assert.equal(charInq.mandateProofName, 'contrato_compraventa_confidencial.pdf');
+
+  // C. GET /api/v1/owner/inquiries para el armador:
+  // Muestra rol e insignia pero NUNCA expone mandateProofName ni el archivo confidencial
+  const ownerRes = await ownerInquiriesHandler(new Request('http://localhost/api/v1/owner/inquiries', {
+    headers: { 'x-role': 'OWNER' },
+  }), {});
+  assert.equal(ownerRes.status, 200);
+  const ownerData = await ownerRes.json();
+  const ownerInq = ownerData.inquiries.find((i) => i.id === inquiryId);
+  assert.ok(ownerInq);
+  assert.equal(ownerInq.isActiveCargo, true);
+  assert.equal(ownerInq.shipperRole, 'PRINCIPAL');
+  assert.equal(ownerInq.verificationStatus, 'PROOF_ATTACHED');
+  // Estricto Zero-Leak:
+  assert.equal(ownerInq.mandateProofName, undefined);
+  assert.equal(ownerInq.mandate_proof_name, undefined);
+  assert.equal(ownerInq.vettingSnapshot?.mandateProofName, undefined);
+  assert.equal(ownerInq.vettingSnapshot?.mandate_proof_name, undefined);
+
+  // D. PATCH /api/v1/charterer/inquiries/:id actualiza estado de carga activa a posteriori
+  const patchRes = await chartererHandler(new Request(`http://localhost/api/v1/charterer/inquiries/${inquiryId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'CHARTERER',
+      'x-user-id': '33333333-3333-3333-3333-333333333333',
+    },
+    body: JSON.stringify({
+      is_active_cargo: false,
+      shipper_role: 'BROKER_MANDATE',
+    }),
+  }), {});
+  assert.equal(patchRes.status, 200);
+  const patchData = await patchRes.json();
+  assert.equal(patchData.success, true);
+  assert.equal(patchData.inquiry.isActiveCargo, false);
+  assert.equal(patchData.inquiry.shipperRole, 'BROKER_MANDATE');
 });
