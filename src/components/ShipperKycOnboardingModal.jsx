@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 
 const MAX_FILE_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB per file
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }) {
+  const { lang } = useCommercialPortalLang();
   const [step, setStep] = useState(1); // 1: Datos Corporativos, 2: Documentación KYC, 3: Solicitud de Carga
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -111,12 +113,12 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
     }
 
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      setErrorMessage(`El archivo para ${docType} debe ser PDF, JPG o PNG.`);
+      setErrorMessage(lang === 'en' ? `File for ${docType} must be PDF, JPG or PNG.` : `El archivo para ${docType} debe ser PDF, JPG o PNG.`);
       return;
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      setErrorMessage(`El archivo para ${docType} excede el límite máximo de 1.5 MB.`);
+      setErrorMessage(lang === 'en' ? `File for ${docType} exceeds 1.5 MB limit.` : `El archivo para ${docType} excede el límite máximo de 1.5 MB.`);
       return;
     }
 
@@ -132,7 +134,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
       }));
     };
     reader.onerror = () => {
-      setErrorMessage('Error al leer el archivo en el navegador.');
+      setErrorMessage(lang === 'en' ? 'Error reading file in browser.' : 'Error al leer el archivo en el navegador.');
     };
     reader.readAsDataURL(file);
   };
@@ -140,19 +142,19 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
   const handleValidateStep1 = () => {
     setErrorMessage('');
     if (!corporateData.legal_name.trim()) {
-      setErrorMessage('La razón social o nombre de empresa es obligatorio.');
+      setErrorMessage(lang === 'en' ? 'Company legal name is required.' : 'La razón social o nombre de empresa es obligatorio.');
       return false;
     }
     if (!corporateData.tax_id_vat.trim()) {
-      setErrorMessage('El NIF / CIF / Tax ID / VAT es obligatorio.');
+      setErrorMessage(lang === 'en' ? 'Tax ID / VAT number is required.' : 'El NIF / CIF / Tax ID / VAT es obligatorio.');
       return false;
     }
     if (!corporateData.country_code || corporateData.country_code.length !== 2) {
-      setErrorMessage('Introduce un código de país ISO-2 de 2 caracteres (ej. ES, NL, GB).');
+      setErrorMessage(lang === 'en' ? 'Enter a 2-character ISO-2 country code (e.g. ES, NL, GB).' : 'Introduce un código de país ISO-2 de 2 caracteres (ej. ES, NL, GB).');
       return false;
     }
     if (!corporateData.contact_email || !corporateData.contact_email.includes('@')) {
-      setErrorMessage('Introduce un correo electrónico corporativo válido.');
+      setErrorMessage(lang === 'en' ? 'Enter a valid corporate contact email.' : 'Introduce un correo electrónico corporativo válido.');
       return false;
     }
     setStep(2);
@@ -163,27 +165,27 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
     setErrorMessage('');
     // Validar identidad obligatoria
     if (!documents.INCORPORATION_DEED) {
-      setErrorMessage('Falta la Escritura de Constitución (INCORPORATION_DEED).');
+      setErrorMessage(lang === 'en' ? 'Certificate of Incorporation is required (INCORPORATION_DEED).' : 'Falta la Escritura de Constitución (INCORPORATION_DEED).');
       return false;
     }
     if (!documents.TAX_ID_CERT) {
-      setErrorMessage('Falta el Certificado NIF / Tax ID (TAX_ID_CERT).');
+      setErrorMessage(lang === 'en' ? 'Tax ID Certificate is required (TAX_ID_CERT).' : 'Falta el Certificado NIF / Tax ID (TAX_ID_CERT).');
       return false;
     }
     if (!documents.LEGAL_REP_ID) {
-      setErrorMessage('Falta el Documento de Identidad del Representante Legal (LEGAL_REP_ID).');
+      setErrorMessage(lang === 'en' ? 'Legal Representative ID document is required (LEGAL_REP_ID).' : 'Falta el Documento de Identidad del Representante Legal (LEGAL_REP_ID).');
       return false;
     }
 
     // Validar solvencia
     if (solvencyOption === 'LEVEL_2') {
       if (!documents.AUDITED_FINANCIALS) {
-        setErrorMessage('Para Nivel 2 (Auditado) se requiere adjuntar los Estados Financieros Auditados.');
+        setErrorMessage(lang === 'en' ? 'For Level 2 (Audited), Audited Financial Statements are required.' : 'Para Nivel 2 (Auditado) se requiere adjuntar los Estados Financieros Auditados.');
         return false;
       }
     } else {
       if (!documents.PROVISIONAL_BALANCE && !documents.RECENT_TAX_RETURN && !documents.BANK_REFERENCE) {
-        setErrorMessage('Para Nivel 1 se requiere adjuntar al menos un documento de solvencia (Balance, Impuestos o Certificado Bancario).');
+        setErrorMessage(lang === 'en' ? 'For Level 1, at least one solvency document is required (Balance, Tax Return or Bank Reference).' : 'Para Nivel 1 se requiere adjuntar al menos un documento de solvencia (Balance, Impuestos o Certificado Bancario).');
         return false;
       }
     }
@@ -265,17 +267,18 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
             <div className="flex items-center gap-2">
               <span className="text-xl">🛡️</span>
               <h2 className="text-base font-black text-slate-900 tracking-tight">
-                Alta KYC Cargador / Bóveda Documental
+                {tPortal('Alta KYC Cargador / Bóveda Documental', lang)}
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Conexión Zero-Leak con DataBridge Core PRO · Motor 5 Pilares
+              {tPortal('Conexión Zero-Leak con DataBridge Core PRO · Motor 5 Pilares', lang)}
             </p>
           </div>
           <button
             type="button"
+            data-allow-charterer-60="true"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition"
+            className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
           >
             ✕
           </button>
@@ -284,13 +287,13 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
         {/* Barra de progreso de pasos */}
         <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50/50 text-center text-xs font-bold text-slate-500">
           <div className={`py-2.5 border-b-2 transition ${step === 1 ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent'}`}>
-            1. Datos Corporativos
+            {tPortal('1. Datos Corporativos', lang)}
           </div>
           <div className={`py-2.5 border-b-2 transition ${step === 2 ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent'}`}>
-            2. Bóveda Documental KYC
+            {tPortal('2. Bóveda Documental KYC', lang)}
           </div>
           <div className={`py-2.5 border-b-2 transition ${step === 3 ? 'border-blue-600 text-blue-700 bg-white' : 'border-transparent'}`}>
-            3. Solicitud de Carga (Opcional)
+            {tPortal('3. Solicitud de Carga (Opcional)', lang)}
           </div>
         </div>
 
@@ -311,10 +314,12 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                 ✓
               </div>
               <h3 className="text-lg font-black text-slate-900">
-                ¡Alta KYC Completada con Éxito!
+                {tPortal('¡Alta KYC Completada con Éxito!', lang)}
               </h3>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                La empresa ha sido vinculada con la Bóveda Documental de DataBridge y su nivel KYC ha sido registrado como{' '}
+                {lang === 'en'
+                  ? `The company has been linked with DataBridge Document Vault and its KYC level registered as `
+                  : `La empresa ha sido vinculada con la Bóveda Documental de DataBridge y su nivel KYC ha sido registrado como `}
                 <strong className={
                   String(successResult.company?.kycStatus || 'PENDING_REVIEW').includes('VERIFIED')
                     ? 'text-emerald-700'
@@ -324,21 +329,22 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                 </strong>.
               </p>
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 max-w-md mx-auto text-left space-y-1 text-xs">
-                <div><strong>Razón Social:</strong> {successResult.company?.name}</div>
-                <div><strong>NIF / VAT:</strong> {successResult.company?.taxIdVat}</div>
+                <div><strong>{tPortal('Razón Social de la Empresa', lang)}:</strong> {successResult.company?.name}</div>
+                <div><strong>{tPortal('NIF / CIF / VAT Number', lang)}:</strong> {successResult.company?.taxIdVat}</div>
                 <div><strong>ID DataBridge:</strong> #{successResult.company?.databridgeCompanyId}</div>
                 {successResult.inquiryId && (
                   <div className="text-blue-700 font-bold mt-2 pt-2 border-t border-slate-200">
-                    ✓ Consulta de carga creada en la Torre del Armador.
+                    {lang === 'en' ? '✓ Cargo inquiry created in Shipowner Control Tower.' : '✓ Consulta de carga creada en la Torre del Armador.'}
                   </div>
                 )}
               </div>
               <button
                 type="button"
+                data-allow-charterer-60="true"
                 onClick={onClose}
-                className="mt-4 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition"
+                className="mt-4 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer"
               >
-                Cerrar y Ver Solicitudes
+                {tPortal('Cerrar y Ver Solicitudes', lang)}
               </button>
             </div>
           ) : (
@@ -349,18 +355,18 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                   {/* Buscador de autocompletado en DataBridge */}
                   <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-3.5 space-y-2">
                     <label className="block text-[11px] font-bold text-blue-900 uppercase">
-                      🔍 Autocompletar desde DataBridge Lookup (Opcional)
+                      {tPortal('🔍 Autocompletar desde DataBridge Lookup (Opcional)', lang)}
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         value={lookupQuery}
                         onChange={(e) => setLookupQuery(e.target.value)}
-                        placeholder="Escribe el nombre o CIF para buscar en DataBridge..."
+                        placeholder={tPortal('Escribe el nombre o CIF para buscar en DataBridge...', lang)}
                         className="w-full bg-white border border-blue-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                       {isLookingUp && (
-                        <span className="absolute right-3 top-2.5 text-xs text-slate-400">Buscando...</span>
+                        <span className="absolute right-3 top-2.5 text-xs text-slate-400">{tPortal('Buscando...', lang)}</span>
                       )}
                     </div>
                     {lookupResults.length > 0 && (
@@ -391,7 +397,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Razón Social / Nombre Legal *
+                        {tPortal('Razón Social de la Empresa', lang)} / {tPortal('Razón Social / Nombre Legal *', lang)}
                       </label>
                       <input
                         type="text"
@@ -404,7 +410,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        NIF / CIF / Tax ID (VAT) *
+                        {tPortal('NIF / CIF / VAT Number', lang)} / {tPortal('NIF / CIF / Tax ID (VAT) *', lang)}
                       </label>
                       <input
                         type="text"
@@ -417,7 +423,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        País ISO-2 *
+                        {tPortal('País de Registro', lang)} / {tPortal('País ISO-2 *', lang)}
                       </label>
                       <input
                         type="text"
@@ -431,7 +437,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Dirección Fiscal
+                        {tPortal('Dirección Fiscal', lang)}
                       </label>
                       <input
                         type="text"
@@ -444,7 +450,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Email Corporativo de Contacto *
+                        {tPortal('Email Operativo', lang)} / {tPortal('Email Corporativo de Contacto *', lang)}
                       </label>
                       <input
                         type="email"
@@ -457,7 +463,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Fecha de Constitución
+                        {tPortal('Fecha de Constitución', lang)}
                       </label>
                       <input
                         type="date"
@@ -469,7 +475,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Representante Legal
+                        {tPortal('Persona de Contacto', lang)} / {tPortal('Representante Legal', lang)}
                       </label>
                       <input
                         type="text"
@@ -482,7 +488,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        Dominio Web Corporativo
+                        {tPortal('Dominio Web Corporativo', lang)}
                       </label>
                       <input
                         type="text"
@@ -501,11 +507,10 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                 <div className="space-y-4">
                   <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs text-slate-600 space-y-1">
                     <p className="font-bold text-slate-800 flex items-center gap-1.5">
-                      <span>🔒 Custodia de Máxima Seguridad (Zero-Leak)</span>
+                      <span>{tPortal('🔒 Custodia de Máxima Seguridad (Zero-Leak)', lang)}</span>
                     </p>
                     <p>
-                      Los documentos se envían cifrados directamente a la Bóveda Documental de DataBridge.
-                      Los armadores solo ven el estado de verificación y el nivel de solvencia; los archivos no se filtran al navegador.
+                      {tPortal('Los documentos se envían cifrados directamente a la Bóveda Documental de DataBridge. Los armadores solo ven el estado de verificación y el nivel de solvencia; los archivos no se filtran al navegador.', lang)}
                     </p>
                     <p className="text-[11px] text-blue-700 font-semibold pt-1">
                       ℹ️ Facturación aplazada (PENDING_BILLING) hasta validación formal de la documentación.
@@ -515,13 +520,13 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                   {/* Bloque Identidad (Obligatorio) */}
                   <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
                     <h4 className="font-bold text-slate-900 uppercase text-[11px] tracking-wider">
-                      1. Bloque de Identidad Jurídica (3 Archivos Obligatorios)
+                      {tPortal('1. Bloque de Identidad Jurídica (3 Archivos Obligatorios)', lang)}
                     </h4>
                     
                     <div className="space-y-2">
                       <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                         <div>
-                          <span className="block font-bold text-slate-800">Escritura de Constitución *</span>
+                          <span className="block font-bold text-slate-800">{tPortal('Escritura de Constitución *', lang)}</span>
                           <span className="text-[10px] text-slate-500">INCORPORATION_DEED (PDF/JPG/PNG máx 1.5MB)</span>
                         </div>
                         <input
@@ -534,7 +539,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                         <div>
-                          <span className="block font-bold text-slate-800">Certificado NIF / Tax ID *</span>
+                          <span className="block font-bold text-slate-800">{tPortal('Certificado NIF / Tax ID *', lang)}</span>
                           <span className="text-[10px] text-slate-500">TAX_ID_CERT (PDF/JPG/PNG máx 1.5MB)</span>
                         </div>
                         <input
@@ -547,7 +552,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                         <div>
-                          <span className="block font-bold text-slate-800">ID del Representante Legal *</span>
+                          <span className="block font-bold text-slate-800">{tPortal('ID del Representante Legal *', lang)}</span>
                           <span className="text-[10px] text-slate-500">LEGAL_REP_ID (DNI/Pasaporte máx 1.5MB)</span>
                         </div>
                         <input
@@ -563,7 +568,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                   {/* Selector de Nivel de Solvencia */}
                   <div className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
                     <h4 className="font-bold text-slate-900 uppercase text-[11px] tracking-wider">
-                      2. Bloque de Solvencia Financiera
+                      {tPortal('2. Bloque de Solvencia Financiera', lang)}
                     </h4>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -576,7 +581,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                             : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
-                        <strong className="block text-xs">Opción A · Nivel 2 (Auditado)</strong>
+                        <strong className="block text-xs">{tPortal('Opción A · Nivel 2 (Auditado)', lang)}</strong>
                         <span className="text-[10px] block mt-0.5">Auditado formal (&lt; 15 meses). Acceso preferente y máxima confianza.</span>
                       </button>
 
@@ -589,7 +594,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                             : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
-                        <strong className="block text-xs">Opción B · Nivel 1 (Estándar)</strong>
+                        <strong className="block text-xs">{tPortal('Opción B · Nivel 1 (Estándar)', lang)}</strong>
                         <span className="text-[10px] block mt-0.5">Balance provisional, impuestos o referencia bancaria sin auditor.</span>
                       </button>
                     </div>
@@ -598,7 +603,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                       <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2">
                         <div className="flex items-center justify-between">
                           <div>
-                            <span className="block font-bold text-slate-800">Estados Financieros Auditados *</span>
+                            <span className="block font-bold text-slate-800">{tPortal('Estados Financieros Auditados *', lang)}</span>
                             <span className="text-[10px] text-slate-500">AUDITED_FINANCIALS (PDF máx 1.5MB)</span>
                           </div>
                           <input
@@ -613,7 +618,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                       <div className="space-y-2">
                         <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                           <div>
-                            <span className="block font-bold text-slate-800">Balance Provisional Firmado</span>
+                            <span className="block font-bold text-slate-800">{tPortal('Balance Provisional Firmado', lang)}</span>
                             <span className="text-[10px] text-slate-500">PROVISIONAL_BALANCE (PDF máx 1.5MB)</span>
                           </div>
                           <input
@@ -626,7 +631,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                         <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                           <div>
-                            <span className="block font-bold text-slate-800">Declaración de Impuestos Reciente</span>
+                            <span className="block font-bold text-slate-800">{tPortal('Declaración de Impuestos Reciente', lang)}</span>
                             <span className="text-[10px] text-slate-500">RECENT_TAX_RETURN (PDF máx 1.5MB)</span>
                           </div>
                           <input
@@ -639,7 +644,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                         <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
                           <div>
-                            <span className="block font-bold text-slate-800">Referencia / Titularidad Bancaria</span>
+                            <span className="block font-bold text-slate-800">{tPortal('Referencia / Titularidad Bancaria', lang)}</span>
                             <span className="text-[10px] text-slate-500">BANK_REFERENCE (PDF máx 1.5MB)</span>
                           </div>
                           <input
@@ -661,10 +666,10 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                   <div className="flex items-center justify-between p-4 bg-slate-50 border border-slate-200 rounded-2xl">
                     <div>
                       <strong className="block text-slate-900 text-xs">
-                        ¿Enviar también una solicitud de carga al Modo Armador?
+                        {tPortal('¿Enviar también una solicitud de carga al Modo Armador?', lang)}
                       </strong>
                       <span className="text-[11px] text-slate-500">
-                        La carga aparecerá en la bandeja del armador con su Due Diligence y badge KYC activo.
+                        {tPortal('La carga aparecerá en la bandeja del armador con su Due Diligence y badge KYC activo.', lang)}
                       </span>
                     </div>
                     <input
@@ -679,7 +684,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-slate-200 rounded-2xl p-4 bg-white">
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Mercancía / Producto *
+                          {tPortal('Mercancía / Producto *', lang)}
                         </label>
                         <input
                           type="text"
@@ -692,7 +697,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Volumen en Toneladas Métricas (MT) *
+                          {tPortal('Volumen en Toneladas Métricas (MT) *', lang)}
                         </label>
                         <input
                           type="number"
@@ -704,7 +709,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Puerto de Carga (POL) *
+                          {tPortal('Puerto de Carga (POL) *', lang)}
                         </label>
                         <input
                           type="text"
@@ -717,7 +722,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Puerto de Descarga (POD) *
+                          {tPortal('Puerto de Descarga (POD) *', lang)}
                         </label>
                         <input
                           type="text"
@@ -730,7 +735,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Laycan Inicio
+                          {tPortal('Laycan Inicio', lang)}
                         </label>
                         <input
                           type="date"
@@ -742,7 +747,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Laycan Fin
+                          {tPortal('Laycan Fin', lang)}
                         </label>
                         <input
                           type="date"
@@ -755,7 +760,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                       {/* Ritmo y Plancha POL */}
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Ritmo Carga POL (MT/día) *
+                          {tPortal('Ritmo Carga POL (MT/día) *', lang)}
                         </label>
                         <input
                           type="number"
@@ -769,7 +774,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Plancha POL
+                          {tPortal('Plancha POL', lang)}
                         </label>
                         <select
                           value={inquiryData.load_laytime_terms}
@@ -785,7 +790,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                       {/* Ritmo y Plancha POD */}
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Ritmo Descarga POD (MT/día) *
+                          {tPortal('Ritmo Descarga POD (MT/día) *', lang)}
                         </label>
                         <input
                           type="number"
@@ -799,7 +804,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Plancha POD
+                          {tPortal('Plancha POD', lang)}
                         </label>
                         <select
                           value={inquiryData.discharge_laytime_terms}
@@ -815,7 +820,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                       {/* Condiciones FIO */}
                       <div className="sm:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Condiciones de Flete / Estiba
+                          {tPortal('Condiciones de Flete / Estiba', lang)}
                         </label>
                         <select
                           value={inquiryData.freight_terms}
@@ -841,10 +846,11 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
             {step > 1 ? (
               <button
                 type="button"
+                data-allow-charterer-60="true"
                 onClick={() => { setErrorMessage(''); setStep(step - 1); }}
-                className="px-4 py-2 bg-white border border-slate-300 rounded-xl text-slate-700 font-bold hover:bg-slate-100 transition shadow-2xs"
+                className="px-4 py-2 bg-white border border-slate-300 rounded-xl text-slate-700 font-bold hover:bg-slate-100 transition shadow-2xs cursor-pointer"
               >
-                ← Anterior
+                {tPortal('← Anterior', lang)}
               </button>
             ) : (
               <div />
@@ -853,48 +859,52 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-allow-charterer-60="true"
                 onClick={onClose}
-                className="px-4 py-2 bg-white border border-slate-300 rounded-xl text-slate-600 font-bold hover:bg-slate-100 transition shadow-2xs"
+                className="px-4 py-2 bg-white border border-slate-300 rounded-xl text-slate-600 font-bold hover:bg-slate-100 transition shadow-2xs cursor-pointer"
               >
-                Cancelar
+                {tPortal('Cancelar', lang)}
               </button>
 
               {step === 1 && (
                 <button
                   type="button"
+                  data-allow-charterer-60="true"
                   onClick={handleValidateStep1}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer"
                 >
-                  Siguiente: Documentación →
+                  {tPortal('Siguiente: Documentación →', lang)}
                 </button>
               )}
 
               {step === 2 && (
                 <button
                   type="button"
+                  data-allow-charterer-60="true"
                   onClick={handleValidateStep2}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer"
                 >
-                  Siguiente: Carga / Finalizar →
+                  {tPortal('Siguiente: Carga / Finalizar →', lang)}
                 </button>
               )}
 
               {step === 3 && (
                 <button
                   type="button"
+                  data-allow-charterer-60="true"
                   disabled={isSubmitting}
                   onClick={handleSubmitOnboarding}
-                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-2 disabled:opacity-50"
+                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
                       <span className="animate-spin text-sm">⏳</span>
-                      <span>Enviando a Bóveda...</span>
+                      <span>{tPortal('Enviando a Bóveda...', lang)}</span>
                     </>
                   ) : (
                     <>
                       <span>🛡️</span>
-                      <span>Confirmar Alta y Enviar Documentación</span>
+                      <span>{tPortal('Confirmar Alta y Enviar Documentación', lang)}</span>
                     </>
                   )}
                 </button>

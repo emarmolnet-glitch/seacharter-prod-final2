@@ -5,6 +5,7 @@ import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
+import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 
 const OWNER_GLOBE_KEY = 'owner';
 
@@ -70,6 +71,7 @@ export const parseDomNumber = (idOrEl) => {
 };
 
 export function OwnerPortalWorkspace() {
+  const { lang } = useCommercialPortalLang();
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
@@ -1322,7 +1324,7 @@ export function OwnerPortalWorkspace() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-slate-900 uppercase">
-                Portal del Armador
+                {tPortal('Portal del Armador', lang)}
               </h1>
               {session?.user?.role && (
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
@@ -1332,14 +1334,14 @@ export function OwnerPortalWorkspace() {
               {session?.organization?.subscriptionStatus && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  {session.organization.subscriptionStatus === 'ACTIVE' ? 'Suscripción Activa' : 'Trial Vigente'}
+                  {session.organization.subscriptionStatus === 'ACTIVE' ? tPortal('Suscripción Activa', lang) : tPortal('Trial Vigente', lang)}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-500">
               {session?.organization?.name
                 ? `${session.organization.name} · ${session.user?.fullName || session.user?.email || ''}`
-                : (session ? 'Sesión activa' : 'Sin sesión activa')}
+                : (session ? tPortal('Sesión activa', lang) : tPortal('Sin sesión activa', lang))}
             </p>
           </div>
         </div>
@@ -1357,7 +1359,7 @@ export function OwnerPortalWorkspace() {
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
-              <span>Torre de Control</span>
+              <span>{tPortal('Torre de Control', lang)}</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'control' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-600'}`}>
                 {fleet.length}
               </span>
@@ -1373,7 +1375,7 @@ export function OwnerPortalWorkspace() {
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
-              <span>Consultas & Vetting</span>
+              <span>{tPortal('Consultas & Vetting', lang)}</span>
               {inquiries.filter((i) => i.status === 'PENDING').length > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
                   {inquiries.filter((i) => i.status === 'PENDING').length}
@@ -1391,7 +1393,7 @@ export function OwnerPortalWorkspace() {
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
             >
-              <span>Estimador & Viajes</span>
+              <span>{tPortal('Estimador & Viajes', lang)}</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'voyages' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-600'}`}>
                 {voyages.length}
               </span>
@@ -1774,17 +1776,17 @@ export function OwnerPortalWorkspace() {
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                   <span className="text-base">🛡️</span>
                   <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                    CONTROL DE CARGAS REALES
+                    {tPortal('CONTROL DE CARGAS REALES', lang)}
                   </h3>
                 </div>
                 <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
                   <li className="flex items-start gap-2">
                     <span className="text-blue-600 font-bold shrink-0">1.</span>
-                    <span>CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL.</span>
+                    <span>{tPortal('CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL.', lang)}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-blue-600 font-bold shrink-0">2.</span>
-                    <span>LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR.</span>
+                    <span>{tPortal('LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR.', lang)}</span>
                   </li>
                 </ul>
               </aside>
@@ -1795,10 +1797,10 @@ export function OwnerPortalWorkspace() {
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 uppercase flex items-center gap-2">
-                    <span>🛡️ Solicitudes de Carga & Vetting MADRE</span>
+                    <span>🛡️ {tPortal('SOLICITUDES DE CARGA & VETTING MADRE', lang)}</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
-                    Consultas comerciales recibidas de fletadores internacionales. Cada solicitud incluye un informe de Due Diligence automatizado.
+                    {tPortal('Consultas comerciales recibidas de fletadores internacionales. Cada solicitud incluye un informe de Due Diligence automatizado.', lang)}
                   </p>
                 </div>
 
@@ -1810,7 +1812,7 @@ export function OwnerPortalWorkspace() {
                     className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <span>🛡️</span>
-                    <span>+ Alta KYC Cargador / Nueva Carga</span>
+                    <span>{tPortal('+ Alta KYC Cargador / Nueva Carga', lang)}</span>
                   </button>
 
                   {/* Status Filter */}
@@ -1825,7 +1827,7 @@ export function OwnerPortalWorkspace() {
                           inquiryFilter === st ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas'}
+                        {tPortal(st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas', lang)}
                       </button>
                     ))}
 
@@ -1840,7 +1842,7 @@ export function OwnerPortalWorkspace() {
                       }`}
                     >
                       <span>🚫</span>
-                      <span>Bloqueados ({blockedCount})</span>
+                      <span>{tPortal('Bloqueados', lang)} ({blockedCount})</span>
                     </button>
                   </div>
                 </div>
@@ -1850,7 +1852,7 @@ export function OwnerPortalWorkspace() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {displayedInquiries.length === 0 ? (
                   <div className="col-span-2 p-12 text-center border-2 border-dashed border-slate-300/40 rounded-2xl text-slate-300">
-                    <p className="text-base font-semibold">No hay consultas de carga en esta bandeja.</p>
+                    <p className="text-base font-semibold">{tPortal('No hay consultas de carga en esta bandeja.', lang)}</p>
                   </div>
                 ) : (
                   displayedInquiries.map((inq) => {
@@ -1879,7 +1881,7 @@ export function OwnerPortalWorkspace() {
                             <div className="-mx-5 -mt-5 mb-3 px-4 py-2.5 bg-rose-50/90 border-b-2 border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
                               <span className="text-base shrink-0">🚨</span>
                               <span className="leading-snug">
-                                ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.
+                                {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
                               </span>
                             </div>
                           )}
@@ -1887,12 +1889,12 @@ export function OwnerPortalWorkspace() {
                           {/* Status & Fletador header */}
                           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
                             <div>
-                              <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">Fletador Solicitante</span>
+                              <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">{tPortal('Fletador Solicitante', lang)}</span>
                               <h3 className="text-sm font-bold text-slate-900">{inq.chartererName}</h3>
                               {isBlocked && (
                                 <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
                                   <span>🚫</span>
-                                  <span>Cargador Bloqueado</span>
+                                  <span>{tPortal('Cargador Bloqueado', lang)}</span>
                                 </span>
                               )}
                             </div>
@@ -1901,7 +1903,7 @@ export function OwnerPortalWorkspace() {
                               {isVerifiedProof && (
                                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1 shadow-2xs">
                                   <span>✓</span>
-                                  <span>Carga Activa Verificada · {roleLabel}</span>
+                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
                                 </span>
                               )}
                               <span
@@ -1921,7 +1923,7 @@ export function OwnerPortalWorkspace() {
                           {/* Cargo parameters */}
                           <div className="grid grid-cols-2 gap-3 text-xs mb-3">
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                              <span className="block text-[10px] font-bold text-slate-500 uppercase">Mercancía & Volumen</span>
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Mercancía & Volumen', lang)}</span>
                               <span className="block text-slate-900 font-bold mt-0.5">{inq.cargoProduct}</span>
                               <span className="block text-blue-600 font-mono font-bold mt-0.5">
                                 {Number(inq.cargoQtyMt).toLocaleString()} MT
@@ -1929,7 +1931,7 @@ export function OwnerPortalWorkspace() {
                             </div>
 
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                              <span className="block text-[10px] font-bold text-slate-500 uppercase">Ruta POL ➔ POD</span>
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Ruta POL ➔ POD', lang)}</span>
                               <span className="block text-slate-900 font-bold mt-0.5">{inq.polName}</span>
                               <span className="block text-slate-500 mt-0.5">➔ {inq.podName}</span>
                             </div>
@@ -1938,7 +1940,7 @@ export function OwnerPortalWorkspace() {
                           {/* Operational terms badge */}
                           <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs text-blue-900 mb-3 flex flex-wrap items-center justify-between gap-1 font-medium">
                             <span>
-                              Condiciones: <strong className="font-bold text-blue-950 font-mono">{inq.freightTerms || 'FIOST'}</strong>
+                              {tPortal('Condiciones:', lang)} <strong className="font-bold text-blue-950 font-mono">{inq.freightTerms || 'FIOST'}</strong>
                             </span>
                             <span className="text-slate-600 text-[11px]">
                               POL: <strong className="text-slate-900 font-mono">{(Number(inq.loadRateMtDay) || 1500).toLocaleString()} MT/d</strong> {inq.loadLaytimeTerms || 'SHINC'}
@@ -1950,10 +1952,10 @@ export function OwnerPortalWorkspace() {
 
                           <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
                             <span>
-                              <strong>Buque solicitado:</strong> {inq.vessel?.vesselName || 'Flota Armador'}
+                              <strong>{tPortal('Buque solicitado:', lang)}</strong> {inq.vessel?.vesselName || tPortal('Flota Armador', lang)}
                             </span>
                             <span>
-                              <strong>Laycan:</strong> {inq.laycanStart || 'Inmediato'} a {inq.laycanEnd || 'Abierto'}
+                              <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
                             </span>
                           </div>
 
@@ -1966,7 +1968,7 @@ export function OwnerPortalWorkspace() {
                             <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 mb-3 text-xs shadow-2xs">
                               <div className="flex items-center justify-between mb-1.5">
                                 <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
-                                  <span>🧠 Estimación Cerebro.ia:</span>
+                                  <span>🧠 {tPortal('🧠 Estimación Cerebro.ia:', lang)}</span>
                                 </span>
                                 <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
                                   {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
@@ -1974,15 +1976,15 @@ export function OwnerPortalWorkspace() {
                               </div>
                               <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
                                 <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">TCE Proyectado</span>
+                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('TCE Proyectado', lang)}</span>
                                   <strong className="text-emerald-700 font-mono">
                                     {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
                                   </strong>
                                 </div>
                                 <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">Plancha Laytime</span>
+                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('Plancha Laytime', lang)}</span>
                                   <strong className="text-slate-900 font-mono">
-                                    {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} días` : 'Pendiente / N/D'}
+                                    {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} ${lang === 'en' ? 'days' : 'días'}` : 'Pendiente / N/D'}
                                   </strong>
                                 </div>
                               </div>
@@ -1992,7 +1994,7 @@ export function OwnerPortalWorkspace() {
                                   onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
                                   className="flex-1 py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
                                 >
-                                  Ver Resultado Completo
+                                  {tPortal('Ver Resultado Completo', lang)}
                                 </button>
                                 <button
                                   type="button"
@@ -2000,7 +2002,7 @@ export function OwnerPortalWorkspace() {
                                   className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
                                   title="Abrir en Calculadora Técnica (Modo Técnico)"
                                 >
-                                  Modo Técnico ➔
+                                  {tPortal('Modo Técnico ➔', lang)}
                                 </button>
                               </div>
                             </div>
@@ -2018,7 +2020,7 @@ export function OwnerPortalWorkspace() {
                             className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                           >
                             <span>🔍</span>
-                            <span>Ver Informe Vetting</span>
+                            <span>{tPortal('Ver Informe Vetting', lang)}</span>
                           </button>
 
                           {/* Botón Bloquear / Desbloquear cargador */}
@@ -2030,7 +2032,7 @@ export function OwnerPortalWorkspace() {
                               title="Desbloquear a este cargador para volver a ver sus solicitudes"
                             >
                               <span>🔓</span>
-                              <span>Desbloquear</span>
+                              <span>{tPortal('Desbloquear', lang)}</span>
                             </button>
                           ) : (
                             <button
@@ -2040,7 +2042,7 @@ export function OwnerPortalWorkspace() {
                               title="Bloquear permanentemente a este cargador"
                             >
                               <span>🚫</span>
-                              <span>Bloquear cargador</span>
+                              <span>{tPortal('Bloquear cargador', lang)}</span>
                             </button>
                           )}
 
@@ -2059,12 +2061,12 @@ export function OwnerPortalWorkspace() {
                                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                                     </svg>
-                                    <span>Calculando viaje con Cerebro.ia...</span>
+                                    <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
                                   </>
                                 ) : (
                                   <>
                                     <span>🧠</span>
-                                    <span>{inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia'}</span>
+                                    <span>{tPortal(inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia', lang)}</span>
                                   </>
                                 )}
                               </button>
@@ -2074,13 +2076,13 @@ export function OwnerPortalWorkspace() {
                                   onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
                                   className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
                                 >
-                                  ✕ Rechazar
+                                  {tPortal('✕ Rechazar', lang)}
                                 </button>
                               )}
                             </>
                           ) : (
                             <span className="flex-1 text-right text-xs text-slate-400 font-mono">
-                              Decisión procesada ({inq.status})
+                              {tPortal('Decisión procesada', lang)} ({inq.status})
                             </span>
                           )}
                         </div>
@@ -2096,17 +2098,17 @@ export function OwnerPortalWorkspace() {
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                 <span className="text-base">🚫</span>
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                  PROTECCIÓN FRENTE A TANTEOS DE PRECIO
+                  {tPortal('PROTECCIÓN FRENTE A TANTEOS DE PRECIO', lang)}
                 </h3>
               </div>
               <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
                 <li className="flex items-start gap-2">
                   <span className="text-rose-600 font-bold shrink-0">1.</span>
-                  <span>PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES.</span>
+                  <span>{tPortal('PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES.', lang)}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-rose-600 font-bold shrink-0">2.</span>
-                  <span>TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA.</span>
+                  <span>{tPortal('TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA.', lang)}</span>
                 </li>
               </ul>
             </aside>
@@ -2123,10 +2125,10 @@ export function OwnerPortalWorkspace() {
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 uppercase flex items-center gap-2">
-                    <span>⏱️ Expedientes de Viajes & Seguimiento de Plancha</span>
+                    <span>{tPortal('⏱️ Expedientes de Viajes & Seguimiento de Plancha', lang)}</span>
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
-                    Contratos de fletamento activos de {session?.organization?.name || 'su naviera'}. Cálculo de demoras, liquidación de laytime y estado de ruta.
+                    {tPortal('Contratos de fletamento activos de %s. Cálculo de demoras, liquidación de laytime y estado de ruta.', lang, session?.organization?.name || (lang === 'en' ? 'your shipping line' : 'su naviera'))}
                   </p>
                 </div>
 
@@ -2140,7 +2142,7 @@ export function OwnerPortalWorkspace() {
                   style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
                   className="px-4 py-2 rounded-xl text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-2 shadow-xs cursor-pointer"
                 >
-                  <span>➕ Abrir Estimador TCE</span>
+                  <span>{tPortal('➕ Abrir Estimador TCE', lang)}</span>
                 </button>
               </div>
 

@@ -1,0 +1,491 @@
+/**
+ * Commercial Portals Maritime i18n Dictionary & Helper
+ * SeaCharter Core PRO - Phase 3 i18n
+ * Supports OwnerPortalWorkspace, ShipperPortalWorkspace,
+ * ShipperKycOnboardingModal and OwnerChartererTrustBadge.
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { getActiveLanguage as getBaseActiveLanguage } from '../utils/maritimeDialogs.mjs';
+
+export function getActiveLanguage() {
+  if (typeof getBaseActiveLanguage === 'function') {
+    try {
+      return getBaseActiveLanguage();
+    } catch (_) {}
+  }
+  if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
+    const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
+    if (l.startsWith('en')) return 'en';
+    if (l.startsWith('es')) return 'es';
+  }
+  if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
+    const l = String(document.documentElement.lang).toLowerCase().trim();
+    if (l.startsWith('en')) return 'en';
+    if (l.startsWith('es')) return 'es';
+  }
+  if (typeof localStorage !== 'undefined') {
+    const s = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+    if (s) {
+      const l = String(s).toLowerCase().trim();
+      if (l.startsWith('en')) return 'en';
+      if (l.startsWith('es')) return 'es';
+    }
+  }
+  return 'es';
+}
+
+export const COMMERCIAL_PORTAL_TRANSLATIONS = {
+  // =========================================================================
+  // 1. OWNER PORTAL WORKSPACE (OwnerPortalWorkspace.jsx)
+  // =========================================================================
+  // Header, titles & tabs
+  "Portal del Armador": "Shipowner Portal",
+  "Torre de Control": "Control Tower",
+  "Consultas & Vetting": "Inquiries & Vetting",
+  "Estimador & Viajes": "Estimator & Voyages",
+  "SOLICITUDES DE CARGA & VETTING MADRE": "CARGO INQUIRIES & MADRE VETTING",
+  "Solicitudes de Carga & Vetting MADRE": "Cargo Inquiries & MADRE Vetting",
+  "🛡️ Solicitudes de Carga & Vetting MADRE": "🛡️ Cargo Inquiries & MADRE Vetting",
+  "Consultas comerciales recibidas de fletadores internacionales. Cada solicitud incluye un informe de Due Diligence automatizado.": "Commercial inquiries received from international charterers. Each inquiry includes an automated Due Diligence report.",
+  "+ Alta KYC Cargador / Nueva Carga": "+ Charterer KYC Onboarding / New Cargo",
+  "🛡️ + Alta KYC Cargador / Nueva Carga": "🛡️ + Charterer KYC Onboarding / New Cargo",
+  "Suscripción Activa": "Active Subscription",
+  "Trial Vigente": "Active Trial",
+  "Sesión activa": "Active session",
+  "Sin sesión activa": "No active session",
+
+  // Filters
+  "Todas": "All",
+  "Pendientes": "Pending",
+  "Cotizadas": "Quoted",
+  "Rechazadas": "Rejected",
+  "Bloqueados": "Blocked",
+  "No hay consultas de carga en esta bandeja.": "There are no cargo inquiries in this inbox.",
+
+  // Inquiry card header & roles
+  "Fletador Solicitante": "Charterer / Applicant",
+  "Cargador Bloqueado": "Blocked Charterer",
+  "Carga Activa Verificada": "Verified Active Cargo",
+  "Carga Activa Verificada ·": "Verified Active Cargo ·",
+  "Principal Directo": "Direct Principal",
+  "Broker con Mandato": "Mandated Broker",
+  "Carga Activa Verificada · Principal Directo": "Verified Active Cargo · Direct Principal",
+  "Carga Activa Verificada · Broker con Mandato": "Verified Active Cargo · Mandated Broker",
+  "ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.": "ALARM: UNVERIFIED POSTING — No Principal proof or Broker mandate attached. Price-fishing risk.",
+
+  // Inquiry cargo specs & operational parameters
+  "Mercancía & Volumen": "Cargo & Volume",
+  "Ruta POL ➔ POD": "Route POL ➔ POD",
+  "Condiciones:": "Terms:",
+  "Buque solicitado:": "Requested vessel:",
+  "Flota Armador": "Owner Fleet",
+  "Laycan:": "Laycan:",
+  "Inmediato": "Prompt",
+  "Abierto": "Open",
+
+  // Estimation summary & actions
+  "🧠 Estimación Cerebro.ia:": "🧠 Cerebro.ia Estimation:",
+  "TCE Proyectado": "Projected TCE",
+  "Plancha Laytime": "Laytime Allowance",
+  "Ver Resultado Completo": "View Full Result",
+  "Modo Técnico ➔": "Technical Mode ➔",
+  "Ver Informe Vetting": "View Vetting Report",
+  "Bloquear cargador": "Block charterer",
+  "Desbloquear": "Unblock",
+  "Calcular con Cerebro.ia": "Estimate with Cerebro.ia",
+  "Recalcular con Cerebro.ia": "Re-estimate with Cerebro.ia",
+  "Calculando viaje con Cerebro.ia...": "Calculating voyage with Cerebro.ia...",
+  "Rechazar": "Reject",
+  "✕ Rechazar": "✕ Reject",
+  "Decisión procesada": "Decision processed",
+
+  // Owner Portal Side Panels (UPPERCASE)
+  "CONTROL DE CARGAS REALES": "CONTROL OF REAL CARGOES",
+  "CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL.": "EACH INQUIRY INDICATES WHETHER THE CHARTERER IS A DIRECT PRINCIPAL OR A MANDATED BROKER AND WHETHER DOCUMENTARY PROOF HAS BEEN ATTACHED.",
+  "LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR.": "UNSUPPORTED POSTINGS ARE FLAGGED WITH AN UNVERIFIED POSTING ALARM.",
+  "PROTECCIÓN FRENTE A TANTEOS DE PRECIO": "PROTECTION AGAINST RATE FISHING",
+  "PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES.": "YOU CAN PERMANENTLY BLOCK ANY UNVERIFIED OR REPEAT CHARTERER TO NEVER SEE THEIR INQUIRIES AGAIN.",
+  "TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA.": "YOUR INTERNAL COSTS, OPEX, BREAK-EVEN AND QUOTES OPERATE UNDER STRICT ACCOUNT ISOLATION.",
+
+  // Voyages tab
+  "Expedientes de Viajes & Seguimiento de Plancha": "Voyage Dossiers & Laytime Tracking",
+  "⏱️ Expedientes de Viajes & Seguimiento de Plancha": "⏱️ Voyage Dossiers & Laytime Tracking",
+  "➕ Abrir Estimador TCE": "➕ Open TCE Estimator",
+
+  // =========================================================================
+  // 2. SHIPPER PORTAL WORKSPACE (ShipperPortalWorkspace.jsx)
+  // =========================================================================
+  "Portal del Cargador & Fletador": "Charterer & Shipper Portal",
+  "Mis Cargas & Respuestas": "My Cargoes & Quotes",
+  "📦 Mis Cargas & Respuestas": "📦 My Cargoes & Quotes",
+  "Mi Expediente KYC": "My KYC Dossier",
+  "🛡️ Mi Expediente KYC": "🛡️ My KYC Dossier",
+  "+ Publicar Nueva Carga": "+ Post New Cargo",
+  "← Volver a Mis Cargas": "← Back to My Cargoes",
+
+  // KPIs
+  "Cargas Publicadas": "Posted Cargoes",
+  "Total histórico de requerimientos": "All-time cargo requirements",
+  "Esperando Oferta": "Awaiting Offers",
+  "Activas en la bandeja de armadores": "Active in shipowners' inbox",
+  "Cotizaciones Recibidas": "Quotes Received",
+  "Ofertas de flete remitidas por armadores": "Freight quotes submitted by owners",
+  "Actualizar": "Refresh",
+
+  // Cards
+  "Requerimiento de Carga": "Cargo Requirement",
+  "Sin verificar · Riesgo de bloqueo": "Unverified · Blocking risk",
+  "Adjuntar prueba": "Attach proof",
+  "Carga Activa": "Active Cargo",
+  "Carga Inactiva": "Inactive Cargo",
+  "Carga Activa · Prueba Adjunta": "Active Cargo · Proof Attached",
+  "Oferta Formal del Armador": "Formal Shipowner Offer",
+  "Flete Ofertado:": "Offered Freight:",
+  "Flete N/D": "Freight N/A",
+  "TCE Estimado Armador:": "Estimated Owner TCE:",
+  "Observaciones / Estipulaciones:": "Remarks / Stipulations:",
+  "Buque asignado:": "Nominated vessel:",
+  "Cotizado:": "Quoted:",
+  "Activa en la bolsa de armadores": "Active on shipowner exchange",
+  "Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.": "Your requirement is available to associated shipowners. You will receive their offer here as soon as it is issued.",
+  "✕ Solicitud declinada por el armador": "✕ Request declined by shipowner",
+  "Motivo:": "Reason:",
+  "Publicada:": "Posted:",
+
+  // Shipper Side Panels (UPPERCASE)
+  "PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL": "ZERO-LEAK PROTOCOL · CONFIDENTIAL PROOF",
+  "PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.": "YOU CAN REDACT PRICES AND BUYER DETAILS BEFORE ATTACHING THE DOCUMENT.",
+  "NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA.": "NO SHIPOWNER EVER SEES YOUR FILE OR ITS NAME: THEY ONLY RECEIVE THE VERIFIED ACTIVE CARGO BADGE.",
+  "ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.": "THIS FILTER WORKS IN YOUR FAVOR: KEEPING THE EXCHANGE FREE OF SPECULATORS, SHIPOWNERS PRIORITIZE YOUR INQUIRY AND RESPOND FASTER WITH BETTER FREIGHT RATES.",
+  "TU OPERACIÓN NO SE QUEMA EN EL MERCADO": "YOUR OPERATION NEVER GETS BURNED IN THE MARKET",
+  "ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.": "THIS IS NOT AN OPEN PUBLIC BOARD: YOUR INQUIRIES CIRCULATE ONLY WITHIN A CLOSED NETWORK OF VERIFIED SHIPOWNERS.",
+  "TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.": "YOUR ROUTES, HISTORY AND DOCUMENTATION OPERATE UNDER STRICT ACCOUNT ISOLATION AND AUDITED SECURITY TRACEABILITY.",
+
+  // New Cargo Modal
+  "PUBLICAR REQUERIMIENTO DE CARGA": "POST CARGO REQUIREMENT",
+  "Publicar Requerimiento de Carga": "Post Cargo Requirement",
+  "📦 Publicar Requerimiento de Carga": "📦 Post Cargo Requirement",
+  "Esta solicitud será visible de inmediato en la bandeja del Portal del Armador.": "This requirement will be immediately visible in the Shipowner Portal inbox.",
+  "Mercancía / Tipo de Producto *": "Cargo / Commodity Type *",
+  "Volumen / Toneladas Métricas (MT) *": "Volume / Metric Tons (MT) *",
+  "Puerto de Carga (POL) *": "Port of Loading (POL) *",
+  "Puerto de Descarga (POD) *": "Port of Discharge (POD) *",
+  "Laycan Inicio (Recomendado para carga activa)": "Laycan Start (Recommended for active cargo)",
+  "Laycan Fin (Recomendado para carga activa)": "Laycan End (Recommended for active cargo)",
+  "Ritmo Carga POL (MT/día) *": "Loading Rate POL (MT/day) *",
+  "Plancha POL": "Laytime Terms POL",
+  "Ritmo Descarga POD (MT/día) *": "Discharge Rate POD (MT/day) *",
+  "Plancha POD": "Laytime Terms POD",
+  "Condiciones de Flete / Estiba": "Freight / Handling Terms",
+  "Confirmo que esta es una Carga Activa en firme (no un tanteo de precio)": "I confirm this is a Firm Active Cargo (not a rate inquiry)",
+  "Confirmo que esta es una Carga Activa en firme (no un tanteo de precio) *": "I confirm this is a Firm Active Cargo (not a rate inquiry) *",
+  "Los tanteos de mercado deben hacerse en la Calculadora.": "Market rate checks must be run in the Calculator.",
+  "Rol del Cargador / Fletador *": "Charterer / Shipper Role *",
+  "Principal Directo (Comprador / Vendedor)": "Direct Principal (Buyer / Seller)",
+  "Broker con Mandato Directo": "Broker with Direct Mandate",
+  "Declaración de Carga Activa y Mandato": "Declaration of Active Cargo and Mandate",
+  "Prueba Documental Confidencial (Mandato / Cargo Document)": "Confidential Documentary Proof (Mandate / Cargo Document)",
+  "Adjuntar prueba (.pdf, .jpg, .png)": "Attach proof (.pdf, .jpg, .png)",
+  "Cambiar archivo": "Change file",
+  "Documento confidencial de verificación (puedes tachar precios y datos del comprador). Nunca se muestra a terceros.": "Confidential verification document (you may redact prices and buyer details). Never shown to third parties.",
+  "PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato. Si publicas sin esta prueba, los armadores recibirán una alarma de publicación sin verificar, rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente, impidiéndote recibir futuras ofertas de armadores de confianza.": "UNVERIFIED POSTING: You have not attached documentary proof of Direct Principal or Mandated Broker. If you post without this proof, shipowners will receive an unverified posting alarm, reject quoting your inquiry, and may permanently block you, preventing you from receiving future offers from trusted owners.",
+  "⚠️ PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato. Si publicas sin esta prueba, los armadores recibirán una alarma de publicación sin verificar, rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente, impidiéndote recibir futuras ofertas de armadores de confianza.": "⚠️ UNVERIFIED POSTING: You have not attached documentary proof of Direct Principal or Mandated Broker. If you post without this proof, shipowners will receive an unverified posting alarm, reject quoting your inquiry, and may permanently block you, preventing you from receiving future offers from trusted owners.",
+  "Adjuntar prueba ahora": "Attach proof now",
+  "Publicar sin verificar bajo mi responsabilidad": "Post unverified at my own risk",
+  "¿No has subido tu expediente KYC? Pulsa aquí": "Haven't uploaded your KYC dossier? Click here",
+  "Cancelar": "Cancel",
+  "Publicar Carga": "Post Cargo",
+  "Publicando...": "Posting...",
+
+  // KYC Vault tab in ShipperPortalWorkspace
+  "Bóveda KYC & Verificación DataBridge": "KYC Vault & DataBridge Verification",
+  "Sello de verificación mercantil emitido a través de la integración Zero-Leak con DataBridge Hub.": "Corporate verification seal issued through the Zero-Leak integration with DataBridge Hub.",
+  "Garantía de Privacidad Zero-Leak": "Zero-Leak Privacy Guarantee",
+  "Sus escrituras constitutivas, balances contables y documentos oficiales permanecen encriptados en la Bóveda Segura de DataBridge. Los armadores de buques únicamente pueden ver el sello de validación mercantil y el nivel de solvencia otorgado, protegiendo totalmente la confidencialidad de su empresa.": "Your articles of incorporation, financial statements and official documents remain encrypted in DataBridge Secure Vault. Shipowners can only see the corporate validation seal and granted solvency level, fully protecting your company confidentiality.",
+  "Pendiente de auditoría": "Pending audit",
+  "Expediente KYC": "KYC Dossier",
+  "Bancarización": "Banking verification",
+  "Auditado": "Audited",
+
+  // =========================================================================
+  // 3. SHIPPER KYC ONBOARDING MODAL (ShipperKycOnboardingModal.jsx)
+  // =========================================================================
+  "Alta KYC Cargador / Bóveda Documental": "Charterer KYC Onboarding / Document Vault",
+  "Conexión Zero-Leak con DataBridge Core PRO · Motor 5 Pilares": "Zero-Leak Connection with DataBridge Core PRO · 5-Pillar Engine",
+  "1. Datos Corporativos": "1. Corporate Data",
+  "2. Bóveda Documental KYC": "2. KYC Document Vault",
+  "3. Solicitud de Carga (Opcional)": "3. Cargo Requirement (Optional)",
+
+  // Step 1 fields
+  "Razón Social / Nombre Legal *": "Company Legal Name *",
+  "Razón Social de la Empresa": "Company Legal Name",
+  "NIF / CIF / Tax ID (VAT) *": "Tax ID / VAT Number *",
+  "NIF / CIF / VAT Number": "Tax ID / VAT Number",
+  "País ISO-2 *": "Country of Registration (ISO-2) *",
+  "País de Registro": "Country of Registration",
+  "Dirección Fiscal": "Registered Fiscal Address",
+  "Persona de Contacto": "Contact Person",
+  "Email Operativo": "Operational Email",
+  "Email Corporativo de Contacto *": "Operational Email *",
+  "Fecha de Constitución": "Incorporation Date",
+  "Representante Legal": "Legal Representative",
+  "Dominio Web Corporativo": "Corporate Web Domain",
+  "🔍 Autocompletar desde DataBridge Lookup (Opcional)": "🔍 Autocomplete from DataBridge Lookup (Optional)",
+  "Escribe el nombre o CIF para buscar en DataBridge...": "Type company name or Tax ID to search in DataBridge...",
+  "Buscando...": "Searching...",
+
+  // Step 2 fields
+  "🔒 Custodia de Máxima Seguridad (Zero-Leak)": "🔒 Maximum Security Custody (Zero-Leak)",
+  "Los documentos se envían cifrados directamente a la Bóveda Documental de DataBridge. Los armadores solo ven el estado de verificación y el nivel de solvencia; los archivos no se filtran al navegador.": "Documents are sent encrypted directly to the DataBridge Document Vault. Shipowners only see verification status and solvency level; files are never leaked to the browser.",
+  "1. Bloque de Identidad Jurídica (3 Archivos Obligatorios)": "1. Legal Identity Block (3 Mandatory Files)",
+  "Escritura de Constitución *": "Certificate of Incorporation *",
+  "Certificado NIF / Tax ID *": "Tax ID / VAT Certificate *",
+  "ID del Representante Legal *": "Legal Representative ID *",
+  "2. Bloque de Solvencia Financiera": "2. Financial Solvency Block",
+  "Opción A · Nivel 2 (Auditado)": "Option A · Level 2 (Audited)",
+  "Opción B · Nivel 1 (Estándar)": "Option B · Level 1 (Standard)",
+  "Estados Financieros Auditados *": "Audited Financial Statements *",
+  "Balance Provisional Firmado": "Signed Interim Balance Sheet",
+  "Declaración de Impuestos Reciente": "Recent Corporate Tax Return",
+  "Referencia / Titularidad Bancaria": "Bank Reference Letter",
+
+  // Step 3 fields & buttons
+  "¿Enviar también una solicitud de carga al Modo Armador?": "Also submit a cargo requirement to Shipowner Mode?",
+  "La carga aparecerá en la bandeja del armador con su Due Diligence y badge KYC activo.": "The cargo will appear in the shipowner inbox with its Due Diligence and active KYC badge.",
+  "Mercancía / Producto *": "Cargo / Commodity *",
+  "Volumen en Toneladas Métricas (MT) *": "Volume in Metric Tons (MT) *",
+  "Puerto de Carga (POL) *": "Port of Loading (POL) *",
+  "Puerto de Descarga (POD) *": "Port of Discharge (POD) *",
+  "Laycan Inicio": "Laycan Start",
+  "Laycan Fin": "Laycan End",
+  "Ritmo Carga POL (MT/día) *": "Loading Rate POL (MT/day) *",
+  "Ritmo Descarga POD (MT/día) *": "Discharge Rate POD (MT/day) *",
+  "Condiciones de Flete / Estiba": "Freight / Handling Terms",
+  "← Anterior": "← Back",
+  "Anterior": "Back",
+  "Siguiente: Documentación →": "Next: Documentation →",
+  "Siguiente: Carga / Finalizar →": "Next: Cargo / Finish →",
+  "Confirmar Alta y Enviar Documentación": "Confirm Onboarding & Submit Documentation",
+  "Enviando a Bóveda...": "Sending to Vault...",
+  "¡Alta KYC Completada con Éxito!": "KYC Onboarding Successfully Completed!",
+  "Cerrar y Ver Solicitudes": "Close and View Cargoes",
+  "Guardar y Continuar": "Save and Continue",
+  "Completar y Enviar a Auditoría": "Complete and Submit for Audit",
+  "Nivel de Solvencia": "Solvency Level",
+  "Auditoría MADRE": "MADRE Audit",
+  "Cumplimiento KYC": "KYC Compliance",
+
+  // =========================================================================
+  // 4. OWNER CHARTERER TRUST BADGE (OwnerChartererTrustBadge.jsx)
+  // =========================================================================
+  "○ Sin Expediente KYC (Consulta Externa)": "○ No KYC Dossier (External Inquiry)",
+  "🛑 BLOQUEADO POR SANCIONES": "🛑 BLOCKED BY SANCTIONS",
+  "⏳ Expediente KYC en Revisión": "⏳ KYC Dossier Under Review",
+  "⚠️ Renovación KYC Pendiente": "⚠️ KYC Renewal Pending",
+  "✕ Expediente KYC Caducado / Rechazado": "✕ KYC Dossier Expired / Rejected",
+  "✓ Cargador Verificado · Nivel 2 (Auditado)": "✓ Verified Charterer · Level 2 (Audited)",
+  "✓ Cargador Verificado · Nivel 1 (Estándar)": "✓ Verified Charterer · Level 1 (Standard)",
+  "KYC Verificado": "KYC Verified",
+  "Riesgo Bajo": "Low Risk",
+  "Sin Incidencias Registradas": "No Incidents Recorded",
+
+  // Risk badges
+  "Riesgo Alto / Bloqueo": "High Risk / Blocked",
+  "Riesgo Alto": "High Risk",
+  "Riesgo Moderado": "Moderate Risk",
+  "Riesgo Mínimo (Óptimo)": "Minimum Risk (Optimal)",
+  "Riesgo Mínimo": "Minimum Risk",
+  "Evaluación Pendiente": "Pending Evaluation",
+  "Pendiente": "Pending",
+  "Índice de Riesgo:": "Risk Index:",
+  "Riesgo: Pendiente": "Risk: Pending",
+  "País:": "Country:",
+  "Vigencia:": "Valid until:",
+  "(0 = Óptimo, 100 = Bloqueo)": "(0 = Optimal, 100 = Blocked)"
+};
+
+// Build reverse dictionary for bidirectional support (EN -> ES)
+export const COMMERCIAL_PORTAL_REVERSE = Object.entries(COMMERCIAL_PORTAL_TRANSLATIONS).reduce((acc, [es, en]) => {
+  acc[en] = es;
+  return acc;
+}, {});
+
+// Dynamic regex pattern helpers for patterns with variables
+const DYNAMIC_PATTERNS = [
+  // Bloqueados (N) -> Blocked (N)
+  {
+    pattern: /^Bloqueados \((\d+)\)$/i,
+    translateEn: (m) => `Blocked (${m[1]})`,
+    translateEs: (m) => `Bloqueados (${m[1]})`
+  },
+  {
+    pattern: /^Blocked \((\d+)\)$/i,
+    translateEn: (m) => `Blocked (${m[1]})`,
+    translateEs: (m) => `Bloqueados (${m[1]})`
+  },
+  // Riesgo N/100 -> Risk N/100
+  {
+    pattern: /^Riesgo (\d+\s*\/\s*100)$/i,
+    translateEn: (m) => `Risk ${m[1]}`,
+    translateEs: (m) => `Riesgo ${m[1]}`
+  },
+  {
+    pattern: /^Risk (\d+\s*\/\s*100)$/i,
+    translateEn: (m) => `Risk ${m[1]}`,
+    translateEs: (m) => `Riesgo ${m[1]}`
+  },
+  // Contratos de fletamento activos de <name>. Cálculo de demoras, liquidación de laytime y estado de ruta.
+  {
+    pattern: /^Contratos de fletamento activos de (.*?)\. Cálculo de demoras, liquidación de laytime y estado de ruta\.$/i,
+    translateEn: (m) => `Active charter parties of ${m[1]}. Demurrage calculation, laytime settlement and route status.`,
+    translateEs: (m) => `Contratos de fletamento activos de ${m[1]}. Cálculo de demoras, liquidación de laytime y estado de ruta.`
+  },
+  {
+    pattern: /^Active charter parties of (.*?)\. Demurrage calculation, laytime settlement and route status\.$/i,
+    translateEn: (m) => `Active charter parties of ${m[1]}. Demurrage calculation, laytime settlement and route status.`,
+    translateEs: (m) => `Contratos de fletamento activos de ${m[1]}. Cálculo de demoras, liquidación de laytime y estado de ruta.`
+  }
+];
+
+/**
+ * Main translation function for commercial portals.
+ *
+ * @param {string} keyOrText - The string to translate.
+ * @param {string} [lang] - Target language ('es' | 'en'). Defaults to active language.
+ * @param {object|any[]} [params] - Optional parameters for interpolation (%s or {key}).
+ * @returns {string} The translated string or the original keyOrText. Never undefined.
+ */
+export function tPortal(keyOrText, lang, params) {
+  if (keyOrText == null) return '';
+  const str = String(keyOrText);
+  if (!str) return '';
+
+  const targetLang = (lang && String(lang).toLowerCase().startsWith('en'))
+    ? 'en'
+    : (lang && String(lang).toLowerCase().startsWith('es'))
+    ? 'es'
+    : (getActiveLanguage() === 'en' ? 'en' : 'es');
+
+  let result = str;
+
+  if (targetLang === 'es') {
+    // If the input was already English and exists in reverse dictionary, translate to ES
+    if (COMMERCIAL_PORTAL_REVERSE[str]) {
+      result = COMMERCIAL_PORTAL_REVERSE[str];
+    } else {
+      // Check reverse dynamic patterns
+      for (const rule of DYNAMIC_PATTERNS) {
+        const m = str.match(rule.pattern);
+        if (m && typeof rule.translateEs === 'function') {
+          result = rule.translateEs(m);
+          break;
+        }
+      }
+    }
+  } else {
+    // targetLang === 'en'
+    // 1. Direct dictionary match
+    if (COMMERCIAL_PORTAL_TRANSLATIONS[str]) {
+      result = COMMERCIAL_PORTAL_TRANSLATIONS[str];
+    } else {
+      // 2. Check dynamic patterns
+      let matched = false;
+      for (const rule of DYNAMIC_PATTERNS) {
+        const m = str.match(rule.pattern);
+        if (m && typeof rule.translateEn === 'function') {
+          result = rule.translateEn(m);
+          matched = true;
+          break;
+        }
+      }
+
+      // 3. Fallback: if not matched, keep original string
+      if (!matched) {
+        result = str;
+      }
+    }
+  }
+
+  // Parameter interpolation
+  if (params != null) {
+    if (Array.isArray(params)) {
+      params.forEach((p) => {
+        result = result.replace('%s', String(p));
+      });
+    } else if (typeof params === 'object') {
+      Object.entries(params).forEach(([k, v]) => {
+        result = result.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+      });
+    } else {
+      result = result.replace('%s', String(params));
+    }
+  }
+
+  return result != null ? String(result) : str;
+}
+
+/**
+ * Custom React hook for reactive language synchronization without infinite loops or DOM MutationObservers.
+ */
+export function useCommercialPortalLang() {
+  const [lang, setLang] = useState(() => getActiveLanguage());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleLanguageChange = (event) => {
+      const nextLang = event?.detail?.lang
+        || (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_lang') : null)
+        || getActiveLanguage();
+      if (nextLang) {
+        const norm = nextLang.toLowerCase().startsWith('en') ? 'en' : 'es';
+        setLang((prev) => (prev !== norm ? norm : prev));
+      }
+    };
+
+    const handleStorage = (event) => {
+      if ((event.key === 'seacharter_lang' || event.key === 'rodahmar_lang') && event.newValue) {
+        const norm = event.newValue.toLowerCase().startsWith('en') ? 'en' : 'es';
+        setLang((prev) => (prev !== norm ? norm : prev));
+      }
+    };
+
+    window.addEventListener('language:change', handleLanguageChange);
+    window.addEventListener('storage', handleStorage);
+
+    const intervalId = window.setInterval(() => {
+      const current = getActiveLanguage();
+      setLang((prev) => (prev !== current ? current : prev));
+    }, 600);
+
+    return () => {
+      window.removeEventListener('language:change', handleLanguageChange);
+      window.removeEventListener('storage', handleStorage);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  const t = useCallback((keyOrText, params) => tPortal(keyOrText, lang, params), [lang]);
+
+  return { lang, tPortal: t, t };
+}
+
+// Global browser bridge
+if (typeof window !== 'undefined') {
+  window.tPortal = tPortal;
+  window.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+}
+
+if (typeof globalThis !== 'undefined') {
+  globalThis.tPortal = tPortal;
+  globalThis.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+}
+
+export default {
+  getActiveLanguage,
+  COMMERCIAL_PORTAL_TRANSLATIONS,
+  COMMERCIAL_PORTAL_REVERSE,
+  tPortal,
+  useCommercialPortalLang
+};
