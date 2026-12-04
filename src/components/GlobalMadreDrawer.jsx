@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Draggable from 'react-draggable';
 import { copyMarkdownForOutlook, extractCounterproposalEmail } from '../utils/madreReportClipboard.mjs';
+import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
 import {
   triggerLaserScanEffect,
   ejecutarEscaneoVisual,
@@ -2082,7 +2083,7 @@ export function GlobalMadreDrawer({
   const handleMicClick = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert('Reconocimiento de voz no soportado.');
+      maritimeAlert('Reconocimiento de voz no soportado.');
       return;
     }
     const recognition = new SpeechRecognition();

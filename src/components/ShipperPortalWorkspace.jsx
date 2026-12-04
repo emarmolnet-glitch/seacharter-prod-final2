@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
+import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -293,7 +294,7 @@ export default function ShipperPortalWorkspace() {
     const file = e.target.files?.[0];
     if (!file || !targetInquiryIdForProof) return;
     if (file.size > 15 * 1024 * 1024) {
-      alert('El archivo excede el límite de 15 MB.');
+      maritimeAlert('El archivo excede el límite de 15 MB.');
       return;
     }
 
@@ -323,7 +324,7 @@ export default function ShipperPortalWorkspace() {
       }
     } catch (err) {
       console.error('Error subiendo prueba:', err);
-      alert('Error al adjuntar la prueba documental: ' + (err.message || 'Error de conexión'));
+      maritimeAlert('Error al adjuntar la prueba documental: ' + (err.message || 'Error de conexión'));
     } finally {
       setTargetInquiryIdForProof(null);
       if (cardProofInputRef.current) cardProofInputRef.current.value = '';

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
 
 export default function StatementOfFactsEditor({ events = [], onEventsChange, terms = 'SHINC' }) {
   const [formData, setFormData] = useState({
@@ -29,7 +30,7 @@ export default function StatementOfFactsEditor({ events = [], onEventsChange, te
     if (!formData.startTime || !formData.endTime) return;
 
     if (terms === 'SHINC' && formData.type === 'WEEKEND') {
-      alert(`Atención: El contrato actual opera bajo términos ${terms}. El tiempo cuenta de forma ininterrumpida y no se pueden deducir fines de semana ni festivos.`);
+      maritimeAlert(`Atención: El contrato actual opera bajo términos ${terms}. El tiempo cuenta de forma ininterrumpida y no se pueden deducir fines de semana ni festivos.`);
       return;
     }
 

@@ -10189,7 +10189,8 @@
                     type="text"
                     id="header-vessel-search-input"
                     class="bg-transparent font-sans text-xs font-semibold text-slate-800 focus:outline-none w-full placeholder:text-slate-400"
-                    placeholder="Buscar buque por nombre o IMO..."
+                    placeholder="Buscar buque por IMO o nombre..."
+                    data-i18n-ph="Buscar buque por IMO o nombre..."
                     aria-label="Buscar buque en base de datos"
                     onkeydown="if (event.key === 'Enter') handleHeaderVesselSearch(this.value);"
                 >
@@ -18611,6 +18612,68 @@
         };
 
         const UI_TRANSLATIONS = {
+            // FASE 2 i18n: Menú lateral, Cabecera, Roles y Botones Operativos
+            "Mapa": { es: "Mapa", en: "Map" },
+            "Map": { es: "Mapa", en: "Map" },
+            "Calculadora": { es: "Calculadora", en: "Calculator" },
+            "Calculator": { es: "Calculadora", en: "Calculator" },
+            "Dossiers": { es: "Dossiers", en: "Dossiers" },
+            "Decisiones": { es: "Decisiones", en: "Decisions" },
+            "Decisions": { es: "Decisiones", en: "Decisions" },
+            "Compatibilidad": { es: "Compatibilidad", en: "Compatibility" },
+            "Compatibility": { es: "Compatibilidad", en: "Compatibility" },
+            "Tracking": { es: "Tracking", en: "Tracking" },
+            "Densidad": { es: "Densidad", en: "Density" },
+            "Density": { es: "Densidad", en: "Density" },
+            "Editor": { es: "Editor", en: "Editor" },
+            "Auditoría": { es: "Auditoría", en: "Audit" },
+            "Audit": { es: "Auditoría", en: "Audit" },
+            "PROYECTOS": { es: "PROYECTOS", en: "PROJECTS" },
+            "PROJECTS": { es: "PROYECTOS", en: "PROJECTS" },
+            "PORTAL ARMADOR": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL" },
+            "SHIPOWNER PORTAL": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL" },
+            "PORTAL CARGADOR": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL" },
+            "CHARTERER PORTAL": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL" },
+            "Reporte de Mercado": { es: "Reporte de Mercado", en: "Market Report" },
+            "Market Report": { es: "Reporte de Mercado", en: "Market Report" },
+            "Generar Reporte de Mercado Actual": { es: "Generar Reporte de Mercado Actual", en: "Generate Current Market Report" },
+            "Nueva Estimación": { es: "Nueva Estimación", en: "New Estimation" },
+            "New Estimation": { es: "Nueva Estimación", en: "New Estimation" },
+            "Informe Master": { es: "Informe Master", en: "Master Report" },
+            "Master Report": { es: "Informe Master", en: "Master Report" },
+            "Generar Informe Master": { es: "Generar Informe Master", en: "Generate Master Report" },
+            "Estiba & Cargo Plan (H18)": { es: "Estiba & Cargo Plan (H18)", en: "Stowage & Cargo Plan (H18)" },
+            "Stowage & Cargo Plan (H18)": { es: "Estiba & Cargo Plan (H18)", en: "Stowage & Cargo Plan (H18)" },
+            "Herramientas Avanzadas": { es: "Herramientas Avanzadas", en: "Advanced Tools" },
+            "Advanced Tools": { es: "Herramientas Avanzadas", en: "Advanced Tools" },
+            "Configuración": { es: "Configuración", en: "Settings" },
+            "Settings": { es: "Configuración", en: "Settings" },
+            "Utilidades de Sesión": { es: "Utilidades de Sesión", en: "Session Utilities" },
+            "Utilidades de sesión": { es: "Utilidades de sesión", en: "Session Utilities" },
+            "Session Utilities": { es: "Utilidades de Sesión", en: "Session Utilities" },
+            "Guardar Sesión": { es: "Guardar Sesión", en: "Save Session" },
+            "Save Session": { es: "Guardar Sesión", en: "Save Session" },
+            "Cargar Sesión": { es: "Cargar Sesión", en: "Load Session" },
+            "Load Session": { es: "Cargar Sesión", en: "Load Session" },
+            "Salir": { es: "Salir", en: "Exit" },
+            "Exit": { es: "Salir", en: "Exit" },
+            "Opciones": { es: "Opciones", en: "Options" },
+            "Options": { es: "Opciones", en: "Options" },
+            "Armador": { es: "Armador", en: "Shipowner" },
+            "Shipowner": { es: "Armador", en: "Shipowner" },
+            "Fletador": { es: "Fletador", en: "Charterer" },
+            "Charterer": { es: "Fletador", en: "Charterer" },
+            "Broker": { es: "Broker", en: "Broker" },
+            "Vista Armador": { es: "Vista Armador", en: "Shipowner View" },
+            "Vista Fletador": { es: "Vista Fletador", en: "Charterer View" },
+            "Vista Armador (Shipowner)": { es: "Vista Armador (Shipowner)", en: "Shipowner View" },
+            "Vista Fletador (Charterer)": { es: "Vista Fletador (Charterer)", en: "Charterer View" },
+            "Buscar buque por IMO o nombre...": { es: "Buscar buque por IMO o nombre...", en: "Search vessel by IMO or name..." },
+            "Buscar buque por nombre o IMO...": { es: "Buscar buque por nombre o IMO...", en: "Search vessel by IMO or name..." },
+            "Search vessel by IMO or name...": { es: "Buscar buque por IMO o nombre...", en: "Search vessel by IMO or name..." },
+            "Buscar buque en base de datos": { es: "Buscar buque en base de datos", en: "Search vessel in database" },
+            "Buscar buque en Data Bridge / Neon": { es: "Buscar buque en Data Bridge / Neon", en: "Search vessel in Data Bridge / Neon" },
+
             // Structural i18n Keys & Literals
             "global_subtitle": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
             "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
@@ -18942,18 +19005,143 @@
             }
         }
 
+        function getActiveLanguage() {
+            try {
+                if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
+                    const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
+                    if (l.startsWith('en')) return 'en';
+                    if (l.startsWith('es')) return 'es';
+                }
+                if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
+                    const l = String(document.documentElement.lang).toLowerCase().trim();
+                    if (l.startsWith('en')) return 'en';
+                    if (l.startsWith('es')) return 'es';
+                }
+                if (typeof localStorage !== 'undefined') {
+                    const s = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+                    if (s) {
+                        const l = String(s).toLowerCase().trim();
+                        if (l === 'auto' && typeof navigator !== 'undefined' && navigator.language) {
+                            return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'es';
+                        }
+                        if (l.startsWith('en')) return 'en';
+                        if (l.startsWith('es')) return 'es';
+                    }
+                }
+                if (typeof document !== 'undefined') {
+                    const sel = document.getElementById('language-selector');
+                    if (sel && sel.value) {
+                        const l = String(sel.value).toLowerCase().trim();
+                        if (l.startsWith('en')) return 'en';
+                        if (l.startsWith('es')) return 'es';
+                    }
+                }
+            } catch (_) {}
+            return 'es';
+        }
+        const getActiveMaritimeLang = getActiveLanguage;
+
+        function translateMaritimeMessage(msg, lang) {
+            if (msg === null || msg === undefined) return '';
+            const strMsg = typeof msg === 'string' ? msg : String(msg);
+            if (!strMsg) return '';
+            const targetLang = (lang && typeof lang === 'string')
+                ? (lang.toLowerCase().startsWith('en') ? 'en' : 'es')
+                : getActiveLanguage();
+
+            if (targetLang === 'es') {
+                return strMsg;
+            }
+
+            if (typeof window !== 'undefined' && typeof window.__externalTranslateMaritimeMessage === 'function') {
+                return window.__externalTranslateMaritimeMessage(strMsg, targetLang);
+            }
+
+            // Direct dictionary match
+            if (UI_TRANSLATIONS[strMsg] && (UI_TRANSLATIONS[strMsg].en || UI_TRANSLATIONS[strMsg][targetLang])) {
+                return UI_TRANSLATIONS[strMsg].en || UI_TRANSLATIONS[strMsg][targetLang];
+            }
+
+            // Dynamic Patterns
+            if (/^¿Bloquear permanentemente a (.*?)\? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas\.$/i.test(strMsg)) {
+                return strMsg.replace(/^¿Bloquear permanentemente a (.*?)\? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas\.$/i, 'Permanently block $1? You will stop seeing their current and future inquiries, and this shipper will no longer receive quotes from you.');
+            }
+            if (/^¿Estás seguro de que deseas eliminar el proyecto "(.*?)"\?$/i.test(strMsg)) {
+                return strMsg.replace(/^¿Estás seguro de que deseas eliminar el proyecto "(.*?)"\?$/i, 'Are you sure you want to delete project "$1"?');
+            }
+            if (/^El expediente (.*?) ya está confirmado en Neon\.\n\n¿Deseas abrir el Tracking \/ Dashboard Ejecutivo & Laytime\? \(Cancelar para ver la Póliza GENCON\)$/i.test(strMsg)) {
+                return strMsg.replace(/^El expediente (.*?) ya está confirmado en Neon\.\n\n¿Deseas abrir el Tracking \/ Dashboard Ejecutivo & Laytime\? \(Cancelar para ver la Póliza GENCON\)$/i, 'Fixture $1 is already confirmed in Neon.\n\nDo you want to open Tracking / Executive Dashboard & Laytime? (Cancel to view GENCON Charter Party)');
+            }
+            if (/^Atención: El contrato actual opera bajo términos (.*?)\. El tiempo cuenta de forma ininterrumpida y no se pueden deducir fines de semana ni festivos\.$/i.test(strMsg)) {
+                return strMsg.replace(/^Atención: El contrato actual opera bajo términos (.*?)\. El tiempo cuenta de forma ininterrumpida y no se pueden deducir fines de semana ni festivos\.$/i, 'Warning: The current contract operates under $1 terms. Time counts continuously without deductions for weekends or holidays.');
+            }
+            if (/^Buque (.*?) y ruta aplicados correctamente al estimador\.$/i.test(strMsg)) {
+                return strMsg.replace(/^Buque (.*?) y ruta aplicados correctamente al estimador\.$/i, 'Vessel $1 and route applied successfully to estimator.');
+            }
+            if (/^No se encontró ningún buque con el nombre o IMO "(.*?)"\.$/i.test(strMsg)) {
+                return strMsg.replace(/^No se encontró ningún buque con el nombre o IMO "(.*?)"\.$/i, 'No vessel found with name or IMO "$1".');
+            }
+            if (/^⚠️ Validación necesaria: Por favor, completa los siguientes módulos obligatorios antes de generar el informe:\n\n- ([\s\S]*)$/i.test(strMsg)) {
+                return strMsg.replace(/^⚠️ Validación necesaria: Por favor, completa los siguientes módulos obligatorios antes de generar el informe:\n\n- /i, '⚠️ Required validation: Please complete the following mandatory modules before generating the report:\n\n- ');
+            }
+            if (/^No se pudo generar el Informe Master con Data Bridge:\n\n([\s\S]*)$/i.test(strMsg)) {
+                return strMsg.replace(/^No se pudo generar el Informe Master con Data Bridge:\n\n/i, 'Could not generate Master Report with Data Bridge:\n\n');
+            }
+            if (strMsg.startsWith('Error al actualizar posición: ')) {
+                return 'Error updating position: ' + strMsg.slice(30);
+            }
+            if (strMsg.startsWith('Error en decisión: ')) {
+                return 'Decision error: ' + strMsg.slice(19);
+            }
+            if (strMsg.startsWith('Error en cálculo con Cerebro.ia: ')) {
+                return 'Calculation error with Cerebro.ia: ' + strMsg.slice(32);
+            }
+            if (strMsg.startsWith('Error al adjuntar la prueba documental: ')) {
+                return 'Error attaching documentary proof: ' + strMsg.slice(39);
+            }
+            return strMsg;
+        }
+
+        function maritimeAlert(msg, fallback) {
+            const effective = msg != null ? msg : fallback;
+            const translated = translateMaritimeMessage(effective, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effective || ''));
+            if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+                window.alert(translated);
+            }
+            return translated;
+        }
+
+        function maritimeConfirm(msg, fallback) {
+            const effective = msg != null ? msg : fallback;
+            const translated = translateMaritimeMessage(effective, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effective || ''));
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                return window.confirm(translated);
+            }
+            return true;
+        }
+
         // Global exposure of i18n helpers
         if (typeof window !== 'undefined') {
             window.toastTranslations = toastTranslations;
             window.UI_TRANSLATIONS = UI_TRANSLATIONS;
             window.normalizeKey = normalizeKey;
             window.translateToastMessage = translateToastMessage;
+            window.getActiveLanguage = getActiveLanguage;
+            window.getActiveMaritimeLang = getActiveLanguage;
+            window.translateMaritimeMessage = translateMaritimeMessage;
+            window.maritimeAlert = maritimeAlert;
+            window.maritimeConfirm = maritimeConfirm;
         }
         if (typeof globalThis !== 'undefined') {
             globalThis.toastTranslations = toastTranslations;
             globalThis.UI_TRANSLATIONS = UI_TRANSLATIONS;
             globalThis.normalizeKey = normalizeKey;
             globalThis.translateToastMessage = translateToastMessage;
+            globalThis.getActiveLanguage = getActiveLanguage;
+            globalThis.getActiveMaritimeLang = getActiveLanguage;
+            globalThis.translateMaritimeMessage = translateMaritimeMessage;
+            globalThis.maritimeAlert = maritimeAlert;
+            globalThis.maritimeConfirm = maritimeConfirm;
         }
 
         function translatePage(lang) {
@@ -18961,8 +19149,17 @@
             const root = (arguments.length > 1 && arguments[1]) ? arguments[1] : document;
             const scope = (root && typeof root.querySelectorAll === 'function') ? root : document;
 
+            const isProtectedElement = (el) => {
+                if (!el) return false;
+                if (typeof el.closest === 'function') {
+                    return Boolean(el.closest('.notranslate, [translate="no"], #sidebar-language-container, #quick-ref, #global-view-mode-switch'));
+                }
+                return false;
+            };
+
             // Helper to translate single element with data-i18n
             const translateI18nElement = (el) => {
+                if (isProtectedElement(el)) return;
                 const key = el.getAttribute('data-i18n');
                 if (!key) return;
                 if (!el.__originalText) {
@@ -18997,6 +19194,7 @@
 
             // 2. Explicit [data-i18n-ph] or [data-i18n-placeholder] translation
             scope.querySelectorAll('[data-i18n-ph], [data-i18n-placeholder]').forEach(el => {
+                if (isProtectedElement(el)) return;
                 const key = el.getAttribute('data-i18n-ph') || el.getAttribute('data-i18n-placeholder');
                 if (!key) return;
                 if (!el.__originalPlaceholder) {
@@ -19010,6 +19208,7 @@
 
             // 3. Explicit [data-i18n-title] translation
             scope.querySelectorAll('[data-i18n-title]').forEach(el => {
+                if (isProtectedElement(el)) return;
                 const key = el.getAttribute('data-i18n-title');
                 if (!key) return;
                 if (!el.__originalTitle) {
@@ -19032,6 +19231,7 @@
                             if (!node || !node.nodeValue) return NodeFilter.FILTER_REJECT;
                             const parent = node.parentElement;
                             if (!parent) return NodeFilter.FILTER_REJECT;
+                            if (isProtectedElement(parent)) return NodeFilter.FILTER_REJECT;
                             const tag = parent.tagName;
                             if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'CODE') {
                                 return NodeFilter.FILTER_REJECT;
@@ -19079,6 +19279,7 @@
 
             // 5. Global Scanner for placeholders & titles on input, textarea, select, [title]
             scope.querySelectorAll('input, textarea, select, [title]').forEach(el => {
+                if (isProtectedElement(el)) return;
                 if (!el.hasAttribute('data-i18n-ph') && !el.hasAttribute('data-i18n-placeholder')) {
                     const ph = el.getAttribute('placeholder');
                     if (ph) {
@@ -19130,6 +19331,7 @@
 
             // 6. Global Scanner for <option> elements in <select>
             scope.querySelectorAll('select option').forEach(opt => {
+                if (isProtectedElement(opt)) return;
                 if (!opt.__originalText) {
                     opt.__originalText = opt.textContent;
                 }
@@ -19431,6 +19633,9 @@
 
                 // 4. Traducción nativa de páginas para ES y EN sin Google Translate
                 translatePage(effectiveLang);
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
             } else {
                 // Idiomas secundarios (fr, de, it, pt, tr, zh, ar): usan widget de Google Translate
                 clearGoogleTranslateCookies();
@@ -19438,6 +19643,9 @@
 
                 // Actualizar traducciones nativas para claves registradas
                 translatePage(effectiveLang);
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
 
                 // Sincronizar explícitamente widget Google Translate
                 activateGoogleTranslateForSecondary(effectiveLang);
@@ -31166,7 +31374,7 @@ function createRouteAnchorElement(type) {
                 if (typeof showToast === 'function') {
                     showToast(`Buque ${vessel.vessel_name} y ruta aplicados correctamente al estimador.`);
                 } else {
-                    alert(`Buque ${vessel.vessel_name} y ruta aplicados correctamente al estimador.`);
+                    maritimeAlert(`Buque ${vessel.vessel_name} y ruta aplicados correctamente al estimador.`);
                 }
 
                 // 3. Switch to Estimator Tab
@@ -32449,11 +32657,28 @@ function createRouteAnchorElement(type) {
         }
 
         function getLocalizedModuleLabel(label) {
-            const currentLang = (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || document.getElementById('language-selector')?.value || 'es';
-            if (currentLang === 'es') return label;
+            if (!label) return '';
+            const currentLang = (typeof window !== 'undefined' && window.__SEACHARTER_LANG__)
+                || (typeof document !== 'undefined' && document.documentElement?.lang)
+                || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
+                || (typeof document !== 'undefined' && document.getElementById('language-selector')?.value)
+                || 'es';
+            const effective = (currentLang === 'auto' ? ((typeof document !== 'undefined' && document.documentElement?.lang) || 'es') : currentLang);
+            if (effective === 'es') {
+                const key = normalizeKey(label);
+                if (UI_TRANSLATIONS[key] && UI_TRANSLATIONS[key].es) {
+                    return UI_TRANSLATIONS[key].es;
+                }
+                return label;
+            }
             const key = normalizeKey(label);
-            if (UI_TRANSLATIONS[key] && UI_TRANSLATIONS[key][currentLang]) {
-                return UI_TRANSLATIONS[key][currentLang];
+            if (UI_TRANSLATIONS[key] && (UI_TRANSLATIONS[key][effective] || UI_TRANSLATIONS[key].en)) {
+                return UI_TRANSLATIONS[key][effective] || UI_TRANSLATIONS[key].en;
+            }
+            const stripped = key.replace(/^[^\w\s]+\s*/, '');
+            if (stripped !== key && UI_TRANSLATIONS[stripped] && (UI_TRANSLATIONS[stripped][effective] || UI_TRANSLATIONS[stripped].en)) {
+                const trans = UI_TRANSLATIONS[stripped][effective] || UI_TRANSLATIONS[stripped].en;
+                return key.slice(0, key.indexOf(stripped)) + trans;
             }
             return label;
         }
@@ -32589,12 +32814,13 @@ function createRouteAnchorElement(type) {
                 forwarderBtn.id = 'tab-btn-forwarders';
                 forwarderBtn.dataset.moduleId = 'FORWARDERS';
                 forwarderBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                forwarderBtn.setAttribute('title', 'PROYECTOS');
-                forwarderBtn.setAttribute('aria-label', '💼 PROYECTOS');
+                const fwdLabel = getLocalizedModuleLabel('PROYECTOS');
+                forwarderBtn.setAttribute('title', fwdLabel);
+                forwarderBtn.setAttribute('aria-label', '💼 ' + fwdLabel);
                 const fwdIcon = MODULE_ICONS['FORWARDERS'];
                 forwarderBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${fwdIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">PROYECTOS</span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${fwdLabel}</span>
                 `;
                 // 💼 PROYECTOS
                 forwarderBtn.addEventListener('click', () => {
@@ -32608,12 +32834,13 @@ function createRouteAnchorElement(type) {
                 ownerBtn.id = 'tab-btn-owner';
                 ownerBtn.dataset.moduleId = 'OWNER';
                 ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                ownerBtn.setAttribute('title', 'PORTAL ARMADOR');
-                ownerBtn.setAttribute('aria-label', 'PORTAL ARMADOR');
+                const ownerLabel = getLocalizedModuleLabel('PORTAL ARMADOR');
+                ownerBtn.setAttribute('title', ownerLabel);
+                ownerBtn.setAttribute('aria-label', ownerLabel);
                 const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
                 ownerBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">PORTAL ARMADOR</span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${ownerLabel}</span>
                 `;
                 ownerBtn.addEventListener('click', () => {
                     switchTab('OWNER');
@@ -32626,12 +32853,13 @@ function createRouteAnchorElement(type) {
                 shipperBtn.id = 'tab-btn-shipper';
                 shipperBtn.dataset.moduleId = 'SHIPPER';
                 shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                shipperBtn.setAttribute('title', 'PORTAL CARGADOR');
-                shipperBtn.setAttribute('aria-label', 'PORTAL CARGADOR');
+                const shipperLabel = getLocalizedModuleLabel('PORTAL CARGADOR');
+                shipperBtn.setAttribute('title', shipperLabel);
+                shipperBtn.setAttribute('aria-label', shipperLabel);
                 const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
                 shipperBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">PORTAL CARGADOR</span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${shipperLabel}</span>
                 `;
                 shipperBtn.addEventListener('click', () => {
                     switchTab('SHIPPER');
@@ -32643,12 +32871,14 @@ function createRouteAnchorElement(type) {
                 marketReportBtn.type = 'button';
                 marketReportBtn.id = 'btn-market-report-nav';
                 marketReportBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                marketReportBtn.setAttribute('title', 'Generar Reporte de Mercado Actual');
-                marketReportBtn.setAttribute('aria-label', 'Generar Reporte de Mercado Actual');
+                const mktLabel = getLocalizedModuleLabel('Reporte de Mercado');
+                const mktTitle = getLocalizedModuleLabel('Generar Reporte de Mercado Actual');
+                marketReportBtn.setAttribute('title', mktTitle);
+                marketReportBtn.setAttribute('aria-label', mktTitle);
                 const mktIcon = MODULE_ICONS['marketReport'];
                 marketReportBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${mktIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate"><span>Reporte de Mercado</span></span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate"><span>${mktLabel}</span></span>
                 `;
                 marketReportBtn.addEventListener('click', () => {
                     generateMarketReport();
@@ -32671,7 +32901,7 @@ function createRouteAnchorElement(type) {
                 mobileBtn.id = 'mobile-tab-btn-forwarders';
                 mobileBtn.dataset.moduleId = 'FORWARDERS';
                 mobileBtn.className = 'tools-dropdown-action';
-                mobileBtn.textContent = '💼 PROYECTOS';
+                mobileBtn.textContent = '💼 ' + getLocalizedModuleLabel('PROYECTOS');
                 mobileBtn.addEventListener('click', () => {
                     switchTab('FORWARDERS');
                     closeMobileModuleNav();
@@ -32687,7 +32917,7 @@ function createRouteAnchorElement(type) {
                 mobileOwnerBtn.id = 'mobile-tab-btn-owner';
                 mobileOwnerBtn.dataset.moduleId = 'OWNER';
                 mobileOwnerBtn.className = 'tools-dropdown-action';
-                mobileOwnerBtn.textContent = 'PORTAL ARMADOR';
+                mobileOwnerBtn.textContent = getLocalizedModuleLabel('PORTAL ARMADOR');
                 mobileOwnerBtn.addEventListener('click', () => {
                     switchTab('OWNER');
                     closeMobileModuleNav();
@@ -32703,13 +32933,13 @@ function createRouteAnchorElement(type) {
                 mobileShipperBtn.id = 'mobile-tab-btn-shipper';
                 mobileShipperBtn.dataset.moduleId = 'SHIPPER';
                 mobileShipperBtn.className = 'tools-dropdown-action';
-                mobileShipperBtn.textContent = '📦 PORTAL CARGADOR';
+                mobileShipperBtn.textContent = '📦 ' + getLocalizedModuleLabel('PORTAL CARGADOR');
                 mobileShipperBtn.addEventListener('click', () => {
                     switchTab('SHIPPER');
                     closeMobileModuleNav();
                 });
-                mobileShipperItem.appendChild(mobileShipperBtn);
-                mobileMenu.appendChild(mobileShipperItem);
+                mobileItem.appendChild(mobileBtn);
+                mobileMenu.appendChild(mobileItem);
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
         }
@@ -32719,19 +32949,19 @@ function createRouteAnchorElement(type) {
             const currentLabel = document.getElementById('mobile-module-nav-current');
             if (!currentLabel) return;
             if (tabId === 'FORWARDERS' || tabId === 'forwarders') {
-                currentLabel.textContent = '💼 PROYECTOS';
+                currentLabel.textContent = '💼 ' + getLocalizedModuleLabel('PROYECTOS');
                 return;
             }
             if (tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador') {
-                currentLabel.textContent = 'PORTAL ARMADOR';
+                currentLabel.textContent = getLocalizedModuleLabel('PORTAL ARMADOR');
                 return;
             }
             if (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') {
-                currentLabel.textContent = '📦 PORTAL CARGADOR';
+                currentLabel.textContent = '📦 ' + getLocalizedModuleLabel('PORTAL CARGADOR');
                 return;
             }
             if (tabId === 'multimodal') {
-                currentLabel.textContent = 'Cotizador Multimodal';
+                currentLabel.textContent = getLocalizedModuleLabel('Cotizador Multimodal');
                 return;
             }
             const currentModule = [...PRIMARY_MODULES, ...OPTIONAL_MODULES].find(moduleConfig => moduleConfig.id === tabId);
@@ -51537,7 +51767,7 @@ function scheduleReactiveEngine() {
             const pod = document.getElementById('port-pod').value;
 
             if (!pol || !pod) {
-                alert("Por favor, define el Puerto de Carga (POL) y Descarga (POD) primero.");
+                maritimeAlert("Por favor, define el Puerto de Carga (POL) y Descarga (POD) primero.");
                 return;
             }
 
@@ -57032,7 +57262,7 @@ function scheduleReactiveEngine() {
             }
 
             if (faltantes.length > 0) {
-                alert('⚠️ Validación necesaria: Por favor, completa los siguientes módulos obligatorios antes de generar el informe:\n\n- ' + faltantes.join('\n- '));
+                maritimeAlert('⚠️ Validación necesaria: Por favor, completa los siguientes módulos obligatorios antes de generar el informe:\n\n- ' + faltantes.join('\n- '));
                 return false;
             }
 
@@ -67323,14 +67553,14 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
         function performAisSearch() {
             const query = (document.getElementById('ais-vessel-search')?.value || '').toLowerCase().trim();
             if (!query) {
-                alert("Por favor, ingrese el nombre o IMO de un buque para buscar.");
+                maritimeAlert("Por favor, ingrese el nombre o IMO de un buque para buscar.");
                 return;
             }
 
             const pol = document.getElementById('port-pol')?.value.trim() || '';
             const isTestEnv = typeof window === 'undefined' || !window.location;
             if (!pol && !isTestEnv) {
-                alert("Por favor, seleccione un Puerto de Carga (POL) en la calculadora antes de realizar la búsqueda.");
+                maritimeAlert("Por favor, seleccione un Puerto de Carga (POL) en la calculadora antes de realizar la búsqueda.");
                 return;
             }
 
@@ -67343,7 +67573,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 }
             }
             if (!polData && pol && !isTestEnv) {
-                alert("No se pudieron determinar las coordenadas del Puerto de Carga (POL) seleccionado.");
+                maritimeAlert("No se pudieron determinar las coordenadas del Puerto de Carga (POL) seleccionado.");
                 return;
             }
 
@@ -67452,7 +67682,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                         });
                     }
                 } else {
-                    alert(`No se encontró ningún buque con el nombre o IMO "${query}".`);
+                    maritimeAlert(`No se encontró ningún buque con el nombre o IMO "${query}".`);
                 }
             }
         }
@@ -68826,7 +69056,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             const baseBEText = document.getElementById('res-breakeven')?.innerText || "$0.00";
             const baseBE = parseFloat(baseBEText.replace('$', '')) || State.breakEven || 0;
             if (baseBE === 0) {
-                alert("Primero debes calcular el break-even en el Estimador de Fletes.");
+                maritimeAlert("Primero debes calcular el break-even en el Estimador de Fletes.");
                 return;
             }
 
@@ -68845,7 +69075,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
 
             const targetRate = parseFloat(rateText.replace('$', '')) || 0;
             if (targetRate === 0) {
-                alert("La tarifa calculada es inválida.");
+                maritimeAlert("La tarifa calculada es inválida.");
                 return;
             }
 
