@@ -3,6 +3,14 @@
  * y protección notranslate para evitar bucles, peticiones 502 y congelamiento de idiomas.
  */
 
+export const NATIVE_LANGS = Object.freeze(['es', 'en']);
+
+export function isNativeLang(lang) {
+  if (!lang || typeof lang !== 'string') return false;
+  const normalized = lang.toLowerCase().trim().split('-')[0];
+  return NATIVE_LANGS.includes(normalized);
+}
+
 export function clearGoogleTranslateCookies(doc = (typeof document !== 'undefined' ? document : null), win = (typeof window !== 'undefined' ? window : null)) {
   if (!doc) return;
   try {

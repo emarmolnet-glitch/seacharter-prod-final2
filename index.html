@@ -19206,7 +19206,7 @@
             });
         }
 
-        const NATIVE_LANGS = ['es', 'en', 'fr'];
+        const NATIVE_LANGS = ['es', 'en'];
 
         function clearGoogleTranslateCookies() {
             try {
@@ -19289,7 +19289,7 @@
         let lastAppliedGoogleTranslateLang = null;
 
         function syncGoogleTranslateWidget(targetLang) {
-            if (!targetLang || targetLang === 'es') return;
+            if (!targetLang || NATIVE_LANGS.includes(targetLang)) return;
             const normalizedTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
 
             setNotranslateProtection(false);
@@ -19349,6 +19349,7 @@
         }
 
         function activateGoogleTranslateForSecondary(targetLang) {
+            if (!targetLang || NATIVE_LANGS.includes(targetLang)) return;
             syncGoogleTranslateWidget(targetLang);
         }
 
@@ -19386,60 +19387,52 @@
             }
             updateSidebarLanguageUI(lang);
 
-            if (effectiveLang === 'es') {
-                // 1. Limpieza completa de cookies googtrans al volver a ES (idioma base)
+            const isNative = NATIVE_LANGS.includes(effectiveLang);
+
+            if (isNative) {
+                // 1. Detección estricta de estado previo de Google Translate ANTES de alterar DOM o clases
+                const htmlEl = typeof document !== 'undefined' ? document.documentElement : null;
+                const combo = typeof document !== 'undefined' ? document.querySelector('.goog-te-combo') : null;
+                const wasGoogleTranslateActive = Boolean(
+                    (htmlEl && (htmlEl.classList.contains('translated-ltr') || htmlEl.classList.contains('translated-rtl'))) ||
+                    (combo && combo.value && combo.value !== '') ||
+                    (typeof document !== 'undefined' && Boolean(document.querySelector('.goog-te-banner-frame, font.goog-text-highlight, font[class*="goog"], #google-translate-script')))
+                );
+
+                // 2. Limpieza completa de cookies googtrans y activación de protección notranslate
                 clearGoogTransCookie();
                 clearGoogleTranslateCookies();
                 setNotranslateProtection(true);
                 lastAppliedGoogleTranslateLang = null;
 
-                translatePage('es');
-
-                if (typeof document !== 'undefined') {
-                    const htmlEl = document.documentElement;
-                    const combo = document.querySelector('.goog-te-combo');
-                    const isGtActive = htmlEl.classList.contains('translated-ltr') ||
-                                       htmlEl.classList.contains('translated-rtl') ||
-                                       (combo && combo.value && combo.value !== 'es') ||
-                                       Boolean(document.querySelector('.goog-te-banner-frame, font.goog-text-highlight, font[class*="goog"]'));
-
-                    if (isGtActive) {
-                        // Intentar restaurar DOM limpio con control nativo
-                        if (combo) {
+                // 3. Si Google Translate estuvo activo, recarga limpia para purgar etiquetas <font> residuales del DOM
+                if (wasGoogleTranslateActive) {
+                    if (combo) {
+                        try {
                             combo.value = '';
                             combo.dispatchEvent(new Event('change'));
-                        }
-                        try {
-                            const restoreBtn = document.getElementById(':1.restore') ||
-                                               document.querySelector('.goog-te-banner-frame')?.contentWindow?.document?.getElementById(':1.restore');
-                            if (restoreBtn) restoreBtn.click();
                         } catch (_) {}
-
+                    }
+                    if (htmlEl) {
                         htmlEl.classList.remove('translated-ltr', 'translated-rtl');
+                    }
+                    try {
+                        const activeView = Array.from(document.querySelectorAll('.view-section'))
+                            .find(v => !v.classList.contains('hidden'));
+                        const tabId = activeView?.id?.replace(/^view-/, '') || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : 'map');
+                        sessionStorage.setItem('seacharter_active_tab', tabId);
+                    } catch (_) {}
 
-                        // Preservar la pestaña/portal activo en sessionStorage
-                        try {
-                            const activeView = Array.from(document.querySelectorAll('.view-section'))
-                                .find(v => !v.classList.contains('hidden'));
-                            const tabId = activeView?.id?.replace(/^view-/, '') || activeNavigationModuleId || 'map';
-                            sessionStorage.setItem('seacharter_active_tab', tabId);
-                        } catch (_) {}
-
-                        // Si el DOM sigue con traducción activa de Google, recarga limpia preservando URL (?ref=...)
-                        setTimeout(() => {
-                            const stillActive = htmlEl.classList.contains('translated-ltr') ||
-                                                htmlEl.classList.contains('translated-rtl') ||
-                                                Boolean(document.querySelector('font.goog-text-highlight, font[class*="goog"]')) ||
-                                                (combo && combo.value && combo.value !== '');
-                            if (stillActive && typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-                                window.location.reload();
-                            }
-                        }, 50);
+                    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+                        window.location.reload();
+                        return;
                     }
                 }
+
+                // 4. Traducción nativa de páginas para ES y EN sin Google Translate
+                translatePage(effectiveLang);
             } else {
-                // 2. Cambio fiable a EN, FR y secundarios desde cualquier idioma:
-                // No quedar bloqueado por googtrans previa
+                // Idiomas secundarios (fr, de, it, pt, tr, zh, ar): usan widget de Google Translate
                 clearGoogleTranslateCookies();
                 setNotranslateProtection(false);
 
@@ -19459,15 +19452,28 @@
 
         function initLanguage() {
             let activeLang = 'es';
+            const SUPPORTED_INIT_LANGS = ['es', 'en', 'fr', 'de', 'it', 'pt', 'tr', 'zh', 'ar'];
             try {
-                const stored = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
-                if (stored) {
-                    activeLang = stored;
-                } else {
-                    const navLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || '')) || '';
-                    activeLang = navLang.toLowerCase().startsWith('en') ? 'en' : 'es';
+                // 1. Soporte prioritario de query parameter en URL (?lang=en, ?lang=es, etc.)
+                const urlParams = (typeof window !== 'undefined' && window.location?.search)
+                    ? new URLSearchParams(window.location.search)
+                    : null;
+                const urlLang = urlParams?.get('lang')?.toLowerCase();
+
+                if (urlLang && SUPPORTED_INIT_LANGS.includes(urlLang)) {
+                    activeLang = urlLang;
                     localStorage.setItem('seacharter_lang', activeLang);
                     localStorage.setItem('rodahmar_lang', activeLang);
+                } else {
+                    const stored = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+                    if (stored) {
+                        activeLang = stored;
+                    } else {
+                        const navLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || '')) || '';
+                        activeLang = navLang.toLowerCase().startsWith('en') ? 'en' : 'es';
+                        localStorage.setItem('seacharter_lang', activeLang);
+                        localStorage.setItem('rodahmar_lang', activeLang);
+                    }
                 }
             } catch (e) {}
 
@@ -19479,6 +19485,7 @@
         }
 
         if (typeof window !== 'undefined') {
+            window.NATIVE_LANGS = NATIVE_LANGS;
             window.changeLanguage = changeLanguage;
             window.translatePage = translatePage;
             window.initLanguage = initLanguage;
@@ -19494,6 +19501,7 @@
             window.handleRodahmarLanguageChange = changeLanguage;
         }
         if (typeof globalThis !== 'undefined') {
+            globalThis.NATIVE_LANGS = NATIVE_LANGS;
             globalThis.changeLanguage = changeLanguage;
             globalThis.translatePage = translatePage;
             globalThis.initLanguage = initLanguage;
