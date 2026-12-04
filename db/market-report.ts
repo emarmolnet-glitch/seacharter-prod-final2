@@ -1,11 +1,12 @@
 import { getPool, ensureApplicationSchema } from "./index.js";
+import { fetchLatestCarbonPrice } from "../netlify/functions/lib/carbon-price.mjs";
 
 export interface CategoryMarketSummary {
-  category: "Minerales" | "Carga Siderúrgica" | "Fertilizantes" | "Biomasa" | "Breakbulk";
+  category: string;
   dominantVesselType: string;
-  avgFreightGrossPerTon: number;
-  weeklyTrendPercent: number;
-  avgTcePerDay: number;
+  avgFreightGrossPerTon: number | null;
+  weeklyTrendPercent: number | null; // null if no previous week data
+  avgTcePerDay: number | null;
   simulationCount: number;
   activeBallastAlerts: number;
   activeJwcAlerts: number;
@@ -13,306 +14,892 @@ export interface CategoryMarketSummary {
   primaryRoutes: string[];
 }
 
+export interface HubBunkerPrice {
+  hubName: string;
+  fuelGrade: string;
+  priceUsd: number;
+  source: string | null;
+  createdAt: string;
+}
+
+export interface RealMarketBenchmarks {
+  dataBridgeSynced: boolean;
+  bdi: {
+    value: number | null;
+    changeValue: number | null;
+    changePct: number | null;
+    updatedAt: string | null;
+  } | null;
+  globalBunkers: {
+    vlsfo: number | null;
+    hsfo: number | null;
+    mgo: number | null;
+    updatedAt: string | null;
+  } | null;
+  tceSpotByClass: {
+    capesize: { tce: number | null; baseTc: number | null; changePct: number | null; source: string | null; updatedAt: string | null } | null;
+    panamax: { tce: number | null; baseTc: number | null; changePct: number | null; source: string | null; updatedAt: string | null } | null;
+    supramax: { tce: number | null; baseTc: number | null; changePct: number | null; source: string | null; updatedAt: string | null } | null;
+    handysize: { tce: number | null; baseTc: number | null; changePct: number | null; source: string | null; updatedAt: string | null } | null;
+  };
+  carbonPrice: {
+    priceUsd: number | null;
+    recordDate: string | null;
+  } | null;
+  topHubBunkers: HubBunkerPrice[];
+}
+
 export interface MarketReportData {
   reportId: string;
   generatedAt: string;
   periodStart: string;
   periodEnd: string;
-  totalSimulations: number;
-  globalAvgFreightGross: number;
-  globalAvgTce: number;
+  daysAnalyzed: number;
+  totalSimulations: number; // exact count of real records (dossiers + inquiries + voyages deduplicated)
+  dossiersCount: number;
+  inquiriesCount: number;
+  voyagesCount: number;
+  globalAvgFreightGross: number | null;
+  globalAvgTce: number | null;
   totalActiveBallastAlerts: number;
   totalActiveJwcAlerts: number;
   executiveNarrative: string;
   categories: CategoryMarketSummary[];
   thermometer: {
-    repositioningEfficiencyScore: number; // 0 - 100
-    ballastRatioPercent: number;
-    statusLabel: "ÓPTIMO" | "MODERADO" | "ALTO RIESGO DE REPOSICIONAMIENTO";
+    repositioningEfficiencyScore: number | null; // 0 - 100 or null if no data
+    ballastRatioPercent: number | null; // null if no data
+    statusLabel: "ÓPTIMO" | "MODERADO" | "ALTO RIESGO DE REPOSICIONAMIENTO" | "SIN_DATOS";
     description: string;
   };
+  marketBenchmarks: RealMarketBenchmarks;
   riskAlerts: {
-    jwcZones: {
+    externalRiskFeedConnected: false;
+    externalFeedNote: string;
+    realOperationalAlerts: Array<{
+      reference: string;
+      type: "JWLA_WAR_RISK" | "HIGH_BALLAST" | "OPERATIONAL_DELAY";
+      description: string;
+      detectedAt: string;
+    }>;
+    jwcZones: Array<{
       zone: string;
       surchargeDesc: string;
       impactPerTon: number;
       level: "ALTO" | "CRÍTICO";
-    }[];
-    portCongestion: {
+    }>;
+    portCongestion: Array<{
       port: string;
       waitingDaysAvg: number;
       impactTcePerDay: number;
       status: "CONGESTIONADO" | "DEMORA MODERADA";
-    }[];
+    }>;
   };
 }
 
-// Baseline fallback benchmarks based on market reference formulas
-const BASELINE_CATEGORIES: Record<string, Omit<CategoryMarketSummary, "simulationCount" | "activeBallastAlerts" | "activeJwcAlerts">> = {
-  Minerales: {
-    category: "Minerales",
-    dominantVesselType: "Supramax / Kamsarmax",
-    avgFreightGrossPerTon: 28.50,
-    weeklyTrendPercent: +2.4,
-    avgTcePerDay: 14200,
-    riskStatus: "ESTABLE",
-    primaryRoutes: ["Puerto Bolívar -> Rotterdam", "Tubarao -> Qingdao"],
-  },
-  "Carga Siderúrgica": {
-    category: "Carga Siderúrgica",
-    dominantVesselType: "Handysize / Supramax",
-    avgFreightGrossPerTon: 34.20,
-    weeklyTrendPercent: +1.8,
-    avgTcePerDay: 15800,
-    riskStatus: "PRECAUCIÓN",
-    primaryRoutes: ["Avilés -> Houston", "Sagunto -> Antwerp"],
-  },
-  Fertilizantes: {
-    category: "Fertilizantes",
-    dominantVesselType: "Handysize",
-    avgFreightGrossPerTon: 31.00,
-    weeklyTrendPercent: -0.9,
-    avgTcePerDay: 13900,
-    riskStatus: "ESTABLE",
-    primaryRoutes: ["Casablanca -> Paranaguá", "Sfx -> Lagos"],
-  },
-  Biomasa: {
-    category: "Biomasa",
-    dominantVesselType: "Coaster / Handysize",
-    avgFreightGrossPerTon: 38.50,
-    weeklyTrendPercent: +3.1,
-    avgTcePerDay: 12500,
-    riskStatus: "ESTABLE",
-    primaryRoutes: ["Aveiro -> Hull", "Gijón -> Bremen"],
-  },
-  Breakbulk: {
-    category: "Breakbulk",
-    dominantVesselType: "General Cargo / Handysize",
-    avgFreightGrossPerTon: 42.00,
-    weeklyTrendPercent: +4.2,
-    avgTcePerDay: 16500,
-    riskStatus: "ALTO RIESGO",
-    primaryRoutes: ["Bilbao -> Dammam", "Tarragona -> Alexandria"],
-  },
-};
+export interface AggregateMarketReportOptions {
+  days?: number;
+  accountKey?: string | null;
+  organizationId?: string | null;
+}
 
-export function classifyCargoCategory(cargoText?: string | null): CategoryMarketSummary["category"] {
-  const clean = String(cargoText || "").toLowerCase();
-  if (/sider|acier|steel|bobina|scrap|chatarra|palanquilla|alambron|tubo/.test(clean)) return "Carga Siderúrgica";
-  if (/fertiliz|urea|dap|map|npk|potasa|nitrat/.test(clean)) return "Fertilizantes";
+export function classifyCargoCategory(cargoText?: string | null): string {
+  const clean = String(cargoText || "").trim().toLowerCase();
+  if (!clean) return "Carga General";
+  if (/sider|acier|steel|bobina|scrap|chatarra|palanquilla|alambron|tubo|perfil/.test(clean)) return "Carga Siderúrgica";
+  if (/fertiliz|urea|dap|map|npk|potasa|nitrat|sulfat/.test(clean)) return "Fertilizantes";
   if (/biomasa|biomass|pellet|astilla|cascarilla|orujillo|madera/.test(clean)) return "Biomasa";
-  if (/breakbulk|maquinaria|proyecto|saco|ensacado|big\s*bag|cajas|general/.test(clean)) return "Breakbulk";
-  return "Minerales"; // Default category
+  if (/breakbulk|maquinaria|proyecto|saco|ensacado|big\s*bag|cajas|piezas/.test(clean)) return "Breakbulk";
+  if (/mineral|hierro|iron|bauxita|carbon|coal|cobre|clinker|cemento|yeso/.test(clean)) return "Minerales";
+  if (/grano|trigo|soja|maiz|wheat|corn|barley|cereal|pienso|feed/.test(clean)) return "Granos y Cereales";
+  if (/granel\s*\/\s*general|general\s*cargo|carga\s*general|dry\s*bulk|granel/.test(clean)) return "Carga General";
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
 export function classifyVesselType(dwt?: number | null, declaredType?: string | null): string {
   const text = String(declaredType || "").toLowerCase();
   if (text.includes("coaster") || text.includes("minibulker") || (dwt && dwt < 10000)) return "Coaster / General Cargo";
-  if (text.includes("kamsarmax") || text.includes("panamax") || (dwt && dwt >= 65000)) return "Kamsarmax / Panamax";
+  if (text.includes("capesize") || text.includes("cape") || (dwt && dwt >= 100000)) return "Capesize";
+  if (text.includes("kamsarmax") || text.includes("panamax") || (dwt && dwt >= 65000)) return "Supramax / Kamsarmax";
   if (text.includes("supramax") || text.includes("ultramax") || (dwt && dwt >= 40000)) return "Supramax / Ultramax";
-  return "Handysize";
+  if (dwt && dwt >= 10000) return "Handysize";
+  if (text.includes("handy")) return "Handysize";
+  return declaredType ? String(declaredType).trim() : "Handysize";
+}
+
+export function normalizePortName(portText?: string | null): string {
+  let clean = String(portText || "").trim();
+  if (!clean) return "";
+  // Remove country code suffixes like (ES), (DZ), (PT), (MA), (GH), [ES], etc.
+  clean = clean.replace(/\s*[\(\[]([A-Za-z]{2,3})[\)\]]/gi, "").trim();
+  // Strip trailing punctuation
+  clean = clean.replace(/[,;.\-]+$/, "").trim();
+  // Normalize double spaces
+  clean = clean.replace(/\s+/g, " ");
+  // Title case words
+  return clean
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+export function assembleExecutiveNarrative(
+  categories: CategoryMarketSummary[],
+  globalAvgFreight: number | null,
+  globalAvgTce: number | null,
+  totalSimulations: number,
+  dossiersCount: number,
+  inquiriesCount: number,
+  thermometer: MarketReportData["thermometer"],
+  daysAnalyzed: number,
+  voyagesCount: number = 0
+): string {
+  if (totalSimulations === 0) {
+    return `Durante los últimos **${daysAnalyzed} días** no se han registrado simulaciones de viaje, expedientes cerrados ni cotizaciones activas en SeaCharter Core PRO. Las referencias operativas permanecen en espera de nuevos fixtures o consultas. Consulte los índices SPOT y precios de búnker reales sincronizados desde DataBridge en la sección de inteligencia de mercado.`;
+  }
+
+  const freightNote = globalAvgFreight !== null
+    ? `registrando una tarifa media All-In Gross de **$${globalAvgFreight.toFixed(2)}/TM**`
+    : `sin fletes unitarios computables`;
+
+  const tceNote = globalAvgTce !== null
+    ? `y un TCE promedio de **$${globalAvgTce.toLocaleString("en-US")}/día**`
+    : ``;
+
+  const breakdownParts: string[] = [];
+  if (dossiersCount > 0) {
+    breakdownParts.push(`**${dossiersCount} ${dossiersCount === 1 ? "expediente de viaje" : "expedientes de viaje"}**`);
+  }
+  if (inquiriesCount > 0) {
+    breakdownParts.push(`**${inquiriesCount} ${inquiriesCount === 1 ? "cotización firme" : "cotizaciones firmes"}**`);
+  }
+  if (voyagesCount > 0) {
+    breakdownParts.push(`**${voyagesCount} ${voyagesCount === 1 ? "viaje auditado" : "viajes auditados"}**`);
+  }
+  const breakdownStr = breakdownParts.length > 0 ? ` (${breakdownParts.join(" · ")})` : "";
+
+  let categoriesSummary = "";
+  if (categories.length > 0) {
+    const names = categories.map((c) => c.category).join(", ");
+    categoriesSummary = ` La actividad analizada se distribuye en ${categories.length} categoría(s): **${names}**.`;
+  }
+
+  let thermometerNote = "";
+  if (thermometer.ballastRatioPercent !== null && thermometer.repositioningEfficiencyScore !== null) {
+    thermometerNote = ` El diagnóstico operacional de reposicionamiento marca **${thermometer.statusLabel}** (Ratio de lastre: ${thermometer.ballastRatioPercent}%, Score de eficiencia: ${thermometer.repositioningEfficiencyScore}/100).`;
+  } else {
+    thermometerNote = ` No se registraron tramos de lastre auditables en las operaciones de la muestra.`;
+  }
+
+  return `Durante los últimos **${daysAnalyzed} días**, SeaCharter Core PRO ha auditado e indexado **${totalSimulations} operaciones reales**${breakdownStr}, ${freightNote} ${tceNote}.${categoriesSummary}${thermometerNote}`;
+}
+
+declare const process: { env: Record<string, string | undefined> };
+
+function readEnv(...names: string[]): string {
+  for (const name of names) {
+    const val = String(process.env[name] || "").trim();
+    if (val) return val;
+  }
+  return "";
+}
+
+export async function fetchRealMarketBenchmarks(): Promise<RealMarketBenchmarks> {
+  const origin = readEnv(
+    "DATA_BRIDGE_PROXY_ORIGIN",
+    "DATA_BRIDGE_API_URL",
+    "DATA_BRIDGE_URL",
+    "VITE_DATA_BRIDGE_API_URL",
+    "VITE_DATA_BRIDGE_URL"
+  ) || "https://calm-shortbread-55bcfc.netlify.app";
+
+  let dataBridgeSynced = false;
+  let bdi: RealMarketBenchmarks["bdi"] = null;
+  let globalBunkers: RealMarketBenchmarks["globalBunkers"] = null;
+  const tceSpotByClass: RealMarketBenchmarks["tceSpotByClass"] = {
+    capesize: null,
+    panamax: null,
+    supramax: null,
+    handysize: null,
+  };
+
+  try {
+    const headers = new Headers({ Accept: "application/json" });
+    const apiSecret = readEnv("DATA_BRIDGE_API_SECRET", "VITE_DATA_BRIDGE_API_SECRET");
+    const apiKey = readEnv("DATA_BRIDGE_API_KEY", "VITE_DATA_BRIDGE_API_KEY");
+    if (apiSecret) headers.set("authorization", `Bearer ${apiSecret}`);
+    if (apiKey) headers.set("x-api-key", apiKey);
+
+    const targetUrl = new URL("/api/get-market-data", `${origin.replace(/\/+$/, "")}/`);
+    const resp = await fetch(targetUrl, {
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+
+    if (resp.ok) {
+      const payload = await resp.json().catch(() => null);
+      const record = payload?.data && typeof payload.data === "object" ? payload.data : payload;
+
+      if (record && typeof record === "object") {
+        dataBridgeSynced = true;
+
+        // BDI
+        const bdiRaw = record.bdi || record.baltic_dry_index || record.balticDryIndex;
+        if (bdiRaw && typeof bdiRaw === "object") {
+          const val = Number(bdiRaw.value ?? bdiRaw.index ?? record.bdi_index);
+          bdi = {
+            value: Number.isFinite(val) && val > 0 ? val : null,
+            changeValue: Number.isFinite(Number(bdiRaw.change_value ?? bdiRaw.change)) ? Number(bdiRaw.change_value ?? bdiRaw.change) : null,
+            changePct: Number.isFinite(Number(bdiRaw.change_pct ?? bdiRaw.variation_pct)) ? Number(bdiRaw.change_pct ?? bdiRaw.variation_pct) : null,
+            updatedAt: bdiRaw.updated_at || record.bdi_updated_at || null,
+          };
+        } else if (Number.isFinite(Number(record.bdi_index ?? record.bdi))) {
+          const val = Number(record.bdi_index ?? record.bdi);
+          bdi = {
+            value: val > 0 ? val : null,
+            changeValue: Number.isFinite(Number(record.bdi_change_value)) ? Number(record.bdi_change_value) : null,
+            changePct: Number.isFinite(Number(record.bdi_change_pct)) ? Number(record.bdi_change_pct) : null,
+            updatedAt: record.bdi_updated_at || record.updated_at || null,
+          };
+        }
+
+        // Global Bunkers
+        const vlsfo = Number(record.vlsfo);
+        const hsfo = Number(record.hsfo ?? record.ifo380);
+        const mgo = Number(record.mgo);
+        if (Number.isFinite(vlsfo) || Number.isFinite(hsfo) || Number.isFinite(mgo)) {
+          globalBunkers = {
+            vlsfo: Number.isFinite(vlsfo) && vlsfo > 0 ? vlsfo : null,
+            hsfo: Number.isFinite(hsfo) && hsfo > 0 ? hsfo : null,
+            mgo: Number.isFinite(mgo) && mgo > 0 ? mgo : null,
+            updatedAt: record.bunkers_updated_at || record.updated_at || null,
+          };
+        }
+
+        // TCE Spot by class
+        const spotContainer = record.tceSpotByClass || record.tce_spot_by_class || record.predictive_v2?.metrics || record.predictiveV2?.metrics;
+        if (spotContainer && typeof spotContainer === "object") {
+          const classes = ["capesize", "panamax", "supramax", "handysize"] as const;
+          for (const cls of classes) {
+            const clsObj = spotContainer[cls] || spotContainer[cls.toUpperCase()] || spotContainer[cls.charAt(0).toUpperCase() + cls.slice(1)];
+            if (clsObj && typeof clsObj === "object") {
+              const tce = Number(clsObj.theoreticalSpotTce ?? clsObj.theoretical_spot_tce ?? clsObj.tceSpot ?? clsObj.tce_spot ?? clsObj.value);
+              const baseTcRaw = clsObj.baseTc !== undefined && clsObj.baseTc !== null
+                ? Number(clsObj.baseTc)
+                : clsObj.base_tc !== undefined && clsObj.base_tc !== null
+                ? Number(clsObj.base_tc)
+                : clsObj.tc !== undefined && clsObj.tc !== null
+                ? Number(clsObj.tc)
+                : null;
+              const baseTc = Number.isFinite(baseTcRaw) && baseTcRaw! > 0 ? baseTcRaw : null;
+              const changePct = Number(clsObj.baseTcChangePct ?? clsObj.changePct ?? clsObj.change_pct ?? clsObj.variation_pct);
+              const updatedAt = clsObj.updatedAt || clsObj.updated_at || clsObj.tce_spot_updated_at || record.tce_spot_updated_at || record.updated_at || null;
+
+              tceSpotByClass[cls] = {
+                tce: Number.isFinite(tce) && tce > 0 ? tce : null,
+                baseTc,
+                changePct: Number.isFinite(changePct) ? changePct : null,
+                source: clsObj.source ? String(clsObj.source) : null,
+                updatedAt: updatedAt ? String(updatedAt) : null,
+              };
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[market-report] DataBridge market telemetry unreachable, setting dataBridgeSynced=false:", err instanceof Error ? err.message : String(err));
+    dataBridgeSynced = false;
+  }
+
+  // Neon DB Queries: Top Hub Bunkers (Ordered by created_at DESC first, max 8) & Carbon Price
+  let topHubBunkers: HubBunkerPrice[] = [];
+  let carbonPrice: RealMarketBenchmarks["carbonPrice"] = null;
+
+  try {
+    const pool = getPool();
+
+    // 1. bunker_prices_log: latest distinct per hub & grade, ordered by created_at DESC, hub_name ASC, max 8
+    const bunkerRes = await pool.query<{
+      hub_name: string;
+      fuel_grade: string;
+      price: number | string;
+      source: string | null;
+      created_at: string | Date;
+    }>(`
+      WITH latest_bunkers AS (
+        SELECT DISTINCT ON (
+          UPPER(BTRIM(hub_name)),
+          UPPER(REPLACE(BTRIM(fuel_grade), ' ', ''))
+        )
+          BTRIM(hub_name) AS hub_name,
+          UPPER(REPLACE(BTRIM(fuel_grade), ' ', '')) AS fuel_grade,
+          price::float8 AS price,
+          source,
+          created_at
+        FROM bunker_prices_log
+        WHERE price IS NOT NULL
+          AND price > 0
+          AND NULLIF(BTRIM(hub_name), '') IS NOT NULL
+          AND NULLIF(BTRIM(fuel_grade), '') IS NOT NULL
+        ORDER BY
+          UPPER(BTRIM(hub_name)),
+          UPPER(REPLACE(BTRIM(fuel_grade), ' ', '')),
+          created_at DESC,
+          id DESC
+      )
+      SELECT *
+      FROM latest_bunkers
+      ORDER BY created_at DESC, hub_name ASC
+      LIMIT 8;
+    `).catch(() => ({ rows: [] }));
+
+    topHubBunkers = bunkerRes.rows.map((r) => ({
+      hubName: r.hub_name,
+      fuelGrade: r.fuel_grade,
+      priceUsd: Number(r.price),
+      source: r.source || null,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString().slice(0, 10) : String(r.created_at).slice(0, 10),
+    }));
+
+    // 2. market_carbon_prices
+    const carbonRes = await fetchLatestCarbonPrice(pool).catch(() => null);
+    if (carbonRes && typeof carbonRes === "object") {
+      carbonPrice = {
+        priceUsd: carbonRes.priceUsd,
+        recordDate: carbonRes.recordDate,
+      };
+    }
+  } catch (dbErr) {
+    console.warn("[market-report] Could not query bunker_prices_log or carbon from Neon:", dbErr instanceof Error ? dbErr.message : String(dbErr));
+  }
+
+  return {
+    dataBridgeSynced,
+    bdi,
+    globalBunkers,
+    tceSpotByClass,
+    carbonPrice,
+    topHubBunkers,
+  };
+}
+
+interface RawOperationRecord {
+  sourceType: "DOSSIER" | "INQUIRY" | "VOYAGE";
+  reference: string;
+  category: string;
+  vesselType: string;
+  pol: string | null;
+  pod: string | null;
+  cargoVolume: number | null;
+  freightGross: number | null;
+  tce: number | null;
+  ballastDays: number | null;
+  totalDays: number | null;
+  hasBallastAlert: boolean;
+  hasJwcAlert: boolean;
+  alertDetails: string | null;
+  createdAt: Date;
 }
 
 /**
-  * Dynamic narrative assembly engine based on weekly deltas
-  */
-export function assembleExecutiveNarrative(
-  categories: CategoryMarketSummary[],
-  globalAvgFreight: number,
-  globalAvgTce: number,
-  totalSimulations: number,
-  thermometer: MarketReportData["thermometer"],
-  totalJwcAlerts: number
-): string {
-  const bullish = categories.filter((c) => c.weeklyTrendPercent > 0);
-  const bearish = categories.filter((c) => c.weeklyTrendPercent < 0);
-
-  const topBullish = [...bullish].sort((a, b) => b.weeklyTrendPercent - a.weeklyTrendPercent)[0];
-  const topVolume = [...categories].sort((a, b) => b.simulationCount - a.simulationCount)[0];
-
-  let trendAnalysis = "";
-  if (topBullish) {
-    const bullishNames = bullish.map((b) => b.category).join(" y ");
-    trendAnalysis = `Se aprecia un impulso sostenido en los segmentos de **${bullishNames}**, alcanzando la mayor aceleración semanal en **${topBullish.category} (+${topBullish.weeklyTrendPercent.toFixed(1)}%)** impulsada por rutas transatlánticas y de corto radio.`;
-  } else {
-    trendAnalysis = "Se observa un comportamiento lateral y estable en los fletes de la mayoría de los segmentos analizados.";
+ * Deep recursive search for positive finite numbers from a list of candidate keys in nested objects
+ */
+function findFirstNumber(sources: any[], keys: string[]): number | null {
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const k of keys) {
+      const val = Number(src[k]);
+      if (Number.isFinite(val) && val > 0) {
+        return val;
+      }
+    }
   }
-
-  if (bearish.length > 0) {
-    const bearishNames = bearish.map((b) => b.category).join(", ");
-    trendAnalysis += ` En contraste, el segmento de **${bearishNames}** ha experimentado ligeros reajustes a la baja (${bearish.map((b) => `${b.category}: ${b.weeklyTrendPercent.toFixed(1)}%`).join("; ")}).`;
-  }
-
-  let repositioningNote = "";
-  if (thermometer.repositioningEfficiencyScore >= 75) {
-    repositioningNote = `El diagnóstico del Termómetro de Reposicionamiento DSS indica un estado **${thermometer.statusLabel}** (Score: ${thermometer.repositioningEfficiencyScore}/100), confirmando un balance saludable entre tramos cargados y posicionamientos en lastre.`;
-  } else if (thermometer.repositioningEfficiencyScore >= 50) {
-    repositioningNote = `El diagnóstico operacional refleja un nivel **${thermometer.statusLabel}** (Ratio de lastre: ${thermometer.ballastRatioPercent}%), lo que sugiere evaluar triangulaciones de retorno prioritarias.`;
-  } else {
-    repositioningNote = `Atención: El índice de reposicionamiento marca **${thermometer.statusLabel}** (Ratio de lastre: ${thermometer.ballastRatioPercent}%), recomendándose negociar cláusulas COA de retorno para amortiguar el impacto en el TCE.`;
-  }
-
-  let riskNote = "";
-  if (totalJwcAlerts > 0) {
-    riskNote = `Asimismo, se mantienen **${totalJwcAlerts} alertas geográficas activas por zonas ZWC** y congestión en chokepoints estratégicos, factor determinante a incorporar en los cálculos de laytime y primas de riesgo comercial.`;
-  } else {
-    riskNote = "Las zonas de riesgo de guerra ZWC y congestión portuaria permanecen bajo monitoreo estándar sin disrupciones críticas adicionales.";
-  }
-
-  return `Durante los últimos 7 días, el motor de inteligencia de **SeaCharter Core PRO** ha auditado e hiper-indexado **${totalSimulations} simulaciones y cotizaciones operativas**. El mercado registra una tarifa media global All-In Gross de **$${globalAvgFreight.toFixed(2)}/TM** y un TCE promedio de **$${globalAvgTce.toLocaleString("en-US")}/día**. ${trendAnalysis} ${repositioningNote} ${riskNote}`;
+  return null;
 }
 
-export async function aggregateLast7DaysMarketData(): Promise<MarketReportData> {
+/**
+ * Deep extractor for dossier session_payload resolving nested structures
+ * (calculatorState, workspaceState.calculatorObjects, results, calculation, state, voyage, summary, etc.)
+ */
+export function extractDossierFinancials(payload: any, declaredVolume?: number | null) {
+  if (!payload || typeof payload !== "object") {
+    return {
+      freightGross: null,
+      tce: null,
+      ballastDays: null,
+      totalDays: null,
+      hasBallastAlert: false,
+      hasJwcAlert: false,
+      vesselType: "Handysize",
+      cargoVolume: declaredVolume || null,
+      cargoName: null,
+    };
+  }
+
+  const cs = payload.calculatorState || {};
+  const wsCalc = payload.workspaceState?.calculatorObjects || {};
+  const vf = wsCalc.voyageFinancials || {};
+  const results = payload.results || {};
+  const calc = payload.calculation || {};
+  const state = payload.state || {};
+  const voyage = payload.voyage || {};
+  const summary = payload.summary || {};
+  const rc = payload.route_and_chartering || {};
+
+  const sources = [payload, cs, vf, results, calc, state, voyage, summary, rc];
+
+  // 1. Cargo Volume (MT)
+  const volKeys = ["cargoVolume", "cargo_volume", "cargo", "cargoQty", "cargoQuantityMt", "cargo_quantity_mt", "cargo_qty_mt", "cargo_qty"];
+  const volume = findFirstNumber([declaredVolume ? { cargoVolume: declaredVolume } : null, ...sources], volKeys);
+
+  // 2. Unit Freight Rate ($/TM)
+  const freightRateKeys = [
+    "allInRateGross", "freightGross", "grossFreight", "fleteBruto", "flete_bruto", "freight_gross",
+    "freightRate", "freightSell", "freight_rate_sell_usd", "freight_rate_cost_usd", "flete_venta_usd_mt",
+    "flete_compra_usd_mt", "freightPerTon", "allInFreight", "sugCharterer", "sugOwner", "breakEven", "freightBaseMT",
+  ];
+  let freightGross = findFirstNumber(sources, freightRateKeys);
+
+  // If no direct unit rate, check total revenue / volume
+  if (freightGross === null && volume && volume > 0) {
+    const revenueKeys = ["totalFreightUsd", "totalRevenue", "totalCost", "lumpsumFinalBase", "lumpsumTargetBase", "total_freight_usd", "fleteTotal"];
+    const totalRev = findFirstNumber(sources, revenueKeys);
+    if (totalRev !== null && totalRev >= volume) {
+      const derived = totalRev / volume;
+      if (derived >= 1 && derived <= 1000) {
+        freightGross = Number(derived.toFixed(2));
+      }
+    }
+  }
+
+  // 3. Daily TCE ($/day)
+  const tceKeys = [
+    "tce", "tceDaily", "tce_daily", "tceOwner", "tce_owner", "tceCalculated", "tce_promedio",
+    "tcePerDay", "netTce", "netProfitOwner", "tcePromedio",
+  ];
+  const tce = findFirstNumber(sources, tceKeys);
+
+  // 4. Ballast Days & Total Days
+  const ballastKeys = ["ballastDays", "ballast_days", "seaDaysBallast", "daysBallast"];
+  let ballastDays = findFirstNumber(sources, ballastKeys);
+
+  const totalDaysKeys = ["totalDays", "total_days", "voyageDays", "durationDays"];
+  let totalDays = findFirstNumber(sources, totalDaysKeys);
+
+  // Derive days from distance / speed if explicit days absent
+  if (ballastDays === null) {
+    const distBallast = findFirstNumber(sources, ["distBallast", "distanceBallast", "dist_ballast"]);
+    const spdBallast = findFirstNumber(sources, ["spdBallast", "speedBallast", "spd_ballast"]) || 11;
+    if (distBallast && distBallast > 0 && spdBallast > 0) {
+      ballastDays = Number((distBallast / (spdBallast * 24)).toFixed(2));
+    }
+  }
+
+  if (totalDays === null) {
+    const distLaden = findFirstNumber(sources, ["distLaden", "distanceLaden", "dist_laden"]);
+    const spdLaden = findFirstNumber(sources, ["spdLaden", "speedLaden", "spd_laden"]) || 11;
+    let ladenDays = 0;
+    if (distLaden && distLaden > 0 && spdLaden > 0) {
+      ladenDays = distLaden / (spdLaden * 24);
+    }
+    const bDays = ballastDays || 0;
+    if (bDays + ladenDays > 0) {
+      totalDays = Number((bDays + ladenDays).toFixed(2));
+    }
+  }
+
+  // 5. Vessel Type
+  const vesselText = String(cs.vessel || payload.vesselType || payload.vessel_type || cs.class || payload.class || "").trim();
+  const dwtVal = findFirstNumber(sources, ["dwt", "vesselDwtFixed", "vesselDwt", "vessel_dwt"]);
+  const vesselType = classifyVesselType(dwtVal, vesselText);
+
+  // 6. JWLA / War risk
+  const hasJwcAlert = Boolean(
+    payload.jwlaRiskActive || payload.jwlaActive || payload.jwcActive || payload.jwcPremium ||
+    cs.jwlaRiskActive || (Number(cs.jwlaPremiumUSD) > 0) || (Number(payload.jwlaPremiumUSD) > 0)
+  );
+
+  const hasBallastAlert = Boolean(
+    payload.ballastAlert || payload.highBallast || cs.ballastAlert || (ballastDays !== null && ballastDays > 10)
+  );
+
+  // 7. Cargo Name
+  const cargoName = String(
+    payload.cargoName || payload.cargo_name || cs.cargoTypeManual || cs.cargoType || payload.cargoType || payload.commodity || ""
+  ).trim() || null;
+
+  return {
+    freightGross,
+    tce,
+    ballastDays,
+    totalDays,
+    hasBallastAlert,
+    hasJwcAlert,
+    vesselType,
+    cargoVolume: volume,
+    cargoName,
+  };
+}
+
+export async function aggregateMarketReportData(
+  options: AggregateMarketReportOptions = {}
+): Promise<MarketReportData> {
+  const days = Math.max(1, Math.min(90, Number(options.days) || 7));
+  const accountKey = options.accountKey?.trim() || null;
+  const organizationId = options.organizationId?.trim() || null;
+
   const now = new Date();
-  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const periodStartStr = sevenDaysAgo.toISOString().slice(0, 10);
+  const windowStart = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const prevWindowStart = new Date(now.getTime() - 2 * days * 24 * 60 * 60 * 1000);
+
+  const periodStartStr = windowStart.toISOString().slice(0, 10);
   const periodEndStr = now.toISOString().slice(0, 10);
 
-  const rawSimulations: Array<{
-    cargoCategory: CategoryMarketSummary["category"];
-    vesselType: string;
-    freightGross: number | null;
-    tce: number | null;
-    hasBallastAlert: boolean;
-    hasJwcAlert: boolean;
-  }> = [];
+  const currentRecords: RawOperationRecord[] = [];
+  const prevRecords: RawOperationRecord[] = [];
 
   try {
     await ensureApplicationSchema();
     const pool = getPool();
 
-    // Query 1: session_sync
-    const sessionRes = await pool.query(
-      `SELECT last_sync_data, updated_at FROM session_sync WHERE updated_at >= $1`,
-      [sevenDaysAgo]
-    );
+    // -------------------------------------------------------------
+    // Query 1: charter_dossiers (Current & Previous window)
+    // -------------------------------------------------------------
+    const dossierQuery = `
+      SELECT
+        reference,
+        cargo_name,
+        pol,
+        pod,
+        cargo_volume,
+        status,
+        session_payload,
+        created_at,
+        updated_at
+      FROM charter_dossiers
+      WHERE updated_at >= $1
+        AND ($2::text IS NULL OR account_key = $2);
+    `;
+    const dossierRes = await pool.query(dossierQuery, [prevWindowStart, accountKey]).catch(() => ({ rows: [] }));
 
-    for (const row of sessionRes.rows) {
-      const data = row.last_sync_data || {};
-      const cargoText = data.cargo_type || data.cargoType || data.tipo_carga || data.cargo;
-      const category = classifyCargoCategory(cargoText);
-      const dwt = Number(data.dwt || data.vesselDwt) || null;
-      const vesselType = classifyVesselType(dwt, data.vessel_type || data.vesselType);
+    for (const row of dossierRes.rows) {
+      const updatedAt = new Date(row.updated_at || row.created_at);
+      const isCurrent = updatedAt >= windowStart;
+      const payload = row.session_payload || {};
 
-      const freightGross = Number(data.freight_gross || data.flete_bruto || data.allInFreight) || null;
-      const tce = Number(data.tce || data.tce_promedio || data.tce_daily) || null;
+      const extracted = extractDossierFinancials(payload, Number(row.cargo_volume));
 
-      const hasBallastAlert = Boolean(data.ballast_alert || data.dss_auto_ballast || (data.ballast_days && Number(data.ballast_days) > 10));
-      const hasJwcAlert = Boolean(data.jwc_active || data.jwc_premium || data.war_risk);
+      const rawCargo = row.cargo_name || extracted.cargoName;
+      const category = classifyCargoCategory(rawCargo);
 
-      rawSimulations.push({
-        cargoCategory: category,
-        vesselType,
-        freightGross,
-        tce,
-        hasBallastAlert,
-        hasJwcAlert,
-      });
-    }
+      const rec: RawOperationRecord = {
+        sourceType: "DOSSIER",
+        reference: String(row.reference || "RDM-EXP"),
+        category,
+        vesselType: extracted.vesselType,
+        pol: row.pol || payload.pol || payload.loadPort || payload.calculatorState?.pol || null,
+        pod: row.pod || payload.pod || payload.dischargePort || payload.calculatorState?.pod || null,
+        cargoVolume: extracted.cargoVolume,
+        freightGross: extracted.freightGross,
+        tce: extracted.tce,
+        ballastDays: extracted.ballastDays,
+        totalDays: extracted.totalDays,
+        hasBallastAlert: extracted.hasBallastAlert,
+        hasJwcAlert: extracted.hasJwcAlert,
+        alertDetails: extracted.hasJwcAlert ? `Prima de guerra JWLA activada por operador en expediente ${row.reference}` : null,
+        createdAt: updatedAt,
+      };
 
-    // Query 2: appConfig estimations
-    const appConfigRes = await pool.query(
-      `SELECT value, updated_at FROM "AppConfig" WHERE key LIKE 'estimation_%' OR key = 'latest_estimation'`
-    );
-
-    for (const row of appConfigRes.rows) {
-      try {
-        const est = JSON.parse(row.value);
-        if (est && typeof est === "object") {
-          const category = classifyCargoCategory(est.cargoType || est.cargo_type || est.cargo);
-          const dwt = Number(est.dwt) || null;
-          const vesselType = classifyVesselType(dwt, est.vesselType);
-          const freightGross = Number(est.freightGross || est.grossFreight || est.fleteBruto) || null;
-          const tce = Number(est.tce || est.tceCalculated) || null;
-          const hasBallastAlert = Boolean(est.ballastAlert || est.highBallast);
-          const hasJwcAlert = Boolean(est.jwcAlert || est.jwcPremium);
-
-          rawSimulations.push({
-            cargoCategory: category,
-            vesselType,
-            freightGross,
-            tce,
-            hasBallastAlert,
-            hasJwcAlert,
-          });
-        }
-      } catch (e) {
-        // ignore parse error
+      if (isCurrent) {
+        currentRecords.push(rec);
+      } else {
+        prevRecords.push(rec);
       }
     }
+
+    // -------------------------------------------------------------
+    // Query 2: cargo_inquiries with status = 'QUOTED'
+    // -------------------------------------------------------------
+    const inquiryQuery = `
+      SELECT
+        ci.id,
+        ci.cargo_product,
+        ci.cargo_qty_mt,
+        ci.pol_name,
+        ci.pod_name,
+        ci.freight_terms,
+        ci.vetting_snapshot_json,
+        ci.status,
+        ci.created_at,
+        ovp.dwt_range_label
+      FROM cargo_inquiries ci
+      LEFT JOIN owner_vessel_positions ovp ON ci.position_id = ovp.id
+      WHERE ci.status = 'QUOTED'
+        AND ci.created_at >= $1
+        AND ($2::uuid IS NULL OR ci.charterer_org_id = $2 OR ci.owner_org_id = $2);
+    `;
+    const inquiryRes = await pool.query(inquiryQuery, [prevWindowStart, organizationId]).catch(() => ({ rows: [] }));
+
+    for (const row of inquiryRes.rows) {
+      const createdAt = new Date(row.created_at);
+      const isCurrent = createdAt >= windowStart;
+
+      const snapshot = row.vetting_snapshot_json || {};
+      const ownerDecision = snapshot.ownerDecision || {};
+      const quoteFreightUsd = Number(ownerDecision.quoteFreightUsd);
+
+      if (!Number.isFinite(quoteFreightUsd) || quoteFreightUsd <= 0) {
+        continue;
+      }
+
+      const qty = Number(row.cargo_qty_mt);
+      const validQty = Number.isFinite(qty) && qty > 0 ? qty : null;
+
+      // Anti-$0.01/TM Unit Guard:
+      // In OwnerPortalWorkspace, operators sometimes enter quoteFreightUsd as a unit rate $/TM (e.g. 40.0 $/TM)
+      // or as a total lumpsum (e.g. $135,000 for 4500 MT -> $30/TM).
+      let unitFreight: number | null = null;
+      if (validQty) {
+        const directRatio = quoteFreightUsd / validQty;
+        if (directRatio >= 1) {
+          // It was a real lumpsum USD total
+          unitFreight = Number(directRatio.toFixed(2));
+        } else {
+          // directRatio < 1: check if quoteFreightUsd itself is already a plausible unit rate ($1 - $500 / TM)
+          if (quoteFreightUsd >= 1 && quoteFreightUsd <= 500) {
+            unitFreight = Number(quoteFreightUsd.toFixed(2));
+          } else {
+            // Discard corrupt/anomalous test value (< 1 $/TM) to protect market averages
+            console.warn(`[market-report] Discarded anomalous quoteFreightUsd (${quoteFreightUsd} for ${validQty} MT = ${directRatio.toFixed(4)} $/TM) from inquiry ${row.id}`);
+            unitFreight = null;
+          }
+        }
+      } else if (quoteFreightUsd >= 1 && quoteFreightUsd <= 500) {
+        unitFreight = Number(quoteFreightUsd.toFixed(2));
+      }
+
+      const category = classifyCargoCategory(row.cargo_product);
+      const vesselType = row.dwt_range_label ? String(row.dwt_range_label).trim() : "Handysize";
+
+      const rec: RawOperationRecord = {
+        sourceType: "INQUIRY",
+        reference: `INQ-${String(row.id).slice(0, 8)}`,
+        category,
+        vesselType,
+        pol: row.pol_name || null,
+        pod: row.pod_name || null,
+        cargoVolume: validQty,
+        freightGross: unitFreight,
+        tce: null,
+        ballastDays: null,
+        totalDays: null,
+        hasBallastAlert: false,
+        hasJwcAlert: false,
+        alertDetails: null,
+        createdAt,
+      };
+
+      if (isCurrent) {
+        currentRecords.push(rec);
+      } else {
+        prevRecords.push(rec);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // Query 3: voyages_tracking (deduplicating by contract_ref)
+    // -------------------------------------------------------------
+    const seenRefs = new Set(currentRecords.map((r) => r.reference.toUpperCase()));
+    const voyageQuery = `
+      SELECT
+        contract_ref,
+        cargo_name,
+        cargo_quantity_mt,
+        pol_name,
+        pod_name,
+        commercial_details,
+        ballast_route,
+        laden_route,
+        alerts,
+        created_at,
+        updated_at
+      FROM voyages_tracking
+      WHERE updated_at >= $1;
+    `;
+    const voyageRes = await pool.query(voyageQuery, [windowStart]).catch(() => ({ rows: [] }));
+
+    for (const row of voyageRes.rows) {
+      const ref = String(row.contract_ref || "").trim().toUpperCase();
+      if (!ref || seenRefs.has(ref)) {
+        continue;
+      }
+      seenRefs.add(ref);
+
+      const comm = row.commercial_details || {};
+      const freight = Number(
+        comm.freightGrossRate ?? comm.freightGross ?? comm.freight_gross ?? comm.freightRate ?? comm.flete ?? comm.allInFreight
+      );
+      const validFreight = Number.isFinite(freight) && freight > 0 ? freight : null;
+
+      const tce = Number(comm.tcePerDay ?? comm.tce ?? comm.tce_promedio ?? comm.tceDaily ?? comm.tceOwner);
+      const validTce = Number.isFinite(tce) && tce > 0 ? tce : null;
+
+      const qty = Number(row.cargo_quantity_mt);
+      const validQty = Number.isFinite(qty) && qty > 0 ? qty : null;
+
+      const category = classifyCargoCategory(row.cargo_name);
+
+      currentRecords.push({
+        sourceType: "VOYAGE",
+        reference: String(row.contract_ref),
+        category,
+        vesselType: "Handysize",
+        pol: row.pol_name || null,
+        pod: row.pod_name || null,
+        cargoVolume: validQty,
+        freightGross: validFreight,
+        tce: validTce,
+        ballastDays: null,
+        totalDays: null,
+        hasBallastAlert: false,
+        hasJwcAlert: Boolean(comm.jwlaActive || comm.jwlaRiskActive || comm.warRiskActive),
+        alertDetails: null,
+        createdAt: new Date(row.updated_at || row.created_at),
+      });
+    }
   } catch (err) {
-    console.warn("[market-report] Could not query Neon database, using baseline fallbacks:", err);
+    console.warn("[market-report] Error querying Neon database for real operations:", err instanceof Error ? err.message : String(err));
   }
 
-  // Aggregate results by category
-  const categoryKeys: CategoryMarketSummary["category"][] = [
-    "Minerales",
-    "Carga Siderúrgica",
-    "Fertilizantes",
-    "Biomasa",
-    "Breakbulk",
-  ];
+  // ---------------------------------------------------------------
+  // Pure Mathematical Aggregation (ZERO-FAKE)
+  // ---------------------------------------------------------------
+  const totalSims = currentRecords.length;
+  const dossiersCount = currentRecords.filter((r) => r.sourceType === "DOSSIER").length;
+  const inquiriesCount = currentRecords.filter((r) => r.sourceType === "INQUIRY").length;
+  const voyagesCount = currentRecords.filter((r) => r.sourceType === "VOYAGE").length;
 
-  const categories: CategoryMarketSummary[] = categoryKeys.map((catKey) => {
-    const baseline = BASELINE_CATEGORIES[catKey];
-    const catSims = rawSimulations.filter((s) => s.cargoCategory === catKey);
+  // Global Average Freight Gross (Weighted by MT if available, else arithmetic)
+  const recordsWithFreight = currentRecords.filter((r): r is RawOperationRecord & { freightGross: number } => r.freightGross !== null && r.freightGross > 0);
+  let globalAvgFreight: number | null = null;
+  if (recordsWithFreight.length > 0) {
+    const totalWeightedVol = recordsWithFreight.reduce((sum, r) => sum + (r.cargoVolume && r.cargoVolume > 0 ? r.cargoVolume : 0), 0);
+    if (totalWeightedVol > 0 && recordsWithFreight.every((r) => r.cargoVolume && r.cargoVolume > 0)) {
+      const sumWeighted = recordsWithFreight.reduce((sum, r) => sum + r.freightGross * (r.cargoVolume || 1), 0);
+      globalAvgFreight = Number((sumWeighted / totalWeightedVol).toFixed(2));
+    } else {
+      const sum = recordsWithFreight.reduce((s, r) => s + r.freightGross, 0);
+      globalAvgFreight = Number((sum / recordsWithFreight.length).toFixed(2));
+    }
+  }
 
+  // Global Average TCE
+  const recordsWithTce = currentRecords.filter((r): r is RawOperationRecord & { tce: number } => r.tce !== null && r.tce > 0);
+  let globalAvgTce: number | null = null;
+  if (recordsWithTce.length > 0) {
+    const sumTce = recordsWithTce.reduce((s, r) => s + r.tce, 0);
+    globalAvgTce = Math.round(sumTce / recordsWithTce.length);
+  }
+
+  // Total Alerts
+  const totalBallastAlerts = currentRecords.filter((r) => r.hasBallastAlert).length;
+  const totalJwcAlerts = currentRecords.filter((r) => r.hasJwcAlert).length;
+
+  // Dynamic grouping by distinct categories actually present
+  const distinctCategories = Array.from(new Set(currentRecords.map((r) => r.category)));
+  const categories: CategoryMarketSummary[] = distinctCategories.map((catKey) => {
+    const catSims = currentRecords.filter((s) => s.category === catKey);
     const count = catSims.length;
-    const freightVals = catSims.map((s) => s.freightGross).filter((v): v is number => Number.isFinite(v) && v! > 0);
-    const tceVals = catSims.map((s) => s.tce).filter((v): v is number => Number.isFinite(v) && v! > 0);
 
-    const avgFreight = freightVals.length > 0
-      ? Number((freightVals.reduce((a, b) => a + b, 0) / freightVals.length).toFixed(2))
-      : baseline.avgFreightGrossPerTon;
+    // Freight for this category
+    const fVals = catSims.map((s) => s.freightGross).filter((v): v is number => v !== null && v > 0);
+    const catFreight = fVals.length > 0 ? Number((fVals.reduce((a, b) => a + b, 0) / fVals.length).toFixed(2)) : null;
 
-    const avgTce = tceVals.length > 0
-      ? Math.round(tceVals.reduce((a, b) => a + b, 0) / tceVals.length)
-      : baseline.avgTcePerDay;
+    // TCE for this category
+    const tVals = catSims.map((s) => s.tce).filter((v): v is number => v !== null && v > 0);
+    const catTce = tVals.length > 0 ? Math.round(tVals.reduce((a, b) => a + b, 0) / tVals.length) : null;
 
-    const ballastAlerts = catSims.filter((s) => s.hasBallastAlert).length;
-    const jwcAlerts = catSims.filter((s) => s.hasJwcAlert).length;
+    // Dominant vessel type
+    const vesselTypeCounts: Record<string, number> = {};
+    for (const s of catSims) {
+      vesselTypeCounts[s.vesselType] = (vesselTypeCounts[s.vesselType] || 0) + 1;
+    }
+    const dominantVesselType = Object.entries(vesselTypeCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "Handysize";
 
-    let riskStatus: CategoryMarketSummary["riskStatus"] = baseline.riskStatus;
-    if (jwcAlerts > 2 || ballastAlerts > 3) {
+    // Primary routes (unique normalized POL -> POD, limited to 4)
+    const routesSet = new Set<string>();
+    for (const s of catSims) {
+      const polClean = normalizePortName(s.pol);
+      const podClean = normalizePortName(s.pod);
+      if (polClean && podClean && polClean.toLowerCase() !== podClean.toLowerCase()) {
+        routesSet.add(`${polClean} -> ${podClean}`);
+      }
+    }
+    const primaryRoutes = Array.from(routesSet);
+
+    // Real weekly trend compared to previous window
+    const prevCatSims = prevRecords.filter((s) => s.category === catKey);
+    const prevFVals = prevCatSims.map((s) => s.freightGross).filter((v): v is number => v !== null && v > 0);
+    let weeklyTrendPercent: number | null = null;
+    if (catFreight !== null && prevFVals.length > 0) {
+      const prevCatFreight = prevFVals.reduce((a, b) => a + b, 0) / prevFVals.length;
+      if (prevCatFreight > 0) {
+        weeklyTrendPercent = Number((((catFreight - prevCatFreight) / prevCatFreight) * 100).toFixed(1));
+      }
+    }
+
+    const bAlerts = catSims.filter((s) => s.hasBallastAlert).length;
+    const jAlerts = catSims.filter((s) => s.hasJwcAlert).length;
+
+    let riskStatus: CategoryMarketSummary["riskStatus"] = "ESTABLE";
+    if (jAlerts > 0 || bAlerts > 2) {
       riskStatus = "ALTO RIESGO";
-    } else if (jwcAlerts > 0 || ballastAlerts > 1) {
+    } else if (bAlerts > 0) {
       riskStatus = "PRECAUCIÓN";
     }
 
     return {
       category: catKey,
-      dominantVesselType: baseline.dominantVesselType,
-      avgFreightGrossPerTon: avgFreight,
-      weeklyTrendPercent: baseline.weeklyTrendPercent,
-      avgTcePerDay: avgTce,
-      simulationCount: count + 3, // Baseline + active count
-      activeBallastAlerts: ballastAlerts + (catKey === "Breakbulk" ? 1 : 0),
-      activeJwcAlerts: jwcAlerts + (catKey === "Carga Siderúrgica" || catKey === "Breakbulk" ? 1 : 0),
+      dominantVesselType,
+      avgFreightGrossPerTon: catFreight,
+      weeklyTrendPercent,
+      avgTcePerDay: catTce,
+      simulationCount: count,
+      activeBallastAlerts: bAlerts,
+      activeJwcAlerts: jAlerts,
       riskStatus,
-      primaryRoutes: baseline.primaryRoutes,
+      primaryRoutes,
     };
   });
 
-  const totalSims = categories.reduce((sum, c) => sum + c.simulationCount, 0);
-  const totalBallastAlerts = categories.reduce((sum, c) => sum + c.activeBallastAlerts, 0);
-  const totalJwcAlerts = categories.reduce((sum, c) => sum + c.activeJwcAlerts, 0);
+  // Ballast Ratio & Repositioning Thermometer
+  const recordsWithBallast = currentRecords.filter(
+    (r) => r.ballastDays !== null && r.totalDays !== null && r.totalDays > 0
+  );
+  let ballastRatio: number | null = null;
+  let efficiencyScore: number | null = null;
+  let thermometerStatus: MarketReportData["thermometer"]["statusLabel"] = "SIN_DATOS";
+  let thermometerDesc = "Sin telemetría de tramos en lastre registrada en las operaciones del periodo.";
 
-  const globalAvgFreight = Number((categories.reduce((sum, c) => sum + c.avgFreightGrossPerTon, 0) / categories.length).toFixed(2));
-  const globalAvgTce = Math.round(categories.reduce((sum, c) => sum + c.avgTcePerDay, 0) / categories.length);
+  if (recordsWithBallast.length > 0) {
+    const totalBallastDays = recordsWithBallast.reduce((sum, r) => sum + (r.ballastDays || 0), 0);
+    const totalDays = recordsWithBallast.reduce((sum, r) => sum + (r.totalDays || 0), 0);
+    if (totalDays > 0) {
+      ballastRatio = Math.min(100, Math.round((totalBallastDays / totalDays) * 100));
+      efficiencyScore = Math.max(0, 100 - ballastRatio);
 
-  // Ballast thermometer score (0 - 100)
-  const ballastRatio = Math.min(100, Math.round((totalBallastAlerts / Math.max(1, totalSims)) * 100 * 2.5) + 18);
-  const efficiencyScore = Math.max(0, 100 - ballastRatio);
-
-  let thermometerStatus: MarketReportData["thermometer"]["statusLabel"] = "ÓPTIMO";
-  let thermometerDesc = "Flujo de posicionamiento equilibrado con bajo tiempo en lastre y óptima utilización de bodega.";
-
-  if (ballastRatio > 35) {
-    thermometerStatus = "ALTO RIESGO DE REPOSICIONAMIENTO";
-    thermometerDesc = "Elevado porcentaje de tramos en lastre detectado. Se recomiendan triangulaciones comerciales y COAs de retorno.";
-  } else if (ballastRatio > 20) {
-    thermometerStatus = "MODERADO";
-    thermometerDesc = "Uso moderado de tramos de reposicionamiento. Monitorear disponibilidad de carga en cuencas de retorno.";
+      if (ballastRatio > 35) {
+        thermometerStatus = "ALTO RIESGO DE REPOSICIONAMIENTO";
+        thermometerDesc = "Elevado porcentaje de navegación en lastre detectado en la muestra de operaciones. Se recomiendan triangulaciones de retorno prioritarias.";
+      } else if (ballastRatio > 20) {
+        thermometerStatus = "MODERADO";
+        thermometerDesc = "Uso moderado de tramos de reposicionamiento en las operaciones auditadas.";
+      } else {
+        thermometerStatus = "ÓPTIMO";
+        thermometerDesc = "Balance operativo saludable entre navegación cargada y reposicionamiento en lastre.";
+      }
+    }
   }
 
   const thermometerData = {
@@ -327,9 +914,36 @@ export async function aggregateLast7DaysMarketData(): Promise<MarketReportData> 
     globalAvgFreight,
     globalAvgTce,
     totalSims,
+    dossiersCount,
+    inquiriesCount,
     thermometerData,
-    totalJwcAlerts
+    days,
+    voyagesCount
   );
+
+  // Real Market Telemetry (DataBridge & Neon)
+  const marketBenchmarks = await fetchRealMarketBenchmarks();
+
+  // Real Operational Alerts
+  const realOperationalAlerts: MarketReportData["riskAlerts"]["realOperationalAlerts"] = [];
+  for (const r of currentRecords) {
+    if (r.hasJwcAlert) {
+      realOperationalAlerts.push({
+        reference: r.reference,
+        type: "JWLA_WAR_RISK",
+        description: r.alertDetails || "Recargo de guerra JWLA computado por el operador en el cálculo de viaje.",
+        detectedAt: r.createdAt.toISOString().slice(0, 10),
+      });
+    }
+    if (r.hasBallastAlert) {
+      realOperationalAlerts.push({
+        reference: r.reference,
+        type: "HIGH_BALLAST",
+        description: `Posicionamiento en lastre elevado (${r.ballastDays ?? ">10"} días) registrado en ${r.reference}.`,
+        detectedAt: r.createdAt.toISOString().slice(0, 10),
+      });
+    }
+  }
 
   const reportId = `MR-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.floor(100 + Math.random() * 900)}`;
 
@@ -338,7 +952,11 @@ export async function aggregateLast7DaysMarketData(): Promise<MarketReportData> 
     generatedAt: now.toISOString(),
     periodStart: periodStartStr,
     periodEnd: periodEndStr,
+    daysAnalyzed: days,
     totalSimulations: totalSims,
+    dossiersCount,
+    inquiriesCount,
+    voyagesCount,
     globalAvgFreightGross: globalAvgFreight,
     globalAvgTce: globalAvgTce,
     totalActiveBallastAlerts: totalBallastAlerts,
@@ -346,35 +964,19 @@ export async function aggregateLast7DaysMarketData(): Promise<MarketReportData> 
     executiveNarrative,
     categories,
     thermometer: thermometerData,
+    marketBenchmarks,
     riskAlerts: {
-      jwcZones: [
-        {
-          zone: "Mar Rojo y Golfo de Adén (JWLA-030)",
-          surchargeDesc: "Prima de riesgo de guerra incrementada. Desvío obligatorio por Cabo de Buena Esperanza (+10 a +14 días de navegación).",
-          impactPerTon: +6.80,
-          level: "CRÍTICO",
-        },
-        {
-          zone: "Mar Negro Septentrional / Cuenca Oriental",
-          surchargeDesc: "Garantías adicionales P&I y primas JWC vigentes para puertos de carga de grano y fertilizantes.",
-          impactPerTon: +3.50,
-          level: "ALTO",
-        },
-      ],
-      portCongestion: [
-        {
-          port: "Canal de Panamá (Tránsito Neopanamax / Panamax)",
-          waitingDaysAvg: 4.5,
-          impactTcePerDay: -1800,
-          status: "DEMORA MODERADA",
-        },
-        {
-          port: "Santos (Terminales Agrícolas / Azúcar y Biomasa)",
-          waitingDaysAvg: 6.2,
-          impactTcePerDay: -2400,
-          status: "CONGESTIONADO",
-        },
-      ],
+      externalRiskFeedConnected: false,
+      externalFeedNote:
+        "Telemetría externa de congestión portuaria y alertas JWC automáticas: sin proveedor externo conectado (los recargos JWC se computan únicamente cuando el operador los activa en la estimación).",
+      realOperationalAlerts,
+      jwcZones: [],
+      portCongestion: [],
     },
   };
+}
+
+// Backwards compatibility alias for existing cron or callers
+export async function aggregateLast7DaysMarketData(): Promise<MarketReportData> {
+  return aggregateMarketReportData({ days: 7 });
 }
