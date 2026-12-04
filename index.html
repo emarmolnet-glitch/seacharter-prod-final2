@@ -1018,7 +1018,7 @@
         }
 
         /* Candado visual en modo cargador 60 € */
-        body.mode-charterer-60 .sidebar-nav-item:not(#tab-btn-shipper)::after {
+        body.mode-charterer-60 .sidebar-nav-item:not(#tab-btn-shipper):not([data-allow-charterer-60="true"])::after {
             content: "🔒";
             font-size: 10px;
             margin-left: auto;
@@ -1026,8 +1026,8 @@
             line-height: 1;
         }
 
-        body.mode-charterer-60 #app-navigation-sidebar.is-compact .sidebar-nav-item:not(#tab-btn-shipper)::after,
-        body.mode-charterer-60 #app-navigation-sidebar:not(.is-expanded) .sidebar-nav-item:not(#tab-btn-shipper)::after {
+        body.mode-charterer-60 #app-navigation-sidebar.is-compact .sidebar-nav-item:not(#tab-btn-shipper):not([data-allow-charterer-60="true"])::after,
+        body.mode-charterer-60 #app-navigation-sidebar:not(.is-expanded) .sidebar-nav-item:not(#tab-btn-shipper):not([data-allow-charterer-60="true"])::after {
             position: absolute;
             right: 4px;
             bottom: 3px;
@@ -1037,7 +1037,7 @@
             pointer-events: none;
         }
 
-        body.mode-charterer-60 #app-navigation-sidebar.is-expanded .sidebar-nav-item:not(#tab-btn-shipper)::after {
+        body.mode-charterer-60 #app-navigation-sidebar.is-expanded .sidebar-nav-item:not(#tab-btn-shipper):not([data-allow-charterer-60="true"])::after {
             position: static;
             margin-left: auto;
             font-size: 10px;
@@ -2653,7 +2653,7 @@
 
             body { color: #000 !important; font-size: 8pt; line-height: 1.3; }
 
-            #sidebar, .nav-sidebar, #app-navigation-sidebar, .app-navigation-sidebar, aside, header, #app-header, .app-header, .no-print, #global-splash-screen, #view-estimator, #view-auditor, #view-ais, #gc-form-view, #asb-form-view, #toast, #comparison-modal, #vessels-list-modal, #ai-modal-loader { 
+            #sidebar, .nav-sidebar, #app-navigation-sidebar, .app-navigation-sidebar, aside, header, #app-header, .app-header, .no-print, #global-splash-screen, #view-estimator, #view-auditor, #view-ais, #gc-form-view, #asb-form-view, #toast, #comparison-modal, #vessels-list-modal, #ai-modal-loader, #seacharter-eye-comfort-overlay { 
                 display: none !important; 
             }
             body:not(.is-printing-modal):not(.print-report-mode) #ai-modal {
@@ -3101,6 +3101,63 @@
         .leaflet-control-attribution { display: none !important; }
         .nautical-map-base {
             filter: saturate(1.05) contrast(1.02);
+        }
+
+        /* Regulador de Confort Visual (Atenuación gradual de blancos — sin modo oscuro) */
+        #seacharter-eye-comfort-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 99990;
+            mix-blend-mode: multiply;
+            transition: background-color 120ms ease;
+            background-color: transparent;
+        }
+
+        @media print {
+            #seacharter-eye-comfort-overlay {
+                display: none !important;
+            }
+        }
+
+        /* Contraste de tono en Confort Visual: sobreescribe .theme-light button */
+        .theme-light #eye-comfort-popover .eye-comfort-tone-btn,
+        #eye-comfort-popover .eye-comfort-tone-btn {
+            background-color: transparent !important;
+            color: #475569 !important;
+            border: 1px solid transparent !important;
+            box-shadow: none !important;
+            transition: all 150ms ease !important;
+            cursor: pointer !important;
+        }
+
+        .theme-light #eye-comfort-popover .eye-comfort-tone-btn:hover,
+        #eye-comfort-popover .eye-comfort-tone-btn:hover {
+            color: #0f172a !important;
+            background-color: rgba(241, 245, 249, 0.7) !important;
+        }
+
+        .theme-light #eye-comfort-popover .eye-comfort-tone-btn.is-active,
+        #eye-comfort-popover .eye-comfort-tone-btn.is-active {
+            background-color: #0f172a !important;
+            color: #ffffff !important;
+            border: 1px solid #0f172a !important;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25) !important;
+            font-weight: 700 !important;
+        }
+
+        .theme-light #eye-comfort-popover #btn-eye-comfort-reset,
+        #eye-comfort-popover #btn-eye-comfort-reset {
+            background-color: transparent !important;
+            color: #64748b !important;
+            border: 1px solid transparent !important;
+            box-shadow: none !important;
+        }
+
+        .theme-light #eye-comfort-popover #btn-eye-comfort-reset:hover,
+        #eye-comfort-popover #btn-eye-comfort-reset:hover {
+            background-color: #f1f5f9 !important;
+            color: #0f172a !important;
         }
 
         /* ========================================================= */
@@ -9841,6 +9898,7 @@
         #app-navigation-sidebar #advanced-modules-btn:hover,
         #app-navigation-sidebar #mobile-session-menu-btn:hover,
         #app-navigation-sidebar #btn-sidebar-language:hover,
+        #app-navigation-sidebar #btn-eye-comfort:hover,
         #app-navigation-sidebar #btn-toggle-databridge:hover,
         #app-navigation-sidebar #btn-open-land-charter:hover {
             background-color: #f1f5f9 !important; /* slate-100 */
@@ -9852,6 +9910,7 @@
         #app-navigation-sidebar #advanced-modules-btn:hover i,
         #app-navigation-sidebar #mobile-session-menu-btn:hover svg,
         #app-navigation-sidebar #btn-sidebar-language:hover svg,
+        #app-navigation-sidebar #btn-eye-comfort:hover svg,
         #app-navigation-sidebar #btn-toggle-databridge:hover svg,
         #app-navigation-sidebar #btn-open-land-charter:hover svg {
             color: #0f172a !important;
@@ -9863,6 +9922,7 @@
         #app-navigation-sidebar.is-compact #advanced-modules-btn,
         #app-navigation-sidebar.is-compact #mobile-session-menu-btn,
         #app-navigation-sidebar.is-compact #btn-sidebar-language,
+        #app-navigation-sidebar.is-compact #btn-eye-comfort,
         #app-navigation-sidebar.is-compact #btn-toggle-databridge,
         #app-navigation-sidebar.is-compact #btn-open-land-charter {
             justify-content: center !important;
@@ -9875,11 +9935,24 @@
         #app-navigation-sidebar.is-expanded #advanced-modules-btn,
         #app-navigation-sidebar.is-expanded #mobile-session-menu-btn,
         #app-navigation-sidebar.is-expanded #btn-sidebar-language,
+        #app-navigation-sidebar.is-expanded #btn-eye-comfort,
         #app-navigation-sidebar.is-expanded #btn-toggle-databridge,
         #app-navigation-sidebar.is-expanded #btn-open-land-charter {
             justify-content: flex-start !important;
             padding-left: 0.65rem !important;
             padding-right: 0.65rem !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #btn-eye-comfort .sidebar-text {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            flex: 1 1 auto !important;
+        }
+
+        #app-navigation-sidebar.is-compact #btn-eye-comfort .sidebar-text,
+        #app-navigation-sidebar:not(.is-expanded) #btn-eye-comfort .sidebar-text {
+            display: none !important;
         }
 
         #app-navigation-sidebar .tools-dropdown-container {
@@ -10597,6 +10670,122 @@
                             <span>ZH - 中文</span>
                             <span id="lang-check-zh" class="text-teal-600 font-bold hidden">✓</span>
                         </button>
+                    </div>
+                </div>
+
+                <!-- Regulador de Confort Visual (Atenuador de Blancos) -->
+                <div id="sidebar-eye-comfort-container" class="relative w-full" data-allow-charterer-60="true">
+                    <button
+                        id="btn-eye-comfort"
+                        type="button"
+                        onclick="toggleEyeComfortPopover(event)"
+                        class="sidebar-nav-item flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                        title="Confort visual / Atenuar blanco"
+                        aria-label="Confort visual / Atenuar blanco"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        data-allow-charterer-60="true"
+                    >
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <!-- Icono de brillo/contraste -->
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9"></circle>
+                                <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" fill-opacity="0.25"></path>
+                            </svg>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold text-slate-700 truncate">
+                            <span>Confort visual</span>
+                            <span id="sidebar-eye-comfort-badge" class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 tracking-wider">0%</span>
+                        </span>
+                    </button>
+
+                    <!-- Popover flotante de Confort Visual -->
+                    <div
+                        id="eye-comfort-popover"
+                        class="hidden absolute left-full bottom-0 ml-2 mb-0 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl p-3.5 flex flex-col gap-3 select-none"
+                        style="z-index: 99995 !important;"
+                        role="dialog"
+                        aria-label="Confort Visual"
+                        data-allow-charterer-60="true"
+                    >
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <div class="flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9"></circle>
+                                    <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"></path>
+                                </svg>
+                                <span class="text-xs font-bold text-slate-800 tracking-tight">Confort Visual</span>
+                            </div>
+                            <button
+                                type="button"
+                                onclick="closeEyeComfortPopover()"
+                                class="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 text-xs leading-none"
+                                aria-label="Cerrar popover"
+                                data-allow-charterer-60="true"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div class="flex flex-col gap-1.5">
+                            <div class="flex items-center justify-between text-[11px] text-slate-600 font-medium">
+                                <span>Atenuación:</span>
+                                <span id="eye-comfort-level-label" class="font-bold text-slate-900">0% Claro</span>
+                            </div>
+                            <input
+                                id="eye-comfort-slider"
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="5"
+                                value="0"
+                                oninput="setEyeComfortLevel(this.value)"
+                                class="w-full accent-teal-600 cursor-pointer h-1.5 bg-slate-200 rounded-lg appearance-none"
+                                aria-label="Nivel de atenuación de blancos"
+                                data-allow-charterer-60="true"
+                            />
+                            <div class="flex justify-between text-[9px] text-slate-400 font-semibold px-0.5">
+                                <span>0% Claro</span>
+                                <span>50%</span>
+                                <span>100% Suave</span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col gap-1">
+                            <span class="text-[10px] uppercase tracking-wider font-bold text-slate-500">Tono de atenuación</span>
+                            <div class="grid grid-cols-2 gap-1.5 p-0.5 bg-slate-100 rounded-lg" role="radiogroup" aria-label="Tono de atenuación" data-allow-charterer-60="true">
+                                <button
+                                    id="btn-tone-neutral"
+                                    type="button"
+                                    onclick="setEyeComfortTone('neutral')"
+                                    class="eye-comfort-tone-btn is-active py-1 px-2 text-xs font-bold rounded-md transition-all text-center cursor-pointer"
+                                    data-allow-charterer-60="true"
+                                >
+                                    Neutro
+                                </button>
+                                <button
+                                    id="btn-tone-warm"
+                                    type="button"
+                                    onclick="setEyeComfortTone('warm')"
+                                    class="eye-comfort-tone-btn py-1 px-2 text-xs font-semibold rounded-md transition-all text-center cursor-pointer"
+                                    data-allow-charterer-60="true"
+                                >
+                                    Cálido
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="pt-1 border-t border-slate-100 flex justify-end">
+                            <button
+                                id="btn-eye-comfort-reset"
+                                type="button"
+                                onclick="resetEyeComfort()"
+                                class="text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                                data-allow-charterer-60="true"
+                            >
+                                Restablecer (0%)
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -80861,6 +81050,183 @@ window.actualizarGrabCapacityVisibility = function() {
           observer.observe(document.body, { childList: true, subtree: true });
         }
       } catch (e) {}
+    })();
+  </script>
+
+  <!-- Capa Óptima de Atenuación de Confort Visual (Atenuación gradual de blancos — sin modo oscuro) -->
+  <div id="seacharter-eye-comfort-overlay" aria-hidden="true"></div>
+
+  <script type="text/javascript">
+    (function() {
+      // Función pura para interpolar color de confort visual
+      function computeEyeComfortColor(level, tone) {
+        const num = Math.max(0, Math.min(100, parseInt(level, 10) || 0));
+        if (num === 0) return 'transparent';
+        const t = num / 100;
+        if (tone === 'warm') {
+          // Cálido (Filtro luz azul / lectura): interpola de rgb(255, 255, 255) a rgb(232, 220, 198)
+          const r = Math.round(255 - t * (255 - 232));
+          const g = Math.round(255 - t * (255 - 220));
+          const b = Math.round(255 - t * (255 - 198));
+          return 'rgb(' + r + ', ' + g + ', ' + b + ')';
+        } else {
+          // Neutro (Piedra suave): interpola de rgb(255, 255, 255) a rgb(206, 214, 224)
+          const r = Math.round(255 - t * (255 - 206));
+          const g = Math.round(255 - t * (255 - 214));
+          const b = Math.round(255 - t * (255 - 224));
+          return 'rgb(' + r + ', ' + g + ', ' + b + ')';
+        }
+      }
+
+      function applyEyeComfort(level, tone) {
+        const numLevel = Math.max(0, Math.min(100, parseInt(level, 10) || 0));
+        const activeTone = (tone === 'warm') ? 'warm' : 'neutral';
+        const overlay = document.getElementById('seacharter-eye-comfort-overlay');
+        if (overlay) {
+          overlay.style.backgroundColor = computeEyeComfortColor(numLevel, activeTone);
+        }
+
+        const slider = document.getElementById('eye-comfort-slider');
+        if (slider && Number(slider.value) !== numLevel) {
+          slider.value = numLevel;
+        }
+
+        const label = document.getElementById('eye-comfort-level-label');
+        if (label) {
+          if (numLevel === 0) {
+            label.textContent = '0% Claro';
+          } else if (numLevel === 100) {
+            label.textContent = '100% Suave';
+          } else {
+            label.textContent = numLevel + '%';
+          }
+        }
+
+        const badge = document.getElementById('sidebar-eye-comfort-badge');
+        if (badge) {
+          badge.textContent = numLevel + '%';
+        }
+
+        const btnNeutral = document.getElementById('btn-tone-neutral');
+        const btnWarm = document.getElementById('btn-tone-warm');
+        if (btnNeutral && btnWarm) {
+          const isWarm = (activeTone === 'warm');
+          if (btnWarm.classList && typeof btnWarm.classList.toggle === 'function') {
+            btnWarm.classList.toggle('is-active', isWarm);
+            btnNeutral.classList.toggle('is-active', !isWarm);
+          }
+          if (isWarm) {
+            btnWarm.className = 'eye-comfort-tone-btn is-active py-1 px-2 text-xs font-bold rounded-md transition-all text-center cursor-pointer';
+            btnNeutral.className = 'eye-comfort-tone-btn py-1 px-2 text-xs font-semibold rounded-md transition-all text-center cursor-pointer';
+          } else {
+            btnNeutral.className = 'eye-comfort-tone-btn is-active py-1 px-2 text-xs font-bold rounded-md transition-all text-center cursor-pointer';
+            btnWarm.className = 'eye-comfort-tone-btn py-1 px-2 text-xs font-semibold rounded-md transition-all text-center cursor-pointer';
+          }
+          btnWarm.setAttribute?.('aria-checked', isWarm ? 'true' : 'false');
+          btnNeutral.setAttribute?.('aria-checked', isWarm ? 'false' : 'true');
+        }
+      }
+
+      function setEyeComfortLevel(val) {
+        const level = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+        let tone = 'neutral';
+        try {
+          tone = localStorage.getItem('seacharter_eye_comfort_tone') || 'neutral';
+          localStorage.setItem('seacharter_eye_comfort_level', String(level));
+        } catch (e) {}
+        applyEyeComfort(level, tone);
+      }
+
+      function setEyeComfortTone(tone) {
+        const activeTone = (tone === 'warm') ? 'warm' : 'neutral';
+        let level = 0;
+        try {
+          level = parseInt(localStorage.getItem('seacharter_eye_comfort_level') || '0', 10) || 0;
+          localStorage.setItem('seacharter_eye_comfort_tone', activeTone);
+        } catch (e) {}
+        applyEyeComfort(level, activeTone);
+      }
+
+      function resetEyeComfort() {
+        try {
+          localStorage.setItem('seacharter_eye_comfort_level', '0');
+          localStorage.setItem('seacharter_eye_comfort_tone', 'neutral');
+        } catch (e) {}
+        applyEyeComfort(0, 'neutral');
+      }
+
+      function toggleEyeComfortPopover(e) {
+        if (e) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+        const popover = document.getElementById('eye-comfort-popover');
+        const btn = document.getElementById('btn-eye-comfort');
+        if (!popover) return;
+        const isHidden = popover.classList.contains('hidden');
+        if (isHidden) {
+          const langDropdown = document.getElementById('sidebar-language-dropdown');
+          if (langDropdown && !langDropdown.classList.contains('hidden')) {
+            langDropdown.classList.add('hidden');
+          }
+          popover.classList.remove('hidden');
+          btn?.setAttribute('aria-expanded', 'true');
+        } else {
+          popover.classList.add('hidden');
+          btn?.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      function closeEyeComfortPopover() {
+        const popover = document.getElementById('eye-comfort-popover');
+        const btn = document.getElementById('btn-eye-comfort');
+        if (popover) popover.classList.add('hidden');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+
+      function initEyeComfort() {
+        let level = 0;
+        let tone = 'neutral';
+        try {
+          const stored = localStorage.getItem('seacharter_eye_comfort_level');
+          if (stored !== null && stored !== undefined && stored !== '') {
+            const parsed = parseInt(stored, 10);
+            if (!isNaN(parsed)) level = parsed;
+          }
+          const storedTone = localStorage.getItem('seacharter_eye_comfort_tone');
+          if (storedTone) tone = storedTone;
+        } catch (e) {}
+        applyEyeComfort(level, tone);
+      }
+
+      // Interoperabilidad global
+      window.computeEyeComfortColor = computeEyeComfortColor;
+      window.applyEyeComfort = applyEyeComfort;
+      window.setEyeComfortLevel = setEyeComfortLevel;
+      window.setEyeComfortTone = setEyeComfortTone;
+      window.resetEyeComfort = resetEyeComfort;
+      window.toggleEyeComfortPopover = toggleEyeComfortPopover;
+      window.closeEyeComfortPopover = closeEyeComfortPopover;
+      window.initEyeComfort = initEyeComfort;
+
+      // Cerrar popover al pulsar fuera del contenedor
+      document.addEventListener('click', function(e) {
+        const container = document.getElementById('sidebar-eye-comfort-container');
+        const popover = document.getElementById('eye-comfort-popover');
+        const btn = document.getElementById('btn-eye-comfort');
+        if (popover && !popover.classList.contains('hidden')) {
+          if (!container || !container.contains(e.target)) {
+            popover.classList.add('hidden');
+            btn?.setAttribute('aria-expanded', 'false');
+          }
+        }
+      });
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initEyeComfort, { once: true });
+      } else {
+        initEyeComfort();
+      }
     })();
   </script>
 <script type="module" src="/src/tenant-settings.js"></script>
