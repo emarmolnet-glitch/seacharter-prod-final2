@@ -264,6 +264,17 @@ export default async (request: Request, context: Context) => {
           }
         }
 
+        const snapshot = { ...(row.vetting_snapshot_json || {}) };
+        const isActiveCargo = snapshot.isActiveCargo !== undefined ? Boolean(snapshot.isActiveCargo) : (snapshot.is_active_cargo !== undefined ? Boolean(snapshot.is_active_cargo) : true);
+        const shipperRole = snapshot.shipperRole || snapshot.shipper_role || 'PRINCIPAL';
+        const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (snapshot.mandateProofName || snapshot.mandate_proof_name ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+
+        // CRITICAL: Protect confidential proof document from Owner view (Zero-Leak)
+        delete snapshot.mandateProofName;
+        delete snapshot.mandate_proof_name;
+        delete snapshot.mandateProofFile;
+        delete snapshot.mandate_proof_file;
+
         return {
           id: row.id,
           positionId: row.position_id,
@@ -290,7 +301,13 @@ export default async (request: Request, context: Context) => {
           loadLaytimeTerms: row.load_laytime_terms || 'SHINC',
           dischargeLaytimeTerms: row.discharge_laytime_terms || 'SHINC',
           freightTerms: row.freight_terms || 'FIOST',
-          vettingSnapshot: row.vetting_snapshot_json || {},
+          isActiveCargo,
+          shipperRole,
+          verificationStatus,
+          is_active_cargo: isActiveCargo,
+          shipper_role: shipperRole,
+          verification_status: verificationStatus,
+          vettingSnapshot: snapshot,
           status: row.status, // 'PENDING' | 'QUOTED' | 'REJECTED'
           createdAt: row.created_at,
           vessel: {

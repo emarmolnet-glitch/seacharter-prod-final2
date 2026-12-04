@@ -77,7 +77,82 @@ export function OwnerPortalWorkspace() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
-  const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED'
+  const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
+
+  // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
+  const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
+  const [blockedShippers, setBlockedShippers] = useState(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('seacharter_owner_blocked_shippers');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isChartererBlocked = (inq) => {
+    const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
+    const cId = inq.chartererOrgId;
+    const cName = inq.chartererName;
+    return blockedShippers.some((b) => {
+      if (typeof b === 'string') {
+        return b === cId || b === cName || b === `${currentOwnerOrg}:${cId}` || b === `${currentOwnerOrg}:${cName}`;
+      }
+      if (b && typeof b === 'object') {
+        return (b.chartererOrgId === cId || b.chartererName === cName) && (!b.ownerOrgId || b.ownerOrgId === currentOwnerOrg);
+      }
+      return false;
+    });
+  };
+
+  const handleBlockShipper = (inq) => {
+    const name = inq.chartererName || 'este cargador';
+    const confirmed = typeof window !== 'undefined' ? window.confirm(`¿Bloquear permanentemente a ${name}? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas.`) : true;
+    if (!confirmed) return;
+
+    const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
+    const newEntry = {
+      ownerOrgId: currentOwnerOrg,
+      chartererOrgId: inq.chartererOrgId,
+      chartererName: inq.chartererName,
+      blockedAt: new Date().toISOString(),
+    };
+
+    const updated = [
+      ...blockedShippers.filter((b) => {
+        if (typeof b === 'string') return b !== inq.chartererOrgId && b !== inq.chartererName && b !== `${currentOwnerOrg}:${inq.chartererOrgId}`;
+        return (b.chartererOrgId !== inq.chartererOrgId && b.chartererName !== inq.chartererName) || (b.ownerOrgId && b.ownerOrgId !== currentOwnerOrg);
+      }),
+      newEntry
+    ];
+
+    setBlockedShippers(updated);
+    try {
+      localStorage.setItem('seacharter_owner_blocked_shippers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Error guardando bloqueo:', err);
+    }
+  };
+
+  const handleUnblockShipper = (inq) => {
+    const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
+    const updated = blockedShippers.filter((b) => {
+      if (typeof b === 'string') return b !== inq.chartererOrgId && b !== inq.chartererName && b !== `${currentOwnerOrg}:${inq.chartererOrgId}`;
+      if (b && typeof b === 'object') {
+        if (b.ownerOrgId && b.ownerOrgId !== currentOwnerOrg) return true;
+        return b.chartererOrgId !== inq.chartererOrgId && b.chartererName !== inq.chartererName;
+      }
+      return true;
+    });
+
+    setBlockedShippers(updated);
+    try {
+      localStorage.setItem('seacharter_owner_blocked_shippers', JSON.stringify(updated));
+    } catch (err) {
+      console.error('Error actualizando bloqueo:', err);
+    }
+  };
 
   // Modals & form state
   const [showAddVesselModal, setShowAddVesselModal] = useState(false);
@@ -1216,11 +1291,18 @@ export function OwnerPortalWorkspace() {
     return true;
   });
 
-  // Filtered inquiries
+  // Filtered inquiries with blocked shippers isolation
   const displayedInquiries = inquiries.filter((inq) => {
+    const isBlocked = isChartererBlocked(inq);
+    if (inquiryFilter === 'BLOCKED') {
+      return isBlocked;
+    }
+    if (isBlocked) return false;
     if (inquiryFilter !== 'ALL') return inq.status === inquiryFilter;
     return true;
   });
+
+  const blockedCount = inquiries.filter(isChartererBlocked).length;
 
   return (
     <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden" style={{ backgroundColor: activeTab === 'control' ? '#f8fafc' : '#0B3040' }}>
@@ -1684,9 +1766,31 @@ export function OwnerPortalWorkspace() {
         {/* PESTAÑA 2: CONSULTAS & VETTING (MADRE)                                  */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'vetting' && (
-          <div className="flex-1 overflow-y-auto p-6" style={{ backgroundColor: '#0B3040' }}>
-            <div className="max-w-7xl mx-auto w-full space-y-6">
-              {/* Header info & filters */}
+          <div className="flex-1 overflow-y-auto p-6 min-h-full" style={{ backgroundColor: '#0B3040' }}>
+            <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
+              {/* Panel Izquierdo: Control de Cargas Reales */}
+              <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3">
+                <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                  <span className="text-base">🛡️</span>
+                  <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                    CONTROL DE CARGAS REALES
+                  </h3>
+                </div>
+                <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                  <li className="flex items-start gap-2">
+                    <span className="text-blue-600 font-bold shrink-0">1.</span>
+                    <span>CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-blue-600 font-bold shrink-0">2.</span>
+                    <span>LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR.</span>
+                  </li>
+                </ul>
+              </aside>
+
+              {/* Contenido Central: Header info & filters + Inquiries Grid */}
+              <div className="col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0">
+                {/* Header info & filters */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 uppercase flex items-center gap-2">
@@ -1723,6 +1827,20 @@ export function OwnerPortalWorkspace() {
                         {st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas'}
                       </button>
                     ))}
+
+                    <button
+                      type="button"
+                      onClick={() => setInquiryFilter('BLOCKED')}
+                      style={inquiryFilter === 'BLOCKED' ? { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#dc2626' } : {}}
+                      className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition flex items-center gap-1.5 ${
+                        inquiryFilter === 'BLOCKED'
+                          ? '!bg-red-600 !text-white shadow-xs'
+                          : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
+                      }`}
+                    >
+                      <span>🚫</span>
+                      <span>Bloqueados ({blockedCount})</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1738,6 +1856,9 @@ export function OwnerPortalWorkspace() {
                     const vetting = inq.vettingSnapshot || {};
                     const isPending = inq.status === 'PENDING';
                     const isQuoted = inq.status === 'QUOTED';
+                    const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
+                    const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
+                    const isBlocked = isChartererBlocked(inq);
 
                     const riskColor =
                       vetting.riskLevel === 'GREEN'
@@ -1749,26 +1870,51 @@ export function OwnerPortalWorkspace() {
                     return (
                       <div
                         key={inq.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 transition"
+                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 transition overflow-hidden"
                       >
                         <div>
+                          {/* Banda de Alarma a Ancho Completo Encima de Fletador Solicitante */}
+                          {!isVerifiedProof && (
+                            <div className="-mx-5 -mt-5 mb-3 px-4 py-2.5 bg-rose-50/90 border-b-2 border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
+                              <span className="text-base shrink-0">🚨</span>
+                              <span className="leading-snug">
+                                ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.
+                              </span>
+                            </div>
+                          )}
+
                           {/* Status & Fletador header */}
                           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
                             <div>
                               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">Fletador Solicitante</span>
                               <h3 className="text-sm font-bold text-slate-900">{inq.chartererName}</h3>
+                              {isBlocked && (
+                                <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                  <span>🚫</span>
+                                  <span>Cargador Bloqueado</span>
+                                </span>
+                              )}
                             </div>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isPending
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                  : isQuoted
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              {inq.status}
-                            </span>
+
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {isVerifiedProof && (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                  <span>✓</span>
+                                  <span>Carga Activa Verificada · {roleLabel}</span>
+                                </span>
+                              )}
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  isPending
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : isQuoted
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {inq.status}
+                              </span>
+                            </div>
                           </div>
 
                           {/* Cargo parameters */}
@@ -1861,18 +2007,41 @@ export function OwnerPortalWorkspace() {
                         </div>
 
                         {/* Action buttons */}
-                        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
                           <button
                             type="button"
                             onClick={() => {
                               setSelectedVettingInquiry(inq);
                               setSyncNotice('');
                             }}
-                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                            className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                           >
                             <span>🔍</span>
                             <span>Ver Informe Vetting</span>
                           </button>
+
+                          {/* Botón Bloquear / Desbloquear cargador */}
+                          {isBlocked ? (
+                            <button
+                              type="button"
+                              onClick={() => handleUnblockShipper(inq)}
+                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                              title="Desbloquear a este cargador para volver a ver sus solicitudes"
+                            >
+                              <span>🔓</span>
+                              <span>Desbloquear</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleBlockShipper(inq)}
+                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                              title="Bloquear permanentemente a este cargador"
+                            >
+                              <span>🚫</span>
+                              <span>Bloquear cargador</span>
+                            </button>
+                          )}
 
                           {inq.status !== 'REJECTED' ? (
                             <>
@@ -1881,7 +2050,7 @@ export function OwnerPortalWorkspace() {
                                 disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
                                 onClick={() => handleCalculateWithCerebro(inq)}
                                 style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
-                                className="flex-1 py-2 px-3 rounded-xl !bg-indigo-600 hover:!bg-indigo-700 !text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="flex-1 px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none !bg-indigo-600 hover:!bg-indigo-700 !text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                               >
                                 {calculatingInquiryId === inq.id ? (
                                   <>
@@ -1902,7 +2071,7 @@ export function OwnerPortalWorkspace() {
                                 <button
                                   type="button"
                                   onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
-                                  className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                                  className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
                                 >
                                   ✕ Rechazar
                                 </button>
@@ -1920,8 +2089,29 @@ export function OwnerPortalWorkspace() {
                 )}
               </div>
             </div>
+
+            {/* Panel Derecho: Protección Frente a Tanteos de Precio */}
+            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <span className="text-base">🚫</span>
+                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                  PROTECCIÓN FRENTE A TANTEOS DE PRECIO
+                </h3>
+              </div>
+              <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <span className="text-rose-600 font-bold shrink-0">1.</span>
+                  <span>PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="text-rose-600 font-bold shrink-0">2.</span>
+                  <span>TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA.</span>
+                </li>
+              </ul>
+            </aside>
           </div>
-        )}
+        </div>
+      )}
 
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 3: ESTIMADOR & VIAJES (TCE + LAYTIME & SOF POR ORGANIZACIÓN)    */}
