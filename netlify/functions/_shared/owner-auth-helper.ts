@@ -46,6 +46,12 @@ export async function ensureSeedData(pool: Pool): Promise<void> {
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS kyc_valid_until date;
       CREATE INDEX IF NOT EXISTS organizations_tax_id_vat_idx ON organizations (tax_id_vat);
       CREATE INDEX IF NOT EXISTS organizations_databridge_company_id_idx ON organizations (databridge_company_id);
+
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS load_rate_mt_day integer;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS discharge_rate_mt_day integer;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS load_laytime_terms text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS discharge_laytime_terms text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS freight_terms text;
     `);
 
     // 1. Check or insert Owner Org

@@ -551,8 +551,8 @@ export function OwnerPortalWorkspace() {
     if (typeof window === 'undefined' || !inq) return;
     const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.vessel?.imoNumber || inq.imoNumber)) || {};
     const vetting = inq.vettingSnapshot || {};
-    const loadRate = Number(inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 5000);
-    const dischargeRate = Number(inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2500);
+    const loadRate = Number(inq.loadRateMtDay || inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 1500);
+    const dischargeRate = Number(inq.dischargeRateMtDay || inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2000);
 
     const polClean = cleanPortName(inq.polName);
     const podClean = cleanPortName(inq.podName);
@@ -648,8 +648,11 @@ export function OwnerPortalWorkspace() {
     try {
       const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.imoNumber)) || {};
       const vetting = inq.vettingSnapshot || {};
-      const loadRate = Number(inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 5000);
-      const dischargeRate = Number(inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2500);
+      const loadRate = Number(inq.loadRateMtDay || inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 1500);
+      const dischargeRate = Number(inq.dischargeRateMtDay || inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2000);
+      const loadLaytimeTerms = inq.loadLaytimeTerms || 'SHINC';
+      const dischargeLaytimeTerms = inq.dischargeLaytimeTerms || 'SHINC';
+      const freightTerms = inq.freightTerms || 'FIOST';
 
       // 1. Reset residual results from previous calculations in window.State & DOM
       if (typeof window !== 'undefined' && window.State) {
@@ -738,7 +741,7 @@ export function OwnerPortalWorkspace() {
       if (inq.laycanStart || inq.laycanEnd) {
         promptText += `. Laycan: ${inq.laycanStart || 'Inmediato'} a ${inq.laycanEnd || 'Abierto'}`;
       }
-      promptText += `. Ritmo de carga ${loadRate} MT/día y descarga ${dischargeRate} MT/día. Cotizar viaje para armador, calcular flete sugerido USD/MT, TCE diario, costes bunker y PDA, plancha laytime, demoras y cláusulas protectoras.`;
+      promptText += `. Condiciones ${freightTerms}, Ritmo POL ${loadRate.toLocaleString('en-US')} MT/día ${loadLaytimeTerms}, Ritmo POD ${dischargeRate.toLocaleString('en-US')} MT/día ${dischargeLaytimeTerms}. Cotizar viaje para armador, calcular flete sugerido USD/MT, TCE diario, costes bunker y PDA, plancha laytime, demoras y cláusulas protectoras.`;
 
       const requestPayload = {
         mensaje: promptText,
@@ -773,7 +776,10 @@ export function OwnerPortalWorkspace() {
           },
           operations: {
             loadingRateTonnesDay: loadRate,
-            dischargeRateTonnesDay: dischargeRate
+            dischargeRateTonnesDay: dischargeRate,
+            loadLaytimeTerms,
+            dischargeLaytimeTerms,
+            freightTerms
           }
         },
         contexto: {
@@ -788,6 +794,9 @@ export function OwnerPortalWorkspace() {
           openDate: vessel.openDate,
           loadRate,
           dischargeRate,
+          loadLaytimeTerms,
+          dischargeLaytimeTerms,
+          freightTerms,
           laycanStart: inq.laycanStart,
           laycanEnd: inq.laycanEnd,
           inquiryId: inq.id
@@ -799,6 +808,9 @@ export function OwnerPortalWorkspace() {
           commodity: inq.cargoProduct,
           loadRate,
           dischargeRate,
+          loadLaytimeTerms,
+          dischargeLaytimeTerms,
+          freightTerms,
           allInRateGross: 0
         },
         uiLanguage: 'es-ES'
@@ -1760,7 +1772,7 @@ export function OwnerPortalWorkspace() {
                           </div>
 
                           {/* Cargo parameters */}
-                          <div className="grid grid-cols-2 gap-3 text-xs mb-4">
+                          <div className="grid grid-cols-2 gap-3 text-xs mb-3">
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
                               <span className="block text-[10px] font-bold text-slate-500 uppercase">Mercancía & Volumen</span>
                               <span className="block text-slate-900 font-bold mt-0.5">{inq.cargoProduct}</span>
@@ -1774,6 +1786,19 @@ export function OwnerPortalWorkspace() {
                               <span className="block text-slate-900 font-bold mt-0.5">{inq.polName}</span>
                               <span className="block text-slate-500 mt-0.5">➔ {inq.podName}</span>
                             </div>
+                          </div>
+
+                          {/* Operational terms badge */}
+                          <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs text-blue-900 mb-3 flex flex-wrap items-center justify-between gap-1 font-medium">
+                            <span>
+                              Condiciones: <strong className="font-bold text-blue-950 font-mono">{inq.freightTerms || 'FIOST'}</strong>
+                            </span>
+                            <span className="text-slate-600 text-[11px]">
+                              POL: <strong className="text-slate-900 font-mono">{(Number(inq.loadRateMtDay) || 1500).toLocaleString()} MT/d</strong> {inq.loadLaytimeTerms || 'SHINC'}
+                            </span>
+                            <span className="text-slate-600 text-[11px]">
+                              POD: <strong className="text-slate-900 font-mono">{(Number(inq.dischargeRateMtDay) || 2000).toLocaleString()} MT/d</strong> {inq.dischargeLaytimeTerms || 'SHINC'}
+                            </span>
                           </div>
 
                           <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
@@ -2234,11 +2259,15 @@ export function OwnerPortalWorkspace() {
                 <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1.5">
                   Parámetros de la Consulta Comercial
                 </h4>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-slate-700">
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-slate-700 text-xs">
                   <div><strong>Mercancía:</strong> {selectedVettingInquiry.cargoProduct}</div>
                   <div><strong>Volumen:</strong> {Number(selectedVettingInquiry.cargoQtyMt).toLocaleString()} MT</div>
                   <div><strong>POL:</strong> {selectedVettingInquiry.polName}</div>
                   <div><strong>POD:</strong> {selectedVettingInquiry.podName}</div>
+                  <div><strong>Condiciones Flete:</strong> <span className="font-mono font-bold text-blue-700">{selectedVettingInquiry.freightTerms || 'FIOST'}</span></div>
+                  <div><strong>Laycan:</strong> {selectedVettingInquiry.laycanStart || 'Inmediato'} - {selectedVettingInquiry.laycanEnd || 'Abierto'}</div>
+                  <div><strong>Ritmo POL:</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.loadRateMtDay) || 1500).toLocaleString()} MT/día</span> ({selectedVettingInquiry.loadLaytimeTerms || 'SHINC'})</div>
+                  <div><strong>Ritmo POD:</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.dischargeRateMtDay) || 2000).toLocaleString()} MT/día</span> ({selectedVettingInquiry.dischargeLaytimeTerms || 'SHINC'})</div>
                 </div>
               </div>
             </div>

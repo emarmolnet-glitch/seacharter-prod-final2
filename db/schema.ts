@@ -554,6 +554,11 @@ export const cargoInquiries = pgTable('cargo_inquiries', {
   podName: text('pod_name').notNull(),
   laycanStart: text('laycan_start'), // date
   laycanEnd: text('laycan_end'), // date
+  loadRateMtDay: integer('load_rate_mt_day'),
+  dischargeRateMtDay: integer('discharge_rate_mt_day'),
+  loadLaytimeTerms: text('load_laytime_terms'),
+  dischargeLaytimeTerms: text('discharge_laytime_terms'),
+  freightTerms: text('freight_terms'),
   vettingSnapshotJson: jsonb('vetting_snapshot_json'),
   status: text('status').default('PENDING').notNull(), // 'PENDING', 'QUOTED', 'REJECTED'
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
