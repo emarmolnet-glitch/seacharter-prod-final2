@@ -978,7 +978,8 @@ export function TopNav() {
               type="text"
               id="header-vessel-search-input"
               className="bg-transparent font-sans text-xs font-semibold text-slate-800 focus:outline-none w-full placeholder:text-slate-400"
-              placeholder="Buscar buque por nombre o IMO..."
+              placeholder="Buscar buque por IMO o nombre..."
+              data-i18n-ph="Buscar buque por IMO o nombre..."
               aria-label="Buscar buque en base de datos"
             />
             <button

@@ -2,6 +2,7 @@ import { getApiUrl } from "./utils/apiConfig.js";
 import { workflowProgressStore } from "./stores/workflow-progress-store.js";
 import { voyageStore } from "./stores/voyage-store.js";
 import { trackingStore } from "./stores/tracking-store.js";
+import { maritimeAlert, maritimeConfirm } from "./utils/maritimeDialogs.mjs";
 
 const STORAGE_PREFIX = "seacharter_fixture_confirmed_";
 const confirmedFixtureReferences = new Set();
@@ -285,7 +286,7 @@ function showBriefNotice(message, variant = "info") {
   if (typeof window.showToast === "function") {
     window.showToast(message, false, variant);
   } else {
-    alert(message);
+    maritimeAlert(message);
   }
 }
 
@@ -699,7 +700,7 @@ export function handleMasterFixtureClick() {
   if (state.status === "confirmed") {
     // Already confirmed in Neon: offer options
     const targetRef = state.contractRef || getActiveContractRef();
-    if (confirm(`El expediente ${targetRef} ya está confirmado en Neon.\n\n¿Deseas abrir el Tracking / Dashboard Ejecutivo & Laytime? (Cancelar para ver la Póliza GENCON)`)) {
+    if (maritimeConfirm(`El expediente ${targetRef} ya está confirmado en Neon.\n\n¿Deseas abrir el Tracking / Dashboard Ejecutivo & Laytime? (Cancelar para ver la Póliza GENCON)`)) {
       if (typeof window.openTrackingLive === "function") {
         window.openTrackingLive();
       } else if (typeof window.switchTab === "function") {

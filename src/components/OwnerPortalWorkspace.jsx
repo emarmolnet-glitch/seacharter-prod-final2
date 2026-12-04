@@ -4,6 +4,7 @@ import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-ca
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
+import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 
 const OWNER_GLOBE_KEY = 'owner';
 
@@ -108,7 +109,7 @@ export function OwnerPortalWorkspace() {
 
   const handleBlockShipper = (inq) => {
     const name = inq.chartererName || 'este cargador';
-    const confirmed = typeof window !== 'undefined' ? window.confirm(`¿Bloquear permanentemente a ${name}? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas.`) : true;
+    const confirmed = maritimeConfirm(`¿Bloquear permanentemente a ${name}? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas.`);
     if (!confirmed) return;
 
     const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
@@ -463,7 +464,7 @@ export function OwnerPortalWorkspace() {
       setNewVesselNotes('');
       await loadPortalData();
     } catch (err) {
-      alert('Error: ' + (err.message || 'No se pudo guardar la posición.'));
+      maritimeAlert('Error: ' + (err.message || 'No se pudo guardar la posición.'));
     } finally {
       setIsSubmittingVessel(false);
     }
@@ -483,7 +484,7 @@ export function OwnerPortalWorkspace() {
       setEditingPosId(null);
       await loadPortalData();
     } catch (err) {
-      alert('Error al actualizar posición: ' + (err.message || 'Error desconocido'));
+      maritimeAlert('Error al actualizar posición: ' + (err.message || 'Error desconocido'));
     } finally {
       setIsSavingEdit(false);
     }
@@ -494,7 +495,7 @@ export function OwnerPortalWorkspace() {
     try {
       const inqObj = inquiries.find((i) => i.id === inquiryId);
       if (decision === 'QUOTED' && inqObj?.vettingSnapshot?.sanctionsStatus === 'BLOCKED') {
-        alert('Acción bloqueada: No está permitido cotizar a una entidad sujeta a sanciones internacionales.');
+        maritimeAlert('Acción bloqueada: No está permitido cotizar a una entidad sujeta a sanciones internacionales.');
         return;
       }
 
@@ -514,7 +515,7 @@ export function OwnerPortalWorkspace() {
         setSelectedVettingInquiry(null);
       }
     } catch (err) {
-      alert('Error en decisión: ' + (err.message || 'Error al procesar'));
+      maritimeAlert('Error en decisión: ' + (err.message || 'Error al procesar'));
     }
   };
 
@@ -1227,7 +1228,7 @@ export function OwnerPortalWorkspace() {
     } catch (err) {
       console.error('[OwnerPortal] Error calculando con Cerebro.ia:', err);
       setCalculationError(err.message || 'Error al conectar con Cerebro.ia / DataBridge');
-      alert('Error en cálculo con Cerebro.ia: ' + (err.message || 'Error de conexión'));
+      maritimeAlert('Error en cálculo con Cerebro.ia: ' + (err.message || 'Error de conexión'));
     } finally {
       setCalculatingInquiryId(null);
     }

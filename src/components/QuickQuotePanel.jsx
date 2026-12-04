@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
 
 /**
  * Normaliza y comprueba si un texto de estado devuelto por el backend
@@ -262,7 +263,7 @@ export function QuickQuotePanel({
   const handleCheckout = useCallback(() => {
     setIsCheckingOut(true);
     setTimeout(() => {
-      alert("Iniciando conexión con pasarela de pago segura... (Proveedor de pagos pendiente de integración)");
+      maritimeAlert("Iniciando conexión con pasarela de pago segura... (Proveedor de pagos pendiente de integración)");
       setIsCheckingOut(false);
     }, 1000);
   }, []);

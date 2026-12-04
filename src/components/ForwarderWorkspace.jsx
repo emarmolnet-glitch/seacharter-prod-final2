@@ -4,6 +4,7 @@ import { parsePackingList } from '../utils/packingListParser.js';
 import AgenteProyectosWidget from './AgenteProyectosWidget';
 import VisualStowagePlan from './VisualStowagePlan.jsx';
 import { resolveVesselProfile, adaptRoRoJustification } from './VisualStowagePlan.jsx';
+import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import '../../dual-trading-chartering-view.js';
 import {
   buildCBAMCommercialAnalysis,
@@ -2748,7 +2749,7 @@ export function ForwarderWorkspace() {
       setActiveProject(normalizedCreatedProject);
       setprojectDocuments([]);
     } catch (err) {
-      window.alert('No se pudo crear el proyecto.');
+      maritimeAlert('No se pudo crear el proyecto.');
     } finally {
       setIsCreating(false);
     }
@@ -2769,7 +2770,7 @@ export function ForwarderWorkspace() {
     }
 
     const displayName = targetProj.client_name || targetProj.project_ref || 'este proyecto';
-    const confirmed = window.confirm(`¿Estás seguro de que deseas eliminar el proyecto "${displayName}"?`);
+    const confirmed = maritimeConfirm(`¿Estás seguro de que deseas eliminar el proyecto "${displayName}"?`);
     if (!confirmed) return;
 
     // 1. Eliminar inmediatamente del estado local en el frontend
@@ -2838,7 +2839,7 @@ export function ForwarderWorkspace() {
 
   const handleSaveDocumentToProject = async (docMeta) => {
     if (!activeProject) {
-      window.alert('⚠️ Selecciona o crea un proyecto activo antes de adjuntar y guardar documentos.');
+      maritimeAlert('⚠️ Selecciona o crea un proyecto activo antes de adjuntar y guardar documentos.');
       return;
     }
 
@@ -2877,7 +2878,7 @@ export function ForwarderWorkspace() {
     if (files.length === 0) return;
 
     if (!activeProject) {
-      window.alert('⚠️ Por favor, selecciona un proyecto en la barra lateral antes de subir archivos.');
+      maritimeAlert('⚠️ Por favor, selecciona un proyecto en la barra lateral antes de subir archivos.');
       return;
     }
 
@@ -2948,7 +2949,7 @@ export function ForwarderWorkspace() {
   };
 
   const handleDeletePersistentDocument = async (docId) => {
-    if (!activeProject || !window.confirm('¿Deseas eliminar este documento del proyecto?')) return;
+    if (!activeProject || !maritimeConfirm('¿Deseas eliminar este documento del proyecto?')) return;
     const updatedDocs = projectDocuments.filter(d => d.id !== docId);
     setprojectDocuments(updatedDocs);
 
@@ -4668,7 +4669,7 @@ export function ForwarderWorkspace() {
   };
 
   const handleDeleteService = (itemId) => {
-    if (!activeProject || !window.confirm('¿Seguro que deseas eliminar este servicio?')) return;
+    if (!activeProject || !maritimeConfirm('¿Seguro que deseas eliminar este servicio?')) return;
     const existingItems = activeProject.line_items || [];
     const updatedLineItems = existingItems.filter((line) => line.id !== itemId);
     const updatedProject = { ...activeProject, line_items: updatedLineItems, services: updatedLineItems };
@@ -5477,14 +5478,14 @@ export function ForwarderWorkspace() {
         window.open(blobUrl, '_blank');
       } catch (err) {
         console.error('Error abriendo documento:', err);
-        window.alert('No se pudo renderizar el archivo directamente. Intentando descarga...');
+        maritimeAlert('No se pudo renderizar el archivo directamente. Intentando descarga...');
         const link = document.createElement('a');
         link.href = base64Data;
         link.download = doc.name;
         link.click();
       }
     } else {
-      window.alert(`Información del Documento:\nNombre: ${doc.name}\nFecha: ${doc.date}\nÍtems asociados: ${doc.itemsCount || 1}\n(Nota: Este documento no tiene contenido binario asociado).`);
+      maritimeAlert(`Información del Documento:\nNombre: ${doc.name}\nFecha: ${doc.date}\nÍtems asociados: ${doc.itemsCount || 1}\n(Nota: Este documento no tiene contenido binario asociado).`);
     }
   }}
   className="px-2.5 py-1 bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-[11px] font-bold rounded cursor-pointer shadow-sm flex items-center gap-1"
