@@ -49,6 +49,11 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
     pod_name: 'Casablanca',
     laycan_start: new Date(Date.now() + 86400000 * 5).toISOString().slice(0, 10),
     laycan_end: new Date(Date.now() + 86400000 * 12).toISOString().slice(0, 10),
+    load_rate_mt_day: 1500,
+    load_laytime_terms: 'SHINC',
+    discharge_rate_mt_day: 2000,
+    discharge_laytime_terms: 'SHINC',
+    freight_terms: 'FIOST',
   });
 
   // Handle lookup debounce
@@ -246,10 +251,14 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
   const modalContent = (
     <div
+      data-allow-charterer-60="true"
       className="fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
       style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
     >
-      <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        data-allow-charterer-60="true"
+        className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+      >
         {/* Cabecera Modal */}
         <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between">
           <div>
@@ -741,6 +750,82 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
                           onChange={(e) => setInquiryData({ ...inquiryData, laycan_end: e.target.value })}
                           className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
+                      </div>
+
+                      {/* Ritmo y Plancha POL */}
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                          Ritmo Carga POL (MT/día) *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={inquiryData.load_rate_mt_day}
+                          onChange={(e) => setInquiryData({ ...inquiryData, load_rate_mt_day: Number(e.target.value) })}
+                          placeholder="1500"
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                          Plancha POL
+                        </label>
+                        <select
+                          value={inquiryData.load_laytime_terms}
+                          onChange={(e) => setInquiryData({ ...inquiryData, load_laytime_terms: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                        >
+                          {['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'].map((term) => (
+                            <option key={term} value={term}>{term}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Ritmo y Plancha POD */}
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                          Ritmo Descarga POD (MT/día) *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={inquiryData.discharge_rate_mt_day}
+                          onChange={(e) => setInquiryData({ ...inquiryData, discharge_rate_mt_day: Number(e.target.value) })}
+                          placeholder="2000"
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                          Plancha POD
+                        </label>
+                        <select
+                          value={inquiryData.discharge_laytime_terms}
+                          onChange={(e) => setInquiryData({ ...inquiryData, discharge_laytime_terms: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                        >
+                          {['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'].map((term) => (
+                            <option key={term} value={term}>{term}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Condiciones FIO */}
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                          Condiciones de Flete / Estiba
+                        </label>
+                        <select
+                          value={inquiryData.freight_terms}
+                          onChange={(e) => setInquiryData({ ...inquiryData, freight_terms: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                        >
+                          {['FIOST', 'FIOS', 'FIO', 'FILO', 'LIFO', 'LINER'].map((term) => (
+                            <option key={term} value={term}>{term}</option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   )}

@@ -1,0 +1,1177 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
+import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
+
+export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
+export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
+
+export default function ShipperPortalWorkspace() {
+  const [profile, setProfile] = useState(null);
+  const [inquiries, setInquiries] = useState([]);
+  const [stats, setStats] = useState({ total: 0, pending: 0, quoted: 0, rejected: 0 });
+  const [activeTab, setActiveTab] = useState('inquiries'); // 'inquiries' | 'kyc'
+  const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED'
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncingKyc, setIsSyncingKyc] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Mode 60 state (syncs with window.isCharterer60Mode)
+  const [isMode60Active, setIsMode60Active] = useState(() => {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function') {
+      return window.isCharterer60Mode();
+    }
+    return false;
+  });
+
+  // Selected charterer org for pre-VPS testing / multi-org switching
+  const [selectedOrgId, setSelectedOrgId] = useState('');
+  const [availableOrgs, setAvailableOrgs] = useState([]);
+
+  // Modals
+  const [isNewCargoModalOpen, setIsNewCargoModalOpen] = useState(false);
+  const [isKycModalOpen, setIsKycModalOpen] = useState(false);
+  const [upgradeModal, setUpgradeModal] = useState({
+    isOpen: false,
+    moduleLabel: 'Módulo de SeaCharter',
+    feedbackMessage: '',
+  });
+
+  // New Cargo Form
+  const [newCargoForm, setNewCargoForm] = useState({
+    cargo_product: '',
+    cargo_qty_mt: '',
+    pol_name: '',
+    pod_name: '',
+    laycan_start: '',
+    laycan_end: '',
+    load_rate_mt_day: '1500',
+    load_laytime_terms: 'SHINC',
+    discharge_rate_mt_day: '2000',
+    discharge_laytime_terms: 'SHINC',
+    freight_terms: 'FIOST',
+  });
+  const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
+  const [cargoSubmitError, setCargoSubmitError] = useState('');
+
+  // Safe fetch helper
+  const fetchJsonSafe = async (url, options = {}) => {
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `Error ${res.status}: ${res.statusText}`);
+    }
+    return res.json();
+  };
+
+  // Load portal data (profile + inquiries)
+  const loadPortalData = useCallback(async (orgIdOverride = '') => {
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const orgParam = orgIdOverride || selectedOrgId ? `?organization_id=${encodeURIComponent(orgIdOverride || selectedOrgId)}` : '';
+      
+      // 1. Profile
+      const profData = await fetchJsonSafe(`/api/v1/charterer/profile${orgParam}`);
+      if (profData?.success) {
+        setProfile(profData);
+        if (Array.isArray(profData.availableChartererOrgs)) {
+          setAvailableOrgs(profData.availableChartererOrgs);
+        }
+      }
+
+      // 2. Inquiries
+      const inqData = await fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`);
+      if (inqData?.success) {
+        setInquiries(inqData.inquiries || []);
+        if (inqData.stats) {
+          setStats(inqData.stats);
+        }
+      }
+    } catch (err) {
+      console.error('[ShipperPortal] Error cargando datos:', err);
+      setErrorMsg(err.message || 'No se pudieron recuperar los datos del portal.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [selectedOrgId]);
+
+  // Initial load
+  useEffect(() => {
+    loadPortalData();
+  }, [loadPortalData]);
+
+  // Sync mode 60 with window events
+  useEffect(() => {
+    const handleModeChange = (e) => {
+      const mode = e.detail?.mode;
+      setIsMode60Active(mode === 'CHARTERER_60');
+    };
+
+    const handleUpgradeRequired = (e) => {
+      const moduleLabel = e.detail?.moduleLabel || 'Módulo Avanzado';
+      setUpgradeModal({
+        isOpen: true,
+        moduleLabel,
+        feedbackMessage: '',
+      });
+    };
+
+    window.addEventListener('seacharter:access-mode-change', handleModeChange);
+    window.addEventListener('shipper:plan-upgrade-required', handleUpgradeRequired);
+
+    return () => {
+      window.removeEventListener('seacharter:access-mode-change', handleModeChange);
+      window.removeEventListener('shipper:plan-upgrade-required', handleUpgradeRequired);
+    };
+  }, []);
+
+  // Toggle Mode 60
+  const handleToggleMode60 = (enabled) => {
+    if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
+      window.setCharterer60Mode(enabled);
+      setIsMode60Active(enabled);
+    }
+  };
+
+  // Sync KYC Live with DataBridge
+  const handleSyncKyc = async () => {
+    setIsSyncingKyc(true);
+    setSyncNotice('');
+    try {
+      const orgParam = selectedOrgId ? `&organization_id=${encodeURIComponent(selectedOrgId)}` : '';
+      const res = await fetchJsonSafe(`/api/v1/charterer/profile?refreshKyc=1${orgParam}`);
+      if (res?.success) {
+        setProfile(res);
+        if (res.synced) {
+          setSyncNotice('✅ Expediente KYC sincronizado exitosamente con Bóveda DataBridge.');
+        } else {
+          setSyncNotice('ℹ️ Datos locales conservados. DataBridge aún no tiene una ficha validada para esta entidad.');
+        }
+      }
+    } catch (err) {
+      setSyncNotice(`⚠️ Error en sincronización: ${err.message || 'Fallo de conexión'}`);
+    } finally {
+      setIsSyncingKyc(false);
+    }
+  };
+
+  // Quick Submit Cargo
+  const handleQuickPublishSubmit = async (e) => {
+    e.preventDefault();
+    setCargoSubmitError('');
+    if (!newCargoForm.cargo_product || !newCargoForm.cargo_qty_mt || !newCargoForm.pol_name || !newCargoForm.pod_name) {
+      setCargoSubmitError('Por favor complete los campos obligatorios (*).');
+      return;
+    }
+    const loadRate = Number(newCargoForm.load_rate_mt_day);
+    if (!loadRate || loadRate <= 0) {
+      setCargoSubmitError('El ritmo de carga en POL debe ser mayor a 0 MT/día.');
+      return;
+    }
+    const dischRate = Number(newCargoForm.discharge_rate_mt_day);
+    if (!dischRate || dischRate <= 0) {
+      setCargoSubmitError('El ritmo de descarga en POD debe ser mayor a 0 MT/día.');
+      return;
+    }
+
+    setIsSubmittingCargo(true);
+    try {
+      const orgPayload = selectedOrgId ? { charterer_org_id: selectedOrgId } : {};
+      const res = await fetchJsonSafe('/api/v1/charterer/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newCargoForm,
+          cargo_qty_mt: Number(newCargoForm.cargo_qty_mt),
+          load_rate_mt_day: loadRate,
+          discharge_rate_mt_day: dischRate,
+          ...orgPayload,
+        }),
+      });
+
+      if (res?.success) {
+        setIsNewCargoModalOpen(false);
+        setNewCargoForm({
+          cargo_product: '',
+          cargo_qty_mt: '',
+          pol_name: '',
+          pod_name: '',
+          laycan_start: '',
+          laycan_end: '',
+          load_rate_mt_day: '1500',
+          load_laytime_terms: 'SHINC',
+          discharge_rate_mt_day: '2000',
+          discharge_laytime_terms: 'SHINC',
+          freight_terms: 'FIOST',
+        });
+        await loadPortalData();
+        setActiveTab('inquiries');
+      }
+    } catch (err) {
+      setCargoSubmitError(err.message || 'Error al publicar la carga.');
+    } finally {
+      setIsSubmittingCargo(false);
+    }
+  };
+
+  // Handle Organization Change in test bar
+  const handleOrgChange = (newOrgId) => {
+    setSelectedOrgId(newOrgId);
+    loadPortalData(newOrgId);
+  };
+
+  // Filtered Inquiries
+  const displayedInquiries = inquiries.filter((inq) => {
+    if (inquiryFilter === 'ALL') return true;
+    return inq.status === inquiryFilter;
+  });
+
+  const company = profile?.company || {};
+  const capabilities = profile?.capabilities || {};
+  const planLabel = capabilities.planLabel || 'Plan Publicación de Cargas (60 €/mes)';
+
+  return (
+    <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#f8fafc]">
+      {/* ------------------------------------------------------------------- */}
+      {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
+      {/* ------------------------------------------------------------------- */}
+      <div className="bg-slate-900 text-slate-200 px-6 py-2 text-xs flex flex-wrap items-center justify-between border-b border-slate-800 z-30 shrink-0 gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span className="font-bold text-white uppercase tracking-wider text-[11px]">
+              Portal del Cargador · SeaCharter Core PRO
+            </span>
+          </div>
+
+          <div className="h-4 w-px bg-slate-700 hidden sm:block"></div>
+
+          {/* Interruptor Modo Cargador 60 € */}
+          <div className="flex items-center gap-2 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
+            <span className="text-[11px] font-semibold text-slate-300">
+              🧪 Modo Bloqueo Plan 60 €/mes:
+            </span>
+            <button
+              type="button"
+              data-allow-charterer-60="true"
+              onClick={() => handleToggleMode60(!isMode60Active)}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                isMode60Active
+                  ? 'bg-amber-500 text-slate-950 shadow-xs'
+                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+              }`}
+            >
+              <span>{isMode60Active ? '🔒 ACTIVADO (Bloquea otros módulos)' : '🔓 DESACTIVADO'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Selector de Organización Cargadora (modo pruebas antes del VPS) */}
+        {availableOrgs.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-slate-400 text-[11px]">Empresa de pruebas:</span>
+            <select
+              value={selectedOrgId || company.id || ''}
+              onChange={(e) => handleOrgChange(e.target.value)}
+              className="bg-slate-800 text-white text-xs rounded border border-slate-700 px-2 py-1 font-mono focus:outline-none focus:ring-1 focus:ring-blue-400"
+            >
+              {availableOrgs.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name} ({org.country_code || 'INT'})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* 2. CABECERA PRINCIPAL DEL WORKSPACE                                  */}
+      {/* ------------------------------------------------------------------- */}
+      <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 font-black text-lg">
+            📦
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base font-bold tracking-tight text-slate-900 uppercase">
+                {company.name || 'Cargador Internacional'}
+              </h1>
+              {company.countryCode && (
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  {company.countryCode} {company.taxIdVat ? `· ${company.taxIdVat}` : ''}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                <span>🏷️</span>
+                <span>{planLabel}</span>
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Gestión comercial de requerimientos de carga y trazabilidad de ofertas recibidas de armadores.
+            </p>
+          </div>
+        </div>
+
+        {/* Pestañas de Navegación del Portal */}
+        <div className="flex items-center gap-3">
+          <nav className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('inquiries')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                activeTab === 'inquiries'
+                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>📦 Mis Cargas & Respuestas</span>
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold">
+                {stats.total}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('kyc')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                activeTab === 'kyc'
+                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>🛡️ Mi Expediente KYC</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                company.kycLevel >= 2
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : company.kycLevel === 1
+                  ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                  : 'bg-amber-100 text-amber-800 border border-amber-300'
+              }`}>
+                {company.kycLevel >= 1 ? `Nivel ${company.kycLevel}` : 'Pendiente'}
+              </span>
+            </button>
+          </nav>
+
+          {/* Botón Principal Publicar Carga */}
+          <button
+            type="button"
+            onClick={() => setIsNewCargoModalOpen(true)}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition cursor-pointer"
+          >
+            <span>+</span>
+            <span>Publicar Nueva Carga</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Banner de error si existe */}
+      {errorMsg && (
+        <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-6 py-2.5 text-xs font-semibold flex items-center justify-between z-10 shrink-0">
+          <div className="flex items-center gap-2">
+            <span>⚠️</span>
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMsg('')} className="text-rose-500 hover:text-rose-700 font-bold">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------------- */}
+      {/* 3. CONTENIDO PRINCIPAL POR PESTAÑAS                                 */}
+      {/* ------------------------------------------------------------------- */}
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="max-w-7xl mx-auto w-full space-y-6">
+
+          {/* =============================================================== */}
+          {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
+          {/* =============================================================== */}
+          {activeTab === 'inquiries' && (
+            <div className="space-y-6">
+              {/* 3 KPIs Resumen */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                      Cargas Publicadas
+                    </span>
+                    <span className="text-2xl font-black text-slate-900 mt-1 block">
+                      {stats.total}
+                    </span>
+                    <span className="text-[11px] text-slate-400 mt-0.5 block">
+                      Total histórico de requerimientos
+                    </span>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-700 text-xl font-bold">
+                    📦
+                  </div>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">
+                      Esperando Oferta
+                    </span>
+                    <span className="text-2xl font-black text-amber-700 mt-1 block">
+                      {stats.pending}
+                    </span>
+                    <span className="text-[11px] text-slate-400 mt-0.5 block">
+                      Activas en la bandeja de armadores
+                    </span>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 text-xl font-bold">
+                    ⏳
+                  </div>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">
+                      Cotizaciones Recibidas
+                    </span>
+                    <span className="text-2xl font-black text-emerald-700 mt-1 block">
+                      {stats.quoted}
+                    </span>
+                    <span className="text-[11px] text-slate-400 mt-0.5 block">
+                      Ofertas de flete remitidas por armadores
+                    </span>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 text-xl font-bold">
+                    🤝
+                  </div>
+                </div>
+              </div>
+
+              {/* Filtros & Barra de Acciones */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+                  {[
+                    { id: 'ALL', label: 'Todas' },
+                    { id: 'PENDING', label: 'Pendientes' },
+                    { id: 'QUOTED', label: 'Cotizadas' },
+                    { id: 'REJECTED', label: 'Rechazadas' },
+                  ].map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      onClick={() => setInquiryFilter(filter.id)}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                        inquiryFilter === filter.id
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {filter.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => loadPortalData()}
+                    disabled={isLoading}
+                    className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <span className={isLoading ? 'animate-spin' : ''}>🔄</span>
+                    <span>Actualizar</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Listado de Cargas */}
+              {displayedInquiries.length === 0 ? (
+                <div className="bg-white border-2 border-dashed border-slate-200 rounded-2xl p-12 text-center text-slate-500">
+                  <div className="text-3xl mb-2">📦</div>
+                  <h3 className="text-sm font-bold text-slate-800">No hay cargas en esta bandeja</h3>
+                  <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                    {inquiryFilter === 'ALL'
+                      ? 'Aún no has publicado requerimientos de carga. Haz clic en "+ Publicar Nueva Carga" para emitir tu primera solicitud a la bolsa de armadores.'
+                      : `No se encontraron cargas con estado "${inquiryFilter}".`}
+                  </p>
+                  {inquiryFilter === 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setIsNewCargoModalOpen(true)}
+                      className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition"
+                    >
+                      + Publicar Carga Ahora
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {displayedInquiries.map((inq) => {
+                    const isQuoted = inq.status === 'QUOTED';
+                    const isPending = inq.status === 'PENDING';
+                    const isRejected = inq.status === 'REJECTED';
+                    const resp = inq.ownerResponse;
+
+                    return (
+                      <div
+                        key={inq.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-slate-300 transition"
+                      >
+                        <div>
+                          {/* Cabecera Tarjeta: Mercancía + Estado */}
+                          <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
+                            <div>
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                Requerimiento de Carga
+                              </span>
+                              <h3 className="text-sm font-bold text-slate-900 mt-0.5">
+                                {inq.cargoProduct}
+                              </h3>
+                            </div>
+
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                                isQuoted
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : isPending
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {inq.status === 'QUOTED' ? 'COTIZADA' : inq.status === 'PENDING' ? 'PENDIENTE' : 'RECHAZADA'}
+                            </span>
+                          </div>
+
+                          {/* Parámetros Operativos */}
+                          <div className="grid grid-cols-2 gap-3 text-xs mb-4">
+                            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase">
+                                Volumen / Tonelaje
+                              </span>
+                              <span className="block text-blue-600 font-mono font-bold mt-0.5 text-sm">
+                                {Number(inq.cargoQtyMt).toLocaleString()} MT
+                              </span>
+                            </div>
+
+                            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                              <span className="block text-[10px] font-bold text-slate-500 uppercase">
+                                Ruta POL ➔ POD
+                              </span>
+                              <span className="block text-slate-900 font-bold mt-0.5 truncate">
+                                {inq.polName}
+                              </span>
+                              <span className="block text-slate-500 mt-0.5 truncate">
+                                ➔ {inq.podName}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
+                            <span>
+                              <strong>Armador:</strong> {inq.ownerName}
+                            </span>
+                            <span>
+                              <strong>Laycan:</strong> {inq.laycanStart || 'Inmediato'} a {inq.laycanEnd || 'Abierto'}
+                            </span>
+                          </div>
+
+                          {/* Condiciones Operativas y de Plancha */}
+                          <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2 mb-4">
+                            <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-mono">
+                              {inq.freightTerms || 'FIOST'}
+                            </span>
+                            <span className="text-slate-600">
+                              <strong>POL:</strong> {Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d <span className="font-semibold text-slate-800">{inq.loadLaytimeTerms || 'SHINC'}</span>
+                            </span>
+                            <span className="text-slate-600">
+                              <strong>POD:</strong> {Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d <span className="font-semibold text-slate-800">{inq.dischargeLaytimeTerms || 'SHINC'}</span>
+                            </span>
+                          </div>
+
+                          {/* Bloque de Respuesta del Armador (Zero-Leak) */}
+                          <div className="mt-2">
+                            {isQuoted && resp ? (
+                              <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3 text-xs">
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-[11px]">
+                                    <span>🤝 Oferta de Flete Recibida:</span>
+                                  </span>
+                                  <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs shadow-2xs">
+                                    {resp.quoteFreightUsd
+                                      ? `$${Number(resp.quoteFreightUsd).toLocaleString()} USD`
+                                      : 'Cotización en firme registrada'}
+                                  </span>
+                                </div>
+                                {resp.notes && (
+                                  <p className="text-[11px] text-emerald-800 bg-white/70 p-2 rounded-lg border border-emerald-100 mt-1">
+                                    <strong>Condiciones del Armador:</strong> {resp.notes}
+                                  </p>
+                                )}
+                                <div className="text-[10px] text-emerald-700/80 mt-1 flex justify-between">
+                                  <span>Buque asignado: {inq.vesselSummary?.dwtRangeLabel || 'Mini-Bulker / Handysize'}</span>
+                                  {resp.decidedAt && (
+                                    <span>Cotizado: {new Date(resp.decidedAt).toLocaleDateString()}</span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : isPending ? (
+                              <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 flex items-center gap-2">
+                                <span className="text-base">⏳</span>
+                                <div>
+                                  <span className="font-bold block text-[11px]">
+                                    Activa en la bolsa de armadores
+                                  </span>
+                                  <span className="text-[10px] text-amber-700">
+                                    Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3 text-xs text-rose-800">
+                                <span className="font-bold block text-[11px]">
+                                  ✕ Solicitud declinada por el armador
+                                </span>
+                                {resp?.notes && (
+                                  <p className="text-[10px] text-rose-700 mt-0.5">
+                                    Motivo: {resp.notes}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Pie de Tarjeta */}
+                        <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Publicada: {new Date(inq.createdAt).toLocaleDateString()}</span>
+                          <span>ID: {inq.id.slice(0, 8)}...</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =============================================================== */}
+          {/* PESTAÑA 2: MI EXPEDIENTE KYC                                    */}
+          {/* =============================================================== */}
+          {activeTab === 'kyc' && (
+            <div className="space-y-6">
+              {/* Notificación de Sync si existe */}
+              {syncNotice && (
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs flex items-center justify-between">
+                  <span>{syncNotice}</span>
+                  <button type="button" onClick={() => setSyncNotice('')} className="font-bold text-blue-600 hover:text-blue-900">✕</button>
+                </div>
+              )}
+
+              {/* Sello de Confianza DataBridge */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Estado Oficial de Cumplimiento
+                    </span>
+                    <h2 className="text-base font-bold text-slate-900 mt-1">
+                      Bóveda KYC & Verificación DataBridge
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Sello de verificación mercantil emitido a través de la integración Zero-Leak con DataBridge Hub.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSyncKyc}
+                      disabled={isSyncingKyc}
+                      className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <span className={isSyncingKyc ? 'animate-spin' : ''}>🔄</span>
+                      <span>Sincronizar Estado KYC</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsKycModalOpen(true)}
+                      className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>📄</span>
+                      <span>Subir / Actualizar Documentación</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Badge Visual 5-Pillars */}
+                <div className="pt-2">
+                  <OwnerChartererTrustBadge
+                    inquiry={{
+                      kycLevel: company.kycLevel,
+                      kycStatus: company.kycStatus,
+                      kycValidUntil: company.kycValidUntil,
+                      taxIdVat: company.taxIdVat,
+                      countryCode: company.countryCode,
+                      vettingSnapshot: {
+                        source: 'DATABRIDGE_KYC_5_PILLARS',
+                        kycLevel: company.kycLevel,
+                        kycStatus: company.kycStatus,
+                        riskScore: company.kycLevel >= 2 ? 0 : company.kycLevel === 1 ? 15 : null,
+                        sanctionsStatus: company.kycLevel > 0 ? 'CLEAR' : 'UNCHECKED',
+                        validUntil: company.kycValidUntil,
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Ficha Mercantil Registrada */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4">
+                  Datos Corporativos Verificados
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">Razón Social</span>
+                    <strong className="block text-slate-900 font-bold mt-1">{company.name}</strong>
+                  </div>
+
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">NIF / CIF / VAT</span>
+                    <strong className="block text-slate-900 font-mono font-bold mt-1">{company.taxIdVat || 'No especificado'}</strong>
+                  </div>
+
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">País de Registro</span>
+                    <strong className="block text-slate-900 font-bold mt-1">{company.countryCode || 'INT'}</strong>
+                  </div>
+
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">Domicilio Fiscal</span>
+                    <span className="block text-slate-700 mt-1">{company.fiscalAddress || 'Registrado en expediente'}</span>
+                  </div>
+
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">Email Corporativo</span>
+                    <span className="block text-slate-700 mt-1">{company.contactEmail || 'No informado'}</span>
+                  </div>
+
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                    <span className="block text-[10px] font-bold text-slate-500 uppercase">Vigencia Documental</span>
+                    <span className="block text-slate-700 mt-1">{company.kycValidUntil || 'Pendiente de auditoría'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Aviso de Confidencialidad Zero-Leak */}
+              <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 text-xs text-slate-600 flex items-start gap-3">
+                <span className="text-xl">🔒</span>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-xs">Garantía de Privacidad Zero-Leak</h4>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Sus escrituras constitutivas, balances contables y documentos oficiales permanecen encriptados en la Bóveda Segura de DataBridge. Los armadores de buques únicamente pueden ver el sello de validación mercantil y el nivel de solvencia otorgado, protegiendo totalmente la confidencialidad de su empresa.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* 4. MODAL RÁPIDO: PUBLICAR NUEVA CARGA                               */}
+      {/* ------------------------------------------------------------------- */}
+      {isNewCargoModalOpen && (
+        <div
+          data-allow-charterer-60="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+        >
+          <div
+            data-allow-charterer-60="true"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] overflow-y-auto"
+          >
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 uppercase">
+                  📦 Publicar Requerimiento de Carga
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Esta solicitud será visible de inmediato en la bandeja del Portal del Armador.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNewCargoModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 font-bold text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickPublishSubmit} className="p-6 space-y-4 text-xs">
+              {cargoSubmitError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold">
+                  {cargoSubmitError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Mercancía / Tipo de Producto *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newCargoForm.cargo_product}
+                  onChange={(e) => setNewCargoForm({ ...newCargoForm, cargo_product: e.target.value })}
+                  placeholder="Ej. Trigo a granel (Wheat bulk), Fertilizante, Clinker"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Volumen / Toneladas Métricas (MT) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  value={newCargoForm.cargo_qty_mt}
+                  onChange={(e) => setNewCargoForm({ ...newCargoForm, cargo_qty_mt: e.target.value })}
+                  placeholder="Ej. 5000"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Puerto de Carga (POL) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newCargoForm.pol_name}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, pol_name: e.target.value })}
+                    placeholder="Ej. Santander"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Puerto de Descarga (POD) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newCargoForm.pod_name}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, pod_name: e.target.value })}
+                    placeholder="Ej. Casablanca"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Laycan Inicio (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={newCargoForm.laycan_start}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, laycan_start: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Laycan Fin (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={newCargoForm.laycan_end}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, laycan_end: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 1: Ritmo y Plancha POL */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Ritmo Carga POL (MT/día) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={newCargoForm.load_rate_mt_day}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, load_rate_mt_day: e.target.value })}
+                    placeholder="1500"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Plancha POL
+                  </label>
+                  <select
+                    value={newCargoForm.load_laytime_terms}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, load_laytime_terms: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                  >
+                    {ALLOWED_LAYTIME_TERMS.map((term) => (
+                      <option key={term} value={term}>{term}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Fila 2: Ritmo y Plancha POD */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Ritmo Descarga POD (MT/día) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={newCargoForm.discharge_rate_mt_day}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, discharge_rate_mt_day: e.target.value })}
+                    placeholder="2000"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Plancha POD
+                  </label>
+                  <select
+                    value={newCargoForm.discharge_laytime_terms}
+                    onChange={(e) => setNewCargoForm({ ...newCargoForm, discharge_laytime_terms: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                  >
+                    {ALLOWED_LAYTIME_TERMS.map((term) => (
+                      <option key={term} value={term}>{term}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Fila 3: Condiciones FIO */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Condiciones de Flete / Estiba
+                </label>
+                <select
+                  value={newCargoForm.freight_terms}
+                  onChange={(e) => setNewCargoForm({ ...newCargoForm, freight_terms: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                >
+                  {ALLOWED_FREIGHT_TERMS.map((term) => (
+                    <option key={term} value={term}>{term}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNewCargoModalOpen(false);
+                    setIsKycModalOpen(true);
+                  }}
+                  className="text-blue-600 hover:text-blue-800 text-[11px] font-bold cursor-pointer"
+                >
+                  ¿No has subido tu expediente KYC? Pulsa aquí
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsNewCargoModalOpen(false)}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 text-slate-600 font-bold hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmittingCargo}
+                    className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    {isSubmittingCargo ? 'Publicando...' : 'Publicar Carga'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------------- */}
+      {/* 5. MODAL ONBOARDING KYC (REUTILIZADO)                                */}
+      {/* ------------------------------------------------------------------- */}
+      {isKycModalOpen && (
+        <ShipperKycOnboardingModal
+          isOpen={isKycModalOpen}
+          onClose={() => setIsKycModalOpen(false)}
+          onCreated={() => {
+            setIsKycModalOpen(false);
+            loadPortalData();
+          }}
+        />
+      )}
+
+      {/* ------------------------------------------------------------------- */}
+      {/* 6. MODAL GLOBAL "MEJORA TU PLAN" (PLAN 60 €) VIA CREATEPORTAL       */}
+      {/* ------------------------------------------------------------------- */}
+      {upgradeModal.isOpen && typeof document !== 'undefined' && createPortal(
+        <div id="plan-upgrade-modal-root" className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs select-none">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col text-slate-800">
+            {/* Header del Modal */}
+            <div className="p-6 bg-linear-to-r from-blue-900 to-indigo-900 text-white flex items-start justify-between">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">
+                  <span>🔒</span>
+                  <span>FUNCIÓN NO INCLUIDA</span>
+                </span>
+                <h3 className="text-lg font-black tracking-tight mt-1">
+                  Mejora tu suscripción a SeaCharter
+                </h3>
+                <p className="text-xs text-blue-200">
+                  El módulo <strong className="text-white">"{upgradeModal.moduleLabel}"</strong> requiere un plan superior.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                onClick={() => setUpgradeModal({ ...upgradeModal, isOpen: false, feedbackMessage: '' })}
+                className="text-blue-300 hover:text-white font-bold text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Cuerpo Comparativo */}
+            <div className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                {/* Plan actual */}
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tu Plan Actual</span>
+                  <strong className="block text-slate-900 font-bold text-sm">Plan Publicación (60 €/mes)</strong>
+                  <ul className="space-y-1.5 text-[11px] text-slate-600">
+                    <li className="flex items-center gap-1.5 text-emerald-700">
+                      <span>✓</span>
+                      <span>Publicación de cargas a armadores</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 text-emerald-700">
+                      <span>✓</span>
+                      <span>Recepción de ofertas de flete</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 text-emerald-700">
+                      <span>✓</span>
+                      <span>Bóveda KYC y sello en DataBridge</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 text-slate-400 line-through">
+                      <span>✕</span>
+                      <span>Calculadora de viajes / TCE</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 text-slate-400 line-through">
+                      <span>✕</span>
+                      <span>DataBridge Hub y LandCharter</span>
+                    </li>
+                  </ul>
+                </div>
+
+                {/* Planes Superiores */}
+                <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2">
+                  <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider block">Planes Recomendados</span>
+                  <strong className="block text-blue-950 font-bold text-sm">Fletador Básico / PRO</strong>
+                  <ul className="space-y-1.5 text-[11px] text-blue-900">
+                    <li className="flex items-center gap-1.5 font-semibold">
+                      <span>⭐</span>
+                      <span>Calculadora de fletes, TCE y bunker</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 font-semibold">
+                      <span>⭐</span>
+                      <span>Acceso directo a DataBridge Hub</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 font-semibold">
+                      <span>⭐</span>
+                      <span>Tránsito terrestre multimodal LandCharter</span>
+                    </li>
+                    <li className="flex items-center gap-1.5 font-semibold">
+                      <span>⭐</span>
+                      <span>Simulación de estiba y planos H18</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Mensaje de Feedback al pulsar botón */}
+              {upgradeModal.feedbackMessage ? (
+                <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-semibold">
+                  {upgradeModal.feedbackMessage}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 text-center">
+                  Al actualizar tu cuenta, desbloquearás de inmediato todos los motores analíticos de SeaCharter Core PRO.
+                </p>
+              )}
+            </div>
+
+            {/* Pie de Acciones */}
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                onClick={() => {
+                  setUpgradeModal({ ...upgradeModal, isOpen: false, feedbackMessage: '' });
+                  setActiveTab('inquiries');
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-100 transition text-xs cursor-pointer"
+              >
+                ← Volver a Mis Cargas
+              </button>
+
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                data-upgrade-hook="charterer-plan-upgrade"
+                onClick={() => {
+                  setUpgradeModal({
+                    ...upgradeModal,
+                    feedbackMessage: '🚀 Solicitud de mejora recibida. Cuando el VPS esté activo, se abrirá la pasarela de suscripción para completar la activación instantánea.',
+                  });
+                }}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs transition text-xs flex items-center gap-2 cursor-pointer"
+              >
+                <span>🚀</span>
+                <span>Mejorar mi plan</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}

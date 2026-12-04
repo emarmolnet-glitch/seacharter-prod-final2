@@ -1,5 +1,6 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
+import { normalizeLaytimeTerms, normalizeFreightTerms } from './_shared/charter-terms.js';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -402,13 +403,25 @@ export default async (request: Request, _context: Context) => {
           evaluatedAt: new Date().toISOString(),
         };
 
+        const loadRateRaw = inquiryData.load_rate_mt_day || inquiryData.loadRateMtDay;
+        const loadRateMtDay = loadRateRaw ? Number(loadRateRaw) : 1500;
+        const dischargeRateRaw = inquiryData.discharge_rate_mt_day || inquiryData.dischargeRateMtDay;
+        const dischargeRateMtDay = dischargeRateRaw ? Number(dischargeRateRaw) : 2000;
+        const loadLaytimeTerms = normalizeLaytimeTerms(inquiryData.load_laytime_terms || inquiryData.loadLaytimeTerms, 'SHINC');
+        const dischargeLaytimeTerms = normalizeLaytimeTerms(inquiryData.discharge_laytime_terms || inquiryData.dischargeLaytimeTerms, 'SHINC');
+        const freightTerms = normalizeFreightTerms(inquiryData.freight_terms || inquiryData.freightTerms, 'FIOST');
+
         const inqInsert = await pool.query(`
           INSERT INTO cargo_inquiries (
             position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
-            pol_name, pod_name, laycan_start, laycan_end, vetting_snapshot_json, status
+            pol_name, pod_name, laycan_start, laycan_end,
+            load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
+            vetting_snapshot_json, status
           ) VALUES (
             $1, $2, $3, $4, $5,
-            $6, $7, $8, $9, $10::jsonb, 'PENDING'
+            $6, $7, $8, $9,
+            $10, $11, $12, $13, $14,
+            $15::jsonb, 'PENDING'
           ) RETURNING id;
         `, [
           positionId,
@@ -420,6 +433,11 @@ export default async (request: Request, _context: Context) => {
           podName,
           laycanStart,
           laycanEnd,
+          loadRateMtDay,
+          dischargeRateMtDay,
+          loadLaytimeTerms,
+          dischargeLaytimeTerms,
+          freightTerms,
           JSON.stringify(vettingSnapshot)
         ]);
 

@@ -994,6 +994,7 @@
     <script type="module" src="./src/compatibilidad-module.js"></script>
     <script type="module" src="./src/forwarder-workspace-entry.jsx"></script>
     <script type="module" src="./src/owner-portal-entry.jsx"></script>
+    <script type="module" src="./src/shipper-portal-entry.jsx"></script>
     <script type="module" src="./src/provider-tariff-sidebar-entry.jsx"></script>
     <script type="module" src="./src/voyage-executive-report-entry.jsx"></script>
     <script type="module" src="./src/dry-bulk-clause-matrix.js"></script>
@@ -1014,6 +1015,14 @@
             --muted: #64748B;
             --panel-shadow: 0 4px 10px -6px rgba(15, 23, 42, 0.22);
             --floating-panel-shadow: 0 18px 42px rgba(0, 35, 48, 0.24), 0 3px 10px rgba(0, 35, 48, 0.16);
+        }
+
+        /* Candado visual en modo cargador 60 € */
+        body.mode-charterer-60 .sidebar-nav-item:not(#tab-btn-shipper)::after {
+            content: "🔒";
+            font-size: 10px;
+            margin-left: auto;
+            opacity: 0.85;
         }
 
         .core-pro-unified-toolbar {
@@ -15990,6 +15999,10 @@
         <!-- ========================================== -->
         <div id="view-owner" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Portal del Armador (Owner Portal)">
             <div id="owner-portal-root" class="w-full h-full"></div>
+        </div>
+
+        <div id="view-shipper" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Portal del Cargador (Shipper Portal)">
+            <div id="shipper-portal-root" class="w-full h-full"></div>
         </div>
 
         <!-- BOTÓN FLOTANTE (FAB) DEL ASISTENTE IA -->
@@ -32256,6 +32269,24 @@ function createRouteAnchorElement(type) {
                 });
                 tabs.appendChild(ownerBtn);
 
+                // PORTAL CARGADOR (ROLE: SHIPPER / CHARTERER)
+                const shipperBtn = document.createElement('button');
+                shipperBtn.type = 'button';
+                shipperBtn.id = 'tab-btn-shipper';
+                shipperBtn.dataset.moduleId = 'SHIPPER';
+                shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                shipperBtn.setAttribute('title', 'PORTAL CARGADOR');
+                shipperBtn.setAttribute('aria-label', 'PORTAL CARGADOR');
+                const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
+                shipperBtn.innerHTML = `
+                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">PORTAL CARGADOR</span>
+                `;
+                shipperBtn.addEventListener('click', () => {
+                    switchTab('SHIPPER');
+                });
+                tabs.appendChild(shipperBtn);
+
                 // Botón Reporte de Mercado en la lista de navegación del Sidebar
                 const marketReportBtn = document.createElement('button');
                 marketReportBtn.type = 'button';
@@ -32296,6 +32327,38 @@ function createRouteAnchorElement(type) {
                 });
                 mobileItem.appendChild(mobileBtn);
                 mobileMenu.appendChild(mobileItem);
+
+                // PORTAL ARMADOR (Mobile)
+                const mobileOwnerItem = document.createElement('li');
+                mobileOwnerItem.className = 'tools-dropdown-item';
+                const mobileOwnerBtn = document.createElement('button');
+                mobileOwnerBtn.type = 'button';
+                mobileOwnerBtn.id = 'mobile-tab-btn-owner';
+                mobileOwnerBtn.dataset.moduleId = 'OWNER';
+                mobileOwnerBtn.className = 'tools-dropdown-action';
+                mobileOwnerBtn.textContent = 'PORTAL ARMADOR';
+                mobileOwnerBtn.addEventListener('click', () => {
+                    switchTab('OWNER');
+                    closeMobileModuleNav();
+                });
+                mobileOwnerItem.appendChild(mobileOwnerBtn);
+                mobileMenu.appendChild(mobileOwnerItem);
+
+                // PORTAL CARGADOR (Mobile)
+                const mobileShipperItem = document.createElement('li');
+                mobileShipperItem.className = 'tools-dropdown-item';
+                const mobileShipperBtn = document.createElement('button');
+                mobileShipperBtn.type = 'button';
+                mobileShipperBtn.id = 'mobile-tab-btn-shipper';
+                mobileShipperBtn.dataset.moduleId = 'SHIPPER';
+                mobileShipperBtn.className = 'tools-dropdown-action';
+                mobileShipperBtn.textContent = '📦 PORTAL CARGADOR';
+                mobileShipperBtn.addEventListener('click', () => {
+                    switchTab('SHIPPER');
+                    closeMobileModuleNav();
+                });
+                mobileShipperItem.appendChild(mobileShipperBtn);
+                mobileMenu.appendChild(mobileShipperItem);
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
         }
@@ -32306,6 +32369,14 @@ function createRouteAnchorElement(type) {
             if (!currentLabel) return;
             if (tabId === 'FORWARDERS' || tabId === 'forwarders') {
                 currentLabel.textContent = '💼 PROYECTOS';
+                return;
+            }
+            if (tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador') {
+                currentLabel.textContent = 'PORTAL ARMADOR';
+                return;
+            }
+            if (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') {
+                currentLabel.textContent = '📦 PORTAL CARGADOR';
                 return;
             }
             if (tabId === 'multimodal') {
@@ -32975,16 +33046,133 @@ function createRouteAnchorElement(type) {
             window.openTrackingVoyage = openTrackingVoyage;
         }
 
+        // =========================================================================
+        // GESTOR GLOBAL DE ACCESO Y MODO PLAN 60 € (CARGO PUBLISHER)
+        // =========================================================================
+        (function initSeaCharterAccessGuard() {
+            const STORAGE_KEY = 'seacharter_access_mode';
+
+            window.isCharterer60Mode = function() {
+                try {
+                    return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
+                } catch (_) {
+                    return false;
+                }
+            };
+
+            window.setCharterer60Mode = function(enabled) {
+                try {
+                    if (enabled) {
+                        sessionStorage.setItem(STORAGE_KEY, 'CHARTERER_60');
+                        document.body?.classList.add('mode-charterer-60');
+                        if (typeof switchTab === 'function') {
+                            switchTab('SHIPPER');
+                        }
+                    } else {
+                        sessionStorage.setItem(STORAGE_KEY, 'FULL');
+                        document.body?.classList.remove('mode-charterer-60');
+                    }
+                    window.dispatchEvent(new CustomEvent('seacharter:access-mode-change', {
+                        detail: { mode: enabled ? 'CHARTERER_60' : 'FULL' }
+                    }));
+                } catch (e) {
+                    console.warn('[AccessGuard] Error cambiando modo de acceso:', e);
+                }
+            };
+
+            window.openPlanUpgradeModal = function(moduleLabel) {
+                window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', {
+                    detail: { moduleLabel: moduleLabel || 'Módulo Avanzado' }
+                }));
+            };
+
+            const applyCharterer60Startup = function() {
+                if (!window.isCharterer60Mode?.()) return;
+                document.body?.classList.add('mode-charterer-60');
+                if (typeof switchTab === 'function') {
+                    switchTab('SHIPPER');
+                } else if (typeof window.switchTab === 'function') {
+                    window.switchTab('SHIPPER');
+                }
+            };
+
+            if (window.isCharterer60Mode()) {
+                if (document.body) {
+                    document.body.classList.add('mode-charterer-60');
+                }
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', applyCharterer60Startup);
+                } else {
+                    applyCharterer60Startup();
+                }
+                window.addEventListener('load', applyCharterer60Startup);
+            }
+
+            // Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 €
+            document.addEventListener('click', function(e) {
+                if (!window.isCharterer60Mode?.()) return;
+
+                // Permitir interacciones dentro del portal cargador, modal de upgrade o elementos marcados
+                if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('[data-allow-charterer-60]')) {
+                    return;
+                }
+
+                const clickable = e.target.closest('button, a, [role="button"], .tab-btn, .sidebar-nav-item, #sea-assistant-toggle, .sea-assistant-fab');
+                if (clickable) {
+                    if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER') {
+                        return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    const rawLabel = clickable.getAttribute('aria-label') || clickable.getAttribute('title') || clickable.textContent?.trim() || 'Módulo Avanzado';
+                    const cleanLabel = rawLabel.replace(/^[🔒💼🌍⏱️📦🛡️⚡🧠\s]+/, '').trim() || 'Módulo Avanzado';
+                    window.openPlanUpgradeModal?.(cleanLabel);
+                }
+            }, true);
+        })();
+
         function switchTab(tabId) {
             if (tabId === 'fcl') tabId = 'multimodal';
             if (tabId === 'calculadora') tabId = 'estimator';
             if (tabId === 'laytime') tabId = 'dossiers';
+
+            // Bloqueo Global Modo Plan 60 € (CARGO_PUBLISHER_60)
+            if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                const isShipperTab = tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador';
+                if (!isShipperTab) {
+                    const MODULE_NAMES = {
+                        estimator: 'Calculadora de Viajes & Fletes TCE',
+                        map: 'Mapa & Rutas AIS',
+                        ais: 'Inteligencia de Mercado AIS',
+                        databridge: 'DataBridge Hub',
+                        landcharter: 'LandCharter & Transporte Terrestre',
+                        owner: 'Portal del Armador',
+                        OWNER: 'Portal del Armador',
+                        forwarders: 'Proyectos & Forwarders',
+                        FORWARDERS: 'Proyectos & Forwarders',
+                        stowage: 'Estiba & Factor de Carga H18',
+                        dossiers: 'Dossiers & Archivo Operativo',
+                        decisiones: 'Soporte a Decisiones DSS',
+                        compatibilidad: 'Compatibilidad de Buques',
+                        multimodal: 'Operativa Multimodal & FCL',
+                        auditor: 'Auditoría Legal & Due Diligence'
+                    };
+                    const moduleLabel = MODULE_NAMES[tabId] || tabId;
+                    window.openPlanUpgradeModal?.(moduleLabel);
+                    return false;
+                }
+            }
+
             let targetView = document.getElementById(`view-${tabId}`);
             if (!targetView && (tabId === 'FORWARDERS' || tabId === 'forwarders')) {
                 targetView = document.getElementById('view-forwarders') || document.getElementById('view-FORWARDERS');
             }
             if (!targetView && (tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador')) {
                 targetView = document.getElementById('view-owner') || document.getElementById('view-OWNER');
+            }
+            if (!targetView && (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador')) {
+                targetView = document.getElementById('view-shipper') || document.getElementById('view-SHIPPER');
             }
             if (!targetView && (tabId === 'multimodal' || tabId === 'fcl')) {
                 targetView = document.getElementById('view-multimodal') || document.getElementById('view-fcl');
@@ -33101,6 +33289,15 @@ function createRouteAnchorElement(type) {
                 }
                 if (typeof window.mountOwnerPortalWorkspace === 'function') {
                     window.mountOwnerPortalWorkspace(targetView);
+                }
+            }
+            if (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') {
+                window.currentView = 'SHIPPER';
+                if (typeof window.dispatchEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('navigation:view-change', { detail: { view: 'SHIPPER' } }));
+                }
+                if (typeof window.mountShipperPortalWorkspace === 'function') {
+                    window.mountShipperPortalWorkspace(targetView);
                 }
             }
             if (tabId === 'auditor') {
