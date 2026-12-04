@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
+import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
 
 export default function ShipperPortalWorkspace() {
+  const { lang } = useCommercialPortalLang();
   const [profile, setProfile] = useState(null);
   const [inquiries, setInquiries] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, quoted: 0, rejected: 0 });
@@ -474,7 +476,7 @@ export default function ShipperPortalWorkspace() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>📦 Mis Cargas & Respuestas</span>
+              <span>{tPortal('📦 Mis Cargas & Respuestas', lang)}</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold">
                 {stats.total}
               </span>
@@ -489,7 +491,7 @@ export default function ShipperPortalWorkspace() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>🛡️ Mi Expediente KYC</span>
+              <span>{tPortal('🛡️ Mi Expediente KYC', lang)}</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                 company.kycLevel >= 2
                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -497,7 +499,7 @@ export default function ShipperPortalWorkspace() {
                   ? 'bg-sky-100 text-sky-800 border border-sky-300'
                   : 'bg-amber-100 text-amber-800 border border-amber-300'
               }`}>
-                {company.kycLevel >= 1 ? `Nivel ${company.kycLevel}` : 'Pendiente'}
+                {company.kycLevel >= 1 ? `${lang === 'en' ? 'Level' : 'Nivel'} ${company.kycLevel}` : tPortal('Pendiente', lang)}
               </span>
             </button>
           </nav>
@@ -508,8 +510,7 @@ export default function ShipperPortalWorkspace() {
             onClick={() => setIsNewCargoModalOpen(true)}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition cursor-pointer"
           >
-            <span>+</span>
-            <span>Publicar Nueva Carga</span>
+            <span>{tPortal('+ Publicar Nueva Carga', lang)}</span>
           </button>
         </div>
       </header>
@@ -541,21 +542,21 @@ export default function ShipperPortalWorkspace() {
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                 <span className="text-base">🛡️</span>
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                  PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL
+                  {tPortal('PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL', lang)}
                 </h3>
               </div>
               <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
                 <li className="flex items-start gap-2">
                   <span className="text-blue-600 font-bold shrink-0">1.</span>
-                  <span>PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.</span>
+                  <span>{tPortal('PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.', lang)}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-blue-600 font-bold shrink-0">2.</span>
-                  <span>NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA.</span>
+                  <span>{tPortal('NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA.', lang)}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-blue-600 font-bold shrink-0">3.</span>
-                  <span>ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.</span>
+                  <span>{tPortal('ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.', lang)}</span>
                 </li>
               </ul>
             </aside>
@@ -567,13 +568,13 @@ export default function ShipperPortalWorkspace() {
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                      Cargas Publicadas
+                      {tPortal('Cargas Publicadas', lang)}
                     </span>
                     <span className="text-2xl font-black text-slate-900 mt-1 block">
                       {stats.total}
                     </span>
                     <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      Total histórico de requerimientos
+                      {tPortal('Total histórico de requerimientos', lang)}
                     </span>
                   </div>
                   <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-700 text-xl font-bold">
@@ -584,13 +585,13 @@ export default function ShipperPortalWorkspace() {
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">
-                      Esperando Oferta
+                      {tPortal('Esperando Oferta', lang)}
                     </span>
                     <span className="text-2xl font-black text-amber-700 mt-1 block">
                       {stats.pending}
                     </span>
                     <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      Activas en la bandeja de armadores
+                      {tPortal('Activas en la bandeja de armadores', lang)}
                     </span>
                   </div>
                   <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 text-xl font-bold">
@@ -601,13 +602,13 @@ export default function ShipperPortalWorkspace() {
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
                   <div>
                     <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider block">
-                      Cotizaciones Recibidas
+                      {tPortal('Cotizaciones Recibidas', lang)}
                     </span>
                     <span className="text-2xl font-black text-emerald-700 mt-1 block">
                       {stats.quoted}
                     </span>
                     <span className="text-[11px] text-slate-400 mt-0.5 block">
-                      Ofertas de flete remitidas por armadores
+                      {tPortal('Ofertas de flete remitidas por armadores', lang)}
                     </span>
                   </div>
                   <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 text-xl font-bold">
@@ -635,7 +636,7 @@ export default function ShipperPortalWorkspace() {
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {filter.label}
+                      {tPortal(filter.label, lang)}
                     </button>
                   ))}
                 </div>
@@ -648,7 +649,7 @@ export default function ShipperPortalWorkspace() {
                     className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <span className={isLoading ? 'animate-spin' : ''}>🔄</span>
-                    <span>Actualizar</span>
+                    <span>{tPortal('Actualizar', lang)}</span>
                   </button>
                 </div>
               </div>
@@ -691,7 +692,7 @@ export default function ShipperPortalWorkspace() {
                           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
                             <div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                Requerimiento de Carga
+                                {tPortal('Requerimiento de Carga', lang)}
                               </span>
                               <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                                 {inq.cargoProduct}
@@ -707,7 +708,7 @@ export default function ShipperPortalWorkspace() {
                                   : 'bg-rose-50 text-rose-700 border-rose-200'
                               }`}
                             >
-                              {inq.status === 'QUOTED' ? 'COTIZADA' : inq.status === 'PENDING' ? 'PENDIENTE' : 'RECHAZADA'}
+                              {inq.status === 'QUOTED' ? tPortal('Cotizadas', lang).toUpperCase() : inq.status === 'PENDING' ? tPortal('Pendientes', lang).toUpperCase() : tPortal('Rechazadas', lang).toUpperCase()}
                             </span>
                           </div>
 
@@ -717,13 +718,13 @@ export default function ShipperPortalWorkspace() {
                               {(inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.mandateProofName || inq.mandate_proof_name) ? (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
                                   <span>🛡️</span>
-                                  <span>Carga Activa · Prueba Adjunta</span>
+                                  <span>{tPortal('Carga Activa · Prueba Adjunta', lang)}</span>
                                 </span>
                               ) : (
                                 <div className="flex items-center gap-1.5">
                                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
                                     <span>⚠️</span>
-                                    <span>Sin verificar · Riesgo de bloqueo</span>
+                                    <span>{tPortal('Sin verificar · Riesgo de bloqueo', lang)}</span>
                                   </span>
                                   <button
                                     type="button"
@@ -732,7 +733,7 @@ export default function ShipperPortalWorkspace() {
                                     className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-2xs transition flex items-center gap-1 cursor-pointer"
                                   >
                                     <span>📎</span>
-                                    <span>Adjuntar prueba</span>
+                                    <span>{tPortal('Adjuntar prueba', lang)}</span>
                                   </button>
                                 </div>
                               )}
@@ -742,7 +743,7 @@ export default function ShipperPortalWorkspace() {
                               type="button"
                               data-allow-charterer-60="true"
                               onClick={() => handleToggleActiveCargo(inq)}
-                              title={inq.isActiveCargo !== false ? 'Carga activa en firme. Haz clic para pausar o alternar estado.' : 'Carga inactiva / pausada. Haz clic para reactivar.'}
+                              title={inq.isActiveCargo !== false ? (lang === 'en' ? 'Firm active cargo. Click to pause or toggle status.' : 'Carga activa en firme. Haz clic para pausar o alternar estado.') : (lang === 'en' ? 'Inactive / paused cargo. Click to reactivate.' : 'Carga inactiva / pausada. Haz clic para reactivar.')}
                               className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1.5 transition border cursor-pointer ${
                                 inq.isActiveCargo !== false
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
@@ -750,7 +751,7 @@ export default function ShipperPortalWorkspace() {
                               }`}
                             >
                               <span className={`w-2 h-2 rounded-full ${inq.isActiveCargo !== false ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
-                              <span>{inq.isActiveCargo !== false ? 'Carga Activa' : 'Carga Inactiva'}</span>
+                              <span>{inq.isActiveCargo !== false ? tPortal('Carga Activa', lang) : tPortal('Carga Inactiva', lang)}</span>
                             </button>
                           </div>
 
@@ -758,7 +759,7 @@ export default function ShipperPortalWorkspace() {
                           <div className="grid grid-cols-2 gap-3 text-xs mb-4">
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
                               <span className="block text-[10px] font-bold text-slate-500 uppercase">
-                                Volumen / Tonelaje
+                                {tPortal('Mercancía & Volumen', lang)}
                               </span>
                               <span className="block text-blue-600 font-mono font-bold mt-0.5 text-sm">
                                 {Number(inq.cargoQtyMt).toLocaleString()} MT
@@ -767,7 +768,7 @@ export default function ShipperPortalWorkspace() {
 
                             <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
                               <span className="block text-[10px] font-bold text-slate-500 uppercase">
-                                Ruta POL ➔ POD
+                                {tPortal('Ruta POL ➔ POD', lang)}
                               </span>
                               <span className="block text-slate-900 font-bold mt-0.5 truncate">
                                 {inq.polName}
@@ -780,10 +781,10 @@ export default function ShipperPortalWorkspace() {
 
                           <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
                             <span>
-                              <strong>Armador:</strong> {inq.ownerName}
+                              <strong>{lang === 'en' ? 'Shipowner:' : 'Armador:'}</strong> {inq.ownerName}
                             </span>
                             <span>
-                              <strong>Laycan:</strong> {inq.laycanStart || 'Inmediato'} a {inq.laycanEnd || 'Abierto'}
+                              <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
                             </span>
                           </div>
 
@@ -806,23 +807,23 @@ export default function ShipperPortalWorkspace() {
                               <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3 text-xs">
                                 <div className="flex items-center justify-between mb-1.5">
                                   <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-[11px]">
-                                    <span>🤝 Oferta de Flete Recibida:</span>
+                                    <span>🤝 {tPortal('Oferta Formal del Armador', lang)}:</span>
                                   </span>
                                   <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs shadow-2xs">
                                     {resp.quoteFreightUsd
                                       ? `$${Number(resp.quoteFreightUsd).toLocaleString()} USD`
-                                      : 'Cotización en firme registrada'}
+                                      : (lang === 'en' ? 'Firm quotation registered' : 'Cotización en firme registrada')}
                                   </span>
                                 </div>
                                 {resp.notes && (
                                   <p className="text-[11px] text-emerald-800 bg-white/70 p-2 rounded-lg border border-emerald-100 mt-1">
-                                    <strong>Condiciones del Armador:</strong> {resp.notes}
+                                    <strong>{tPortal('Condiciones:', lang)}</strong> {resp.notes}
                                   </p>
                                 )}
                                 <div className="text-[10px] text-emerald-700/80 mt-1 flex justify-between">
-                                  <span>Buque asignado: {inq.vesselSummary?.dwtRangeLabel || 'Mini-Bulker / Handysize'}</span>
+                                  <span>{tPortal('Buque asignado:', lang)} {inq.vesselSummary?.dwtRangeLabel || 'Mini-Bulker / Handysize'}</span>
                                   {resp.decidedAt && (
-                                    <span>Cotizado: {new Date(resp.decidedAt).toLocaleDateString()}</span>
+                                    <span>{tPortal('Cotizado:', lang)} {new Date(resp.decidedAt).toLocaleDateString()}</span>
                                   )}
                                 </div>
                               </div>
@@ -831,21 +832,21 @@ export default function ShipperPortalWorkspace() {
                                 <span className="text-base">⏳</span>
                                 <div>
                                   <span className="font-bold block text-[11px]">
-                                    Activa en la bolsa de armadores
+                                    {tPortal('Activa en la bolsa de armadores', lang)}
                                   </span>
                                   <span className="text-[10px] text-amber-700">
-                                    Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.
+                                    {tPortal('Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.', lang)}
                                   </span>
                                 </div>
                               </div>
                             ) : (
                               <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3 text-xs text-rose-800">
                                 <span className="font-bold block text-[11px]">
-                                  ✕ Solicitud declinada por el armador
+                                  {tPortal('✕ Solicitud declinada por el armador', lang)}
                                 </span>
                                 {resp?.notes && (
                                   <p className="text-[10px] text-rose-700 mt-0.5">
-                                    Motivo: {resp.notes}
+                                    {tPortal('Motivo:', lang)} {resp.notes}
                                   </p>
                                 )}
                               </div>
@@ -855,7 +856,7 @@ export default function ShipperPortalWorkspace() {
 
                         {/* Pie de Tarjeta */}
                         <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-[10px] text-slate-400">
-                          <span>Publicada: {new Date(inq.createdAt).toLocaleDateString()}</span>
+                          <span>{tPortal('Publicada:', lang)} {new Date(inq.createdAt).toLocaleDateString()}</span>
                           <span>ID: {inq.id.slice(0, 8)}...</span>
                         </div>
                       </div>
@@ -870,17 +871,17 @@ export default function ShipperPortalWorkspace() {
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                 <span className="text-base">🔒</span>
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                  TU OPERACIÓN NO SE QUEMA EN EL MERCADO
+                  {tPortal('TU OPERACIÓN NO SE QUEMA EN EL MERCADO', lang)}
                 </h3>
               </div>
               <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-600 font-bold shrink-0">1.</span>
-                  <span>ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.</span>
+                  <span>{tPortal('ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.', lang)}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-600 font-bold shrink-0">2.</span>
-                  <span>TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.</span>
+                  <span>{tPortal('TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.', lang)}</span>
                 </li>
               </ul>
             </aside>
@@ -908,10 +909,10 @@ export default function ShipperPortalWorkspace() {
                       Estado Oficial de Cumplimiento
                     </span>
                     <h2 className="text-base font-bold text-slate-900 mt-1">
-                      Bóveda KYC & Verificación DataBridge
+                      {tPortal('Bóveda KYC & Verificación DataBridge', lang)}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Sello de verificación mercantil emitido a través de la integración Zero-Leak con DataBridge Hub.
+                      {tPortal('Sello de verificación mercantil emitido a través de la integración Zero-Leak con DataBridge Hub.', lang)}
                     </p>
                   </div>
 
@@ -1002,9 +1003,9 @@ export default function ShipperPortalWorkspace() {
               <div className="p-4 rounded-2xl bg-slate-100 border border-slate-200 text-xs text-slate-600 flex items-start gap-3">
                 <span className="text-xl">🔒</span>
                 <div>
-                  <h4 className="font-bold text-slate-900 text-xs">Garantía de Privacidad Zero-Leak</h4>
+                  <h4 className="font-bold text-slate-900 text-xs">{tPortal('Garantía de Privacidad Zero-Leak', lang)}</h4>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Sus escrituras constitutivas, balances contables y documentos oficiales permanecen encriptados en la Bóveda Segura de DataBridge. Los armadores de buques únicamente pueden ver el sello de validación mercantil y el nivel de solvencia otorgado, protegiendo totalmente la confidencialidad de su empresa.
+                    {tPortal('Sus escrituras constitutivas, balances contables y documentos oficiales permanecen encriptados en la Bóveda Segura de DataBridge. Los armadores de buques únicamente pueden ver el sello de validación mercantil y el nivel de solvencia otorgado, protegiendo totalmente la confidencialidad de su empresa.', lang)}
                   </p>
                 </div>
               </div>
@@ -1027,10 +1028,10 @@ export default function ShipperPortalWorkspace() {
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase">
-                  📦 Publicar Requerimiento de Carga
+                  📦 {tPortal('PUBLICAR REQUERIMIENTO DE CARGA', lang)}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Esta solicitud será visible de inmediato en la bandeja del Portal del Armador.
+                  {tPortal('Esta solicitud será visible de inmediato en la bandeja del Portal del Armador.', lang)}
                 </p>
               </div>
               <button
@@ -1053,21 +1054,21 @@ export default function ShipperPortalWorkspace() {
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Mercancía / Tipo de Producto *
+                  {tPortal('Mercancía / Tipo de Producto *', lang)}
                 </label>
                 <input
                   type="text"
                   required
                   value={newCargoForm.cargo_product}
                   onChange={(e) => setNewCargoForm({ ...newCargoForm, cargo_product: e.target.value })}
-                  placeholder="Ej. Trigo a granel (Wheat bulk), Fertilizante, Clinker"
+                  placeholder={lang === 'en' ? 'e.g. Wheat bulk, Fertilizer, Clinker' : 'Ej. Trigo a granel (Wheat bulk), Fertilizante, Clinker'}
                   className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Volumen / Toneladas Métricas (MT) *
+                  {tPortal('Volumen / Toneladas Métricas (MT) *', lang)}
                 </label>
                 <input
                   type="number"
@@ -1083,7 +1084,7 @@ export default function ShipperPortalWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Puerto de Carga (POL) *
+                    {tPortal('Puerto de Carga (POL) *', lang)}
                   </label>
                   <input
                     type="text"
@@ -1097,7 +1098,7 @@ export default function ShipperPortalWorkspace() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Puerto de Descarga (POD) *
+                    {tPortal('Puerto de Descarga (POD) *', lang)}
                   </label>
                   <input
                     type="text"
@@ -1113,7 +1114,7 @@ export default function ShipperPortalWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Laycan Inicio (Recomendado para carga activa)
+                    {tPortal('Laycan Inicio (Recomendado para carga activa)', lang)}
                   </label>
                   <input
                     type="date"
@@ -1125,7 +1126,7 @@ export default function ShipperPortalWorkspace() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Laycan Fin (Recomendado para carga activa)
+                    {tPortal('Laycan Fin (Recomendado para carga activa)', lang)}
                   </label>
                   <input
                     type="date"
@@ -1140,7 +1141,7 @@ export default function ShipperPortalWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Ritmo Carga POL (MT/día) *
+                    {tPortal('Ritmo Carga POL (MT/día) *', lang)}
                   </label>
                   <input
                     type="number"
@@ -1155,7 +1156,7 @@ export default function ShipperPortalWorkspace() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Plancha POL
+                    {tPortal('Plancha POL', lang)}
                   </label>
                   <select
                     value={newCargoForm.load_laytime_terms}
@@ -1173,7 +1174,7 @@ export default function ShipperPortalWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Ritmo Descarga POD (MT/día) *
+                    {tPortal('Ritmo Descarga POD (MT/día) *', lang)}
                   </label>
                   <input
                     type="number"
@@ -1188,7 +1189,7 @@ export default function ShipperPortalWorkspace() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Plancha POD
+                    {tPortal('Plancha POD', lang)}
                   </label>
                   <select
                     value={newCargoForm.discharge_laytime_terms}
@@ -1205,7 +1206,7 @@ export default function ShipperPortalWorkspace() {
               {/* Fila 3: Condiciones FIO */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                  Condiciones de Flete / Estiba
+                  {tPortal('Condiciones de Flete / Estiba', lang)}
                 </label>
                 <select
                   value={newCargoForm.freight_terms}
@@ -1221,7 +1222,7 @@ export default function ShipperPortalWorkspace() {
               {/* Bloque: Declaración de Carga Activa y Mandato */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3.5">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                  Declaración de Carga Activa y Mandato
+                  {tPortal('Declaración de Carga Activa y Mandato', lang)}
                 </span>
 
                 {/* Checkbox obligatorio isActiveCargo */}
@@ -1238,10 +1239,10 @@ export default function ShipperPortalWorkspace() {
                   />
                   <div>
                     <span className="font-bold text-slate-900 text-xs block">
-                      Confirmo que esta es una Carga Activa en firme (no un tanteo de precio) *
+                      {tPortal('Confirmo que esta es una Carga Activa en firme (no un tanteo de precio)', lang)} *
                     </span>
                     <span className="text-[11px] text-slate-500 block mt-0.5">
-                      Los tanteos de mercado deben hacerse en la Calculadora.
+                      {tPortal('Los tanteos de mercado deben hacerse en la Calculadora.', lang)}
                     </span>
                   </div>
                 </label>
@@ -1249,7 +1250,7 @@ export default function ShipperPortalWorkspace() {
                 {/* Selector de rol shipperRole */}
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Rol del Cargador / Fletador *
+                    {tPortal('Rol del Cargador / Fletador *', lang)}
                   </label>
                   <select
                     data-allow-charterer-60="true"
@@ -1257,15 +1258,15 @@ export default function ShipperPortalWorkspace() {
                     onChange={(e) => setNewCargoForm({ ...newCargoForm, shipperRole: e.target.value })}
                     className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
                   >
-                    <option value="PRINCIPAL">Principal Directo (Comprador / Vendedor)</option>
-                    <option value="BROKER_MANDATE">Broker con Mandato Directo</option>
+                    <option value="PRINCIPAL">{tPortal('Principal Directo (Comprador / Vendedor)', lang)}</option>
+                    <option value="BROKER_MANDATE">{tPortal('Broker con Mandato Directo', lang)}</option>
                   </select>
                 </div>
 
                 {/* Adjunto de prueba documental confidencial */}
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
-                    Prueba Documental Confidencial (Mandato / Cargo Document)
+                    {tPortal('Prueba Documental Confidencial (Mandato / Cargo Document)', lang)}
                   </label>
                   <input
                     ref={modalProofInputRef}
@@ -1282,7 +1283,7 @@ export default function ShipperPortalWorkspace() {
                       className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <span>📎</span>
-                      <span>{newCargoForm.mandateProofName ? 'Cambiar archivo' : 'Adjuntar prueba (.pdf, .jpg, .png)'}</span>
+                      <span>{newCargoForm.mandateProofName ? tPortal('Cambiar archivo', lang) : tPortal('Adjuntar prueba (.pdf, .jpg, .png)', lang)}</span>
                     </button>
                     {newCargoForm.mandateProofName && (
                       <div className="flex items-center gap-1.5 text-xs text-slate-700 font-mono bg-white px-2.5 py-1 rounded-xl border border-slate-200">
@@ -1300,7 +1301,7 @@ export default function ShipperPortalWorkspace() {
                     )}
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Documento confidencial de verificación (puedes tachar precios y datos del comprador). Nunca se muestra a terceros.
+                    {tPortal('Documento confidencial de verificación (puedes tachar precios y datos del comprador). Nunca se muestra a terceros.', lang)}
                   </p>
                 </div>
 
@@ -1308,7 +1309,7 @@ export default function ShipperPortalWorkspace() {
                 {showUnverifiedWarning && (
                   <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 space-y-2.5">
                     <p className="text-xs font-semibold leading-relaxed">
-                      ⚠️ PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato. Si publicas sin esta prueba, los armadores recibirán una alarma de publicación sin verificar, rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente, impidiéndote recibir futuras ofertas de armadores de confianza.
+                      {tPortal('⚠️ PUBLICACIÓN SIN VERIFICAR: No has adjuntado prueba documental de Principal directo ni de Broker con mandato. Si publicas sin esta prueba, los armadores recibirán una alarma de publicación sin verificar, rechazarán cotizar tu solicitud y podrán bloquearte de forma permanente, impidiéndote recibir futuras ofertas de armadores de confianza.', lang)}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
@@ -1318,7 +1319,7 @@ export default function ShipperPortalWorkspace() {
                         className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                       >
                         <span>📎</span>
-                        <span>Adjuntar prueba ahora</span>
+                        <span>{tPortal('Adjuntar prueba ahora', lang)}</span>
                       </button>
                       <button
                         type="button"
@@ -1326,7 +1327,7 @@ export default function ShipperPortalWorkspace() {
                         onClick={() => handleQuickPublishSubmit(null, true)}
                         className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs transition cursor-pointer"
                       >
-                        <span>Publicar sin verificar bajo mi responsabilidad</span>
+                        <span>{tPortal('Publicar sin verificar bajo mi responsabilidad', lang)}</span>
                       </button>
                     </div>
                   </div>
@@ -1345,7 +1346,7 @@ export default function ShipperPortalWorkspace() {
                 }}
                 className="text-blue-600 hover:text-blue-800 text-[11px] leading-tight text-left font-bold cursor-pointer"
               >
-                ¿No has subido tu expediente KYC? Pulsa aquí
+                {tPortal('¿No has subido tu expediente KYC? Pulsa aquí', lang)}
               </button>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -1355,7 +1356,7 @@ export default function ShipperPortalWorkspace() {
                   onClick={() => setIsNewCargoModalOpen(false)}
                   className="px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 border border-slate-300 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
                 >
-                  Cancelar
+                  {tPortal('Cancelar', lang)}
                 </button>
 
                 <button
@@ -1364,7 +1365,7 @@ export default function ShipperPortalWorkspace() {
                   disabled={isSubmittingCargo}
                   className="px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
-                  {isSubmittingCargo ? 'Publicando...' : 'Publicar Carga'}
+                  {isSubmittingCargo ? tPortal('Publicando...', lang) : tPortal('Publicar Carga', lang)}
                 </button>
               </div>
             </div>
