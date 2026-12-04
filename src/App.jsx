@@ -992,15 +992,16 @@ export function TopNav() {
           </div>
 
           {/* SELECTOR REFERENCIA DE VIAJE / EXPEDIENTE ACTIVO */}
-          <div id="header-voyage-ref-container" className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/90 border border-blue-300 text-blue-900 text-xs font-mono shadow-xs shrink-0 transition-all hover:border-blue-400" title="Expediente Activo (project_ref)">
-            <i className="fa-solid fa-folder-closed text-xs text-blue-600"></i>
-            <span className="text-blue-800 font-sans text-[10px] uppercase font-black tracking-wider bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200">Expediente:</span>
+          <div id="header-voyage-ref-container" className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/90 border border-blue-300 text-blue-900 text-xs font-mono shadow-xs shrink-0 transition-all hover:border-blue-400 notranslate" translate="no" title="Expediente Activo (project_ref)">
+            <i className="fa-solid fa-folder-closed text-xs text-blue-600 notranslate" translate="no"></i>
+            <span className="text-blue-800 font-sans text-[10px] uppercase font-black tracking-wider bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200 notranslate" translate="no">Expediente:</span>
             <input
               type="text"
               id="quick-ref"
               value={activeProjectRef || ''}
               onChange={handleRefChange}
-              className="bg-transparent font-mono text-xs font-bold text-blue-950 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-blue-300"
+              className="bg-transparent font-mono text-xs font-bold text-blue-950 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-blue-300 notranslate"
+              translate="no"
               placeholder="RDM/2026-..."
               title="Referencia Única del Expediente (project_ref)"
             />
@@ -1056,27 +1057,29 @@ export function TopNav() {
           )}
 
           {/* OWN / CHR Switch */}
-          <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8" role="group" aria-label="Perspectiva de negocio">
+          <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
             <button
               type="button"
               id="btn-view-mode-owner"
-              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+              translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('owner')}
               aria-pressed="true"
               title="Vista Armador (Shipowner)"
             >
-              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase">OWN</span>
+              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
               <span className="sr-only">Vista Armador</span>
             </button>
             <button
               type="button"
               id="btn-view-mode-charterer"
-              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+              translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('charterer')}
               aria-pressed="false"
               title="Vista Fletador (Charterer)"
             >
-              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase">CHR</span>
+              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
               <span className="sr-only">Vista Fletador</span>
             </button>
           </div>

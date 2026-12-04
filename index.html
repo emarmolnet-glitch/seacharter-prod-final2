@@ -10208,10 +10208,10 @@
             </div>
 
             <!-- SELECTOR REFERENCIA DE VIAJE / EXPEDIENTE ACTIVO -->
-            <div id="header-voyage-ref-container" class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/90 border border-blue-300 text-blue-900 text-xs font-mono shadow-xs shrink-0 transition-all hover:border-blue-400" title="Expediente Activo (project_ref)">
-                <i class="fa-solid fa-folder-closed text-xs text-blue-600"></i>
-                <span class="text-blue-800 font-sans text-[10px] uppercase font-black tracking-wider bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200">Expediente:</span>
-                <input type="text" id="quick-ref" class="bg-transparent font-mono text-xs font-bold text-blue-950 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-blue-300" placeholder="RDM/2026-..." value="" oninput="syncQuickRef(this.value)" title="Referencia Única del Expediente (project_ref)">
+            <div id="header-voyage-ref-container" class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50/90 border border-blue-300 text-blue-900 text-xs font-mono shadow-xs shrink-0 transition-all hover:border-blue-400 notranslate" translate="no" title="Expediente Activo (project_ref)">
+                <i class="fa-solid fa-folder-closed text-xs text-blue-600 notranslate" translate="no"></i>
+                <span class="text-blue-800 font-sans text-[10px] uppercase font-black tracking-wider bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200 notranslate" translate="no">Expediente:</span>
+                <input type="text" id="quick-ref" class="bg-transparent font-mono text-xs font-bold text-blue-950 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-blue-300 notranslate" translate="no" placeholder="RDM/2026-..." value="" oninput="syncQuickRef(this.value)" title="Referencia Única del Expediente (project_ref)">
             </div>
         </div>
 
@@ -10299,27 +10299,29 @@
             </button>
 
             <!-- OWN / CHR Switch -->
-            <div id="global-view-mode-switch" class="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8" role="group" aria-label="Perspectiva de negocio">
+            <div id="global-view-mode-switch" class="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
                 <button
                     type="button"
                     id="btn-view-mode-owner"
-                    class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+                    class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+                    translate="no"
                     onclick="setGlobalViewMode('owner')"
                     aria-pressed="true"
                     title="Vista Armador (Shipowner)"
                 >
-                    <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase">OWN</span>
+                    <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
                     <span class="sr-only">Vista Armador</span>
                 </button>
                 <button
                     type="button"
                     id="btn-view-mode-charterer"
-                    class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold"
+                    class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+                    translate="no"
                     onclick="setGlobalViewMode('charterer')"
                     aria-pressed="false"
                     title="Vista Fletador (Charterer)"
                 >
-                    <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase">CHR</span>
+                    <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
                     <span class="sr-only">Vista Fletador</span>
                 </button>
             </div>
@@ -10535,9 +10537,9 @@
                 </div>
 
                 <!-- Selector de Idioma (Sidebar) -->
-                <div id="sidebar-language-container" class="relative w-full">
+                <div id="sidebar-language-container" class="relative w-full notranslate" translate="no">
                     <!-- select oculto para interoperabilidad con motores globales y tests -->
-                    <select id="language-selector" class="sr-only" aria-hidden="true" tabindex="-1" onchange="changeLanguage(this.value)">
+                    <select id="language-selector" class="sr-only notranslate" translate="no" aria-hidden="true" tabindex="-1" onchange="changeLanguage(this.value)">
                         <option value="auto">AUTO</option>
                         <option value="es" selected>Español</option>
                         <option value="en">English</option>
@@ -10553,29 +10555,31 @@
                         id="btn-sidebar-language"
                         type="button"
                         onclick="toggleSidebarLanguageDropdown(event)"
-                        class="sidebar-nav-item flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                        class="sidebar-nav-item notranslate flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                        translate="no"
                         title="Seleccionar idioma / Language (AUTO / ES / EN / FR / AR / PT / DE / IT / TR / ZH)"
                         aria-label="Seleccionar idioma"
                         aria-haspopup="true"
                         aria-expanded="false"
                     >
-                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0 notranslate" translate="no">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                                 <circle cx="12" cy="12" r="10"></circle>
                                 <line x1="2" y1="12" x2="22" y2="12"></line>
                                 <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
                             </svg>
                         </div>
-                        <span class="sidebar-text hidden ml-2 text-xs font-semibold text-slate-700 truncate flex items-center justify-between flex-1">
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold text-slate-700 truncate flex items-center justify-between flex-1 notranslate" translate="no">
                             <span>Idioma</span>
-                            <span id="sidebar-active-lang-badge" class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 uppercase tracking-wider">ES</span>
+                            <span id="sidebar-active-lang-badge" class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 uppercase tracking-wider notranslate" translate="no">ES</span>
                         </span>
                     </button>
 
                     <!-- Dropdown de idiomas emergente -->
                     <div
                         id="sidebar-language-dropdown"
-                        class="hidden absolute left-full bottom-0 ml-2 mb-0 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 flex flex-col gap-0.5 max-h-80 overflow-y-auto"
+                        class="hidden absolute left-full bottom-0 ml-2 mb-0 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 flex flex-col gap-0.5 max-h-80 overflow-y-auto notranslate"
+                        translate="no"
                         role="menu"
                         aria-orientation="vertical"
                         aria-labelledby="btn-sidebar-language"
@@ -19204,10 +19208,11 @@
 
         const NATIVE_LANGS = ['es', 'en', 'fr'];
 
-        function clearGoogTransCookie() {
+        function clearGoogleTranslateCookies() {
             try {
                 const expiry = 'expires=Thu, 01 Jan 1970 00:00:00 UTC; Max-Age=0; path=/;';
                 document.cookie = 'googtrans=; ' + expiry;
+                document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; Max-Age=0;';
                 const host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
                 if (host && host !== 'localhost') {
                     document.cookie = 'googtrans=; ' + expiry + ' domain=' + host + ';';
@@ -19215,12 +19220,24 @@
                     const parts = host.split('.');
                     if (parts.length >= 2) {
                         document.cookie = 'googtrans=; ' + expiry + ' domain=.' + parts.slice(-2).join('.') + ';';
+                        document.cookie = 'googtrans=; ' + expiry + ' domain=' + parts.slice(-2).join('.') + ';';
                     }
                     if (host.includes('netlify.app')) {
                         document.cookie = 'googtrans=; ' + expiry + ' domain=.netlify.app;';
+                        document.cookie = 'googtrans=; ' + expiry + ' domain=netlify.app;';
+                    }
+                    if (host.includes('chartercorepro.com')) {
+                        document.cookie = 'googtrans=; ' + expiry + ' domain=.chartercorepro.com;';
+                        document.cookie = 'googtrans=; ' + expiry + ' domain=chartercorepro.com;';
                     }
                 }
-            } catch (e) {}
+            } catch (e) {
+                console.warn('[GoogleTranslate] Error al expirar cookies googtrans:', e);
+            }
+        }
+
+        function clearGoogTransCookie() {
+            clearGoogleTranslateCookies();
         }
 
         function setGoogTransCookie(targetLang) {
@@ -19230,12 +19247,16 @@
                 const host = (typeof window !== 'undefined' && window.location && window.location.hostname) ? window.location.hostname : '';
                 if (host && host !== 'localhost') {
                     document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=' + host + '; SameSite=Lax';
+                    document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=.' + host + '; SameSite=Lax';
                     const parts = host.split('.');
                     if (parts.length >= 2) {
                         document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=.' + parts.slice(-2).join('.') + '; SameSite=Lax';
                     }
                     if (host.includes('netlify.app')) {
                         document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=.netlify.app; SameSite=Lax';
+                    }
+                    if (host.includes('chartercorepro.com')) {
+                        document.cookie = 'googtrans=' + cookieVal + '; path=/; domain=.chartercorepro.com; SameSite=Lax';
                     }
                 }
             } catch (e) {}
@@ -19265,9 +19286,14 @@
             } catch (e) {}
         }
 
-        function activateGoogleTranslateForSecondary(targetLang) {
+        let lastAppliedGoogleTranslateLang = null;
+
+        function syncGoogleTranslateWidget(targetLang) {
+            if (!targetLang || targetLang === 'es') return;
+            const normalizedTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
+
             setNotranslateProtection(false);
-            setGoogTransCookie(targetLang);
+            setGoogTransCookie(normalizedTarget);
 
             if (typeof window !== 'undefined' && !window.googleTranslateElementInit) {
                 window.googleTranslateElementInit = function() {
@@ -19284,20 +19310,46 @@
                 };
             }
 
-            if (!document.getElementById('google-translate-script')) {
-                const gtScript = document.createElement('script');
-                gtScript.id = 'google-translate-script';
-                gtScript.type = 'text/javascript';
-                gtScript.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
-                gtScript.async = true;
-                document.head.appendChild(gtScript);
-            } else {
+            if (typeof document !== 'undefined') {
+                if (!document.getElementById('google-translate-script')) {
+                    const gtScript = document.createElement('script');
+                    gtScript.id = 'google-translate-script';
+                    gtScript.type = 'text/javascript';
+                    gtScript.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
+                    gtScript.async = true;
+                    document.head.appendChild(gtScript);
+                }
+
+                // Debounce e idempotencia para evitar tormentas de peticiones translateHtml / errores 502
                 const combo = document.querySelector('.goog-te-combo');
                 if (combo) {
-                    combo.value = targetLang;
-                    combo.dispatchEvent(new Event('change'));
+                    if (combo.value !== normalizedTarget && lastAppliedGoogleTranslateLang !== normalizedTarget) {
+                        lastAppliedGoogleTranslateLang = normalizedTarget;
+                        combo.value = normalizedTarget;
+                        combo.dispatchEvent(new Event('change'));
+                    }
+                } else {
+                    let attempts = 0;
+                    const interval = setInterval(() => {
+                        attempts++;
+                        const dynamicCombo = document.querySelector('.goog-te-combo');
+                        if (dynamicCombo) {
+                            clearInterval(interval);
+                            if (dynamicCombo.value !== normalizedTarget && lastAppliedGoogleTranslateLang !== normalizedTarget) {
+                                lastAppliedGoogleTranslateLang = normalizedTarget;
+                                dynamicCombo.value = normalizedTarget;
+                                dynamicCombo.dispatchEvent(new Event('change'));
+                            }
+                        } else if (attempts > 15) {
+                            clearInterval(interval);
+                        }
+                    }, 150);
                 }
             }
+        }
+
+        function activateGoogleTranslateForSecondary(targetLang) {
+            syncGoogleTranslateWidget(targetLang);
         }
 
         function changeLanguage(lang) {
@@ -19316,8 +19368,16 @@
                 effectiveLang = 'zh-CN';
             }
 
+            // 4. Control de dirección RTL / LTR: dir="rtl" únicamente para ar, forzar "ltr" en cualquier otro
+            const isRtl = effectiveLang === 'ar';
             if (typeof document !== 'undefined' && document.documentElement) {
                 document.documentElement.lang = (effectiveLang === 'es' ? 'es' : effectiveLang);
+                document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+                document.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+                if (document.body) {
+                    document.body.dir = isRtl ? 'rtl' : 'ltr';
+                    document.body.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+                }
             }
 
             const selector = document.getElementById('language-selector');
@@ -19326,16 +19386,67 @@
             }
             updateSidebarLanguageUI(lang);
 
-            const isNative = NATIVE_LANGS.includes(effectiveLang);
-
-            if (isNative) {
-                // Cortafuegos de Exclusión Mutua para es, en, fr:
-                // Prohibido Google Translate en idiomas cubiertos por nuestro diccionario nativo
+            if (effectiveLang === 'es') {
+                // 1. Limpieza completa de cookies googtrans al volver a ES (idioma base)
                 clearGoogTransCookie();
+                clearGoogleTranslateCookies();
                 setNotranslateProtection(true);
-                translatePage(effectiveLang);
+                lastAppliedGoogleTranslateLang = null;
+
+                translatePage('es');
+
+                if (typeof document !== 'undefined') {
+                    const htmlEl = document.documentElement;
+                    const combo = document.querySelector('.goog-te-combo');
+                    const isGtActive = htmlEl.classList.contains('translated-ltr') ||
+                                       htmlEl.classList.contains('translated-rtl') ||
+                                       (combo && combo.value && combo.value !== 'es') ||
+                                       Boolean(document.querySelector('.goog-te-banner-frame, font.goog-text-highlight, font[class*="goog"]'));
+
+                    if (isGtActive) {
+                        // Intentar restaurar DOM limpio con control nativo
+                        if (combo) {
+                            combo.value = '';
+                            combo.dispatchEvent(new Event('change'));
+                        }
+                        try {
+                            const restoreBtn = document.getElementById(':1.restore') ||
+                                               document.querySelector('.goog-te-banner-frame')?.contentWindow?.document?.getElementById(':1.restore');
+                            if (restoreBtn) restoreBtn.click();
+                        } catch (_) {}
+
+                        htmlEl.classList.remove('translated-ltr', 'translated-rtl');
+
+                        // Preservar la pestaña/portal activo en sessionStorage
+                        try {
+                            const activeView = Array.from(document.querySelectorAll('.view-section'))
+                                .find(v => !v.classList.contains('hidden'));
+                            const tabId = activeView?.id?.replace(/^view-/, '') || activeNavigationModuleId || 'map';
+                            sessionStorage.setItem('seacharter_active_tab', tabId);
+                        } catch (_) {}
+
+                        // Si el DOM sigue con traducción activa de Google, recarga limpia preservando URL (?ref=...)
+                        setTimeout(() => {
+                            const stillActive = htmlEl.classList.contains('translated-ltr') ||
+                                                htmlEl.classList.contains('translated-rtl') ||
+                                                Boolean(document.querySelector('font.goog-text-highlight, font[class*="goog"]')) ||
+                                                (combo && combo.value && combo.value !== '');
+                            if (stillActive && typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+                                window.location.reload();
+                            }
+                        }, 50);
+                    }
+                }
             } else {
-                // Idiomas secundarios sin soporte nativo completo (de, it, pt, ar, zh, tr, ru):
+                // 2. Cambio fiable a EN, FR y secundarios desde cualquier idioma:
+                // No quedar bloqueado por googtrans previa
+                clearGoogleTranslateCookies();
+                setNotranslateProtection(false);
+
+                // Actualizar traducciones nativas para claves registradas
+                translatePage(effectiveLang);
+
+                // Sincronizar explícitamente widget Google Translate
                 activateGoogleTranslateForSecondary(effectiveLang);
             }
 
@@ -19374,9 +19485,12 @@
             window.toggleSidebarLanguageDropdown = toggleSidebarLanguageDropdown;
             window.selectSidebarLanguage = selectSidebarLanguage;
             window.updateSidebarLanguageUI = updateSidebarLanguageUI;
+            window.clearGoogleTranslateCookies = clearGoogleTranslateCookies;
             window.clearGoogTransCookie = clearGoogTransCookie;
             window.setGoogTransCookie = setGoogTransCookie;
             window.setNotranslateProtection = setNotranslateProtection;
+            window.syncGoogleTranslateWidget = syncGoogleTranslateWidget;
+            window.activateGoogleTranslateForSecondary = activateGoogleTranslateForSecondary;
             window.handleRodahmarLanguageChange = changeLanguage;
         }
         if (typeof globalThis !== 'undefined') {
@@ -19386,9 +19500,12 @@
             globalThis.toggleSidebarLanguageDropdown = toggleSidebarLanguageDropdown;
             globalThis.selectSidebarLanguage = selectSidebarLanguage;
             globalThis.updateSidebarLanguageUI = updateSidebarLanguageUI;
+            globalThis.clearGoogleTranslateCookies = clearGoogleTranslateCookies;
             globalThis.clearGoogTransCookie = clearGoogTransCookie;
             globalThis.setGoogTransCookie = setGoogTransCookie;
             globalThis.setNotranslateProtection = setNotranslateProtection;
+            globalThis.syncGoogleTranslateWidget = syncGoogleTranslateWidget;
+            globalThis.activateGoogleTranslateForSecondary = activateGoogleTranslateForSecondary;
             globalThis.handleRodahmarLanguageChange = changeLanguage;
         }
 
@@ -33436,6 +33553,9 @@ function createRouteAnchorElement(type) {
             });
             targetView.classList.remove('hidden');
             targetView.classList.add(tabId === 'auditor' ? 'active-flex' : 'active-block');
+            try {
+                sessionStorage.setItem('seacharter_active_tab', tabId);
+            } catch (_) {}
             if (typeof updateNavigationContext === 'function') updateNavigationContext(tabId);
             if (typeof updateMobileModuleNavLabel === 'function') updateMobileModuleNavLabel(tabId);
             const leavingRouteMap = previousContentModuleId === 'map' && tabId !== 'map';
@@ -33554,6 +33674,22 @@ function createRouteAnchorElement(type) {
                 window.initSeaCharterMultimodalModule?.();
             }
             return true;
+        }
+
+        if (typeof document !== 'undefined') {
+            const restoreActiveTab = () => {
+                try {
+                    const savedTab = sessionStorage.getItem('seacharter_active_tab');
+                    if (savedTab && (!window.isCharterer60Mode || !window.isCharterer60Mode())) {
+                        switchTab(savedTab);
+                    }
+                } catch (_) {}
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', restoreActiveTab);
+            } else {
+                restoreActiveTab();
+            }
         }
 
         function closeMobileSessionMenu() {
@@ -81017,9 +81153,13 @@ window.actualizarGrabCapacityVisibility = function() {
           const browserLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || 'es') || 'es').toLowerCase();
           currentLang = browserLang.startsWith('en') ? 'en' : (browserLang.startsWith('fr') ? 'fr' : 'es');
         }
-        if (['es', 'en', 'fr'].includes(currentLang)) {
-          if (typeof window.clearGoogTransCookie === 'function') window.clearGoogTransCookie();
+        if (currentLang === 'es') {
+          if (typeof window.clearGoogleTranslateCookies === 'function') window.clearGoogleTranslateCookies();
+          else if (typeof window.clearGoogTransCookie === 'function') window.clearGoogTransCookie();
           if (typeof window.setNotranslateProtection === 'function') window.setNotranslateProtection(true);
+        } else {
+          if (typeof window.setNotranslateProtection === 'function') window.setNotranslateProtection(false);
+          if (typeof window.activateGoogleTranslateForSecondary === 'function') window.activateGoogleTranslateForSecondary(currentLang);
         }
       }
 
