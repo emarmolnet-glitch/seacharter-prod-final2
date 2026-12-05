@@ -28,15 +28,86 @@ export default async (request: Request, context: Context) => {
   const pool = getPool();
   const url = new URL(request.url);
 
-  // Parse path: /api/v1/owner/inquiries/:id/decision or /api/v1/owner/inquiries
+  // Parse path: /api/v1/owner/inquiries/:id/decision or /api/v1/owner/inquiries/:id/proof or /api/v1/owner/inquiries
   const segments = url.pathname.split('/').filter(Boolean);
   const inqIdx = segments.indexOf('inquiries');
   const pathId = inqIdx >= 0 && segments.length > inqIdx + 1 ? segments[inqIdx + 1] : null;
-  const inquiryId = (context?.params as any)?.id || pathId;
+  const isProofAction = url.pathname.endsWith('/proof') ||
+    (inqIdx >= 0 && segments.length > inqIdx + 2 && segments[inqIdx + 2] === 'proof') ||
+    (url.searchParams.get('action') === 'proof' && Boolean(url.searchParams.get('inquiryId') || url.searchParams.get('inquiry_id') || pathId));
+  const inquiryId = (context?.params as any)?.id || pathId || url.searchParams.get('inquiryId') || url.searchParams.get('inquiry_id');
   const isDecisionAction = url.pathname.endsWith('/decision') || (inqIdx >= 0 && segments.length > inqIdx + 2 && segments[inqIdx + 2] === 'decision');
   const isTrustAction = url.pathname.endsWith('/trust') || (inqIdx >= 0 && segments.length > inqIdx + 2 && segments[inqIdx + 2] === 'trust');
 
   try {
+    // ------------------------------------------------------------------------
+    // GET /api/v1/owner/inquiries/:id/proof -> On-demand Protected Mandate Proof
+    // ------------------------------------------------------------------------
+    if (request.method === 'GET' && isProofAction) {
+      if (!inquiryId) {
+        return Response.json({ success: false, error: t('Debe especificar el ID de la consulta.') }, { status: 400 });
+      }
+
+      const isSuperUser = session.role === 'SUPER_ADMIN' || session.role === 'SUPERUSER';
+      if (session.role !== 'OWNER' && !isSuperUser) {
+        return Response.json({
+          success: false,
+          error: t('Acceso denegado: Rol no autorizado (HTTP 403 Forbidden).')
+        }, { status: 403 });
+      }
+
+      const existingRes = await pool.query(`
+        SELECT 
+          ci.*,
+          o.name as charterer_name,
+          o.vetting_status as charterer_vetting_status,
+          o.kyc_status as charterer_kyc_status
+        FROM cargo_inquiries ci
+        LEFT JOIN organizations o ON ci.charterer_org_id = o.id
+        WHERE ci.id = $1;
+      `, [inquiryId]);
+
+      if (existingRes.rows.length === 0) {
+        return Response.json({ success: false, error: t('Consulta de carga no encontrada.') }, { status: 404 });
+      }
+
+      const existing = existingRes.rows[0];
+
+      if (!checkTenantAccess(session, existing.owner_org_id)) {
+        return Response.json({ success: false, error: t('Acceso denegado (HTTP 403 Forbidden).') }, { status: 403 });
+      }
+
+      const isBlocked = existing.charterer_vetting_status === 'BLOCKED' ||
+        existing.charterer_kyc_status === 'BLOCKED' ||
+        existing.vetting_snapshot_json?.isBlockedByOwner === true;
+
+      if (isBlocked && !isSuperUser) {
+        return Response.json({
+          success: false,
+          error: t('Acceso denegado: El cargador asociado a esta solicitud se encuentra bloqueado (HTTP 403 Forbidden).')
+        }, { status: 403 });
+      }
+
+      if (!existing.mandate_proof_data || typeof existing.mandate_proof_data !== 'string' || !existing.mandate_proof_data.trim()) {
+        return Response.json({ success: false, error: t('No existe documento de mandato adjunto a esta solicitud.') }, { status: 404 });
+      }
+
+      return Response.json({
+        success: true,
+        inquiryId: existing.id,
+        fileName: existing.mandate_proof_name || 'mandate_proof.pdf',
+        mimeType: existing.mandate_proof_mime || 'application/pdf',
+        fileSize: existing.mandate_proof_size !== null && existing.mandate_proof_size !== undefined ? Number(existing.mandate_proof_size) : null,
+        dataUrl: existing.mandate_proof_data,
+      }, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+        }
+      });
+    }
     // ------------------------------------------------------------------------
     // GET /api/v1/owner/inquiries/:id/trust -> Zero-Leak Live KYC from DataBridge
     // ------------------------------------------------------------------------
@@ -254,6 +325,10 @@ export default async (request: Request, context: Context) => {
           ci.owner_contact_snapshot,
           ci.charterer_contact_snapshot,
           ci.created_at,
+          ci.mandate_proof_name,
+          ci.mandate_proof_mime,
+          ci.mandate_proof_size,
+          (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
           p.open_date,
@@ -297,8 +372,14 @@ export default async (request: Request, context: Context) => {
         delete snapshot.mandate_proof_name;
         delete snapshot.mandateProofFile;
         delete snapshot.mandate_proof_file;
+        delete snapshot.mandateProofData;
+        delete snapshot.mandate_proof_data;
 
         const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
+        const hasMandateProof = Boolean(row.has_mandate_proof);
+        const mandateProofName = row.mandate_proof_name || null;
+        const mandateProofMime = row.mandate_proof_mime || null;
+        const mandateProofSize = row.mandate_proof_size !== null && row.mandate_proof_size !== undefined ? Number(row.mandate_proof_size) : null;
 
         return {
           id: row.id,
@@ -329,9 +410,16 @@ export default async (request: Request, context: Context) => {
           isActiveCargo,
           shipperRole,
           verificationStatus,
+          hasMandateProof,
+          mandateProofName,
+          mandateProofMime,
+          mandateProofSize,
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
+          mandate_proof_name: mandateProofName,
+          mandate_proof_mime: mandateProofMime,
+          mandate_proof_size: mandateProofSize,
           vettingSnapshot: snapshot,
           status: row.status, // 'PENDING' | 'QUOTED' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
           chartererResponseStatus: row.charterer_response_status || row.status,
@@ -702,6 +790,7 @@ export const config: Config = {
     '/api/v1/owner/inquiries/:id/decision',
     '/api/v1/owner/inquiries/:id/action',
     '/api/v1/owner/inquiries/:id/trust',
+    '/api/v1/owner/inquiries/:id/proof',
     '/api/v1/owner/inquiries/:id',
   ],
 };

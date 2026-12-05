@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 
-const MAX_FILE_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB per file
+const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB per file
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }) {
@@ -118,7 +118,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      setErrorMessage(lang === 'en' ? `File for ${docType} exceeds 1.5 MB limit.` : `El archivo para ${docType} excede el límite máximo de 1.5 MB.`);
+      setErrorMessage(lang === 'en' ? `File for ${docType} exceeds 3 MB limit.` : `El archivo para ${docType} excede el límite máximo de 3 MB.`);
       return;
     }
 

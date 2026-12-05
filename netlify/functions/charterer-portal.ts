@@ -17,6 +17,77 @@ import {
 } from './_shared/charter-terms.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
+export const ALLOWED_MANDATE_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+export const MAX_MANDATE_PROOF_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB
+
+export function validateAndParseMandateProof(
+  dataUrlRaw: unknown,
+  declaredNameRaw?: unknown,
+  declaredMimeRaw?: unknown
+): {
+  valid: boolean;
+  dataUrl?: string;
+  mime?: string;
+  name?: string;
+  size?: number;
+  error?: string;
+  status: number;
+} {
+  if (!dataUrlRaw || typeof dataUrlRaw !== 'string') {
+    return { valid: false, error: 'Formato de archivo inválido. Se requiere Data URL Base64.', status: 400 };
+  }
+
+  const match = dataUrlRaw.match(/^data:([^;]+);base64,(.+)$/s);
+  if (!match) {
+    return { valid: false, error: 'Formato de archivo inválido. Se requiere Data URL Base64.', status: 400 };
+  }
+
+  let mime = match[1].toLowerCase().trim();
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+
+  if (!ALLOWED_MANDATE_MIME_TYPES.includes(mime)) {
+    return {
+      valid: false,
+      error: `Tipo de archivo no permitido ("${mime}"). Solo se admiten PDF, JPG y PNG.`,
+      status: 400,
+    };
+  }
+
+  const base64Data = match[2];
+  let byteLength = 0;
+  try {
+    byteLength = Buffer.byteLength(base64Data, 'base64');
+  } catch {
+    return { valid: false, error: 'Codificación base64 no válida.', status: 400 };
+  }
+
+  if (byteLength > MAX_MANDATE_PROOF_SIZE_BYTES) {
+    return {
+      valid: false,
+      error: 'El archivo excede el tamaño máximo permitido de 3 MB.',
+      status: 413,
+    };
+  }
+
+  let name = String(declaredNameRaw || 'mandate_proof').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (mime === 'application/pdf' && !name.toLowerCase().endsWith('.pdf')) {
+    name += '.pdf';
+  } else if (mime === 'image/jpeg' && !name.toLowerCase().endsWith('.jpg') && !name.toLowerCase().endsWith('.jpeg')) {
+    name += '.jpg';
+  } else if (mime === 'image/png' && !name.toLowerCase().endsWith('.png')) {
+    name += '.png';
+  }
+
+  return {
+    valid: true,
+    dataUrl: dataUrlRaw,
+    mime,
+    name,
+    size: byteLength,
+    status: 200,
+  };
+}
+
 declare const process: { env: Record<string, string | undefined> };
 
 function resolveDataBridgeTarget(): { origin: string; secret: string; apiKey: string } {
@@ -258,6 +329,10 @@ export default async (request: Request, _context: Context) => {
           ci.owner_contact_snapshot,
           ci.created_at,
           ci.vetting_snapshot_json,
+          ci.mandate_proof_name,
+          ci.mandate_proof_mime,
+          ci.mandate_proof_size,
+          (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           o.name as owner_name,
           ovp.dwt_range_label,
           ovp.public_zone_label
@@ -294,8 +369,11 @@ export default async (request: Request, _context: Context) => {
 
         const isActiveCargo = snapshot.isActiveCargo !== undefined ? Boolean(snapshot.isActiveCargo) : (snapshot.is_active_cargo !== undefined ? Boolean(snapshot.is_active_cargo) : true);
         const shipperRole = snapshot.shipperRole || snapshot.shipper_role || 'PRINCIPAL';
-        const mandateProofName = snapshot.mandateProofName || snapshot.mandate_proof_name || null;
-        const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+        const hasMandateProof = Boolean(row.has_mandate_proof || row.mandate_proof_name || snapshot.mandateProofName || snapshot.mandate_proof_name);
+        const mandateProofName = row.mandate_proof_name || snapshot.mandateProofName || snapshot.mandate_proof_name || null;
+        const mandateProofMime = row.mandate_proof_mime || null;
+        const mandateProofSize = row.mandate_proof_size !== null && row.mandate_proof_size !== undefined ? Number(row.mandate_proof_size) : null;
+        const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (hasMandateProof ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
         const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
 
@@ -315,11 +393,16 @@ export default async (request: Request, _context: Context) => {
           isActiveCargo,
           shipperRole,
           verificationStatus,
+          hasMandateProof,
           mandateProofName,
+          mandateProofMime,
+          mandateProofSize,
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
           mandate_proof_name: mandateProofName,
+          mandate_proof_mime: mandateProofMime,
+          mandate_proof_size: mandateProofSize,
           status: row.status, // 'PENDING' | 'QUOTED' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
           chartererResponseStatus: row.charterer_response_status || row.status,
           quotedFreightRate: ownerResponse?.quoteFreightUsd ?? null,
@@ -510,11 +593,35 @@ export default async (request: Request, _context: Context) => {
       const isActiveCargo = rawIsActive !== undefined ? Boolean(rawIsActive) : true;
       const rawRole = String(body.shipper_role || body.shipperRole || 'PRINCIPAL').trim().toUpperCase();
       const shipperRole = rawRole === 'BROKER_MANDATE' ? 'BROKER_MANDATE' : 'PRINCIPAL';
-      const mandateProofName = body.mandate_proof_name || body.mandateProofName ? String(body.mandate_proof_name || body.mandateProofName).trim() : null;
+
+      // Mandate proof file validation
+      const rawProofData = body.mandate_proof_data || body.mandateProofData;
+      let parsedProofData: string | null = null;
+      let parsedProofMime: string | null = null;
+      let parsedProofName: string | null = null;
+      let parsedProofSize: number | null = null;
+
+      if (rawProofData) {
+        const valRes = validateAndParseMandateProof(
+          rawProofData,
+          body.mandate_proof_name || body.mandateProofName,
+          body.mandate_proof_mime || body.mandateProofMime
+        );
+        if (!valRes.valid) {
+          return Response.json({ success: false, error: t(valRes.error || 'Archivo no válido') }, { status: valRes.status });
+        }
+        parsedProofData = valRes.dataUrl!;
+        parsedProofMime = valRes.mime!;
+        parsedProofName = valRes.name!;
+        parsedProofSize = valRes.size!;
+      } else if (body.mandate_proof_name || body.mandateProofName) {
+        parsedProofName = String(body.mandate_proof_name || body.mandateProofName).trim();
+      }
+
       const rawVerif = String(body.verification_status || body.verificationStatus || '').trim().toUpperCase();
       const verificationStatus = (rawVerif === 'PROOF_ATTACHED' || rawVerif === 'VERIFIED_PENDING_REVIEW')
         ? rawVerif
-        : (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+        : ((parsedProofData || parsedProofName) ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
       const vettingSnapshot = {
         source: 'DATABRIDGE_KYC_5_PILLARS',
@@ -545,11 +652,11 @@ export default async (request: Request, _context: Context) => {
         isActiveCargo,
         shipperRole,
         verificationStatus,
-        mandateProofName,
+        mandateProofName: parsedProofName,
         is_active_cargo: isActiveCargo,
         shipper_role: shipperRole,
         verification_status: verificationStatus,
-        mandate_proof_name: mandateProofName,
+        mandate_proof_name: parsedProofName,
       };
 
       const inqInsert = await pool.query(`
@@ -557,12 +664,14 @@ export default async (request: Request, _context: Context) => {
           position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
           pol_name, pod_name, laycan_start, laycan_end,
           load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
+          mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
           vetting_snapshot_json, status
         ) VALUES (
           $1, $2, $3, $4, $5,
           $6, $7, $8, $9,
           $10, $11, $12, $13, $14,
-          $15::jsonb, 'PENDING'
+          $15, $16, $17, $18,
+          $19::jsonb, 'PENDING'
         ) RETURNING *;
       `, [
         positionId,
@@ -579,10 +688,15 @@ export default async (request: Request, _context: Context) => {
         loadLaytimeTerms,
         dischargeLaytimeTerms,
         freightTerms,
+        parsedProofData,
+        parsedProofMime,
+        parsedProofName,
+        parsedProofSize,
         JSON.stringify(vettingSnapshot)
       ]);
 
       const inserted = inqInsert.rows[0];
+      const hasMandateProof = Boolean(inserted.mandate_proof_data || inserted.mandate_proof_name || parsedProofData || parsedProofName);
 
       return Response.json({
         success: true,
@@ -604,11 +718,16 @@ export default async (request: Request, _context: Context) => {
           isActiveCargo,
           shipperRole,
           verificationStatus,
-          mandateProofName,
+          hasMandateProof,
+          mandateProofName: inserted.mandate_proof_name || parsedProofName || null,
+          mandateProofMime: inserted.mandate_proof_mime || parsedProofMime || null,
+          mandateProofSize: inserted.mandate_proof_size ? Number(inserted.mandate_proof_size) : (parsedProofSize || null),
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
-          mandate_proof_name: mandateProofName,
+          mandate_proof_name: inserted.mandate_proof_name || parsedProofName || null,
+          mandate_proof_mime: inserted.mandate_proof_mime || parsedProofMime || null,
+          mandate_proof_size: inserted.mandate_proof_size ? Number(inserted.mandate_proof_size) : (parsedProofSize || null),
           status: inserted.status,
           createdAt: inserted.created_at,
           ownerResponse: null,
@@ -791,7 +910,7 @@ export default async (request: Request, _context: Context) => {
         });
       }
 
-      // 4D. Fallback: Update active cargo or attach proof in snapshot
+      // 4D. Fallback: Update active cargo or attach proof in snapshot & columns
       if (body.is_active_cargo !== undefined || body.isActiveCargo !== undefined) {
         const val = Boolean(body.is_active_cargo ?? body.isActiveCargo);
         snapshot.isActiveCargo = val;
@@ -802,30 +921,86 @@ export default async (request: Request, _context: Context) => {
         snapshot.shipperRole = rVal;
         snapshot.shipper_role = rVal;
       }
-      if (body.mandate_proof_name || body.mandateProofName) {
-        const pName = String(body.mandate_proof_name || body.mandateProofName).trim();
-        snapshot.mandateProofName = pName;
-        snapshot.mandate_proof_name = pName;
+
+      const rawProofData = body.mandate_proof_data || body.mandateProofData;
+      let parsedProofData: string | null = null;
+      let parsedProofMime: string | null = null;
+      let parsedProofName: string | null = null;
+      let parsedProofSize: number | null = null;
+
+      if (rawProofData) {
+        const valRes = validateAndParseMandateProof(
+          rawProofData,
+          body.mandate_proof_name || body.mandateProofName,
+          body.mandate_proof_mime || body.mandateProofMime
+        );
+        if (!valRes.valid) {
+          return Response.json({ success: false, error: t(valRes.error || 'Archivo no válido') }, { status: valRes.status });
+        }
+        parsedProofData = valRes.dataUrl!;
+        parsedProofMime = valRes.mime!;
+        parsedProofName = valRes.name!;
+        parsedProofSize = valRes.size!;
+        snapshot.mandateProofName = parsedProofName;
+        snapshot.mandate_proof_name = parsedProofName;
+        snapshot.verificationStatus = 'PROOF_ATTACHED';
+        snapshot.verification_status = 'PROOF_ATTACHED';
+      } else if (body.mandate_proof_name || body.mandateProofName) {
+        parsedProofName = String(body.mandate_proof_name || body.mandateProofName).trim();
+        snapshot.mandateProofName = parsedProofName;
+        snapshot.mandate_proof_name = parsedProofName;
         snapshot.verificationStatus = 'PROOF_ATTACHED';
         snapshot.verification_status = 'PROOF_ATTACHED';
       }
+
       if (body.verification_status || body.verificationStatus) {
         const vStatus = String(body.verification_status || body.verificationStatus).trim().toUpperCase();
         snapshot.verificationStatus = vStatus;
         snapshot.verification_status = vStatus;
       }
 
-      const updateRes = await pool.query(
-        `UPDATE cargo_inquiries SET vetting_snapshot_json = $1::jsonb WHERE id = $2 RETURNING *;`,
-        [JSON.stringify(snapshot), singleInquiryId]
-      );
+      // Zero-Leak: Do not duplicate base64 inside jsonb
+      delete snapshot.mandateProofData;
+      delete snapshot.mandate_proof_data;
+
+      let updateRes;
+      if (parsedProofData) {
+        updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            mandate_proof_data = $1,
+            mandate_proof_mime = $2,
+            mandate_proof_name = $3,
+            mandate_proof_size = $4,
+            vetting_snapshot_json = $5::jsonb
+          WHERE id = $6
+          RETURNING *;
+        `, [parsedProofData, parsedProofMime, parsedProofName, parsedProofSize, JSON.stringify(snapshot), singleInquiryId]);
+      } else if (parsedProofName) {
+        updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            mandate_proof_name = $1,
+            vetting_snapshot_json = $2::jsonb
+          WHERE id = $3
+          RETURNING *;
+        `, [parsedProofName, JSON.stringify(snapshot), singleInquiryId]);
+      } else {
+        updateRes = await pool.query(
+          `UPDATE cargo_inquiries SET vetting_snapshot_json = $1::jsonb WHERE id = $2 RETURNING *;`,
+          [JSON.stringify(snapshot), singleInquiryId]
+        );
+      }
 
       const updated = updateRes.rows[0];
       const updatedSnapshot = updated.vetting_snapshot_json || {};
       const isActiveCargo = updatedSnapshot.isActiveCargo !== undefined ? Boolean(updatedSnapshot.isActiveCargo) : true;
       const shipperRole = updatedSnapshot.shipperRole || 'PRINCIPAL';
-      const mandateProofName = updatedSnapshot.mandateProofName || null;
-      const verificationStatus = updatedSnapshot.verificationStatus || (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
+      const hasMandateProof = Boolean(updated.mandate_proof_data || updated.mandate_proof_name || updatedSnapshot.mandateProofName);
+      const outProofName = updated.mandate_proof_name || updatedSnapshot.mandateProofName || null;
+      const outProofMime = updated.mandate_proof_mime || null;
+      const outProofSize = updated.mandate_proof_size ? Number(updated.mandate_proof_size) : null;
+      const verificationStatus = updatedSnapshot.verificationStatus || (hasMandateProof ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
       return Response.json({
         success: true,
@@ -835,11 +1010,16 @@ export default async (request: Request, _context: Context) => {
           isActiveCargo,
           shipperRole,
           verificationStatus,
-          mandateProofName,
+          hasMandateProof,
+          mandateProofName: outProofName,
+          mandateProofMime: outProofMime,
+          mandateProofSize: outProofSize,
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
-          mandate_proof_name: mandateProofName,
+          mandate_proof_name: outProofName,
+          mandate_proof_mime: outProofMime,
+          mandate_proof_size: outProofSize,
         }
       }, {
         headers: {

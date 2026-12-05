@@ -6,6 +6,14 @@ import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+if (typeof window !== 'undefined' && pdfjsLib?.GlobalWorkerOptions) {
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  } catch (_) {}
+}
 
 const OWNER_GLOBE_KEY = 'owner';
 
@@ -70,6 +78,142 @@ export const parseDomNumber = (idOrEl) => {
   return parseFormattedNumber(raw);
 };
 
+// High-fidelity Protected PDF Viewer without iframe/object plugin blocking
+export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
+  const [pageImages, setPageImages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [renderError, setRenderError] = useState('');
+  const pdfRef = useRef(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function renderPdf() {
+      if (!dataUrl) {
+        setRenderError(tPortal('El documento PDF está vacío o no es válido.', lang));
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setRenderError('');
+      setPageImages([]);
+
+      try {
+        if (pdfjsLib?.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        }
+
+        // Decode Base64 cleaning all whitespaces
+        const parts = dataUrl.split(',');
+        const base64Str = parts[1] || parts[0] || '';
+        const cleanBase64 = base64Str.replace(/\s+/g, '');
+        if (!cleanBase64) {
+          throw new Error('Data URL Base64 está vacío');
+        }
+
+        const binaryStr = atob(cleanBase64);
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) {
+          bytes[i] = binaryStr.charCodeAt(i);
+        }
+
+        const loadingTask = pdfjsLib.getDocument({ data: bytes });
+        const pdf = await loadingTask.promise;
+        if (isCancelled) {
+          try {
+            if (typeof pdf.destroy === 'function') pdf.destroy();
+          } catch (_) {}
+          return;
+        }
+        pdfRef.current = pdf;
+
+        const numPages = pdf.numPages || 1;
+        const rendered = [];
+
+        for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+          if (isCancelled) break;
+          const page = await pdf.getPage(pageNum);
+          const viewport = page.getViewport({ scale: 1.5 });
+
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext('2d');
+
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          const imgDataUrl = canvas.toDataURL('image/png');
+          rendered.push({ pageNum, dataUrl: imgDataUrl });
+
+          // Release canvas memory immediately
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+
+        if (!isCancelled) {
+          setPageImages(rendered);
+          setLoading(false);
+        }
+      } catch (err) {
+        console.error('[ProtectedPdfViewer]', err);
+        if (!isCancelled) {
+          setRenderError(err?.message || (lang === 'en' ? 'Error rendering protected PDF document' : 'Error al renderizar el documento protegido'));
+          setLoading(false);
+        }
+      }
+    }
+
+    renderPdf();
+
+    return () => {
+      isCancelled = true;
+      if (pdfRef.current) {
+        try {
+          if (typeof pdfRef.current.destroy === 'function') {
+            pdfRef.current.destroy();
+          }
+        } catch (_) {}
+        pdfRef.current = null;
+      }
+    };
+  }, [dataUrl, lang]);
+
+  return (
+    <div className="relative w-full h-full flex flex-col items-center justify-start select-none" onContextMenu={(e) => e.preventDefault()}>
+      {loading && (
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-600 z-10">
+          <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-bold">{tPortal('Procesando páginas del documento protegido...', lang)}</span>
+        </div>
+      )}
+
+      {!loading && renderError && (
+        <div className="max-w-lg w-full bg-rose-50 border border-rose-200 rounded-2xl p-5 text-center text-rose-800 space-y-2 z-10 shadow-xs my-6">
+          <span className="text-2xl">⚠️</span>
+          <p className="text-xs font-bold">{tPortal('Error al cargar el documento protegido', lang)}</p>
+          <p className="text-[11px] text-rose-600 font-mono break-all">{renderError}</p>
+        </div>
+      )}
+
+      {!loading && !renderError && pageImages.length > 0 && (
+        <div className="w-full max-h-[68vh] overflow-y-auto px-2 py-4 flex flex-col items-start gap-4 select-none">
+          {pageImages.map((img) => (
+            <img
+              key={img.pageNum}
+              src={img.dataUrl}
+              alt={`Página ${img.pageNum}`}
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
+              className="w-full max-w-3xl mx-auto rounded-xl shadow-md select-none pointer-events-none bg-white block"
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
@@ -87,6 +231,85 @@ export function OwnerPortalWorkspace() {
   const [requoteNotes, setRequoteNotes] = useState('');
   const [actionInProgressId, setActionInProgressId] = useState(null);
   const [copiedChartererId, setCopiedChartererId] = useState(null);
+
+  // Protected Mandate Viewer State
+  const [activeMandateInquiry, setActiveMandateInquiry] = useState(null);
+  const [mandateViewerLoading, setMandateViewerLoading] = useState(false);
+  const [mandateViewerError, setMandateViewerError] = useState('');
+  const [mandateDocData, setMandateDocData] = useState(null);
+  const [mandateBlobUrl, setMandateBlobUrl] = useState(null);
+
+  const handleOpenMandateViewer = async (inq) => {
+    setActiveMandateInquiry(inq);
+    setMandateViewerLoading(true);
+    setMandateViewerError('');
+    setMandateDocData(null);
+    if (mandateBlobUrl) {
+      URL.revokeObjectURL(mandateBlobUrl);
+      setMandateBlobUrl(null);
+    }
+
+    try {
+      const apiHeaders = typeof getMaritimeApiHeaders === 'function' ? getMaritimeApiHeaders() : {};
+      const res = await fetch(`/api/v1/owner/inquiries/${inq.id}/proof?_ts=${Date.now()}`, {
+        cache: 'no-store',
+        headers: {
+          ...apiHeaders,
+          ...(session?.userId ? { 'x-user-id': session.userId } : {}),
+          ...(session?.organizationId ? { 'x-organization-id': session.organizationId } : {}),
+          ...(session?.user?.role ? { 'x-role': session.user.role } : { 'x-role': 'OWNER' }),
+        },
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || (lang === 'en' ? 'Could not load mandate proof.' : 'No se pudo cargar la prueba de mandato.'));
+      }
+
+      setMandateDocData(data);
+
+      if (data.mimeType === 'application/pdf' && data.dataUrl) {
+        try {
+          const parts = data.dataUrl.split(',');
+          const base64Str = parts[1] || '';
+          const binaryStr = atob(base64Str);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let i = 0; i < binaryStr.length; i++) {
+            bytes[i] = binaryStr.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: 'application/pdf' });
+          const blobUrl = URL.createObjectURL(blob);
+          setMandateBlobUrl(blobUrl);
+        } catch (pdfErr) {
+          console.warn('[OwnerPortalWorkspace] Error creating PDF ObjectURL:', pdfErr);
+        }
+      }
+    } catch (err) {
+      console.error('[OwnerPortalWorkspace] Error fetching mandate proof:', err);
+      setMandateViewerError(err.message || (lang === 'en' ? 'Error loading protected document' : 'Error al cargar el documento protegido'));
+    } finally {
+      setMandateViewerLoading(false);
+    }
+  };
+
+  const handleCloseMandateViewer = () => {
+    if (mandateBlobUrl) {
+      URL.revokeObjectURL(mandateBlobUrl);
+      setMandateBlobUrl(null);
+    }
+    setActiveMandateInquiry(null);
+    setMandateViewerLoading(false);
+    setMandateViewerError('');
+    setMandateDocData(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (mandateBlobUrl) {
+        URL.revokeObjectURL(mandateBlobUrl);
+      }
+    };
+  }, [mandateBlobUrl]);
 
   // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
   const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
@@ -2585,6 +2808,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             <span>{tPortal('Ver Informe Vetting', lang)}</span>
                           </button>
 
+                          {inq.hasMandateProof === true && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenMandateViewer(inq)}
+                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                            >
+                              <span>📄</span>
+                              <span>{tPortal('Ver Mandato', lang)}</span>
+                            </button>
+                          )}
+
                           {/* Botón Bloquear / Desbloquear cargador */}
                           {isBlocked ? (
                             <button
@@ -3270,6 +3504,143 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   className="px-5 py-2 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer flex-1 sm:flex-initial disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span>✅ Confirmar y Cotizar (QUOTED)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: VISOR PROTEGIDO DE MANDATO / PRUEBA DOCUMENTAL (NIVEL 1)           */}
+      {/* ========================================================================= */}
+      {activeMandateInquiry && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 via-white to-blue-50/40">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-blue-100/80 text-blue-700 flex items-center justify-center font-bold text-lg shrink-0">
+                  📄
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                      {mandateDocData?.fileName || (lang === 'en' ? 'Mandate / Documentary Proof' : 'Mandato / Prueba Documental')}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 shrink-0">
+                      Nivel 1 Zero-Leak
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {tPortal('Documento confidencial con marca de agua dinámica', lang)} · {activeMandateInquiry.cargoProduct || ''} ({activeMandateInquiry.polName} ➔ {activeMandateInquiry.podName})
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCloseMandateViewer}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs ml-3 shrink-0"
+              >
+                ✕ {tPortal('Cerrar', lang)}
+              </button>
+            </div>
+
+            {/* Document Viewer Area with Diagonal Dynamic Watermark */}
+            <div
+              className="relative flex-1 overflow-auto bg-slate-900/5 p-4 sm:p-6 flex items-center justify-center min-h-[420px] max-h-[75vh] select-none"
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {/* Dynamic Watermark Grid Overlay */}
+              {(() => {
+                const ownerOrgName = session?.organization?.name || (lang === 'en' ? 'Verified Shipowner' : 'Naviera Atlántico Sur SL');
+                const nowWatermark = new Date().toISOString().slice(0, 16).replace('T', ' ');
+                const watermarkText = lang === 'en'
+                  ? `VERIFICATION ONLY · SEACHARTER CORE PRO · ${ownerOrgName} · ${nowWatermark}`
+                  : `SOLO VERIFICACIÓN · SEACHARTER CORE PRO · ${ownerOrgName} · ${nowWatermark}`;
+
+                return (
+                  <>
+                    <div
+                      className="absolute inset-0 pointer-events-none select-none z-30"
+                      style={{
+                        backgroundImage: `url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='520' height='220' transform='rotate(-25)'><text x='20' y='110' fill='%23475569' opacity='0.20' font-size='12' font-family='monospace' font-weight='bold' letter-spacing='1'>${encodeURIComponent(watermarkText)}</text></svg>")`,
+                        backgroundRepeat: 'repeat',
+                      }}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute inset-0 pointer-events-none select-none z-30 flex items-center justify-center p-6" aria-hidden="true">
+                      <div className="transform -rotate-25 text-slate-700/15 font-mono font-black text-lg sm:text-2xl tracking-widest text-center whitespace-pre-wrap select-none leading-relaxed max-w-xl">
+                        {watermarkText}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+
+              {/* Content states */}
+              {mandateViewerLoading && (
+                <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-600 z-10">
+                  <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                  <span className="text-xs font-bold">{tPortal('Cargando documento protegido...', lang)}</span>
+                </div>
+              )}
+
+              {!mandateViewerLoading && mandateViewerError && (
+                <div className="max-w-md w-full bg-rose-50 border border-rose-200 rounded-2xl p-5 text-center text-rose-800 space-y-2 z-10 shadow-sm">
+                  <span className="text-2xl">⚠️</span>
+                  <p className="text-xs font-bold">{tPortal('Error al cargar el documento protegido', lang)}</p>
+                  <p className="text-[11px] text-rose-600 font-mono">{mandateViewerError}</p>
+                </div>
+              )}
+
+              {!mandateViewerLoading && !mandateViewerError && mandateDocData && (
+                <div className="relative w-full h-full flex items-center justify-center z-10">
+                  {mandateDocData.mimeType === 'application/pdf' ? (
+                    <ProtectedPdfViewer
+                      dataUrl={mandateDocData.dataUrl}
+                      lang={lang}
+                      tPortal={tPortal}
+                    />
+                  ) : (mandateDocData.mimeType === 'image/jpeg' || mandateDocData.mimeType === 'image/png') ? (
+                    <img
+                      src={mandateDocData.dataUrl}
+                      alt="Mandate Proof"
+                      draggable={false}
+                      onContextMenu={(e) => e.preventDefault()}
+                      className="max-w-full max-h-[68vh] object-contain rounded-2xl shadow-md select-none bg-white p-1"
+                    />
+                  ) : (
+                    <div className="bg-slate-100 rounded-2xl p-6 text-center text-slate-600 text-xs">
+                      {tPortal('Formato de documento no soportado en el visor', lang)}: {mandateDocData.mimeType}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-slate-500 text-[11px]">
+                <span>🛡️</span>
+                <span>{tPortal('Solo para validación de carga real · Prohibida su copia o redistribución', lang)}</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCloseMandateViewer}
+                  style={{ backgroundColor: '#2563eb', color: '#ffffff' }}
+                  className="px-4 py-2 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-bold text-xs transition shadow-xs cursor-pointer"
+                >
+                  {tPortal('Cerrar', lang)}
                 </button>
               </div>
             </div>

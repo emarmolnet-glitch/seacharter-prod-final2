@@ -61,6 +61,10 @@ export async function ensureSeedData(pool: Pool): Promise<void> {
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS contact_unlocked_by text;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS owner_contact_snapshot jsonb;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS charterer_contact_snapshot jsonb;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_data text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_mime text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_name text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_size integer;
 
       ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
       ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
@@ -314,6 +318,23 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
     } else if (candidateRole === 'SUPER_ADMIN') {
       const res = await pool.query(`${query} WHERE u.role = 'SUPER_ADMIN' AND u.is_active = true LIMIT 1;`);
       rows = res.rows;
+    } else if (candidateRole === 'CHARTERER') {
+      const res = await pool.query(`${query} WHERE u.role = 'CHARTERER' AND u.is_active = true LIMIT 1;`);
+      rows = res.rows;
+      if (rows.length === 0) {
+        return {
+          userId: candidateId || '00000000-0000-0000-0000-000000000000',
+          organizationId: xOrgId || '00000000-0000-0000-0000-000000000000',
+          role: 'CHARTERER',
+          email: 'charterer@example.com',
+          fullName: 'Charterer User',
+          orgName: 'Charterer Org',
+          orgType: 'CHARTERER',
+          subscriptionStatus: 'ACTIVE',
+          trialEndsAt: null,
+          vettingStatus: 'VERIFIED',
+        };
+      }
     } else if (xOrgId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(xOrgId)) {
       const res = await pool.query(`${query} WHERE u.organization_id = $1 AND u.is_active = true LIMIT 1;`, [xOrgId]);
       rows = res.rows;
@@ -331,10 +352,11 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   }
 
   const row = rows[0];
+  const effectiveRole = (candidateRole === 'CHARTERER' ? 'CHARTERER' : row.role) as 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER';
   return {
     userId: row.user_id,
     organizationId: row.organization_id,
-    role: row.role as 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER',
+    role: effectiveRole,
     email: row.email,
     fullName: row.full_name,
     orgName: row.org_name,

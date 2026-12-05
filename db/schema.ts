@@ -559,6 +559,10 @@ export const cargoInquiries = pgTable('cargo_inquiries', {
   loadLaytimeTerms: text('load_laytime_terms'),
   dischargeLaytimeTerms: text('discharge_laytime_terms'),
   freightTerms: text('freight_terms'),
+  mandateProofData: text('mandate_proof_data'),
+  mandateProofMime: text('mandate_proof_mime'),
+  mandateProofName: text('mandate_proof_name'),
+  mandateProofSize: integer('mandate_proof_size'),
   vettingSnapshotJson: jsonb('vetting_snapshot_json'),
   status: text('status').default('PENDING').notNull(), // 'PENDING', 'QUOTED', 'COUNTER_OFFER', 'ACCEPTED_PENDING_OWNER', 'CONTACT_UNLOCKED', 'DECLINED', 'REJECTED'
   chartererResponseStatus: text('charterer_response_status'),

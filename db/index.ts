@@ -442,6 +442,10 @@ export async function ensureApplicationSchema() {
     ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS contact_unlocked_by TEXT;
     ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS owner_contact_snapshot JSONB;
     ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS charterer_contact_snapshot JSONB;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_data TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_mime TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_name TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_size INTEGER;
 
     ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
     ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));

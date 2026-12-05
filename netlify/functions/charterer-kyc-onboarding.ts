@@ -1,6 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { normalizeLaytimeTerms, normalizeFreightTerms } from './_shared/charter-terms.js';
+import { validateAndParseMandateProof } from './charterer-portal.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
 declare const process: { env: Record<string, string | undefined> };
@@ -381,6 +382,29 @@ export default async (request: Request, _context: Context) => {
       if (positionId && ownerOrgId) {
         // Reflejar estado real de DataBridge (cero defaults falsos)
         const isRealVerified = kycLevel > 0 && kycStatus !== 'PENDING_REVIEW';
+
+        const rawProofData = inquiryData.mandate_proof_data || inquiryData.mandateProofData;
+        let parsedProofData: string | null = null;
+        let parsedProofMime: string | null = null;
+        let parsedProofName: string | null = null;
+        let parsedProofSize: number | null = null;
+
+        if (rawProofData) {
+          const valRes = validateAndParseMandateProof(
+            rawProofData,
+            inquiryData.mandate_proof_name || inquiryData.mandateProofName,
+            inquiryData.mandate_proof_mime || inquiryData.mandateProofMime
+          );
+          if (valRes.valid) {
+            parsedProofData = valRes.dataUrl!;
+            parsedProofMime = valRes.mime!;
+            parsedProofName = valRes.name!;
+            parsedProofSize = valRes.size!;
+          }
+        } else if (inquiryData.mandate_proof_name || inquiryData.mandateProofName) {
+          parsedProofName = String(inquiryData.mandate_proof_name || inquiryData.mandateProofName).trim();
+        }
+
         const vettingSnapshot = {
           source: 'DATABRIDGE_KYC_5_PILLARS',
           chartererName: legalName,
@@ -407,6 +431,10 @@ export default async (request: Request, _context: Context) => {
           },
           disclaimer: 'Validado mediante Bóveda KYC DataBridge (Zero-Leak)',
           evaluatedAt: new Date().toISOString(),
+          isActiveCargo: true,
+          shipperRole: 'PRINCIPAL',
+          verificationStatus: (parsedProofData || parsedProofName) ? 'PROOF_ATTACHED' : 'UNVERIFIED',
+          mandateProofName: parsedProofName,
         };
 
         const loadRateRaw = inquiryData.load_rate_mt_day || inquiryData.loadRateMtDay;
@@ -422,12 +450,14 @@ export default async (request: Request, _context: Context) => {
             position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
             pol_name, pod_name, laycan_start, laycan_end,
             load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
+            mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
             vetting_snapshot_json, status
           ) VALUES (
             $1, $2, $3, $4, $5,
             $6, $7, $8, $9,
             $10, $11, $12, $13, $14,
-            $15::jsonb, 'PENDING'
+            $15, $16, $17, $18,
+            $19::jsonb, 'PENDING'
           ) RETURNING id;
         `, [
           positionId,
@@ -444,6 +474,10 @@ export default async (request: Request, _context: Context) => {
           loadLaytimeTerms,
           dischargeLaytimeTerms,
           freightTerms,
+          parsedProofData,
+          parsedProofMime,
+          parsedProofName,
+          parsedProofSize,
           JSON.stringify(vettingSnapshot)
         ]);
 
