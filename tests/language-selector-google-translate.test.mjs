@@ -268,3 +268,34 @@ test('3. Language selector menu and technical header elements contain notranslat
     '#global-view-mode-switch in App.jsx must have notranslate and translate="no"'
   );
 });
+
+// ---------------------------------------------------------------------------
+// 4. Reglas CSS RTL para #sidebar-language-dropdown y elementos del sidebar
+// ---------------------------------------------------------------------------
+test('4. RTL layout rules for #sidebar-language-dropdown and sidebar elements under html[dir="rtl"]', () => {
+  assert.match(
+    indexHtml,
+    /html\[dir=["']rtl["']\][\s\S]*?#sidebar-language-dropdown[\s\S]*?right:\s*calc\(100%\s*\+\s*8px\)/,
+    '#sidebar-language-dropdown must be positioned towards inside in RTL (right: calc(100% + 8px))'
+  );
+  assert.match(
+    indexHtml,
+    /html\[dir=["']rtl["']\][\s\S]*?#sidebar-language-dropdown[\s\S]*?left:\s*auto/,
+    '#sidebar-language-dropdown must have left: auto in RTL'
+  );
+  assert.match(
+    indexHtml,
+    /html\[dir=["']rtl["']\][\s\S]*?#sidebar-language-dropdown[\s\S]*?z-index:\s*99999/,
+    '#sidebar-language-dropdown must have z-index: 99999 in RTL'
+  );
+  assert.match(
+    indexHtml,
+    /html\[dir=["']rtl["']\][\s\S]*?#sidebar-language-container[\s\S]*?pointer-events:\s*auto/,
+    '#sidebar-language-container must preserve pointer-events: auto in RTL'
+  );
+  assert.match(
+    indexHtml,
+    /html\[dir=["']rtl["']\][\s\S]*?#btn-sidebar-language[\s\S]*?pointer-events:\s*auto/,
+    '#btn-sidebar-language must preserve pointer-events: auto in RTL'
+  );
+});
