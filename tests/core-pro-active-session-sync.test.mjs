@@ -71,6 +71,9 @@ test('Core PRO lifecycle: active session is stored and broadcasted on change and
       setItem: (key, val) => localStore.set(key, val),
       removeItem: (key) => localStore.delete(key),
     },
+    FixtureReferenceService: {
+      create: () => 'RDM/2026-3307',
+    },
   };
 
   vm.runInNewContext(contractRefSource, {

@@ -24,51 +24,116 @@ function readContentLength(req: Request) {
   return Number.isFinite(contentLength) && contentLength >= 0 ? contentLength : null;
 }
 
-function payloadTooLarge() {
-  return Response.json({ success: false, error: "Payload exceeds the 10 MB limit" }, { status: 413, headers });
+function payloadTooLarge(isEvent = false) {
+  const data = { success: false, error: "Payload exceeds the 10 MB limit" };
+  if (isEvent) {
+    return {
+      statusCode: 413,
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    };
+  }
+  return Response.json(data, { status: 413, headers });
 }
 
-export default async (req: Request) => {
-  if (req.method === "GET") {
+function respond(status: number, data: Record<string, unknown>, isEvent = false) {
+  if (isEvent) {
+    return {
+      statusCode: status,
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    };
+  }
+  return Response.json(data, { status, headers });
+}
+
+async function parseIncomingRequest(reqOrEvent: unknown): Promise<{
+  method: string;
+  rawBody: string;
+  contentLength: number | null;
+  isEvent: boolean;
+}> {
+  if (reqOrEvent && typeof (reqOrEvent as Request).text === "function") {
+    const req = reqOrEvent as Request;
+    const cl = Number(req.headers.get("content-length"));
+    const rawBody = await req.text();
+    return {
+      method: (req.method || "POST").toUpperCase(),
+      rawBody,
+      contentLength: Number.isFinite(cl) && cl >= 0 ? cl : null,
+      isEvent: false,
+    };
+  }
+
+  const evt = (reqOrEvent || {}) as Record<string, unknown>;
+  const method = String(evt.httpMethod || evt.method || "POST").toUpperCase();
+  let rawBody = "";
+  if (typeof evt.body === "string") {
+    rawBody = evt.isBase64Encoded
+      ? Buffer.from(evt.body, "base64").toString("utf-8")
+      : evt.body;
+  } else if (evt.body && typeof evt.body === "object") {
+    rawBody = JSON.stringify(evt.body);
+  }
+  const contentLength = Buffer.byteLength(rawBody, "utf8");
+  return {
+    method,
+    rawBody,
+    contentLength,
+    isEvent: true,
+  };
+}
+
+export async function handleSessionSync(reqOrEvent: unknown) {
+  const { method, rawBody, contentLength, isEvent } = await parseIncomingRequest(reqOrEvent);
+
+  if (method === "OPTIONS") {
+    return respond(204, { success: true }, isEvent);
+  }
+
+  if (method === "GET") {
     try {
       const rows = await fetchFleetRows();
-      return Response.json({ success: true, session_sync: rows }, { headers });
+      return respond(200, { success: true, session_sync: rows }, isEvent);
     } catch {
-      return Response.json({ success: true, session_sync: [], fallback: true }, { status: 200 });
+      return respond(200, { success: true, session_sync: [], fallback: true }, isEvent);
     }
   }
 
-  if (req.method !== "POST") {
-    return Response.json({ success: false, error: "Method not allowed" }, { status: 405, headers });
+  if (method !== "POST") {
+    return respond(405, { success: false, error: "Method not allowed" }, isEvent);
   }
 
   try {
-    const contentLength = readContentLength(req);
-    if (contentLength !== null && contentLength > MAX_SYNC_PAYLOAD_BYTES) return payloadTooLarge();
+    if (contentLength !== null && contentLength > MAX_SYNC_PAYLOAD_BYTES) return payloadTooLarge(isEvent);
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_SYNC_PAYLOAD_BYTES) return payloadTooLarge(isEvent);
 
-    const rawBody = await req.text();
-    if (Buffer.byteLength(rawBody, "utf8") > MAX_SYNC_PAYLOAD_BYTES) return payloadTooLarge();
+    let body: SessionSyncRequest | null = null;
+    try {
+      body = JSON.parse(rawBody) as SessionSyncRequest | null;
+    } catch {
+      return respond(400, { success: false, error: "Invalid JSON body" }, isEvent);
+    }
 
-    const body = JSON.parse(rawBody) as SessionSyncRequest | null;
     if (!body || typeof body !== "object") {
-      return Response.json({ success: false, error: "A JSON body is required" }, { status: 400, headers });
+      return respond(400, { success: false, error: "A JSON body is required" }, isEvent);
     }
 
     if (body.user_id !== SESSION_SYNC_USER_ID) {
-      return Response.json({ success: false, error: "Invalid user_id" }, { status: 400, headers });
+      return respond(400, { success: false, error: "Invalid user_id" }, isEvent);
     }
 
     if (body.last_action_module !== SESSION_SYNC_ACTION_MODULE) {
-      return Response.json({ success: false, error: "Invalid last_action_module" }, { status: 400, headers });
+      return respond(400, { success: false, error: "Invalid last_action_module" }, isEvent);
     }
 
     const lastSyncData = body.last_sync_data as Record<string, unknown> | null;
     if (!lastSyncData || typeof lastSyncData !== "object" || Array.isArray(lastSyncData)) {
-      return Response.json({ success: false, error: "last_sync_data must be an object" }, { status: 400, headers });
+      return respond(400, { success: false, error: "last_sync_data must be an object" }, isEvent);
     }
 
     if (lastSyncData.format !== "v2") {
-      return Response.json({ success: false, error: "last_sync_data.format must be v2" }, { status: 400, headers });
+      return respond(400, { success: false, error: "last_sync_data.format must be v2" }, isEvent);
     }
 
     const syncId = typeof lastSyncData.syncId === "string" && lastSyncData.syncId.trim()
@@ -77,22 +142,22 @@ export default async (req: Request) => {
         ? lastSyncData.sync_id.trim()
         : "";
     if (!syncId) {
-      return Response.json({ success: false, error: "last_sync_data.syncId must be a non-empty string" }, { status: 400, headers });
+      return respond(400, { success: false, error: "last_sync_data.syncId must be a non-empty string" }, isEvent);
     }
 
     if (!Array.isArray(lastSyncData.vessels)) {
-      return Response.json({ success: false, error: "last_sync_data.vessels must be an array" }, { status: 400, headers });
+      return respond(400, { success: false, error: "last_sync_data.vessels must be an array" }, isEvent);
     }
     const normalizedVessels = normalizeSessionSyncVessels(lastSyncData.vessels);
     if (normalizedVessels.invalidCoordinateIndex >= 0) {
-      return Response.json({
+      return respond(400, {
         success: false,
         error: `last_sync_data.vessels[${normalizedVessels.invalidCoordinateIndex}] must include valid latitude and longitude`,
-      }, { status: 400, headers });
+      }, isEvent);
     }
 
     if (typeof lastSyncData.updated_at !== "string" || Number.isNaN(Date.parse(lastSyncData.updated_at))) {
-      return Response.json({ success: false, error: "last_sync_data.updated_at must be an ISO date" }, { status: 400, headers });
+      return respond(400, { success: false, error: "last_sync_data.updated_at must be an ISO date" }, isEvent);
     }
 
     const canonicalSyncData = { ...lastSyncData };
@@ -116,7 +181,7 @@ export default async (req: Request) => {
       throw new Error("Persisted session sync does not match the submitted v2 payload");
     }
 
-    return Response.json({
+    return respond(200, {
       ...savedSync.lastSyncData,
       success: true,
       available: savedVessels.length > 0,
@@ -128,15 +193,24 @@ export default async (req: Request) => {
         last_action_module: savedSync.lastActionModule,
         updated_at: savedSync.updatedAt,
       },
-    }, { status: 200, headers });
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return Response.json({ success: false, error: "Invalid JSON body" }, { status: 400, headers });
-    }
-
-    console.error("[session-sync] Core PRO matching sync failed.", error);
-    return Response.json({ success: false, error: "Session sync failed" }, { status: 500, headers });
+    }, isEvent);
+  } catch (error: any) {
+    const safeMessage = error instanceof Error ? error.message : String(error);
+    const safeCode = error?.code || "UNKNOWN";
+    console.error("[session-sync] Core PRO matching sync failed:", {
+      code: safeCode,
+      message: safeMessage,
+    });
+    return respond(500, { success: false, error: "Session sync failed", detail: safeMessage }, isEvent);
   }
+}
+
+export default async (req: Request) => {
+  return handleSessionSync(req);
+};
+
+export const handler = async (event: unknown, context?: unknown) => {
+  return handleSessionSync(event);
 };
 
 export const config: Config = {

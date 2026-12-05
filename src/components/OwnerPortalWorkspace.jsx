@@ -897,23 +897,50 @@ export function OwnerPortalWorkspace() {
         uiLanguage: 'es-ES'
       };
 
-      // Call DataBridge cerebro-ia.js endpoint (exact Cerebro.ia channel)
+      // Primary target: Call DataBridge directly with standard headers only (no x-lang to prevent CORS issues)
+      const remoteDataBridgeOrigin = (typeof window !== 'undefined' && (window.DATA_BRIDGE_API_URL || window.SeaCharterDataBridgeAIEndpoint))
+        || (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_DATA_BRIDGE_API_URL || import.meta.env.DATA_BRIDGE_API_URL))
+        || 'https://calm-shortbread-55bcfc.netlify.app';
+
+      const directDataBridgeUrl = String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '').endsWith('cerebro-ia')
+        ? String(remoteDataBridgeOrigin).trim()
+        : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`;
+
       let cerebroData = null;
       try {
-        cerebroData = await fetchJsonSafe('/.netlify/functions/cerebro-ia', {
+        // Direct call to DataBridge (Content-Type and Accept only, no custom headers like x-lang)
+        const directRes = await fetch(directDataBridgeUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestPayload)
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: JSON.stringify(requestPayload),
         });
-      } catch (endpointErr) {
-        console.warn('[OwnerPortal] Intentando conexión con Data Bridge URL remota:', endpointErr);
-        const remoteUrl = (typeof window !== 'undefined' && window.SeaCharterDataBridgeAIEndpoint)
-          || 'https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia';
-        cerebroData = await fetchJsonSafe(remoteUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestPayload)
-        });
+
+        const contentType = directRes.headers.get('content-type') || '';
+        if (directRes.ok && contentType.includes('application/json')) {
+          cerebroData = await directRes.json();
+        } else {
+          const errText = await directRes.text().catch(() => '');
+          throw new Error(`DataBridge HTTP ${directRes.status}: ${errText.slice(0, 100)}`);
+        }
+      } catch (directErr) {
+        console.warn('[OwnerPortal] DataBridge directo no disponible, recurriendo a proxy local:', directErr?.message || directErr);
+        // Secondary fallback: local proxy /.netlify/functions/cerebro-ia
+        try {
+          cerebroData = await fetchJsonSafe('/.netlify/functions/cerebro-ia', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: JSON.stringify(requestPayload),
+          });
+        } catch (proxyErr) {
+          console.error('[OwnerPortal] Error en fallback de proxy local cerebro-ia:', proxyErr?.message || proxyErr);
+          throw proxyErr;
+        }
       }
 
       // Execute actionable AI action if returned by Cerebro.ia
