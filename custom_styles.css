@@ -8,3 +8,103 @@ div[id*="container"],
     border-radius: 8px !important;
     margin: 10px !important;
 }
+
+/* Reglas de especificidad máxima para botones comerciales sólidos (Confort Visual / Light UI protection) */
+body.theme-light button.sc-btn-solid-emerald,
+body.theme-light a.sc-btn-solid-emerald,
+body.theme-light span.sc-btn-solid-emerald,
+body.theme-light [data-solid-action="true"].sc-btn-solid-emerald,
+.theme-light button.sc-btn-solid-emerald,
+.theme-light a.sc-btn-solid-emerald,
+.theme-light span.sc-btn-solid-emerald,
+.theme-light [data-solid-action="true"].sc-btn-solid-emerald,
+button.sc-btn-solid-emerald,
+a.sc-btn-solid-emerald,
+span.sc-btn-solid-emerald,
+[data-solid-action="true"].sc-btn-solid-emerald,
+.sc-btn-solid-emerald {
+    background-color: #059669 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border: 1px solid #047857 !important;
+    border-color: #047857 !important;
+}
+
+body.theme-light button.sc-btn-solid-emerald:hover,
+body.theme-light a.sc-btn-solid-emerald:hover,
+body.theme-light span.sc-btn-solid-emerald:hover,
+body.theme-light [data-solid-action="true"].sc-btn-solid-emerald:hover,
+.theme-light button.sc-btn-solid-emerald:hover,
+.theme-light a.sc-btn-solid-emerald:hover,
+.theme-light span.sc-btn-solid-emerald:hover,
+.theme-light [data-solid-action="true"].sc-btn-solid-emerald:hover,
+button.sc-btn-solid-emerald:hover,
+a.sc-btn-solid-emerald:hover,
+span.sc-btn-solid-emerald:hover,
+[data-solid-action="true"].sc-btn-solid-emerald:hover,
+.sc-btn-solid-emerald:hover {
+    background-color: #047857 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border-color: #065f46 !important;
+}
+
+body.theme-light button.sc-btn-solid-blue,
+body.theme-light a.sc-btn-solid-blue,
+body.theme-light span.sc-btn-solid-blue,
+body.theme-light [data-solid-action="true"].sc-btn-solid-blue,
+.theme-light button.sc-btn-solid-blue,
+.theme-light a.sc-btn-solid-blue,
+.theme-light span.sc-btn-solid-blue,
+.theme-light [data-solid-action="true"].sc-btn-solid-blue,
+button.sc-btn-solid-blue,
+a.sc-btn-solid-blue,
+span.sc-btn-solid-blue,
+[data-solid-action="true"].sc-btn-solid-blue,
+.sc-btn-solid-blue {
+    background-color: #2563eb !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border: 1px solid #1d4ed8 !important;
+    border-color: #1d4ed8 !important;
+}
+
+body.theme-light button.sc-btn-solid-blue:hover,
+body.theme-light a.sc-btn-solid-blue:hover,
+body.theme-light span.sc-btn-solid-blue:hover,
+body.theme-light [data-solid-action="true"].sc-btn-solid-blue:hover,
+.theme-light button.sc-btn-solid-blue:hover,
+.theme-light a.sc-btn-solid-blue:hover,
+.theme-light span.sc-btn-solid-blue:hover,
+.theme-light [data-solid-action="true"].sc-btn-solid-blue:hover,
+button.sc-btn-solid-blue:hover,
+a.sc-btn-solid-blue:hover,
+span.sc-btn-solid-blue:hover,
+[data-solid-action="true"].sc-btn-solid-blue:hover,
+.sc-btn-solid-blue:hover {
+    background-color: #1d4ed8 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border-color: #1e40af !important;
+}
+
+body.theme-light .sc-btn-solid-emerald span,
+body.theme-light .sc-btn-solid-emerald *,
+body.theme-light .sc-btn-solid-blue span,
+body.theme-light .sc-btn-solid-blue *,
+body.theme-light [data-solid-action="true"] span,
+body.theme-light [data-solid-action="true"] *,
+.theme-light .sc-btn-solid-emerald span,
+.theme-light .sc-btn-solid-emerald *,
+.theme-light .sc-btn-solid-blue span,
+.theme-light .sc-btn-solid-blue *,
+.theme-light [data-solid-action="true"] span,
+.theme-light [data-solid-action="true"] *,
+.sc-btn-solid-emerald span,
+.sc-btn-solid-emerald *,
+.sc-btn-solid-blue span,
+.sc-btn-solid-blue *,
+[data-solid-action="true"] span,
+[data-solid-action="true"] * {
+    color: #ffffff !important;
+}

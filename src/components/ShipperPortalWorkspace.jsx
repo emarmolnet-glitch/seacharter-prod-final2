@@ -792,9 +792,11 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
           <button
             type="button"
             onClick={() => setIsNewCargoModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition cursor-pointer"
+            data-solid-action="true"
+            style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
+            className="sc-btn-solid-blue px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition cursor-pointer"
           >
-            <span>{tPortal('+ Publicar Nueva Carga', lang)}</span>
+            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('+ Publicar Nueva Carga', lang)}</span>
           </button>
         </div>
       </header>
@@ -1019,8 +1021,9 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                             </div>
 
                             <span
+                              data-solid-action={isContactUnlocked ? "true" : undefined}
                               style={isContactUnlocked ? { color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' } : {}}
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${statusBadgeColor} ${isContactUnlocked ? '!text-white' : ''}`}
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${isContactUnlocked ? 'sc-btn-solid-emerald !bg-emerald-600 !text-white border-emerald-700 shadow-2xs' : statusBadgeColor} ${isContactUnlocked ? '!text-white' : ''}`}
                             >
                               <span style={isContactUnlocked ? { color: '#ffffff' } : {}} className={isContactUnlocked ? '!text-white' : ''}>
                                 {statusBadgeLabel}
@@ -1149,10 +1152,10 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     type="button"
                                     onClick={() => handleAcceptQuote(inq)}
                                     disabled={actionInProgressId === inq.id}
-                                    style={{ color: '#ffffff', backgroundColor: '#059669' }}
-                                    className="flex-1 min-w-[150px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                    className="sc-btn-solid-emerald flex-1 min-w-[150px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                                   >
-                                    <span>🤝</span>
                                     <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar oferta y solicitar contacto', lang)}</span>
                                   </button>
 
@@ -1160,10 +1163,10 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     type="button"
                                     onClick={() => handleOpenCounterOffer(inq)}
                                     disabled={actionInProgressId === inq.id}
-                                    style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-                                    className="px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-blue-600 hover:!bg-blue-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                    className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-blue-600 hover:!bg-blue-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                                   >
-                                    <span>💬</span>
                                     <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar contraoferta', lang)}</span>
                                   </button>
 
@@ -1226,8 +1229,9 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                         type="button"
                                         onClick={() => handleSendCounterOffer(inq)}
                                         disabled={actionInProgressId === inq.id}
-                                        style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-                                        className="px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                        className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
                                       >
                                         <span className="!text-white" style={{ color: '#ffffff' }}>
                                           {actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Contraoferta', lang)}
@@ -1278,8 +1282,9 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     <span>{tPortal('Contacto Directo del Armador', lang)}</span>
                                   </span>
                                   <span
+                                    data-solid-action="true"
                                     style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white uppercase tracking-wider"
+                                    className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white uppercase tracking-wider"
                                   >
                                     <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Confirmado por Armador', lang)}</span>
                                   </span>
@@ -1315,10 +1320,10 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200">
                                   <a
                                     href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
-                                    style={{ color: '#ffffff', backgroundColor: '#059669' }}
-                                    className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                    className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center"
                                   >
-                                    <span>✉️</span>
                                     <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Preparar Email / Fixture Recap', lang)}</span>
                                   </a>
 
@@ -1327,7 +1332,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     onClick={() => handleCopyRecap(inq)}
                                     className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                                   >
-                                    <span>📋</span>
+                                    {copiedRecapId === inq.id && <span>✓</span>}
                                     <span>{copiedRecapId === inq.id ? tPortal('✓ Copiado', lang) : tPortal('Copiar resumen', lang)}</span>
                                   </button>
                                 </div>
@@ -1876,10 +1881,14 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                 <button
                   type="submit"
                   data-allow-charterer-60="true"
+                  data-solid-action="true"
                   disabled={isSubmittingCargo}
-                  className="px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
+                  className="sc-btn-solid-blue px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
-                  {isSubmittingCargo ? tPortal('Publicando...', lang) : tPortal('Publicar Carga', lang)}
+                  <span className="!text-white" style={{ color: '#ffffff' }}>
+                    {isSubmittingCargo ? tPortal('Publicando...', lang) : tPortal('Publicar Carga', lang)}
+                  </span>
                 </button>
               </div>
             </div>
