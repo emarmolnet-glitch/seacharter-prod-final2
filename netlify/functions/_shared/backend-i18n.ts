@@ -121,6 +121,24 @@ export const BACKEND_MESSAGES_EN: Record<string, string> = {
   'No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Respuesta vacía o inválida del servidor upstream.': 'Could not register file in DataBridge KYC Vault. Empty or invalid upstream server response.',
   'Alta de cargador y documentación KYC procesada en Bóveda DataBridge.': 'Charterer onboarding and KYC documentation processed in DataBridge Vault.',
 
+  // Commercial Closing & Double Opt-in Contact
+  'Acceso denegado: El desbloqueo de contacto requiere autorización explícita del armador (HTTP 403 Forbidden).': 'Access denied: Contact unlock requires explicit shipowner authorization (HTTP 403 Forbidden).',
+  'Acceso denegado: El desbloqueo de contacto solo puede ser autorizado por el armador (HTTP 403 Forbidden).': 'Access denied: Contact unlock can only be authorized by the shipowner (HTTP 403 Forbidden).',
+  'Solo se pueden aceptar ofertas en estado COTIZADA o CONTRAOFERTA.': 'Only quotations in QUOTED or COUNTER_OFFER status can be accepted.',
+  'La oferta está bloqueada o rechazada por el armador.': 'The quotation is blocked or rejected by the shipowner.',
+  'Oferta aceptada con éxito. Pendiente de confirmación del armador para desbloquear contacto directo.': 'Offer successfully accepted. Awaiting shipowner confirmation to unlock direct contact.',
+  'Oferta aceptada. Pendiente de confirmación del armador para desbloquear contacto directo.': 'Offer accepted. Awaiting shipowner confirmation to unlock direct contact.',
+  'El flete target de la contraoferta debe ser un número finito mayor a 0 USD/MT.': 'The target freight of the counter-offer must be a finite number greater than 0 USD/MT.',
+  'Solo se pueden realizar contraofertas sobre cotizaciones activas.': 'Counter-offers can only be made on active quotations.',
+  'Contraoferta registrada y enviada al armador.': 'Counter-offer registered and sent to the shipowner.',
+  'Oferta descartada por el cargador.': 'Quotation declined by charterer.',
+  'Solo se puede desbloquear contacto si la oferta fue aceptada por el cargador o se acepta una contraoferta.': 'Contact can only be unlocked if the offer was accepted by the charterer or a counter-offer is accepted.',
+  'Contacto directo desbloqueado exitosamente. Datos de contacto mutuos habilitados.': 'Direct contact successfully unlocked. Mutual contact details enabled.',
+  'Solo se puede recotizar sobre solicitudes en estado CONTRAOFERTA (COUNTER_OFFER).': 'Re-quotation is only allowed on inquiries in COUNTER_OFFER status.',
+  'El flete de la nueva cotización debe ser un número mayor a 0 USD.': 'The new quotation freight must be a number greater than 0 USD.',
+  'Nueva cotización enviada al cargador con éxito.': 'New quotation successfully sent to the charterer.',
+  'Solicitud rechazada sin revelar datos de contacto.': 'Inquiry rejected without revealing contact details.',
+
   // Generic errors
   'Error interno de servidor: Error desconocido': 'Internal server error: Unknown error',
   'Error de servidor: Error desconocido': 'Server error: Unknown error',

@@ -432,6 +432,19 @@ export async function ensureApplicationSchema() {
       ON multimodal_operations (referencia);
     CREATE INDEX IF NOT EXISTS multimodal_operations_created_at_idx
       ON multimodal_operations (created_at DESC);
+
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS charterer_response_status TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS counter_offer_rate NUMERIC;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS counter_offer_notes TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS counter_offer_at TIMESTAMPTZ;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS accepted_by_charterer_at TIMESTAMPTZ;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS contact_unlocked_at TIMESTAMPTZ;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS contact_unlocked_by TEXT;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS owner_contact_snapshot JSONB;
+    ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS charterer_contact_snapshot JSONB;
+
+    ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
+    ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
   `).then(() => undefined).catch((error: unknown) => {
     applicationSchemaReady = null;
     throw error;

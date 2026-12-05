@@ -82,6 +82,11 @@ export function OwnerPortalWorkspace() {
   const [errorMsg, setErrorMsg] = useState('');
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
+  const [activeRequoteInquiryId, setActiveRequoteInquiryId] = useState(null);
+  const [requoteFreightRate, setRequoteFreightRate] = useState('');
+  const [requoteNotes, setRequoteNotes] = useState('');
+  const [actionInProgressId, setActionInProgressId] = useState(null);
+  const [copiedChartererId, setCopiedChartererId] = useState(null);
 
   // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
   const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
@@ -599,6 +604,153 @@ export function OwnerPortalWorkspace() {
       }
     } catch (err) {
       maritimeAlert('Error en decisión: ' + (err.message || 'Error al procesar'));
+    }
+  };
+
+  const emitOwnerInquiriesSync = (inquiryId) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('seacharter:inquiries-updated', { detail: { inquiryId } }));
+      try {
+        const ch = new BroadcastChannel('seacharter_inquiries_sync');
+        ch.postMessage({ type: 'inquiries-updated', inquiryId, timestamp: Date.now() });
+        ch.close();
+      } catch (_) {}
+    }
+  };
+
+  const handleUnlockContact = async (inqOrId) => {
+    const inq = typeof inqOrId === 'object' && inqOrId !== null ? inqOrId : { id: inqOrId };
+    const inqId = inq.id;
+    const promptText = lang === 'en'
+      ? "Authorize mutual direct contact? Both parties will immediately unlock full company names, email addresses, phone numbers, and fixture recap dossiers."
+      : "¿Confirmar autorización de contacto directo? Ambas partes recibirán acceso inmediato a sus datos de contacto reales y expedientes de fixture.";
+    if (!maritimeConfirm(promptText)) return;
+
+    setActionInProgressId(inqId);
+    try {
+      const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inqId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'unlock_contact' }),
+      });
+      if (res?.success) {
+        emitOwnerInquiriesSync(inqId);
+        await loadPortalData();
+        maritimeAlert(lang === 'en' ? 'Direct contact unlocked successfully! Contact details are now available.' : '¡Contacto directo desbloqueado exitosamente! Los datos ya están visibles.');
+      } else {
+        maritimeAlert(res?.error || 'Error al desbloquear contacto.');
+      }
+    } catch (err) {
+      maritimeAlert('Error de conexión al desbloquear contacto: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  const handleOpenRequote = (inqOrId, defaultRate) => {
+    const inq = typeof inqOrId === 'object' && inqOrId !== null ? inqOrId : { id: inqOrId };
+    setActiveRequoteInquiryId(inq.id);
+    const existingQuote = defaultRate || inq.counterOfferRate || inq.quotedFreightRate || inq.vettingSnapshot?.ownerDecision?.quoteFreightUsd;
+    setRequoteFreightRate(existingQuote ? String(existingQuote) : '');
+    setRequoteNotes('');
+  };
+
+  const handleSendRequote = async (inqOrId) => {
+    const inq = typeof inqOrId === 'object' && inqOrId !== null ? inqOrId : { id: inqOrId };
+    const inqId = inq.id;
+    const rateNum = parseFloat(requoteFreightRate);
+    if (!rateNum || isNaN(rateNum) || rateNum <= 0) {
+      maritimeAlert(lang === 'en' ? 'Please enter a valid freight rate greater than 0 USD.' : 'Por favor, introduce una tarifa de flete válida mayor a 0 USD.');
+      return;
+    }
+
+    setActionInProgressId(inqId);
+    try {
+      const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inqId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'requote_counter',
+          quote_freight_usd: rateNum,
+          notes: requoteNotes.trim().slice(0, 500) || 'Nueva cotización firme tras contraoferta del cargador',
+        }),
+      });
+      if (res?.success) {
+        setActiveRequoteInquiryId(null);
+        setRequoteFreightRate('');
+        setRequoteNotes('');
+        emitOwnerInquiriesSync(inqId);
+        await loadPortalData();
+        maritimeAlert(lang === 'en' ? 'New quotation successfully sent to the charterer.' : 'Nueva cotización enviada al cargador con éxito.');
+      } else {
+        maritimeAlert(res?.error || 'Error al enviar nueva cotización.');
+      }
+    } catch (err) {
+      maritimeAlert('Error de conexión al recotizar: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  const handleRejectAfterResponse = async (inqOrId) => {
+    const inq = typeof inqOrId === 'object' && inqOrId !== null ? inqOrId : { id: inqOrId };
+    const inqId = inq.id;
+    const promptText = lang === 'en'
+      ? "Reject this inquiry without revealing your contact details?"
+      : "¿Rechazar esta solicitud sin revelar tus datos de contacto?";
+    if (!maritimeConfirm(promptText)) return;
+
+    setActionInProgressId(inqId);
+    try {
+      const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inqId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reject_after_response' }),
+      });
+      if (res?.success) {
+        emitOwnerInquiriesSync(inqId);
+        await loadPortalData();
+      } else {
+        maritimeAlert(res?.error || 'Error al rechazar solicitud.');
+      }
+    } catch (err) {
+      maritimeAlert('Error al rechazar: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  const buildOwnerFixtureRecapText = (inq) => {
+    const chartSnap = inq.chartererContactSnapshot || {};
+    const vessel = inq.vessel?.vesselName || inq.vessel?.dwtRangeLabel || 'Buque Comercial Designado';
+    const freightVal = inq.quotedFreightRate != null
+      ? inq.quotedFreightRate
+      : (inq.vettingSnapshot?.ownerDecision?.quoteFreightUsd != null
+        ? inq.vettingSnapshot.ownerDecision.quoteFreightUsd
+        : (inq.counterOfferRate || 'Flete Acordado'));
+    return `[SeaCharter Core PRO] FIXTURE RECAP / CONFIRMACIÓN DE OPERACIÓN
+--------------------------------------------------
+Buque: ${vessel} (IMO: ${inq.vessel?.imoNumber || 'N/D'})
+Armador: ${session?.organization?.name || 'Naviera Atlántico Sur SL'}
+Cargador / Fletador: ${chartSnap.companyName || inq.chartererName}
+Contacto Fletador: ${chartSnap.contactName || 'N/D'} | ${chartSnap.email || 'N/D'} | ${chartSnap.phone || 'N/D'}
+Mercancía: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
+Ruta: ${inq.polName} ➔ ${inq.podName}
+Flete Acordado: $${freightVal} USD/MT (${inq.freightTerms || 'FIOST'})
+Laycan: ${inq.laycanStart || 'Inmediato'} a ${inq.laycanEnd || 'Abierto'}
+Ritmo Carga (POL): ${Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d (${inq.loadLaytimeTerms || 'SHINC'})
+Ritmo Descarga (POD): ${Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d (${inq.dischargeLaytimeTerms || 'SHINC'})
+Condición: Subject to stem / Recap confirmation
+Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
+--------------------------------------------------`;
+  };
+
+  const handleCopyChartererDetails = (inq) => {
+    const text = buildOwnerFixtureRecapText(inq);
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text);
+      setCopiedChartererId(inq.id);
+      setTimeout(() => setCopiedChartererId(null), 2500);
     }
   };
 
@@ -1409,7 +1561,9 @@ export function OwnerPortalWorkspace() {
       return isBlocked;
     }
     if (isBlocked) return false;
-    if (inquiryFilter !== 'ALL') return inq.status === inquiryFilter;
+    if (inquiryFilter !== 'ALL') {
+      return inq.status === inquiryFilter || inq.chartererResponseStatus === inquiryFilter;
+    }
     return true;
   });
 
@@ -1942,18 +2096,27 @@ export function OwnerPortalWorkspace() {
                   </button>
 
                   {/* Status Filter */}
-                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                    {['ALL', 'PENDING', 'QUOTED', 'REJECTED'].map((st) => (
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
+                    {[
+                      { id: 'ALL', label: 'Todas' },
+                      { id: 'PENDING', label: 'Pendientes' },
+                      { id: 'QUOTED', label: 'Cotizadas' },
+                      { id: 'ACCEPTED_PENDING_OWNER', label: 'Aceptadas' },
+                      { id: 'COUNTER_OFFER', label: 'Contraofertas' },
+                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto' },
+                      { id: 'DECLINED', label: 'Descartadas' },
+                      { id: 'REJECTED', label: 'Rechazadas' },
+                    ].map((st) => (
                       <button
-                        key={st}
+                        key={st.id}
                         type="button"
-                        onClick={() => setInquiryFilter(st)}
-                        style={inquiryFilter === st ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
+                        onClick={() => setInquiryFilter(st.id)}
+                        style={inquiryFilter === st.id ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
                         className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
-                          inquiryFilter === st ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                          inquiryFilter === st.id ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {tPortal(st === 'ALL' ? 'Todas' : st === 'PENDING' ? 'Pendientes' : st === 'QUOTED' ? 'Cotizadas' : 'Rechazadas', lang)}
+                        {tPortal(st.label, lang)}
                       </button>
                     ))}
 
@@ -1985,6 +2148,11 @@ export function OwnerPortalWorkspace() {
                     const vetting = inq.vettingSnapshot || {};
                     const isPending = inq.status === 'PENDING';
                     const isQuoted = inq.status === 'QUOTED';
+                    const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER' || inq.chartererResponseStatus === 'ACCEPTED_PENDING_OWNER';
+                    const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
+                    const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
+                    const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
+                    const isRejected = inq.status === 'REJECTED' || inq.chartererResponseStatus === 'REJECTED';
                     const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
                     const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
                     const isBlocked = isChartererBlocked(inq);
@@ -2037,11 +2205,27 @@ export function OwnerPortalWorkspace() {
                                   isPending
                                     ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                     : isQuoted
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                    : isAcceptedPendingOwner
+                                    ? 'bg-purple-100 text-purple-800 border border-purple-300 font-extrabold animate-pulse'
+                                    : isCounterOffer
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-300 font-extrabold'
+                                    : isContactUnlocked
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold'
+                                    : isDeclined
+                                    ? 'bg-slate-100 text-slate-600 border border-slate-300'
                                     : 'bg-rose-50 text-rose-700 border border-rose-200'
                                 }`}
                               >
-                                {inq.status}
+                                {isAcceptedPendingOwner
+                                  ? tPortal('OFERTA ACEPTADA · DESBLOQUEAR CONTACTO', lang)
+                                  : isCounterOffer
+                                  ? tPortal('CONTRAOFERTA RECIBIDA', lang)
+                                  : isContactUnlocked
+                                  ? tPortal('CONTACTO DESBLOQUEADO', lang)
+                                  : isDeclined
+                                  ? tPortal('DESCARTADA POR CARGADOR', lang)
+                                  : inq.status}
                               </span>
                             </div>
                           </div>
@@ -2118,9 +2302,10 @@ export function OwnerPortalWorkspace() {
                                 <button
                                   type="button"
                                   onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
-                                  className="flex-1 py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
+                                  style={{ color: '#ffffff', backgroundColor: '#4f46e5' }}
+                                  className="flex-1 py-1.5 px-2 !bg-indigo-600 hover:!bg-indigo-700 !text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
                                 >
-                                  {tPortal('Ver Resultado Completo', lang)}
+                                  <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Ver Resultado Completo', lang)}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -2131,6 +2316,257 @@ export function OwnerPortalWorkspace() {
                                   {tPortal('Modo Técnico ➔', lang)}
                                 </button>
                               </div>
+                            </div>
+                          )}
+                          {/* State-specific commercial cards */}
+                          {isAcceptedPendingOwner && (
+                            <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border-2 border-purple-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
+                              <div className="flex items-center gap-2 mb-2">
+                                <span className="text-base">🎉</span>
+                                <strong className="text-purple-950 font-bold text-xs uppercase tracking-wide">
+                                  {tPortal('¡OFERTA ACEPTADA POR EL CARGADOR! · Pendiente de tu confirmación para desbloquear contacto directo', lang)}
+                                </strong>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
+                                <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
+                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Flete Acordado', lang)}</span>
+                                  <span className="font-mono font-bold text-purple-900 text-xs">
+                                    ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : (inq.cargoQtyMt ? 'Cotizado' : 'N/D')} USD/MT
+                                  </span>
+                                </div>
+                                <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
+                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Aceptación Registrada', lang)}</span>
+                                  <span className="font-mono text-slate-700 text-[11px]">
+                                    {inq.acceptedByChartererAt ? new Date(inq.acceptedByChartererAt).toLocaleString() : 'Reciente'}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] text-purple-900 mb-3 bg-purple-100/70 px-2.5 py-1.5 rounded-lg border border-purple-200">
+                                <span className="text-emerald-600 font-bold">✓</span>
+                                <span>{tPortal('Cargador verificado con KYC en regla y solicitud vinculada a recap marítimo.', lang)}</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={actionInProgressId === inq.id}
+                                  onClick={() => handleUnlockContact(inq)}
+                                  style={{ color: '#ffffff', backgroundColor: '#059669' }}
+                                  className="flex-1 py-2 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                                >
+                                  <span>🔓</span>
+                                  <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Autorizando...', lang) : tPortal('Autorizar contacto directo', lang)}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionInProgressId === inq.id}
+                                  onClick={() => handleRejectAfterResponse(inq)}
+                                  className="py-2 px-3 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                                >
+                                  {tPortal('Rechazar sin revelar contacto', lang)}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {isCounterOffer && (
+                            <div className="bg-amber-50/90 border-2 border-amber-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
+                                  <span>⚖️</span>
+                                  <span>{tPortal('CONTRAOFERTA RECIBIDA', lang)}</span>
+                                </span>
+                                {inq.counterOfferAt && (
+                                  <span className="text-[10px] text-amber-800 font-mono">
+                                    {new Date(inq.counterOfferAt).toLocaleDateString()}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
+                                <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
+                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Tu oferta', lang)}</span>
+                                  <span className="font-mono font-bold text-slate-800">
+                                    ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : '-'} USD/MT
+                                  </span>
+                                </div>
+                                <div className="bg-white/90 p-2 rounded-lg border border-amber-300 ring-1 ring-amber-300">
+                                  <span className="block text-[10px] text-amber-800 uppercase font-bold">{tPortal('Target del cargador', lang)}</span>
+                                  <span className="font-mono font-bold text-amber-700 text-sm">
+                                    ${inq.counterOfferRate != null ? Number(inq.counterOfferRate).toFixed(2) : '-'} USD/MT
+                                  </span>
+                                </div>
+                              </div>
+
+                              {inq.counterOfferNotes && (
+                                <div className="bg-white/80 p-2 rounded-lg border border-amber-200 text-slate-700 text-[11px] mb-3">
+                                  <span className="font-bold text-slate-900 block text-[10px] uppercase">{tPortal('Condiciones / Laycan / Notas', lang)}:</span>
+                                  <p className="mt-0.5 italic whitespace-pre-wrap">{inq.counterOfferNotes}</p>
+                                </div>
+                              )}
+
+                              {activeRequoteInquiryId === inq.id ? (
+                                <div className="bg-white p-3 rounded-lg border border-blue-300 mb-2.5 space-y-2">
+                                  <span className="block text-[11px] font-bold text-blue-900 uppercase">{tPortal('Nueva tarifa firme (USD/MT):', lang)}</span>
+                                  <div className="flex gap-2">
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min="0.01"
+                                      value={requoteFreightRate}
+                                      onChange={(e) => setRequoteFreightRate(e.target.value)}
+                                      placeholder="Ej. 28.50"
+                                      className="w-32 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                                    />
+                                    <input
+                                      type="text"
+                                      maxLength={500}
+                                      value={requoteNotes}
+                                      onChange={(e) => setRequoteNotes(e.target.value)}
+                                      placeholder={tPortal('Condiciones / Laycan / Notas', lang)}
+                                      className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-end gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveRequoteInquiryId(null)}
+                                      className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+                                    >
+                                      {tPortal('Cancelar', lang)}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={actionInProgressId === inq.id}
+                                      onClick={() => handleSendRequote(inq)}
+                                      style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                                      className="px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg cursor-pointer transition disabled:opacity-60"
+                                    >
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Nueva Cotización', lang)}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={actionInProgressId === inq.id}
+                                    onClick={() => handleUnlockContact(inq)}
+                                    style={{ color: '#ffffff', backgroundColor: '#059669' }}
+                                    className="flex-1 py-1.5 px-2.5 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer disabled:opacity-60"
+                                  >
+                                    <span>✓</span>
+                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar target y desbloquear contacto', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={actionInProgressId === inq.id}
+                                    onClick={() => handleOpenRequote(inq)}
+                                    className="py-1.5 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                                  >
+                                    <span>✏️</span>
+                                    <span>{tPortal('Recotizar nueva tarifa', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={actionInProgressId === inq.id}
+                                    onClick={() => handleRejectAfterResponse(inq)}
+                                    className="py-1.5 px-2 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:opacity-60"
+                                    title={tPortal('Rechazar sin revelar contacto', lang)}
+                                  >
+                                    <span>✕</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {isContactUnlocked && (
+                            (() => {
+                              const charContact = inq.chartererContactSnapshot || {};
+                              const companyName = charContact.companyName || inq.chartererName || 'Charterer Principal';
+                              const contactName = charContact.contactName || inq.chartererContactName || 'Departamento Comercial / Fletamento';
+                              const contactEmail = charContact.email || inq.chartererEmail || '';
+                              const contactPhone = charContact.phone || inq.chartererPhone || '';
+                              const mailtoSubject = encodeURIComponent(`Fixture Recap: ${inq.cargoProduct || 'Cargo'} ${inq.cargoQtyMt || ''} MT ${inq.polName || ''} - ${inq.podName || ''}`);
+                              const mailtoBody = encodeURIComponent(buildOwnerFixtureRecapText(inq));
+                              const mailtoHref = contactEmail ? `mailto:${contactEmail}?subject=${mailtoSubject}&body=${mailtoBody}` : '#';
+
+                              return (
+                                <div className="bg-emerald-50/90 border-2 border-emerald-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
+                                  <div className="flex items-center justify-between mb-2">
+                                    <span className="font-extrabold text-emerald-950 flex items-center gap-1.5 text-xs">
+                                      <span>🤝</span>
+                                      <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
+                                    </span>
+                                    <span
+                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
+                                    >
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Abierto', lang)}</span>
+                                    </span>
+                                  </div>
+
+                                  <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-800 space-y-1.5 mb-3">
+                                    <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
+                                      <span>{companyName}</span>
+                                      <span className="text-[10px] font-normal text-slate-500 font-mono">
+                                        {inq.contactUnlockedAt ? new Date(inq.contactUnlockedAt).toLocaleDateString() : ''}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                                      <span>👤 {contactName}</span>
+                                    </div>
+                                    <div className="text-xs flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
+                                      {contactEmail && (
+                                        <a
+                                          href={mailtoHref}
+                                          className="text-blue-600 hover:text-blue-800 underline font-medium flex items-center gap-1"
+                                        >
+                                          <span>✉️</span>
+                                          <span>{contactEmail}</span>
+                                        </a>
+                                      )}
+                                      {contactPhone && (
+                                        <a
+                                          href={`tel:${contactPhone}`}
+                                          className="text-emerald-700 hover:text-emerald-900 font-medium flex items-center gap-1"
+                                        >
+                                          <span>📞</span>
+                                          <span>{contactPhone}</span>
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {contactEmail ? (
+                                      <a
+                                        href={mailtoHref}
+                                        style={{ color: '#ffffff', backgroundColor: '#059669' }}
+                                        className="flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                                      >
+                                        <span>✉️</span>
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
+                                      </a>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyChartererDetails(inq)}
+                                      className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <span>{copiedChartererId === inq.id ? '✓' : '📋'}</span>
+                                      <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()
+                          )}
+
+                          {isDeclined && (
+                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-3 text-xs text-slate-600 flex items-center gap-2">
+                              <span className="text-slate-400">ℹ️</span>
+                              <span>{tPortal('Oferta descartada por el cargador', lang)}</span>
                             </div>
                           )}
                         </div>
@@ -2172,7 +2608,7 @@ export function OwnerPortalWorkspace() {
                             </button>
                           )}
 
-                          {inq.status !== 'REJECTED' ? (
+                          {inq.status !== 'REJECTED' && !isDeclined ? (
                             <>
                               <button
                                 type="button"
@@ -2208,7 +2644,7 @@ export function OwnerPortalWorkspace() {
                             </>
                           ) : (
                             <span className="flex-1 text-right text-xs text-slate-400 font-mono">
-                              {tPortal('Decisión procesada', lang)} ({inq.status})
+                              {isDeclined ? tPortal('Oferta descartada por el cargador', lang) : `${tPortal('Decisión procesada', lang)} (${inq.status})`}
                             </span>
                           )}
                         </div>

@@ -248,6 +248,14 @@ export default async (request: Request, _context: Context) => {
           ci.discharge_laytime_terms,
           ci.freight_terms,
           ci.status,
+          ci.charterer_response_status,
+          ci.counter_offer_rate,
+          ci.counter_offer_notes,
+          ci.counter_offer_at,
+          ci.accepted_by_charterer_at,
+          ci.contact_unlocked_at,
+          ci.contact_unlocked_by,
+          ci.owner_contact_snapshot,
           ci.created_at,
           ci.vetting_snapshot_json,
           o.name as owner_name,
@@ -289,6 +297,8 @@ export default async (request: Request, _context: Context) => {
         const mandateProofName = snapshot.mandateProofName || snapshot.mandate_proof_name || null;
         const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (mandateProofName ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
+        const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
+
         return {
           id: row.id,
           cargoProduct: row.cargo_product,
@@ -310,9 +320,19 @@ export default async (request: Request, _context: Context) => {
           shipper_role: shipperRole,
           verification_status: verificationStatus,
           mandate_proof_name: mandateProofName,
-          status: row.status, // 'PENDING' | 'QUOTED' | 'REJECTED'
+          status: row.status, // 'PENDING' | 'QUOTED' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
+          chartererResponseStatus: row.charterer_response_status || row.status,
+          quotedFreightRate: ownerResponse?.quoteFreightUsd ?? null,
+          counterOfferRate: row.counter_offer_rate !== null && row.counter_offer_rate !== undefined ? Number(row.counter_offer_rate) : null,
+          counterOfferNotes: row.counter_offer_notes || null,
+          counterOfferAt: row.counter_offer_at || null,
+          acceptedByChartererAt: row.accepted_by_charterer_at || null,
+          contactUnlockedAt: isContactUnlocked ? (row.contact_unlocked_at || null) : null,
+          contactUnlockedBy: isContactUnlocked ? (row.contact_unlocked_by || null) : null,
+          ownerContactSnapshot: isContactUnlocked ? (row.owner_contact_snapshot || null) : null,
+          owner_contact_snapshot: isContactUnlocked ? (row.owner_contact_snapshot || null) : null,
           createdAt: row.created_at,
-          ownerName: row.owner_name || 'Armador Verificado',
+          ownerName: isContactUnlocked && row.owner_contact_snapshot?.companyName ? row.owner_contact_snapshot.companyName : (row.owner_name || 'Armador Verificado'),
           vesselSummary: {
             dwtRangeLabel: row.dwt_range_label || 'Flota Comercial',
             publicZoneLabel: row.public_zone_label || null,
@@ -329,6 +349,10 @@ export default async (request: Request, _context: Context) => {
           total: inquiries.length,
           pending: inquiries.filter((i) => i.status === 'PENDING').length,
           quoted: inquiries.filter((i) => i.status === 'QUOTED').length,
+          counterOffer: inquiries.filter((i) => i.status === 'COUNTER_OFFER').length,
+          acceptedPendingOwner: inquiries.filter((i) => i.status === 'ACCEPTED_PENDING_OWNER').length,
+          contactUnlocked: inquiries.filter((i) => i.status === 'CONTACT_UNLOCKED').length,
+          declined: inquiries.filter((i) => i.status === 'DECLINED').length,
           rejected: inquiries.filter((i) => i.status === 'REJECTED').length,
         }
       }, {
@@ -599,7 +623,7 @@ export default async (request: Request, _context: Context) => {
     }
 
     // ------------------------------------------------------------------------
-    // 4. PATCH/POST /api/v1/charterer/inquiries/:id -> Update active status or attach proof
+    // 4. PATCH/POST /api/v1/charterer/inquiries/:id -> Commercial closing actions & updates
     // ------------------------------------------------------------------------
     if ((request.method === 'PATCH' || request.method === 'PUT' || (request.method === 'POST' && singleInquiryId)) && isChartererInquiriesPath && singleInquiryId) {
       const existingRes = await pool.query(
@@ -627,9 +651,147 @@ export default async (request: Request, _context: Context) => {
 
       lang = resolveRequestLang(request, body);
 
+      // Security boundary: A charterer can NEVER force contact unlock directly
+      if (body.action === 'unlock_contact' || body.status === 'CONTACT_UNLOCKED' || body.charterer_response_status === 'CONTACT_UNLOCKED') {
+        return Response.json({
+          success: false,
+          error: t('Acceso denegado: El desbloqueo de contacto requiere autorización explícita del armador (HTTP 403 Forbidden).')
+        }, { status: 403 });
+      }
+
       let snapshot = existing.vetting_snapshot_json || {};
       if (typeof snapshot !== 'object') snapshot = {};
 
+      const action = body.action || body.commercial_action;
+
+      // 4A. Action: accept_quote -> ACCEPTED_PENDING_OWNER
+      if (action === 'accept_quote') {
+        if (existing.status !== 'QUOTED' && existing.status !== 'COUNTER_OFFER' && existing.status !== 'ACCEPTED_PENDING_OWNER') {
+          return Response.json({
+            success: false,
+            error: t('Solo se pueden aceptar ofertas en estado COTIZADA o CONTRAOFERTA.')
+          }, { status: 400 });
+        }
+        if (existing.status === 'REJECTED' || snapshot.isBlockedByOwner) {
+          return Response.json({
+            success: false,
+            error: t('La oferta está bloqueada o rechazada por el armador.')
+          }, { status: 400 });
+        }
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'ACCEPTED_PENDING_OWNER',
+            charterer_response_status = 'ACCEPTED_PENDING_OWNER',
+            accepted_by_charterer_at = NOW()
+          WHERE id = $1
+          RETURNING *;
+        `, [singleInquiryId]);
+
+        const updated = updateRes.rows[0];
+        return Response.json({
+          success: true,
+          message: t('Oferta aceptada con éxito. Pendiente de confirmación del armador para desbloquear contacto directo.'),
+          inquiry: {
+            id: updated.id,
+            status: updated.status,
+            chartererResponseStatus: updated.charterer_response_status,
+            acceptedByChartererAt: updated.accepted_by_charterer_at,
+            ownerContactSnapshot: null, // Strictly hidden until owner confirms
+          }
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 4B. Action: counter_offer -> COUNTER_OFFER
+      if (action === 'counter_offer') {
+        const rawRate = body.counter_offer_rate ?? body.counterOfferRate;
+        const counterOfferRate = Number(rawRate);
+        if (rawRate === undefined || rawRate === null || isNaN(counterOfferRate) || !isFinite(counterOfferRate) || counterOfferRate <= 0) {
+          return Response.json({
+            success: false,
+            error: t('El flete target de la contraoferta debe ser un número finito mayor a 0 USD/MT.')
+          }, { status: 400 });
+        }
+
+        const rawNotes = body.counter_offer_notes ?? body.counterOfferNotes ?? '';
+        const counterOfferNotes = String(rawNotes).trim().slice(0, 500);
+
+        if (existing.status !== 'QUOTED' && existing.status !== 'COUNTER_OFFER') {
+          return Response.json({
+            success: false,
+            error: t('Solo se pueden realizar contraofertas sobre cotizaciones activas.')
+          }, { status: 400 });
+        }
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'COUNTER_OFFER',
+            charterer_response_status = 'COUNTER_OFFER',
+            counter_offer_rate = $1,
+            counter_offer_notes = $2,
+            counter_offer_at = NOW()
+          WHERE id = $3
+          RETURNING *;
+        `, [counterOfferRate, counterOfferNotes, singleInquiryId]);
+
+        const updated = updateRes.rows[0];
+        return Response.json({
+          success: true,
+          message: t('Contraoferta registrada y enviada al armador.'),
+          inquiry: {
+            id: updated.id,
+            status: updated.status,
+            chartererResponseStatus: updated.charterer_response_status,
+            counterOfferRate: Number(updated.counter_offer_rate),
+            counterOfferNotes: updated.counter_offer_notes,
+            counterOfferAt: updated.counter_offer_at,
+            ownerContactSnapshot: null,
+          }
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 4C. Action: decline_quote -> DECLINED
+      if (action === 'decline_quote') {
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'DECLINED',
+            charterer_response_status = 'DECLINED'
+          WHERE id = $1
+          RETURNING *;
+        `, [singleInquiryId]);
+
+        const updated = updateRes.rows[0];
+        return Response.json({
+          success: true,
+          message: t('Oferta descartada por el cargador.'),
+          inquiry: {
+            id: updated.id,
+            status: updated.status,
+            chartererResponseStatus: updated.charterer_response_status,
+            ownerContactSnapshot: null,
+          }
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 4D. Fallback: Update active cargo or attach proof in snapshot
       if (body.is_active_cargo !== undefined || body.isActiveCargo !== undefined) {
         const val = Boolean(body.is_active_cargo ?? body.isActiveCargo);
         snapshot.isActiveCargo = val;
@@ -682,7 +844,7 @@ export default async (request: Request, _context: Context) => {
       }, {
         headers: {
           'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-store',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         }
       });
     }

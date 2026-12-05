@@ -244,6 +244,15 @@ export default async (request: Request, context: Context) => {
           ci.freight_terms,
           ci.vetting_snapshot_json,
           ci.status,
+          ci.charterer_response_status,
+          ci.counter_offer_rate,
+          ci.counter_offer_notes,
+          ci.counter_offer_at,
+          ci.accepted_by_charterer_at,
+          ci.contact_unlocked_at,
+          ci.contact_unlocked_by,
+          ci.owner_contact_snapshot,
+          ci.charterer_contact_snapshot,
           ci.created_at,
           p.imo_number,
           p.open_port,
@@ -289,6 +298,8 @@ export default async (request: Request, context: Context) => {
         delete snapshot.mandateProofFile;
         delete snapshot.mandate_proof_file;
 
+        const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
+
         return {
           id: row.id,
           positionId: row.position_id,
@@ -322,7 +333,17 @@ export default async (request: Request, context: Context) => {
           shipper_role: shipperRole,
           verification_status: verificationStatus,
           vettingSnapshot: snapshot,
-          status: row.status, // 'PENDING' | 'QUOTED' | 'REJECTED'
+          status: row.status, // 'PENDING' | 'QUOTED' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
+          chartererResponseStatus: row.charterer_response_status || row.status,
+          counterOfferRate: row.counter_offer_rate !== null && row.counter_offer_rate !== undefined ? Number(row.counter_offer_rate) : null,
+          counterOfferNotes: row.counter_offer_notes || null,
+          counterOfferAt: row.counter_offer_at || null,
+          acceptedByChartererAt: row.accepted_by_charterer_at || null,
+          contactUnlockedAt: isContactUnlocked ? (row.contact_unlocked_at || null) : null,
+          contactUnlockedBy: isContactUnlocked ? (row.contact_unlocked_by || null) : null,
+          ownerContactSnapshot: isContactUnlocked ? (row.owner_contact_snapshot || null) : null,
+          chartererContactSnapshot: isContactUnlocked ? (row.charterer_contact_snapshot || null) : null,
+          quotedFreightRate: snapshot.ownerDecision?.quoteFreightUsd ?? null,
           createdAt: row.created_at,
           vessel: {
             imoNumber: row.imo_number,
@@ -343,6 +364,10 @@ export default async (request: Request, context: Context) => {
           total: inquiries.length,
           pending: inquiries.filter(i => i.status === 'PENDING').length,
           quoted: inquiries.filter(i => i.status === 'QUOTED').length,
+          counterOffer: inquiries.filter(i => i.status === 'COUNTER_OFFER').length,
+          acceptedPendingOwner: inquiries.filter(i => i.status === 'ACCEPTED_PENDING_OWNER').length,
+          contactUnlocked: inquiries.filter(i => i.status === 'CONTACT_UNLOCKED').length,
+          declined: inquiries.filter(i => i.status === 'DECLINED').length,
           rejected: inquiries.filter(i => i.status === 'REJECTED').length,
         }
       }, {
@@ -392,14 +417,231 @@ export default async (request: Request, context: Context) => {
 
       lang = resolveRequestLang(request, body);
 
+      const action = String(body.action || body.commercial_action || '').trim().toLowerCase();
       const decision = String(body.decision || body.status || '').trim().toUpperCase();
 
+      // 1. Action: unlock_contact
+      if (action === 'unlock_contact' || decision === 'UNLOCK_CONTACT') {
+        if (existing.status !== 'ACCEPTED_PENDING_OWNER' && existing.status !== 'COUNTER_OFFER' && existing.status !== 'CONTACT_UNLOCKED') {
+          return Response.json({
+            success: false,
+            error: t('Solo se puede desbloquear contacto si la oferta fue aceptada por el cargador o se acepta una contraoferta.')
+          }, { status: 400 });
+        }
+
+        // Build real owner contact snapshot
+        const ownerOrgRes = await pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [existing.owner_org_id]);
+        const ownerUserRes = await pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 LIMIT 1;', [existing.owner_org_id]);
+        let vesselName = `M/V IMO ${existing.imo_number || ''}`.trim();
+        const posRes = await pool.query('SELECT imo_number FROM owner_vessel_positions WHERE id = $1;', [existing.position_id]);
+        const imoNum = posRes.rows[0]?.imo_number || existing.imo_number;
+        if (imoNum) {
+          const vm = await pool.query('SELECT vessel_name FROM vessels_master WHERE imo_number = $1 LIMIT 1;', [parseInt(String(imoNum), 10)]);
+          if (vm.rows[0]?.vessel_name) vesselName = vm.rows[0].vessel_name;
+        }
+
+        const ownerContactSnapshot = {
+          companyName: ownerOrgRes.rows[0]?.name || session.organizationName || 'Naviera Atlántico Sur SL',
+          contactName: ownerUserRes.rows[0]?.full_name || session.fullName || 'Cap. Fernando Morales (Armador)',
+          email: ownerUserRes.rows[0]?.email || ownerOrgRes.rows[0]?.contact_email || session.email || 'owner@atlanticosur.com',
+          phone: '+34 942 21 00 90',
+          vesselName,
+        };
+
+        // Build real charterer contact snapshot
+        const chartOrgRes = await pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [existing.charterer_org_id]);
+        const chartUserRes = await pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 LIMIT 1;', [existing.charterer_org_id]);
+
+        const chartererContactSnapshot = {
+          companyName: chartOrgRes.rows[0]?.name || 'Glencore Agriculture B.V.',
+          contactName: chartUserRes.rows[0]?.full_name || 'Sarah Jenkins (Fletador)',
+          email: chartUserRes.rows[0]?.email || chartOrgRes.rows[0]?.contact_email || 'charterer@glencore.com',
+          phone: '+31 10 404 4400',
+        };
+
+        let currentSnapshot = existing.vetting_snapshot_json || {};
+        if (typeof currentSnapshot !== 'object') currentSnapshot = {};
+        currentSnapshot = {
+          ...currentSnapshot,
+          ownerDecision: {
+            decision: 'CONTACT_UNLOCKED',
+            decidedAt: new Date().toISOString(),
+            decidedByUserId: session.userId,
+            decidedByEmail: session.email,
+            notes: body.notes || 'Contacto directo autorizado por armador tras aceptación de oferta/contraoferta.',
+            quoteFreightUsd: (existing.status === 'COUNTER_OFFER' && existing.counter_offer_rate != null)
+              ? Number(existing.counter_offer_rate)
+              : (currentSnapshot.ownerDecision?.quoteFreightUsd != null
+                ? Number(currentSnapshot.ownerDecision.quoteFreightUsd)
+                : (existing.counter_offer_rate != null ? Number(existing.counter_offer_rate) : null)),
+          }
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'CONTACT_UNLOCKED',
+            charterer_response_status = 'CONTACT_UNLOCKED',
+            contact_unlocked_at = NOW(),
+            contact_unlocked_by = $1,
+            owner_contact_snapshot = $2::jsonb,
+            charterer_contact_snapshot = $3::jsonb,
+            vetting_snapshot_json = $4::jsonb
+          WHERE id = $5
+          RETURNING *;
+        `, [
+          session.userId || session.email || 'Armador',
+          JSON.stringify(ownerContactSnapshot),
+          JSON.stringify(chartererContactSnapshot),
+          JSON.stringify(currentSnapshot),
+          inquiryId
+        ]);
+
+        const updated = {
+          ...updateRes.rows[0],
+          contactUnlockedAt: updateRes.rows[0].contact_unlocked_at,
+          contactUnlockedBy: updateRes.rows[0].contact_unlocked_by,
+          chartererContactSnapshot: updateRes.rows[0].charterer_contact_snapshot,
+          ownerContactSnapshot: updateRes.rows[0].owner_contact_snapshot,
+          quotedFreightRate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+          quoted_freight_rate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+        };
+
+        return Response.json({
+          success: true,
+          message: t('Contacto directo desbloqueado exitosamente. Datos de contacto mutuos habilitados.'),
+          inquiry: updated,
+          ownerContactSnapshot,
+          chartererContactSnapshot,
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 2. Action: requote_counter
+      if (action === 'requote_counter' || decision === 'REQUOTE_COUNTER') {
+        if (existing.status !== 'COUNTER_OFFER') {
+          return Response.json({
+            success: false,
+            error: t('Solo se puede recotizar sobre solicitudes en estado CONTRAOFERTA (COUNTER_OFFER).')
+          }, { status: 400 });
+        }
+
+        const rawQuote = body.quote_freight_usd ?? body.quoteFreightUsd ?? body.freight_rate ?? body.freightRate ?? body.quoted_freight_rate ?? body.quotedFreightRate ?? body.rate;
+        const quoteFreightUsd = Number(rawQuote);
+        if (rawQuote === undefined || rawQuote === null || isNaN(quoteFreightUsd) || !isFinite(quoteFreightUsd) || quoteFreightUsd <= 0) {
+          return Response.json({
+            success: false,
+            error: t('El flete de la nueva cotización debe ser un número mayor a 0 USD.')
+          }, { status: 400 });
+        }
+
+        let currentSnapshot = existing.vetting_snapshot_json || {};
+        if (typeof currentSnapshot !== 'object') currentSnapshot = {};
+        currentSnapshot = {
+          ...currentSnapshot,
+          ownerDecision: {
+            decision: 'QUOTED',
+            decidedAt: new Date().toISOString(),
+            decidedByUserId: session.userId,
+            decidedByEmail: session.email,
+            notes: body.notes || 'Nueva cotización firme tras contraoferta del cargador',
+            quoteFreightUsd,
+          }
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'QUOTED',
+            charterer_response_status = 'QUOTED',
+            vetting_snapshot_json = $1::jsonb
+          WHERE id = $2
+          RETURNING *;
+        `, [JSON.stringify(currentSnapshot), inquiryId]);
+
+        const updated = {
+          ...updateRes.rows[0],
+          contactUnlockedAt: updateRes.rows[0].contact_unlocked_at,
+          contactUnlockedBy: updateRes.rows[0].contact_unlocked_by,
+          chartererContactSnapshot: updateRes.rows[0].charterer_contact_snapshot,
+          ownerContactSnapshot: updateRes.rows[0].owner_contact_snapshot,
+          quotedFreightRate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+          quoted_freight_rate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+        };
+
+        return Response.json({
+          success: true,
+          message: t('Nueva cotización enviada al cargador con éxito.'),
+          inquiry: updated,
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 3. Action: reject_after_response
+      if (action === 'reject_after_response' || decision === 'REJECT_AFTER_RESPONSE') {
+        let currentSnapshot = existing.vetting_snapshot_json || {};
+        if (typeof currentSnapshot !== 'object') currentSnapshot = {};
+        currentSnapshot = {
+          ...currentSnapshot,
+          ownerDecision: {
+            decision: 'REJECTED',
+            decidedAt: new Date().toISOString(),
+            decidedByUserId: session.userId,
+            decidedByEmail: session.email,
+            notes: body.notes || 'Rechazado por el armador tras respuesta del cargador.',
+          }
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'REJECTED',
+            charterer_response_status = 'REJECTED',
+            vetting_snapshot_json = $1::jsonb
+          WHERE id = $2
+          RETURNING *;
+        `, [JSON.stringify(currentSnapshot), inquiryId]);
+
+        const updated = {
+          ...updateRes.rows[0],
+          contactUnlockedAt: updateRes.rows[0].contact_unlocked_at,
+          contactUnlockedBy: updateRes.rows[0].contact_unlocked_by,
+          chartererContactSnapshot: updateRes.rows[0].charterer_contact_snapshot,
+          ownerContactSnapshot: updateRes.rows[0].owner_contact_snapshot,
+          quotedFreightRate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+          quoted_freight_rate: currentSnapshot.ownerDecision?.quoteFreightUsd ?? null,
+        };
+
+        return Response.json({
+          success: true,
+          message: t('Solicitud rechazada sin revelar datos de contacto.'),
+          inquiry: updated,
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          }
+        });
+      }
+
+      // 4. Standard decision: QUOTED or REJECTED
       if (!['QUOTED', 'REJECTED'].includes(decision)) {
         return Response.json({
           success: false,
-          error: t(`Decisión no válida: "${decision}". Se requiere "QUOTED" o "REJECTED".`)
+          error: t(`Decisión o acción no válida: "${body.action || decision}". Se requiere "QUOTED", "REJECTED", "unlock_contact", "requote_counter" o "reject_after_response".`)
         }, { status: 400 });
       }
+
+      const rawQuote = body.quote_freight_usd ?? body.quoteFreightUsd ?? body.quoted_freight_rate ?? body.quotedFreightRate ?? body.freight_rate ?? body.freightRate ?? body.rate;
+      const quoteFreightUsd = rawQuote !== undefined && rawQuote !== null && !isNaN(Number(rawQuote)) ? Number(rawQuote) : null;
 
       // Update vetting_snapshot_json with decision details if provided
       let currentSnapshot = existing.vetting_snapshot_json || {};
@@ -412,7 +654,7 @@ export default async (request: Request, context: Context) => {
             decidedByUserId: session.userId,
             decidedByEmail: session.email,
             notes: body.notes || null,
-            quoteFreightUsd: body.quote_freight_usd || body.quoteFreightUsd || null,
+            quoteFreightUsd,
           }
         };
       }
@@ -421,6 +663,7 @@ export default async (request: Request, context: Context) => {
         UPDATE cargo_inquiries
         SET 
           status = $1,
+          charterer_response_status = $1,
           vetting_snapshot_json = $2::jsonb
         WHERE id = $3
         RETURNING *;
@@ -435,7 +678,10 @@ export default async (request: Request, context: Context) => {
           : t('Consulta de carga RECHAZADA (REJECTED) exitosamente.'),
         inquiry: updated,
       }, {
-        headers: { 'Access-Control-Allow-Origin': '*' }
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+        }
       });
     }
 
@@ -454,6 +700,7 @@ export const config: Config = {
   path: [
     '/api/v1/owner/inquiries',
     '/api/v1/owner/inquiries/:id/decision',
+    '/api/v1/owner/inquiries/:id/action',
     '/api/v1/owner/inquiries/:id/trust',
     '/api/v1/owner/inquiries/:id',
   ],

@@ -560,7 +560,16 @@ export const cargoInquiries = pgTable('cargo_inquiries', {
   dischargeLaytimeTerms: text('discharge_laytime_terms'),
   freightTerms: text('freight_terms'),
   vettingSnapshotJson: jsonb('vetting_snapshot_json'),
-  status: text('status').default('PENDING').notNull(), // 'PENDING', 'QUOTED', 'REJECTED'
+  status: text('status').default('PENDING').notNull(), // 'PENDING', 'QUOTED', 'COUNTER_OFFER', 'ACCEPTED_PENDING_OWNER', 'CONTACT_UNLOCKED', 'DECLINED', 'REJECTED'
+  chartererResponseStatus: text('charterer_response_status'),
+  counterOfferRate: numeric('counter_offer_rate', { mode: 'number' }),
+  counterOfferNotes: text('counter_offer_notes'),
+  counterOfferAt: timestamp('counter_offer_at', { withTimezone: true }),
+  acceptedByChartererAt: timestamp('accepted_by_charterer_at', { withTimezone: true }),
+  contactUnlockedAt: timestamp('contact_unlocked_at', { withTimezone: true }),
+  contactUnlockedBy: text('contact_unlocked_by'),
+  ownerContactSnapshot: jsonb('owner_contact_snapshot'),
+  chartererContactSnapshot: jsonb('charterer_contact_snapshot'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
