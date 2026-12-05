@@ -311,7 +311,49 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Riesgo: Pendiente": "Risk: Pending",
   "País:": "Country:",
   "Vigencia:": "Valid until:",
-  "(0 = Óptimo, 100 = Bloqueo)": "(0 = Optimal, 100 = Blocked)"
+  "(0 = Óptimo, 100 = Bloqueo)": "(0 = Optimal, 100 = Blocked)",
+
+  // =========================================================================
+  // 5. COMMERCIAL CLOSING & DOUBLE OPT-IN CONTACT
+  // =========================================================================
+  "OFERTA ACEPTADA · DESBLOQUEAR CONTACTO": "OFFER ACCEPTED · UNLOCK CONTACT",
+  "CONTRAOFERTA RECIBIDA": "COUNTER-OFFER RECEIVED",
+  "CONTACTO DESBLOQUEADO": "CONTACT UNLOCKED",
+  "DESCARTADA POR CARGADOR": "DECLINED BY CHARTERER",
+  "Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo": "Offer accepted · Pending shipowner confirmation to unlock direct contact",
+  "Contraoferta enviada · Esperando respuesta del armador": "Counter-offer submitted · Awaiting shipowner response",
+  "Oferta descartada por el cargador": "Offer declined by charterer",
+  "Contacto Directo Desbloqueado": "Direct Contact Unlocked",
+  "Contacto Directo del Armador": "Shipowner Direct Contact",
+  "Contacto Directo del Cargador": "Charterer Direct Contact",
+  "Contraoferta": "Counter-offer",
+  "Oferta Aceptada": "Offer Accepted",
+  "Contacto Abierto": "Contact Open",
+  "Descartada": "Declined",
+  "Aceptar oferta y solicitar contacto": "Accept offer & request contact",
+  "Enviar contraoferta": "Send counter-offer",
+  "Descartar oferta": "Decline offer",
+  "Autorizar contacto directo": "Authorize direct contact",
+  "Aceptar target y desbloquear contacto": "Accept target & unlock contact",
+  "Recotizar nueva tarifa": "Requote new rate",
+  "Rechazar sin revelar contacto": "Reject without revealing contact",
+  "Preparar Email / Fixture Recap": "Prepare Email / Fixture Recap",
+  "Enviar Fixture Recap por Email": "Send Fixture Recap by Email",
+  "Copiar resumen": "Copy summary",
+  "Copiar datos": "Copy details",
+  "Datos copiados al portapapeles": "Details copied to clipboard",
+  "Flete target (USD/MT)": "Target freight (USD/MT)",
+  "Condiciones / Laycan / Notas": "Terms / Laycan / Notes",
+  "Enviar Contraoferta": "Submit Counter-offer",
+  "Tu oferta": "Your offer",
+  "Target del cargador": "Charterer target",
+  "Diferencia:": "Spread:",
+  "Nueva tarifa firme (USD/MT):": "New firm rate (USD/MT):",
+  "Enviar Nueva Cotización": "Send New Quotation",
+  "Recap copiado al portapapeles con éxito.": "Fixture Recap successfully copied to clipboard.",
+  "¿Confirmar aceptación de la oferta?": "Confirm offer acceptance?",
+  "Esta aceptación se realiza bajo 'Subject to Recap / Stem'. El armador recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.": "This acceptance is subject to Recap / Stem. The shipowner will receive an immediate notification and upon confirmation will unlock direct contact details.",
+  "¿Seguro que deseas descartar esta cotización?": "Are you sure you want to decline this quote?"
 };
 
 // Build reverse dictionary for bidirectional support (EN -> ES)
