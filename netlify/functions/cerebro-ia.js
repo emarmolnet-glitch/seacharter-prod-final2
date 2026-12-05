@@ -17,40 +17,72 @@ export function detectPackaging(text) {
 }
 
 export function buildDssStrategicAuditResponse(contexto_ui = {}) {
+    const rawLang = contexto_ui?.lang || contexto_ui?.uiLanguage || contexto_ui?.language || contexto_ui?.userLanguage || 'es';
+    const isEn = typeof rawLang === 'string' && rawLang.trim().toLowerCase().startsWith('en');
+
     const pol = String(contexto_ui.pol || 'Rotterdam');
     const pod = String(contexto_ui.pod || 'Houston');
     const cargoQty = Number(contexto_ui.cargoQty || contexto_ui.cargo || 30000);
-    const commodity = String(contexto_ui.commodity || 'Siderúrgico / Carga General');
+    const commodity = String(contexto_ui.commodity || (isEn ? 'Steel / General Cargo' : 'Siderúrgico / Carga General'));
     const flete = Number(contexto_ui.fleteUnitario || contexto_ui.fleteEstimado || contexto_ui.freightSell || 37.0);
     const breakEven = Number(contexto_ui.breakEvenUnitario || contexto_ui.breakEven || 28.5);
     const loadRate = Number(contexto_ui.loadRate || 5000);
     const dischargeRate = Number(contexto_ui.dischargeRate || 2000);
 
     const marginPct = flete > 0 ? ((flete - breakEven) / flete) * 100 : 0;
-    let veredicto = "🟡 Riesgo Moderado - Requiere Ajustes";
+    let veredicto = isEn ? "🟡 Moderate Risk - Adjustments Required" : "🟡 Riesgo Moderado - Requiere Ajustes";
     if (marginPct >= 20 && dischargeRate >= 2500) {
-        veredicto = "🟢 Favorable con Cláusulas Protectoras";
+        veredicto = isEn ? "🟢 Favorable with Protective Clauses" : "🟢 Favorable con Cláusulas Protectoras";
     } else if (flete < breakEven || marginPct < 8) {
-        veredicto = "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
+        veredicto = isEn ? "🔴 Unfavorable - Freight Below Break-Even / Operational Risk" : "🔴 Desfavorable - Flete por debajo de Break-Even / Riesgo Operativo";
     }
 
     const allInFloor = Number(contexto_ui.allInRateGross) || 0;
     const proposedFreight = Number(Math.max(Math.max(flete, allInFloor) * 1.08, breakEven * 1.18).toFixed(2));
     const proposedDischargeRate = Math.max(dischargeRate, 2500);
 
-    return {
-        success: true,
-        accion_ui: "renderizar_auditoria_dss",
-        veredicto_general: veredicto,
-        reporte_estrategico: `Auditoría Estratégica Ejecutiva MADRE para la operación ${pol} ➔ ${pod} (${cargoQty.toLocaleString('es-ES')} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%). Flete ALL-IN GROSS: $${allInFloor.toFixed(2)}/MT (incluye JWC, lastre y comisiones); los incrementos estratégicos parten de este mínimo.\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${dischargeRate.toLocaleString('es-ES')} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`,
-        variables_perjudiciales: [
-            `Ritmo de descarga reducido (${dischargeRate.toLocaleString('es-ES')} MT/d) incrementa Port Days y reduce TCE`,
+    const numLocale = isEn ? 'en-US' : 'es-ES';
+    const formattedCargoQty = cargoQty.toLocaleString(numLocale);
+    const formattedDischargeRate = dischargeRate.toLocaleString(numLocale);
+    const formattedProposedDischargeRate = proposedDischargeRate.toLocaleString(numLocale);
+
+    const reporteEstrategico = isEn
+        ? `MADRE Strategic Executive Audit for voyage ${pol} ➔ ${pod} (${formattedCargoQty} MT of ${commodity}).\n\nFinancial and operational analysis determines a base Break-Even of $${breakEven.toFixed(2)}/MT against a nominal freight of $${flete.toFixed(2)}/MT (Current net margin: ${marginPct.toFixed(1)}%). ALL-IN GROSS Freight: $${allInFloor.toFixed(2)}/MT (includes JWC, ballast and commissions); strategic increases start from this minimum floor.\n\nA significant operational bottleneck is identified in the discharge rate (${formattedDischargeRate} MT/d), increasing port stay relative to sea days. Furthermore, the absence of specific congestion clauses and a WWD SHINC regime exposes the shipowner to operational uncertainty. We recommend formalizing Strategic Option B, adjusting freight to $${proposedFreight.toFixed(2)}/MT and enforcing laytime and demurrage protective clauses.`
+        : `Auditoría Estratégica Ejecutiva MADRE para la operación ${pol} ➔ ${pod} (${formattedCargoQty} MT de ${commodity}).\n\nEl análisis financiero y operativo determina un Break-Even base de $${breakEven.toFixed(2)}/MT frente a un flete nominal de $${flete.toFixed(2)}/MT (Margen neto actual: ${marginPct.toFixed(1)}%). Flete ALL-IN GROSS: $${allInFloor.toFixed(2)}/MT (incluye JWC, lastre y comisiones); los incrementos estratégicos parten de este mínimo.\n\nSe detecta un cuello de botella relevante en el ritmo de descarga (${formattedDischargeRate} MT/d) que dilata la permanencia en muelle frente a los días efectivos de mar. Asimismo, la ausencia de cláusulas específicas de congestión y régimen WWD SHINC traslada incertidumbre al armador. Se recomienda formalizar la Opción B estratégica, ajustando el flete a $${proposedFreight.toFixed(2)}/MT e implementando protecciones de plancha y laytime.`;
+
+    const variablesPerjudiciales = isEn
+        ? [
+            `Reduced discharge rate (${formattedDischargeRate} MT/d) increases Port Days and impairs TCE`,
+            `Berthing delay exposure due to port congestion without Reachable on Arrival clause`,
+            `Commercial margin vulnerable to bunker price escalation on ballast leg`
+        ]
+        : [
+            `Ritmo de descarga reducido (${formattedDischargeRate} MT/d) incrementa Port Days y reduce TCE`,
             `Exposición a demoras en atraque por congestión sin cláusula Reachable on Arrival`,
             `Margen comercial vulnerable a sobrecostes de combustible durante navegación de retorno`
-        ],
-        recomendaciones: [
+        ];
+
+    const recomendaciones = isEn
+        ? [
             {
-                accion: `Pactar ritmo de descarga garantizado a ${proposedDischargeRate.toLocaleString('es-ES')} MT/día WWD SHINC con medios de tierra`,
+                accion: `Agree guaranteed discharge rate at ${formattedProposedDischargeRate} MT/day WWD SHINC with shore gear`,
+                pro: "Reduces projected port turnaround by over 1.8 days and eliminates non-computable holiday risks.",
+                contra: "Requires charterer / receiver to absorb shore crane coordination or surcharge costs."
+            },
+            {
+                accion: `Increase Unit Freight to $${proposedFreight.toFixed(2)} / MT (Strategic Option B)`,
+                pro: "Secures a robust gross margin and absorbs potential operational contingency costs.",
+                contra: "May encounter initial counter-offer resistance at the negotiation table."
+            },
+            {
+                accion: "Incorporate WIBON / WIPON Protective Clause with 24h NOR notice",
+                pro: "Time lost waiting for berth counts as laytime, protecting the vessel from berthing congestion.",
+                contra: "Requires rigorous pilot and port authority records for tender validity."
+            }
+        ]
+        : [
+            {
+                accion: `Pactar ritmo de descarga garantizado a ${formattedProposedDischargeRate} MT/día WWD SHINC con medios de tierra`,
                 pro: "Acorta la estancia portuaria proyectada en más de 1.8 días y elimina riesgos por festivos no computables.",
                 contra: "Requiere que el fletador / receptor asuma la coordinación o sobrecoste de grúas en muelle."
             },
@@ -64,7 +96,15 @@ export function buildDssStrategicAuditResponse(contexto_ui = {}) {
                 pro: "El tiempo perdido a la espera de muelle libre computa como tiempo de plancha efectivo protegiendo al buque.",
                 contra: "Exige estricto control de registros de prácticos y capitanía para la validez del tender."
             }
-        ],
+        ];
+
+    return {
+        success: true,
+        accion_ui: "renderizar_auditoria_dss",
+        veredicto_general: veredicto,
+        reporte_estrategico: reporteEstrategico,
+        variables_perjudiciales: variablesPerjudiciales,
+        recomendaciones: recomendaciones,
         modificaciones_recap: {
             flete: proposedFreight,
             fleteUnitario: proposedFreight,
@@ -589,11 +629,12 @@ export async function processRequest(request, context) {
         } catch (localError) {
             console.error("[Proxy Core PRO] Error en fallback local:", localError);
         }
+        const reqLang = (request.headers?.get?.('x-lang') || request.headers?.get?.('accept-language') || '').toLowerCase().startsWith('en') ? 'en' : 'es';
         return new Response(JSON.stringify({
             success: false,
             intent: "ERROR",
             action: "none",
-            respuesta: "Error de conexión: El frontend no pudo alcanzar el servidor Data Bridge.",
+            respuesta: reqLang === 'en' ? "Connection error: The frontend could not reach the Data Bridge server." : "Error de conexión: El frontend no pudo alcanzar el servidor Data Bridge.",
             payload: {}
         }), { 
             status: 503, 

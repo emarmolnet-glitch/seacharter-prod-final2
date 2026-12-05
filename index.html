@@ -19490,8 +19490,34 @@
 
         let lastAppliedGoogleTranslateLang = null;
 
+        function applyDynamicSidebarNotranslate(enable) {
+            if (typeof document === 'undefined') return;
+            const selectors = [
+                '#primary-module-tabs',
+                '.sidebar-action-buttons-top',
+                '#new-estimation-btn',
+                '#btn-master-executive-report',
+                '#btn-stowage-h18-nav',
+                '#advanced-modules-btn',
+                '#mobile-session-menu-btn',
+                '#tools-dropdown-menu'
+            ];
+            selectors.forEach(sel => {
+                const el = document.querySelector(sel);
+                if (el) {
+                    if (enable) {
+                        el.classList.add('notranslate');
+                        el.setAttribute('translate', 'no');
+                    } else {
+                        el.classList.remove('notranslate');
+                        el.removeAttribute('translate');
+                    }
+                }
+            });
+        }
+
         function syncGoogleTranslateWidget(targetLang) {
-            if (!targetLang || NATIVE_LANGS.includes(targetLang)) return;
+            if (!targetLang || targetLang === 'es') return;
             const normalizedTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
 
             setNotranslateProtection(false);
@@ -19551,7 +19577,7 @@
         }
 
         function activateGoogleTranslateForSecondary(targetLang) {
-            if (!targetLang || NATIVE_LANGS.includes(targetLang)) return;
+            if (!targetLang || targetLang === 'es' || targetLang === 'en') return;
             syncGoogleTranslateWidget(targetLang);
         }
 
@@ -19589,9 +19615,8 @@
             }
             updateSidebarLanguageUI(lang);
 
-            const isNative = NATIVE_LANGS.includes(effectiveLang);
-
-            if (isNative) {
+            if (effectiveLang === 'es') {
+                applyDynamicSidebarNotranslate(false);
                 // 1. Detección estricta de estado previo de Google Translate ANTES de alterar DOM o clases
                 const htmlEl = typeof document !== 'undefined' ? document.documentElement : null;
                 const combo = typeof document !== 'undefined' ? document.querySelector('.goog-te-combo') : null;
@@ -19619,6 +19644,8 @@
                         htmlEl.classList.remove('translated-ltr', 'translated-rtl');
                     }
                     try {
+                        localStorage.setItem('seacharter_lang', 'es');
+                        localStorage.setItem('rodahmar_lang', 'es');
                         const activeView = Array.from(document.querySelectorAll('.view-section'))
                             .find(v => !v.classList.contains('hidden'));
                         const tabId = activeView?.id?.replace(/^view-/, '') || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : 'map');
@@ -19631,13 +19658,40 @@
                     }
                 }
 
-                // 4. Traducción nativa de páginas para ES y EN sin Google Translate
-                translatePage(effectiveLang);
+                // 4. Traducción nativa de páginas para ES
+                translatePage('es');
                 if (typeof renderPrimaryNavigation === 'function') {
                     renderPrimaryNavigation();
                 }
+            } else if (effectiveLang === 'en') {
+                // Modo Híbrido: Nativo en zonas traducidas + Google Translate solo para vistas heredadas
+                // 1. Ejecutar primero las traducciones nativas
+                translatePage('en');
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
+                if (typeof document !== 'undefined' && document.documentElement) {
+                    document.documentElement.lang = 'en';
+                }
+                if (typeof window !== 'undefined') {
+                    window.__SEACHARTER_LANG__ = 'en';
+                    if (typeof window.dispatchEvent === 'function') {
+                        window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: 'en', rawLang: lang } }));
+                    }
+                }
+
+                // 2. Marcar dinámicamente con notranslate y translate="no" los contenedores de navegación lateral ya traducidos de forma nativa
+                applyDynamicSidebarNotranslate(true);
+
+                // 3. Limpiar cookies previas, desactivar protección notranslate global y sincronizar widget Google Translate para vistas heredadas
+                clearGoogTransCookie();
+                clearGoogleTranslateCookies();
+                setNotranslateProtection(false);
+                syncGoogleTranslateWidget('en');
             } else {
-                // Idiomas secundarios (fr, de, it, pt, tr, zh, ar): usan widget de Google Translate
+                // Idiomas secundarios (fr, de, it, pt, tr, zh, ar)
+                applyDynamicSidebarNotranslate(false);
+                clearGoogTransCookie();
                 clearGoogleTranslateCookies();
                 setNotranslateProtection(false);
 
@@ -19651,7 +19705,7 @@
                 activateGoogleTranslateForSecondary(effectiveLang);
             }
 
-            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && effectiveLang !== 'en') {
                 window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: effectiveLang, rawLang: lang } }));
             }
             if (typeof autoPopulateRouteLimits === 'function') autoPopulateRouteLimits();
@@ -19706,6 +19760,7 @@
             window.setNotranslateProtection = setNotranslateProtection;
             window.syncGoogleTranslateWidget = syncGoogleTranslateWidget;
             window.activateGoogleTranslateForSecondary = activateGoogleTranslateForSecondary;
+            window.applyDynamicSidebarNotranslate = applyDynamicSidebarNotranslate;
             window.handleRodahmarLanguageChange = changeLanguage;
         }
         if (typeof globalThis !== 'undefined') {
@@ -19722,6 +19777,7 @@
             globalThis.setNotranslateProtection = setNotranslateProtection;
             globalThis.syncGoogleTranslateWidget = syncGoogleTranslateWidget;
             globalThis.activateGoogleTranslateForSecondary = activateGoogleTranslateForSecondary;
+            globalThis.applyDynamicSidebarNotranslate = applyDynamicSidebarNotranslate;
             globalThis.handleRodahmarLanguageChange = changeLanguage;
         }
 

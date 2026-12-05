@@ -17,13 +17,21 @@ export function buildStrategicPayload(body: any) {
   const ui = body?.contexto_ui || body?.contexto || body?.context || {};
   const floor = Number(ui.allInRateGross);
   const isAuditCritical = body?.scanMode === 'audit_critical';
-  const userLang = body?.userLanguage || 'es';
+  const rawLang = body?.uiLanguage || body?.lang || body?.userLanguage || ui?.uiLanguage || ui?.lang || 'es';
+  const userLang = String(rawLang).toLowerCase().startsWith('en') ? 'en' : 'es';
 
   // INYECCIÓN DE IDIOMA EN EL PAYLOAD
-  let reglaIdioma = "DIRECTIVA SUPREMA: ERES UN ASISTENTE 100% HISPANOHABLANTE. TODA TU RESPUESTA, AUDITORÍA Y FIXTURE RECAP DEBEN REDACTARSE EN ESPAÑOL NEUTRO. NO USES INGLÉS SALVO SIGLAS CANÓNICAS (EJ. DWT, ETA).";
+  let reglaIdioma = userLang === 'en'
+    ? "SUPREME DIRECTIVE: YOU ARE A 100% ENGLISH-SPEAKING MARITIME BROKER / ADVISOR (MADRE). ALL YOUR RESPONSES, REASONING, AUDIT FINDINGS, FIXTURE RECAPS AND EMAIL DRAFTS MUST BE WRITTEN IN PROFESSIONAL MARITIME ENGLISH."
+    : "DIRECTIVA SUPREMA: ERES UN ASISTENTE 100% HISPANOHABLANTE. TODA TU RESPUESTA, AUDITORÍA Y FIXTURE RECAP DEBEN REDACTARSE EN ESPAÑOL NEUTRO. NO USES INGLÉS SALVO SIGLAS CANÓNICAS (EJ. DWT, ETA).";
+
   if (isAuditCritical) {
-    const langDesc = userLang === 'en' ? 'inglés' : userLang === 'fr' ? 'francés' : 'español';
-    reglaIdioma = `DIRECTIVA DE IDIOMA PARA AUDITORÍA CRÍTICA: El idioma preferente de la interfaz es ${langDesc} (${userLang}). Respeta este idioma y permite explícitamente responder, asesorar o redactar propuestas, informes o correos en el idioma específicamente solicitado en la consulta o instrucción del usuario (userFocusQuestion / prompt), por ejemplo si solicita redactar en inglés o cualquier otro idioma.`;
+    if (userLang === 'en') {
+      reglaIdioma = `${reglaIdioma}\nLANGUAGE DIRECTIVE FOR CRITICAL AUDIT: The interface language is English (en). Conduct the complete critical audit, strategic guidance, findings, and any requested draft emails or summaries strictly in English.`;
+    } else {
+      const langDesc = userLang === 'fr' ? 'francés' : 'español';
+      reglaIdioma = `DIRECTIVA DE IDIOMA PARA AUDITORÍA CRÍTICA: El idioma preferente de la interfaz es ${langDesc} (${userLang}). Respeta este idioma y permite explícitamente responder, asesorar o redactar propuestas, informes o correos en el idioma específicamente solicitado en la consulta o instrucción del usuario (userFocusQuestion / prompt), por ejemplo si solicita redactar en inglés o cualquier otro idioma.`;
+    }
   }
 
   // Si viene en scanMode audit_critical o con auditPayload, garantizar mensajeUsuario no vacío
@@ -57,15 +65,25 @@ export function buildStrategicPayload(body: any) {
 }
 
 export function buildLocalVerdict(body: any, reason: string) {
+  const ui = body?.contexto_ui || body?.contexto || body?.context || {};
+  const rawLang = body?.uiLanguage || body?.lang || body?.userLanguage || ui?.uiLanguage || ui?.lang || 'es';
+  const isEn = String(rawLang).toLowerCase().startsWith('en');
+
   if (body?.scanMode === 'audit_critical' || body?.auditPayload) {
-    const docName = body?.auditPayload?.documentName || 'Documento en pantalla';
-    const docType = body?.auditPayload?.documentType || 'Expediente auditado';
-    const focusQ = body?.userFocusQuestion ? ` Consulta de usuario: "${body.userFocusQuestion}".` : '';
-    const reply = `MADRE · Auditoría crítica local de ${docName} (${docType}).${focusQ} Evaluación paramétrica sincronizada. La conexión remota experta arrojó "${reason}"; verifique cláusulas operativas, demoras y condiciones de flete antes de firmar.`;
-    const voice = `Auditoría local completada para ${docName}. Se recomienda validar cláusulas y flete antes de la confirmación operativa.`;
+    const docName = body?.auditPayload?.documentName || (isEn ? 'On-screen document' : 'Documento en pantalla');
+    const docType = body?.auditPayload?.documentType || (isEn ? 'Audited dossier' : 'Expediente auditado');
+    const focusQ = body?.userFocusQuestion
+      ? (isEn ? ` User query: "${body.userFocusQuestion}".` : ` Consulta de usuario: "${body.userFocusQuestion}".`)
+      : '';
+    const reply = isEn
+      ? `MADRE · Local critical audit for ${docName} (${docType}).${focusQ} Synchronized parametric assessment. The remote expert connection returned "${reason}"; verify operational clauses, demurrage, and freight terms before execution.`
+      : `MADRE · Auditoría crítica local de ${docName} (${docType}).${focusQ} Evaluación paramétrica sincronizada. La conexión remota experta arrojó "${reason}"; verifique cláusulas operativas, demoras y condiciones de flete antes de firmar.`;
+    const voice = isEn
+      ? `Local audit completed for ${docName}. Reviewing freight terms and operational clauses is recommended prior to fixture.`
+      : `Auditoría local completada para ${docName}. Se recomienda validar cláusulas y flete antes de la confirmación operativa.`;
     return {
       success: true, fallback: true, source: 'local', fallback_reason: reason,
-      veredicto_general: 'requiere_revision', provisional: true,
+      veredicto_general: isEn ? 'requires_review' : 'requiere_revision', provisional: true,
       documentName: docName, documentType: docType,
       respuesta: reply, reply, message: reply, text: reply, response: reply,
       voiceSummary: voice, mensaje_voz: voice,
@@ -73,7 +91,6 @@ export function buildLocalVerdict(body: any, reason: string) {
     };
   }
 
-  const ui = body?.contexto_ui || body?.contexto || body?.context || {};
   const blocks = ui.escaneo_estructurado?.bloques || ui.modulos_1_a_10 || {};
   const finitePositive = (...values: any[]) => {
     for (const value of values) {
@@ -88,15 +105,24 @@ export function buildLocalVerdict(body: any, reason: string) {
   const complete = cargo !== null && breakEven !== null && freight !== null;
   const margin = complete ? (freight - breakEven) / freight * 100 : null;
   const verdict = !complete ? 'pendiente_datos' : margin! < 0 ? 'desfavorable' : 'requiere_revision';
-  const reply = complete
-    ? `MADRE · Veredicto local provisional: ${verdict === 'desfavorable' ? 'flete inferior al break-even' : 'requiere revisión operativa'}. Carga: ${cargo} MT. Break-even: $${breakEven.toFixed(2)}/MT. Flete: $${freight.toFixed(2)}/MT. Margen sobre flete: ${margin!.toFixed(1)}%. Validar costes, ritmos en puerto y cláusulas antes del cierre. La evaluación remota no está disponible.`
-    : 'MADRE · Evaluación local pendiente de datos: confirme carga, break-even y flete de venta positivos en la calculadora. La evaluación remota no está disponible; no se puede confirmar la viabilidad comercial.';
-  const voice = complete
-    ? `Veredicto local: margen del ${margin!.toFixed(1)}% sobre flete.`
-    : 'Evaluación local pendiente de datos en la calculadora.';
+  const verdictEn = !complete ? 'pending_data' : margin! < 0 ? 'unfavorable' : 'requires_review';
+  const reply = isEn
+    ? (complete
+      ? `MADRE · Provisional local verdict: ${margin! < 0 ? 'freight below break-even' : 'operational adjustments required'}. Cargo: ${cargo} MT. Break-even: $${breakEven!.toFixed(2)}/MT. Freight: $${freight!.toFixed(2)}/MT. Freight margin: ${margin!.toFixed(1)}%. Validate costs, port rates, and terms before closing. Remote evaluation is unavailable.`
+      : 'MADRE · Local assessment awaiting data: please confirm positive cargo, break-even, and selling freight in the calculator. Remote evaluation is unavailable; commercial viability cannot be verified.')
+    : (complete
+      ? `MADRE · Veredicto local provisional: ${verdict === 'desfavorable' ? 'flete inferior al break-even' : 'requiere revisión operativa'}. Carga: ${cargo} MT. Break-even: $${breakEven!.toFixed(2)}/MT. Flete: $${freight!.toFixed(2)}/MT. Margen sobre flete: ${margin!.toFixed(1)}%. Validar costes, ritmos en puerto y cláusulas antes del cierre. La evaluación remota no está disponible.`
+      : 'MADRE · Evaluación local pendiente de datos: confirme carga, break-even y flete de venta positivos en la calculadora. La evaluación remota no está disponible; no se puede confirmar la viabilidad comercial.');
+  const voice = isEn
+    ? (complete
+      ? `Local verdict: ${margin!.toFixed(1)}% freight margin.`
+      : 'Local evaluation awaiting data in the calculator.')
+    : (complete
+      ? `Veredicto local: margen del ${margin!.toFixed(1)}% sobre flete.`
+      : 'Evaluación local pendiente de datos en la calculadora.');
   return {
     success: true, fallback: true, source: 'local', fallback_reason: reason,
-    veredicto_general: verdict, provisional: true,
+    veredicto_general: isEn ? verdictEn : verdict, provisional: true,
     metrics: { cargo_mt: cargo, break_even_usd_mt: breakEven, freight_usd_mt: freight, margin_pct: margin },
     respuesta: reply, reply, message: reply, text: reply, response: reply,
     voiceSummary: voice, mensaje_voz: voice,

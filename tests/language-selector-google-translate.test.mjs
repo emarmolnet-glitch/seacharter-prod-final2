@@ -116,31 +116,38 @@ test('2. Language switching cycle: ES and EN are 100% native (no Google Translat
     'window.syncGoogleTranslateWidget must be exposed globally'
   );
 
-  // 2. Seleccionar 'es' o 'en' NUNCA invoca Google Translate y limpia googtrans
+  // 2. Seleccionar 'es' bloquea estrictamente Google Translate y limpia cookies con recarga limpia si estuvo activo
   assert.match(
     indexHtml,
-    /if\s*\(\s*isNative\s*\)\s*\{[\s\S]*?clearGoogTransCookie\(\);[\s\S]*?clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(true\);[\s\S]*?translatePage\(effectiveLang\);/,
-    'Selecting native lang (es or en) must clear googtrans cookies, activate notranslate and run native translation'
+    /if\s*\(\s*effectiveLang === 'es'\s*\)\s*\{[\s\S]*?clearGoogTransCookie\(\);[\s\S]*?clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(true\);[\s\S]*?translatePage\('es'\);/,
+    "Selecting 'es' must clear googtrans cookies, activate notranslate and run native translation"
   );
   assert.match(
     indexHtml,
-    /function syncGoogleTranslateWidget\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*NATIVE_LANGS\.includes\(targetLang\)\)\s*return;/,
-    'syncGoogleTranslateWidget must immediately abort if targetLang is native (es or en)'
+    /function syncGoogleTranslateWidget\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*targetLang === 'es'\)\s*return;/,
+    "syncGoogleTranslateWidget must strictly abort if targetLang is 'es'"
   );
   assert.match(
     indexHtml,
-    /function activateGoogleTranslateForSecondary\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*NATIVE_LANGS\.includes\(targetLang\)\)\s*return;/,
-    'activateGoogleTranslateForSecondary must immediately abort if targetLang is native (es or en)'
+    /function activateGoogleTranslateForSecondary\(targetLang\)\s*\{[\s\S]*?if\s*\(!targetLang\s*\|\|\s*targetLang === 'es'/,
+    "activateGoogleTranslateForSecondary must strictly abort if targetLang is 'es'"
   );
 
-  // 3. La detección wasGoogleTranslateActive se evalúa ANTES de eliminar translated-ltr/translated-rtl
+  // 3. Seleccionar 'en' opera en modo híbrido: diccionario nativo + dynamic sidebar notranslate + syncGoogleTranslateWidget('en')
+  assert.match(
+    indexHtml,
+    /else if\s*\(\s*effectiveLang === 'en'\s*\)\s*\{[\s\S]*?translatePage\('en'\);[\s\S]*?applyDynamicSidebarNotranslate\(true\);[\s\S]*?clearGoogleTranslateCookies\(\);[\s\S]*?setNotranslateProtection\(false\);[\s\S]*?syncGoogleTranslateWidget\('en'\);/,
+    "Selecting 'en' must run native translate first, protect sidebar dynamically and sync widget for legacy views"
+  );
+
+  // 4. La detección wasGoogleTranslateActive se evalúa ANTES de eliminar translated-ltr/translated-rtl
   assert.match(
     indexHtml,
     /const wasGoogleTranslateActive = Boolean\([\s\S]*?\);[\s\S]*?if\s*\(wasGoogleTranslateActive\)\s*\{[\s\S]*?htmlEl\.classList\.remove\('translated-ltr',\s*'translated-rtl'\);[\s\S]*?sessionStorage\.setItem\('seacharter_active_tab',\s*tabId\);[\s\S]*?window\.location\.reload\(\);/,
     'wasGoogleTranslateActive must be evaluated BEFORE mutating classes/DOM and trigger clean reload'
   );
 
-  // 4. initLanguage() y I18nContext leen URLSearchParams para soportar ?lang=en
+  // 5. initLanguage() y I18nContext leen URLSearchParams para soportar ?lang=en
   assert.match(
     indexHtml,
     /function initLanguage\(\)\s*\{[\s\S]*?new URLSearchParams\(window\.location\.search\)[\s\S]*?\.get\('lang'\)/,

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 
 const MAX_FILE_SIZE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB per file
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
@@ -223,11 +223,17 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
         contact_email: corporateData.contact_email.trim().toLowerCase(),
         documents: docsArray,
         inquiry: includeInquiry ? inquiryData : null,
+        lang,
+        uiLanguage: lang,
       };
 
+      const apiHeaders = typeof getMaritimeApiHeaders === 'function' ? getMaritimeApiHeaders() : {};
       const res = await fetch('/api/v1/charterer/kyc-onboarding', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...apiHeaders,
+        },
         body: JSON.stringify(payload),
       });
 
@@ -254,12 +260,14 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
   const modalContent = (
     <div
       data-allow-charterer-60="true"
-      className="fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
+      className={`fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto ${lang === 'en' ? 'notranslate' : ''}`}
+      translate={lang === 'en' ? 'no' : undefined}
       style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
     >
       <div
         data-allow-charterer-60="true"
-        className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className={`bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] ${lang === 'en' ? 'notranslate' : ''}`}
+        translate={lang === 'en' ? 'no' : undefined}
       >
         {/* Cabecera Modal */}
         <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between">

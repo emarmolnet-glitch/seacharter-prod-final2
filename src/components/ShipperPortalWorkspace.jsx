@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
-import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -69,10 +69,13 @@ export default function ShipperPortalWorkspace() {
 
   // Safe fetch helper
   const fetchJsonSafe = async (url, options = {}) => {
+    const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
+    const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
     const res = await fetch(url, {
       ...options,
       headers: {
         Accept: 'application/json',
+        ...apiHeaders,
         ...(options.headers || {}),
       },
     });
@@ -381,7 +384,11 @@ export default function ShipperPortalWorkspace() {
   const planLabel = capabilities.planLabel || 'Plan Publicación de Cargas (60 €/mes)';
 
   return (
-    <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+    <div
+      className={`w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#0B3040] ${lang === 'en' ? 'notranslate' : ''}`}
+      translate={lang === 'en' ? 'no' : undefined}
+      style={{ backgroundColor: '#0B3040' }}
+    >
       {/* ------------------------------------------------------------------- */}
       {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
       {/* ------------------------------------------------------------------- */}

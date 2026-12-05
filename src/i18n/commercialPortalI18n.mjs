@@ -35,6 +35,15 @@ export function getActiveLanguage() {
   return 'es';
 }
 
+export function getMaritimeApiHeaders(additionalHeaders = {}) {
+  const lang = getActiveLanguage();
+  return {
+    'Accept-Language': lang,
+    'x-lang': lang,
+    ...(additionalHeaders || {}),
+  };
+}
+
 export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   // =========================================================================
   // 1. OWNER PORTAL WORKSPACE (OwnerPortalWorkspace.jsx)
@@ -475,15 +484,18 @@ export function useCommercialPortalLang() {
 if (typeof window !== 'undefined') {
   window.tPortal = tPortal;
   window.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+  window.getMaritimeApiHeaders = getMaritimeApiHeaders;
 }
 
 if (typeof globalThis !== 'undefined') {
   globalThis.tPortal = tPortal;
   globalThis.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+  globalThis.getMaritimeApiHeaders = getMaritimeApiHeaders;
 }
 
 export default {
   getActiveLanguage,
+  getMaritimeApiHeaders,
   COMMERCIAL_PORTAL_TRANSLATIONS,
   COMMERCIAL_PORTAL_REVERSE,
   tPortal,

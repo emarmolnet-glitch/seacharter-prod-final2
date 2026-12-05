@@ -1,6 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { normalizeLaytimeTerms, normalizeFreightTerms } from './_shared/charter-terms.js';
+import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -51,13 +52,16 @@ export default async (request: Request, _context: Context) => {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-lang, Accept-Language',
       },
     });
   }
 
+  let lang = resolveRequestLang(request);
+  const t = (msg: string) => tBackend(msg, lang);
+
   if (request.method !== 'POST') {
-    return Response.json({ success: false, error: 'Método no permitido (HTTP 405)' }, { status: 405 });
+    return Response.json({ success: false, error: t('Método no permitido (HTTP 405)') }, { status: 405 });
   }
 
   // Check overall content length if provided
@@ -65,7 +69,7 @@ export default async (request: Request, _context: Context) => {
   if (contentLength > MAX_TOTAL_BODY_BYTES) {
     return Response.json({
       success: false,
-      error: 'La solicitud excede el límite máximo permitido de 4.5 MB (HTTP 413 Payload Too Large).'
+      error: t('La solicitud excede el límite máximo permitido de 4.5 MB (HTTP 413 Payload Too Large).')
     }, { status: 413 });
   }
 
@@ -73,8 +77,10 @@ export default async (request: Request, _context: Context) => {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ success: false, error: 'Cuerpo de solicitud JSON no válido (HTTP 400)' }, { status: 400 });
+    return Response.json({ success: false, error: t('Cuerpo de solicitud JSON no válido (HTTP 400)') }, { status: 400 });
   }
+
+  lang = resolveRequestLang(request, body);
 
   // 1. Validate corporate data
   const legalName = String(body.legal_name || body.company_name || '').trim();
@@ -87,16 +93,16 @@ export default async (request: Request, _context: Context) => {
   const domain = String(body.domain || body.website || '').trim();
 
   if (!legalName) {
-    return Response.json({ success: false, error: 'El nombre o razón social es obligatorio.' }, { status: 400 });
+    return Response.json({ success: false, error: t('El nombre o razón social es obligatorio.') }, { status: 400 });
   }
   if (!taxIdVat) {
-    return Response.json({ success: false, error: 'El NIF / CIF / VAT es obligatorio.' }, { status: 400 });
+    return Response.json({ success: false, error: t('El NIF / CIF / VAT es obligatorio.') }, { status: 400 });
   }
   if (!countryCode || countryCode.length !== 2) {
-    return Response.json({ success: false, error: 'El código de país debe ser un código ISO-2 válido (ej. ES, NL, GB).' }, { status: 400 });
+    return Response.json({ success: false, error: t('El código de país debe ser un código ISO-2 válido (ej. ES, NL, GB).') }, { status: 400 });
   }
   if (!contactEmail || !contactEmail.includes('@')) {
-    return Response.json({ success: false, error: 'El correo electrónico corporativo no es válido.' }, { status: 400 });
+    return Response.json({ success: false, error: t('El correo electrónico corporativo no es válido.') }, { status: 400 });
   }
 
   // 2. Validate documents
@@ -112,14 +118,14 @@ export default async (request: Request, _context: Context) => {
     if (!VALID_DOC_TYPES.has(docType)) {
       return Response.json({
         success: false,
-        error: `Tipo de documento no válido: "${docType}". Tipos admitidos: ${Array.from(VALID_DOC_TYPES).join(', ')}`
+        error: t(`Tipo de documento no válido: "${docType}". Tipos admitidos: ${Array.from(VALID_DOC_TYPES).join(', ')}`)
       }, { status: 400 });
     }
 
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       return Response.json({
         success: false,
-        error: `Formato de archivo no permitido (${mimeType}) para ${docType}. Se admite PDF, JPEG y PNG.`
+        error: t(`Formato de archivo no permitido (${mimeType}) para ${docType}. Se admite PDF, JPEG y PNG.`)
       }, { status: 400 });
     }
 
@@ -127,7 +133,7 @@ export default async (request: Request, _context: Context) => {
     if (fileSize > MAX_FILE_SIZE_BYTES) {
       return Response.json({
         success: false,
-        error: `El archivo ${docType} supera el límite de 1.5 MB (${(fileSize / (1024 * 1024)).toFixed(2)} MB).`
+        error: t(`El archivo ${docType} supera el límite de 1.5 MB (${(fileSize / (1024 * 1024)).toFixed(2)} MB).`)
       }, { status: 413 });
     }
 
@@ -135,7 +141,7 @@ export default async (request: Request, _context: Context) => {
     if (totalDocsSizeBytes > MAX_TOTAL_BODY_BYTES) {
       return Response.json({
         success: false,
-        error: 'El conjunto total de documentos supera el límite de 4.5 MB. Suba los documentos en dos bloques.'
+        error: t('El conjunto total de documentos supera el límite de 4.5 MB. Suba los documentos en dos bloques.')
       }, { status: 413 });
     }
   }
@@ -209,21 +215,21 @@ export default async (request: Request, _context: Context) => {
       console.warn(`[charterer-kyc-onboarding] DataBridge returned ${resp.status}:`, errText);
       return Response.json({
         success: false,
-        error: 'No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Compruebe la conectividad o los datos aportados.'
+        error: t('No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Compruebe la conectividad o los datos aportados.')
       }, { status: 502 });
     }
   } catch (err: any) {
     console.warn('[charterer-kyc-onboarding] Error conectando con DataBridge onboarding:', err?.message || err);
     return Response.json({
       success: false,
-      error: 'No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Error de red o servicio no disponible.'
+      error: t('No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Error de red o servicio no disponible.')
     }, { status: 502 });
   }
 
   if (!upstreamResponseData || typeof upstreamResponseData !== 'object') {
     return Response.json({
       success: false,
-      error: 'No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Respuesta vacía o inválida del servidor upstream.'
+      error: t('No se pudo registrar el expediente en la Bóveda KYC de DataBridge. Respuesta vacía o inválida del servidor upstream.')
     }, { status: 502 });
   }
 
@@ -330,7 +336,7 @@ export default async (request: Request, _context: Context) => {
     console.error('[charterer-kyc-onboarding] Error en base de datos al guardar organización:', dbErr);
     return Response.json({
       success: false,
-      error: `Error al persistir la organización: ${dbErr?.message || 'Error de base de datos'}`
+      error: t(`Error al persistir la organización: ${dbErr?.message || 'Error de base de datos'}`)
     }, { status: 500 });
   }
 
@@ -451,7 +457,7 @@ export default async (request: Request, _context: Context) => {
   // 6. Return sanitized summary to frontend (Zero-Leak: no base64, no storage keys)
   return Response.json({
     success: true,
-    message: 'Alta de cargador y documentación KYC procesada en Bóveda DataBridge.',
+    message: t('Alta de cargador y documentación KYC procesada en Bóveda DataBridge.'),
     company: {
       id: orgId,
       databridgeCompanyId: dbCompanyId,
