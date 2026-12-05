@@ -2573,10 +2573,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   type="button"
                                   disabled={actionInProgressId === inq.id}
                                   onClick={() => handleUnlockContact(inq)}
-                                  style={{ color: '#ffffff', backgroundColor: '#059669' }}
-                                  className="flex-1 py-2 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                                  data-solid-action="true"
+                                  style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                  className="sc-btn-solid-emerald flex-1 py-2 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
                                 >
-                                  <span>🔓</span>
                                   <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Autorizando...', lang) : tPortal('Autorizar contacto directo', lang)}</span>
                                 </button>
                                 <button
@@ -2661,8 +2661,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       type="button"
                                       disabled={actionInProgressId === inq.id}
                                       onClick={() => handleSendRequote(inq)}
-                                      style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-                                      className="px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg cursor-pointer transition disabled:opacity-60"
+                                      data-solid-action="true"
+                                      style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                      className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg cursor-pointer transition disabled:opacity-60"
                                     >
                                       <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Nueva Cotización', lang)}</span>
                                     </button>
@@ -2674,10 +2675,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     type="button"
                                     disabled={actionInProgressId === inq.id}
                                     onClick={() => handleUnlockContact(inq)}
-                                    style={{ color: '#ffffff', backgroundColor: '#059669' }}
-                                    className="flex-1 py-1.5 px-2.5 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer disabled:opacity-60"
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                    className="sc-btn-solid-emerald flex-1 py-1.5 px-2.5 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer disabled:opacity-60"
                                   >
-                                    <span>✓</span>
                                     <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar target y desbloquear contacto', lang)}</span>
                                   </button>
                                   <button
@@ -2686,7 +2687,6 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     onClick={() => handleOpenRequote(inq)}
                                     className="py-1.5 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
                                   >
-                                    <span>✏️</span>
                                     <span>{tPortal('Recotizar nueva tarifa', lang)}</span>
                                   </button>
                                   <button
@@ -2722,8 +2722,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
                                     </span>
                                     <span
+                                      data-solid-action="true"
                                       style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                      className="px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
+                                      className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
                                     >
                                       <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Abierto', lang)}</span>
                                     </span>
@@ -2765,10 +2766,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     {contactEmail ? (
                                       <a
                                         href={mailtoHref}
-                                        style={{ color: '#ffffff', backgroundColor: '#059669' }}
-                                        className="flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                        className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
                                       >
-                                        <span>✉️</span>
                                         <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
                                       </a>
                                     ) : null}
@@ -2777,7 +2778,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       onClick={() => handleCopyChartererDetails(inq)}
                                       className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                                     >
-                                      <span>{copiedChartererId === inq.id ? '✓' : '📋'}</span>
+                                      {copiedChartererId === inq.id && <span>✓ </span>}
                                       <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
                                     </button>
                                   </div>
@@ -3637,10 +3638,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 <button
                   type="button"
                   onClick={handleCloseMandateViewer}
-                  style={{ backgroundColor: '#2563eb', color: '#ffffff' }}
-                  className="px-4 py-2 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-bold text-xs transition shadow-xs cursor-pointer"
+                  data-solid-action="true"
+                  style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
+                  className="sc-btn-solid-blue px-4 py-2 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-bold text-xs transition shadow-xs cursor-pointer"
                 >
-                  {tPortal('Cerrar', lang)}
+                  <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Cerrar', lang)}</span>
                 </button>
               </div>
             </div>
