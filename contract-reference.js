@@ -43,7 +43,18 @@
             const currentRef = getCurrentReference() || getActiveContractRef();
             console.log('[Core PRO] PING recibido, respondiendo con:', currentRef);
             if (currentRef) {
-                broadcastCoreSessionActive(currentRef);
+                // Post active session to channel directly without triggering redundant parallel DB saves
+                const payload = {
+                    type: 'CORE_SESSION_ACTIVE',
+                    reference: currentRef,
+                    timestamp: Date.now()
+                };
+                try {
+                    const channel = getOrCreateSyncChannel();
+                    if (channel) {
+                        channel.postMessage(payload);
+                    }
+                } catch (_) {}
             }
         }
     }
@@ -164,7 +175,7 @@
 
             const getApiUrl = globalObject.getApiUrl || function(url) { return url; };
 
-            // Direct structural UPSERT to session_sync if geographic ports are present
+            let sessionSyncPromise = null;
             if (payload.pol || payload.pod) {
                 try {
                     const sessionSyncPayload = {
@@ -195,18 +206,31 @@
                             updated_at: new Date().toISOString()
                         }
                     };
-                    globalObject.fetch(getApiUrl('/api/session-sync'), {
+                    sessionSyncPromise = globalObject.fetch(getApiUrl('/api/session-sync'), {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                             'Accept': 'application/json'
                         },
                         body: JSON.stringify(sessionSyncPayload)
-                    }).catch(function() {});
+                    }).then(function(syncRes) {
+                        if (!syncRes.ok) {
+                            console.warn('[Core PRO] Error en sincronización /api/session-sync: HTTP ' + syncRes.status);
+                            return { ok: false, status: syncRes.status };
+                        }
+                        return syncRes.json().then(function(syncData) {
+                            return { ok: true, data: syncData };
+                        }).catch(function() {
+                            return { ok: true };
+                        });
+                    }).catch(function(syncErr) {
+                        console.warn('[Core PRO] Fallo de red en /api/session-sync:', syncErr?.message || syncErr);
+                        return { ok: false, error: syncErr };
+                    });
                 } catch (_) {}
             }
 
-            return globalObject.fetch(getApiUrl('/api/app-state'), {
+            const appStatePromise = globalObject.fetch(getApiUrl('/api/app-state'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -227,10 +251,17 @@
                     });
                 }
                 return res.json();
-            }).then(function(data) {
+            });
+
+            return Promise.all([appStatePromise, sessionSyncPromise]).then(function(results) {
+                const appStateData = results[0];
+                const sessionSyncResult = results[1];
+                if (sessionSyncResult && sessionSyncResult.ok === false) {
+                    console.warn('[Core PRO] Aviso: app-state guardado pero /api/session-sync reportó status HTTP ' + (sessionSyncResult.status || 'ERROR'));
+                }
                 lastPersistedReference = normalized;
                 console.log('[Core PRO] Sesión activa guardada en Neon:', normalized);
-                return data;
+                return appStateData;
             }).catch(function(err) {
                 console.warn('[Core PRO] No se pudo persistir la sesión activa en backend:', err?.message || err);
                 return null;

@@ -134,6 +134,9 @@ function createMockEnvironment({ href = 'https://core-pro.test/?ref=RDM%2F2026-1
       setItem: (key, val) => localStore.set(key, String(val)),
       removeItem: (key) => localStore.delete(key),
     },
+    FixtureReferenceService: {
+      create: () => 'RDM/2026-2001',
+    },
   };
 
   vm.runInNewContext(contractRefSource, {

@@ -8,9 +8,10 @@ const cerebroSource = await readFile(
 );
 
 // Mock chatAssistant import for isolated testing of proxyRequest
-const mockedSource = cerebroSource.replace(
-  `import chatAssistant from "./chat-assistant.js";`,
-  `const chatAssistant = async (req) => {
+const mockedSource = cerebroSource
+  .replace(
+    `import chatAssistant from "./chat-assistant.js";`,
+    `const chatAssistant = async (req) => {
      const contentType = req.headers.get("content-type") || "";
      if (contentType.includes("multipart/form-data")) {
        const fd = await req.formData();
@@ -25,7 +26,15 @@ const mockedSource = cerebroSource.replace(
      const json = await req.json();
      return new Response(JSON.stringify({ success: true, fallback: true, json }), { status: 200, headers: { "Content-Type": "application/json" } });
    };`
-);
+  )
+  .replace(
+    `from "./_shared/dss-calculations.mjs";`,
+    `from "${new URL("../netlify/functions/_shared/dss-calculations.mjs", import.meta.url).href}";`
+  )
+  .replace(
+    `from "./_shared/calculator-autofill-reasoning.mjs";`,
+    `from "${new URL("../netlify/functions/_shared/calculator-autofill-reasoning.mjs", import.meta.url).href}";`
+  );
 
 const { default: proxyRequest } = await import(
   `data:text/javascript;base64,${Buffer.from(mockedSource, "utf8").toString("base64")}`

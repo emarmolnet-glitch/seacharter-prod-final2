@@ -461,44 +461,126 @@ export function applyPackagingOverride(responseObj, promptText = "") {
 
     return responseObj;
 }
+function isWebRequest(req) {
+    return Boolean(req && typeof req.text === "function" && typeof req.headers?.get === "function");
+}
+
+function getHeader(req, name) {
+    if (!req) return null;
+    if (isWebRequest(req)) {
+        return req.headers.get(name);
+    }
+    const headers = req.headers || {};
+    const lowerName = String(name || "").toLowerCase();
+    for (const [k, v] of Object.entries(headers)) {
+        if (k.toLowerCase() === lowerName) return v;
+    }
+    return null;
+}
+
+function getMethod(req) {
+    return String(req?.method || req?.httpMethod || "POST").toUpperCase();
+}
+
+async function getRawBodyBuffer(req) {
+    if (!req) return Buffer.alloc(0);
+    if (isWebRequest(req)) {
+        try {
+            const arrayBuffer = await req.arrayBuffer();
+            return Buffer.from(arrayBuffer);
+        } catch {
+            return Buffer.alloc(0);
+        }
+    }
+    if (typeof req.body === "string") {
+        return req.isBase64Encoded
+            ? Buffer.from(req.body, "base64")
+            : Buffer.from(req.body, "utf-8");
+    }
+    if (Buffer.isBuffer(req.body)) {
+        return req.body;
+    }
+    if (req.body && typeof req.body === "object") {
+        return Buffer.from(JSON.stringify(req.body), "utf-8");
+    }
+    return Buffer.alloc(0);
+}
+
+function createUniversalResponse(req, context, { status = 200, headers = {}, body = "" }) {
+    const mergedHeaders = {
+        ...corsHeaders,
+        ...headers,
+    };
+
+    if (context && typeof context.status === "function" && typeof context.set === "function") {
+        return context.status(status).set(mergedHeaders).send(body);
+    }
+
+    if (!isWebRequest(req)) {
+        const stringBody = typeof body === "string" ? body : (body === null || body === undefined ? "" : JSON.stringify(body));
+        return {
+            statusCode: status,
+            headers: mergedHeaders,
+            body: stringBody,
+        };
+    }
+
+    if (status === 204 || status === 205 || status === 304 || body === null) {
+        return new Response(null, {
+            status,
+            headers: mergedHeaders,
+        });
+    }
+
+    const stringBody = typeof body === "string" ? body : (body === undefined ? "" : JSON.stringify(body));
+    return new Response(stringBody, {
+        status,
+        headers: mergedHeaders,
+    });
+}
+
 export async function processRequest(request, context) {
     // 1. Interceptar OPTIONS inmediatamente
-    const method = request?.method || request?.httpMethod || "POST";
+    const method = getMethod(request);
     if (method === 'OPTIONS') {
-        const isExpress = context && typeof context.status === "function";
-        if (isExpress) return context.status(204).set(corsHeaders).send();
-        return new Response(null, { status: 204, headers: corsHeaders });
+        return createUniversalResponse(request, context, {
+            status: 204,
+            headers: corsHeaders,
+            body: null,
+        });
     }
 
     if (method !== 'POST') {
-        return new Response(JSON.stringify({
-            success: false,
-            error: "Método no permitido. Solo se admite POST."
-        }), {
+        return createUniversalResponse(request, context, {
             status: 405,
             headers: {
                 "Content-Type": "application/json",
-                ...corsHeaders
-            }
+            },
+            body: JSON.stringify({
+                success: false,
+                error: "Método no permitido. Solo se admite POST."
+            }),
         });
     }
 
     // 🔴 ESTA ES LA URL REAL DE TU BACKEND (DATA BRIDGE)
-    const BACKEND_URL = "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia";
+    const BACKEND_URL = process.env.DATA_BRIDGE_CEREBRO_URL
+        || process.env.DATA_BRIDGE_API_URL
+        || "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia";
 
     let fallbackRequest = null;
     let rawBody = null;
     let promptText = "";
 
     try {
-        // 2. Extraer el Content-Type original (Vital para que no se rompan los PDFs)
-        const contentType = request.headers?.get("content-type");
+        // 2. Extraer el Content-Type original
+        const contentType = getHeader(request, "content-type") || "application/json";
         
         const fetchOptions = {
-            method: request.method,
+            method: "POST",
             headers: {
-                // INYECCIÓN DE CONTEXTO: Le decimos a Data Bridge que somos de barcos
-                "X-App-Context": "maritime"
+                "X-App-Context": "maritime",
+                "Accept": "application/json",
             },
         };
 
@@ -506,65 +588,62 @@ export async function processRequest(request, context) {
             fetchOptions.headers["Content-Type"] = contentType;
         }
 
-        // 3. Extraer el cuerpo de la petición de forma binaria para soportar archivos
-        if (request.method === "POST") {
-            // Clonar el request antes de cualquier lectura para disponer de una instancia intacta en el fallback local
+        // 3. Extraer el cuerpo de la petición de forma binaria
+        if (isWebRequest(request)) {
             try {
                 if (typeof request.clone === "function") {
                     fallbackRequest = request.clone();
                 }
             } catch {}
+        }
 
-            // Leer el cuerpo de la petición UNA SOLA VEZ y almacenarlo en memoria
-            rawBody = await request.arrayBuffer();
-            fetchOptions.body = rawBody;
+        rawBody = await getRawBodyBuffer(request);
+        fetchOptions.body = rawBody;
 
-            // Extraer el texto del prompt usando una instancia derivada del buffer para no consumir el stream original
-            let sessionVessel = null;
-            if (contentType?.includes("multipart/form-data")) {
-                try {
-                    const req = new Request(request.url, {
-                        method: request.method,
-                        headers: request.headers,
-                        body: rawBody
-                    });
-                    if (typeof req.formData === "function") {
-                        const formData = await req.formData();
-                        const bodyPart = formData.get("body") || formData.get("mensaje") || formData.get("UserContext");
-                        if (bodyPart) {
-                            promptText = typeof bodyPart === "string" ? bodyPart : "";
-                            try {
-                                const parsed = JSON.parse(promptText);
-                                promptText = String(parsed.mensaje || parsed.UserContext || promptText);
-                                sessionVessel = parsed?.activeVessel || parsed?.sessionVessel || parsed?.vessel || null;
-                            } catch {}
-                        }
+        let sessionVessel = null;
+        if (contentType?.includes("multipart/form-data") && isWebRequest(request)) {
+            try {
+                const req = new Request(request.url || "http://localhost/api/cerebro-ia", {
+                    method: "POST",
+                    headers: request.headers,
+                    body: rawBody,
+                });
+                if (typeof req.formData === "function") {
+                    const formData = await req.formData();
+                    const bodyPart = formData.get("body") || formData.get("mensaje") || formData.get("UserContext");
+                    if (bodyPart) {
+                        promptText = typeof bodyPart === "string" ? bodyPart : "";
+                        try {
+                            const parsed = JSON.parse(promptText);
+                            promptText = String(parsed.mensaje || parsed.UserContext || promptText);
+                            sessionVessel = parsed?.activeVessel || parsed?.sessionVessel || parsed?.vessel || null;
+                        } catch {}
                     }
-                } catch {}
-            }
-
-            if (!promptText) {
-                promptText = extractPromptText(rawBody, contentType);
-            }
-
-            if (!sessionVessel && contentType?.includes("application/json")) {
-                try {
-                    const text = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
-                    const parsed = JSON.parse(text);
-                    sessionVessel = parsed?.activeVessel || parsed?.sessionVessel || parsed?.vessel || parsed?.CalculationData?.calculatorState || parsed?.CalculationData?.voyageDraft?.vessel || parsed?.contexto?.draftVoyage || null;
-                    if (parsed?.current_module === "decisiones" || parsed?.currentModule === "decisiones") {
-                        const auditResponse = calcularDss(parsed.contexto_ui || parsed.contexto || parsed);
-                        return new Response(JSON.stringify(auditResponse), {
-                            status: 200,
-                            headers: {
-                                "Content-Type": "application/json",
-                                ...corsHeaders
-                            }
-                        });
-                    }
-                } catch (parseErr) {
-                    console.warn("[cerebro-ia] Error inspeccionando payload de decisiones:", parseErr);
                 }
+            } catch {}
+        }
+
+        if (!promptText) {
+            promptText = extractPromptText(rawBody, contentType);
+        }
+
+        if (!sessionVessel && contentType?.includes("application/json") && rawBody.length > 0) {
+            try {
+                const text = typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody);
+                const parsed = JSON.parse(text);
+                sessionVessel = parsed?.activeVessel || parsed?.sessionVessel || parsed?.vessel || parsed?.CalculationData?.calculatorState || parsed?.CalculationData?.voyageDraft?.vessel || parsed?.contexto?.draftVoyage || null;
+                if (parsed?.current_module === "decisiones" || parsed?.currentModule === "decisiones") {
+                    const auditResponse = calcularDss(parsed.contexto_ui || parsed.contexto || parsed);
+                    return createUniversalResponse(request, context, {
+                        status: 200,
+                        headers: {
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify(auditResponse),
+                    });
+                }
+            } catch (parseErr) {
+                console.warn("[cerebro-ia] Error inspeccionando payload de decisiones:", parseErr);
             }
         }
 
@@ -586,12 +665,12 @@ export async function processRequest(request, context) {
         }
 
         // 6. Devolverla a Core PRO con la clasificación de envase priorizada
-        return new Response(finalResponseData, {
+        return createUniversalResponse(request, context, {
             status: response.status,
             headers: {
                 "Content-Type": "application/json",
-                ...corsHeaders
-            }
+            },
+            body: finalResponseData,
         });
 
     } catch (error) {
@@ -600,48 +679,60 @@ export async function processRequest(request, context) {
             if (typeof chatAssistant === "function") {
                 const targetReq = (fallbackRequest && !fallbackRequest.bodyUsed)
                     ? fallbackRequest
-                    : (rawBody ? new Request(request.url, {
-                        method: request.method,
+                    : (rawBody && isWebRequest(request) ? new Request(request.url || "http://localhost/api/cerebro-ia", {
+                        method: "POST",
                         headers: request.headers,
-                        body: rawBody
-                    }) : request);
+                        body: rawBody,
+                    }) : (isWebRequest(request) ? request : new Request("http://localhost/api/cerebro-ia", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: rawBody,
+                    })));
                 const fallbackRes = await chatAssistant(targetReq);
-                if (fallbackRes.ok && fallbackRes.headers.get("content-type")?.includes("application/json")) {
-                    const parsed = await fallbackRes.json();
-                    applyOperationalRateOverride(parsed, promptText);
-                    return new Response(JSON.stringify(parsed), {
-                        status: fallbackRes.status,
+                if (fallbackRes && typeof fallbackRes.text === "function" && fallbackRes.ok) {
+                    const isJson = fallbackRes.headers?.get?.("content-type")?.includes("application/json");
+                    if (isJson && typeof fallbackRes.json === "function") {
+                        const parsed = await fallbackRes.json();
+                        applyOperationalRateOverride(parsed, promptText);
+                        return createUniversalResponse(request, context, {
+                            status: fallbackRes.status,
+                            headers: {
+                                "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify(parsed),
+                        });
+                    }
+                    const fallbackBody = await fallbackRes.text();
+                    return createUniversalResponse(request, context, {
+                        status: fallbackRes.status || 200,
                         headers: {
-                            "Content-Type": "application/json",
-                            ...corsHeaders
-                        }
+                            "Content-Type": fallbackRes.headers?.get?.("content-type") || "application/json",
+                        },
+                        body: fallbackBody,
                     });
                 }
-                const fallbackBody = await fallbackRes.text();
-                return new Response(fallbackBody, {
-                    status: fallbackRes.status,
-                    headers: {
-                        "Content-Type": fallbackRes.headers?.get("content-type") || "application/json",
-                        ...corsHeaders
-                    }
-                });
             }
         } catch (localError) {
             console.error("[Proxy Core PRO] Error en fallback local:", localError);
         }
-        const reqLang = (request.headers?.get?.('x-lang') || request.headers?.get?.('accept-language') || '').toLowerCase().startsWith('en') ? 'en' : 'es';
-        return new Response(JSON.stringify({
-            success: false,
-            intent: "ERROR",
-            action: "none",
-            respuesta: reqLang === 'en' ? "Connection error: The frontend could not reach the Data Bridge server." : "Error de conexión: El frontend no pudo alcanzar el servidor Data Bridge.",
-            payload: {}
-        }), { 
-            status: 503, 
-            headers: { 
-                "Content-Type": "application/json", 
-                ...corsHeaders 
-            } 
+
+        const rawHeaderLang = getHeader(request, "x-lang") || getHeader(request, "accept-language") || "";
+        const reqLang = String(rawHeaderLang).toLowerCase().startsWith("en") ? "en" : "es";
+
+        return createUniversalResponse(request, context, {
+            status: 503,
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                success: false,
+                intent: "ERROR",
+                action: "none",
+                respuesta: reqLang === 'en'
+                    ? "Connection error: The frontend could not reach the Data Bridge server."
+                    : "Error de conexión: El frontend no pudo alcanzar el servidor Data Bridge.",
+                payload: {},
+            }),
         });
     }
 }

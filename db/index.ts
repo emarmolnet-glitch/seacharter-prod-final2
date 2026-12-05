@@ -110,6 +110,30 @@ export async function ensureApplicationSchema() {
     ALTER TABLE session_sync
       ALTER COLUMN sync_id SET NOT NULL;
 
+    DO $session_sync_schema_fix$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'session_sync' AND column_name = 'module_type'
+      ) THEN
+        ALTER TABLE session_sync ALTER COLUMN module_type SET DEFAULT 'vessel_tracking';
+      ELSE
+        ALTER TABLE session_sync ADD COLUMN module_type TEXT NOT NULL DEFAULT 'vessel_tracking';
+      END IF;
+
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON c.conrelid = t.oid
+        WHERE t.relname = 'session_sync' AND c.contype IN ('p', 'u') AND pg_get_constraintdef(c.oid) LIKE '%user_id%'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+        WHERE tablename = 'session_sync' AND indexdef LIKE '%UNIQUE%user_id%'
+      ) THEN
+        ALTER TABLE session_sync ADD CONSTRAINT session_sync_user_id_key UNIQUE (user_id);
+      END IF;
+    END
+    $session_sync_schema_fix$;
+
     DO $schema_update$
     BEGIN
       IF NOT EXISTS (

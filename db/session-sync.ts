@@ -108,10 +108,11 @@ export async function upsertSessionSync(input: SessionSyncInput) {
   const serializedSyncData = JSON.stringify(completeSyncData);
   const result = await getPool().query<SessionSyncDatabaseRow>(
     `
-      INSERT INTO session_sync (user_id, sync_id, last_sync_data, last_action_module, updated_at)
-      VALUES ($1, $2, $3::jsonb, $4, NOW())
+      INSERT INTO session_sync (user_id, sync_id, module_type, last_sync_data, last_action_module, updated_at)
+      VALUES ($1, $2, 'vessel_tracking', $3::jsonb, $4, NOW())
       ON CONFLICT (user_id) DO UPDATE SET
         sync_id = EXCLUDED.sync_id,
+        module_type = EXCLUDED.module_type,
         last_sync_data = EXCLUDED.last_sync_data,
         last_action_module = EXCLUDED.last_action_module,
         updated_at = NOW()
