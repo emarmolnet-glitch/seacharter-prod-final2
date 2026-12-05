@@ -375,13 +375,25 @@ async function playNeuralMotherVoice(textToSpeak, playback = {}) {
   let audioCtx;
   
   try {
+    const activeLang = playback?.currentLang || playback?.lang || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es');
+    const isEn = String(activeLang || '').toLowerCase().startsWith('en');
+    const voicePayload = {
+      text: textToSpeak,
+      lang: isEn ? 'en' : 'es',
+      uiLanguage: isEn ? 'en' : 'es',
+      ...(isEn ? {
+        languageCode: 'en-GB',
+        voiceName: 'en-GB-Neural2-C',
+      } : {}),
+    };
+
     const response = await fetch('https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-voice', {
       method: 'POST',
       headers: { 
         'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg' 
+        'Accept': 'application/json' 
       },
-      body: JSON.stringify({ text: textToSpeak })
+      body: JSON.stringify(voicePayload)
     });
 
     if (!response.ok) {
@@ -2082,6 +2094,8 @@ export function GlobalMadreDrawer({
         && !voiceStateRef.current.muted && voiceStateRef.current.open;
       const audioInstance = await playNeuralMotherVoice(clean, {
         shouldPlay,
+        currentLang,
+        lang: currentLang,
         onReady: (source) => { currentAudioRef.current = source; },
         onEnded: (source) => {
           if (currentAudioRef.current === source) currentAudioRef.current = null;

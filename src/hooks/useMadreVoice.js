@@ -15,13 +15,25 @@ export async function playNeuralMotherVoice(textToSpeak, playback = {}) {
   let audioCtx;
   
   try {
+    const activeLang = playback?.currentLang || playback?.lang || (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es');
+    const isEn = String(activeLang || '').toLowerCase().startsWith('en');
+    const voicePayload = {
+      text: textToSpeak,
+      lang: isEn ? 'en' : 'es',
+      uiLanguage: isEn ? 'en' : 'es',
+      ...(isEn ? {
+        languageCode: 'en-GB',
+        voiceName: 'en-GB-Neural2-C',
+      } : {}),
+    };
+
     const response = await fetch(MADRE_VOICE_ENDPOINT, {
       method: 'POST',
       headers: { 
         'Content-Type': 'application/json',
-        'Accept': 'audio/mpeg' 
+        'Accept': 'application/json' 
       },
-      body: JSON.stringify({ text: textToSpeak })
+      body: JSON.stringify(voicePayload)
     });
 
     if (!response.ok) {

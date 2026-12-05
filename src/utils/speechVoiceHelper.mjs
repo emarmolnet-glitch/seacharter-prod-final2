@@ -143,6 +143,38 @@ export function selectBestVoice(speechSynthesisInstance, targetLang) {
     const normalizedTarget = String(targetLang || '').replace('_', '-').toLowerCase();
     const langPrefix = normalizedTarget.split('-')[0];
 
+    // Para inglés británico ('en-GB') o selección de inglés general:
+    if (normalizedTarget === 'en-gb' || normalizedTarget === 'en') {
+      // Priorizando nombres con Google UK English Female, Libby, Sonia, Serena, Martha, Kate
+      const femaleBritishNames = /Google UK English Female|Libby|Sonia|Serena|Martha|Kate/i;
+      const namedBritishFemale = voices.find((v) =>
+        femaleBritishNames.test(v.name || '')
+      );
+      if (namedBritishFemale) return namedBritishFemale;
+
+      // O cualquier voz con voice.lang.startsWith('en-GB')
+      const britishVoices = voices.filter(
+        (v) => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en-gb')
+      );
+      if (britishVoices.length > 0) {
+        const femaleBritish = britishVoices.find((v) =>
+          /female|woman|Google|Natural|Premium|Online/i.test(v.name || '')
+        );
+        return femaleBritish || britishVoices[0];
+      }
+
+      // Y solo como último recurso en
+      const generalEnVoices = voices.filter(
+        (v) => v.lang && v.lang.replace('_', '-').toLowerCase().startsWith('en')
+      );
+      if (generalEnVoices.length > 0) {
+        const femaleEn = generalEnVoices.find((v) =>
+          /female|woman|Google|Natural|Premium|Online/i.test(v.name || '')
+        );
+        return femaleEn || generalEnVoices[0];
+      }
+    }
+
     // 1. Filtrar las voces disponibles por el idioma seleccionado en la interfaz (exacto o prefijo ej. pt-PT / pt-BR)
     const exactVoices = voices.filter(
       (v) => v.lang && v.lang.replace('_', '-').toLowerCase() === normalizedTarget

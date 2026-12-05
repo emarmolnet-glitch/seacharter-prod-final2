@@ -225,3 +225,56 @@ test('6. Frontend source codes correctly bind uiLanguage to payloads and speech 
   assert.match(agenteWidgetSource, /utterance\.voice = selectedVoice;/);
   assert.match(agenteWidgetSource, /initSpeechVoices\(window\.speechSynthesis\);/);
 });
+
+test('6. selectBestVoice prioritizes British female voices for en-GB / en and preserves es-ES', () => {
+  const voicesPool = [
+    { name: 'David Default English', lang: 'en-US' },
+    { name: 'Google UK English Male', lang: 'en-GB' },
+    { name: 'Microsoft Libby Online (Natural) - English (United Kingdom)', lang: 'en-GB' },
+    { name: 'Google UK English Female', lang: 'en-GB' },
+    { name: 'Google Español', lang: 'es-ES' },
+  ];
+
+  const synthesisMock = {
+    getVoices: () => voicesPool,
+  };
+
+  // Prioritizes Google UK English Female / Libby
+  const britishVoice = selectBestVoice(synthesisMock, 'en-GB');
+  assert.ok(britishVoice);
+  assert.ok(
+    /Google UK English Female|Libby/i.test(britishVoice.name),
+    `Should select a prioritized British female voice, got: ${britishVoice.name}`
+  );
+
+  // When general en is requested with British female voices available
+  const generalEnVoice = selectBestVoice(synthesisMock, 'en');
+  assert.ok(generalEnVoice);
+  assert.ok(
+    /Google UK English Female|Libby/i.test(generalEnVoice.name),
+    `Should select British female voice for en fallback, got: ${generalEnVoice.name}`
+  );
+
+  // When only non-named British voice exists
+  const fallbackBritishMock = {
+    getVoices: () => [
+      { name: 'Generic UK Voice', lang: 'en-GB' },
+      { name: 'US Voice', lang: 'en-US' },
+    ],
+  };
+  const fbBritish = selectBestVoice(fallbackBritishMock, 'en-GB');
+  assert.equal(fbBritish.name, 'Generic UK Voice');
+
+  // When only US english exists and en is requested
+  const usOnlyMock = {
+    getVoices: () => [
+      { name: 'US Standard', lang: 'en-US' },
+    ],
+  };
+  const fbUs = selectBestVoice(usOnlyMock, 'en-GB');
+  assert.equal(fbUs.name, 'US Standard');
+
+  // Spanish preservation
+  const esVoice = selectBestVoice(synthesisMock, 'es-ES');
+  assert.equal(esVoice.name, 'Google Español');
+});
