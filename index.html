@@ -10026,6 +10026,75 @@
             stroke: currentColor !important;
         }
 
+        /* Soporte RTL (Árabe): Sidebar a la derecha, Selector de Idiomas interior, Botón Toggle y Burbuja MADRE */
+        html[dir="rtl"] #app-navigation-sidebar {
+            border-right: none !important;
+            border-left: 1px solid #e2e8f0 !important;
+            box-shadow: -2px 0 10px rgba(15, 23, 42, 0.04) !important;
+        }
+
+        html[dir="rtl"] #sidebar-language-container {
+            position: relative;
+            z-index: 99998;
+            pointer-events: auto !important;
+        }
+
+        html[dir="rtl"] #btn-sidebar-language {
+            position: relative;
+            z-index: 99998;
+            pointer-events: auto !important;
+        }
+
+        html[dir="rtl"] #sidebar-language-dropdown {
+            right: calc(100% + 8px) !important;
+            left: auto !important;
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+            z-index: 99999 !important;
+        }
+
+        html[dir="rtl"] #app-navigation-sidebar .tools-dropdown-menu {
+            right: calc(100% + 8px) !important;
+            left: auto !important;
+        }
+
+        html[dir="rtl"] #btn-toggle-sidebar {
+            pointer-events: auto !important;
+        }
+
+        html[dir="rtl"] #sidebar-toggle-icon {
+            transform: scaleX(-1);
+        }
+
+        html[dir="rtl"] #app-navigation-sidebar.is-expanded .sidebar-toggle-btn {
+            justify-content: flex-start !important;
+            padding-right: 0.65rem !important;
+            padding-left: 0.65rem !important;
+        }
+
+        html[dir="rtl"] #app-navigation-sidebar.is-expanded .sidebar-toggle-btn .sidebar-text,
+        html[dir="rtl"] #app-navigation-sidebar.is-expanded .sidebar-nav-item .sidebar-text {
+            margin-left: 0 !important;
+            margin-right: 0.5rem !important;
+        }
+
+        html[dir="rtl"] #app-navigation-sidebar .sidebar-nav-item[aria-current="page"],
+        html[dir="rtl"] #app-navigation-sidebar .sidebar-nav-item.tab-btn.bg-blue-600,
+        html[dir="rtl"] #app-navigation-sidebar .sidebar-nav-item.active {
+            border-left: 1px solid transparent !important;
+            border-right: 3px solid #0f766e !important;
+        }
+
+        html[dir="rtl"] .sea-assistant-fab,
+        html[dir="rtl"] #sea-assistant-toggle,
+        html[dir="rtl"] #sea-assistant-panel,
+        html[dir="rtl"] .sca-panel,
+        html[dir="rtl"] #global-madre-drawer-root aside,
+        html[dir="rtl"] .global-madre-drawer {
+            left: 1rem !important;
+            right: auto !important;
+        }
+
         /* Contenedor Unificado del Panel Izquierdo (Input Geográfico + Predictive Congestion Shield) */
         .map-left-panels-container {
             position: absolute;

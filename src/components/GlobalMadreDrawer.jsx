@@ -2677,13 +2677,16 @@ export function GlobalMadreDrawer({
     await handleSubmit(e, "Escanear y auditar pantalla Core PRO");
   };
 
+  const isRtl = typeof document !== 'undefined' && (document.documentElement.dir === 'rtl' || document.documentElement.getAttribute('dir') === 'rtl');
+
   if (!isMadreOpen) return null;
 
   return (
     <Draggable nodeRef={nodeRef} handle=".drag-handle" cancel="button, .madre-header-controls">
       <aside
         ref={nodeRef}
-        className={`fixed bottom-4 right-4 z-[9999] w-[450px] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden ${currentLang === 'en' ? 'notranslate' : ''}`}
+        className={`fixed bottom-4 right-4 z-[9999] w-[450px] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${currentLang === 'en' ? 'notranslate' : ''}`}
+        style={isRtl ? { left: '1rem', right: 'auto' } : undefined}
         translate={currentLang === 'en' ? 'no' : undefined}
       >
         {/* HEADER A PRUEBA DE CONFLICTOS CSS */}
