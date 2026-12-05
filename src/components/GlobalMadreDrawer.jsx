@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Draggable from 'react-draggable';
 import { copyMarkdownForOutlook, extractCounterproposalEmail } from '../utils/madreReportClipboard.mjs';
-import { maritimeAlert } from '../utils/maritimeDialogs.mjs';
+import { maritimeAlert, getActiveLanguage } from '../utils/maritimeDialogs.mjs';
 import {
   triggerLaserScanEffect,
   ejecutarEscaneoVisual,
@@ -913,9 +913,14 @@ async function ejecutarEscaneoDosTiempos(basePayload) {
     ? MADRE_API_ENDPOINT
     : "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-chat";
 
+  const effectiveLang = basePayload?.uiLanguage || basePayload?.lang || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es');
+
   // Fase 1: Envío preliminar para digerir y validar el contexto operativo
   const payloadFase1 = {
     ...basePayload,
+    uiLanguage: effectiveLang,
+    lang: effectiveLang,
+    userLanguage: effectiveLang,
     fase: 1
   };
 
@@ -938,6 +943,9 @@ async function ejecutarEscaneoDosTiempos(basePayload) {
   // Fase 2: Petición de generación/veredicto consolidado
   const payloadFase2 = {
     ...basePayload,
+    uiLanguage: effectiveLang,
+    lang: effectiveLang,
+    userLanguage: effectiveLang,
     fase: 2,
     session_id: sessionId,
     referenciaMadre: dataFase1?.referenciaMadre || sessionId
@@ -1862,6 +1870,9 @@ export function GlobalMadreDrawer({
   onMuteToggle,
   onReset,
 }) {
+  const [currentLang, setCurrentLang] = useState(() => {
+    return typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
+  });
   const [isMadreOpen, setIsMadreOpen] = useState(isOpen);
   const [internalIsMuted, setInternalIsMuted] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -1871,12 +1882,54 @@ export function GlobalMadreDrawer({
       id: 1,
       sender: 'assistant',
       role: 'assistant',
-      text: 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.',
+      text: (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
+        ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
+        : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const handleLanguageChange = (e) => {
+      const l = e?.detail?.lang
+        || (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')) : null)
+        || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es');
+      const norm = String(l).toLowerCase().startsWith('en') ? 'en' : 'es';
+      setCurrentLang((prev) => (prev !== norm ? norm : prev));
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('language:change', handleLanguageChange);
+      window.addEventListener('storage', handleLanguageChange);
+      const interval = setInterval(() => {
+        const l = typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
+        const norm = String(l).toLowerCase().startsWith('en') ? 'en' : 'es';
+        setCurrentLang((prev) => (prev !== norm ? norm : prev));
+      }, 800);
+
+      return () => {
+        window.removeEventListener('language:change', handleLanguageChange);
+        window.removeEventListener('storage', handleLanguageChange);
+        clearInterval(interval);
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].id === 1) {
+        return [{
+          ...prev[0],
+          text: currentLang === 'en'
+            ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
+            : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.'
+        }];
+      }
+      return prev;
+    });
+  }, [currentLang]);
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -2245,6 +2298,9 @@ export function GlobalMadreDrawer({
       mensajeUsuario: textToProcess,
       message: textToProcess,
       prompt: textToProcess,
+      uiLanguage: currentLang,
+      lang: currentLang,
+      userLanguage: currentLang,
       history: cleanHistory,
       modo: "manual",
       tipo: "texto",
@@ -2285,6 +2341,8 @@ export function GlobalMadreDrawer({
 
     payload.contexto_ui = {
       ...(payload.contexto_ui || {}),
+      uiLanguage: currentLang,
+      lang: currentLang,
       modo: "manual",
       interaccion_manual: true,
       tipo_interaccion: "manual",
@@ -2540,8 +2598,8 @@ export function GlobalMadreDrawer({
       if (typeof window !== 'undefined' && data && (data.veredicto_general || data.reporte_estrategico)) {
         window.madreUltimaAuditoria = data;
       }
-      if (typeof finalReply !== 'string' || !finalReply.trim()) {
-        throw new Error('MADRE no devolvió una respuesta válida.');
+      if (!finalReply || typeof finalReply !== 'string' || !finalReply.trim()) {
+        throw new Error(currentLang === 'en' ? 'MADRE did not return a valid response.' : 'MADRE no devolvió una respuesta válida.');
       }
 
       // 1. Mostrar inmediatamente la respuesta en el chat (ÉXITO GARANTIZADO)
@@ -2576,7 +2634,7 @@ export function GlobalMadreDrawer({
           id: Date.now() + 1,
           sender: 'assistant',
           role: 'assistant',
-          text: 'Error de conexión de red con el Cerebro Central.',
+          text: currentLang === 'en' ? 'Network connection error with Central Brain.' : 'Error de conexión de red con el Cerebro Central.',
           isError: true,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
@@ -2625,7 +2683,8 @@ export function GlobalMadreDrawer({
     <Draggable nodeRef={nodeRef} handle=".drag-handle" cancel="button, .madre-header-controls">
       <aside
         ref={nodeRef}
-        className="fixed bottom-4 right-4 z-[9999] w-[450px] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden"
+        className={`fixed bottom-4 right-4 z-[9999] w-[450px] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden ${currentLang === 'en' ? 'notranslate' : ''}`}
+        translate={currentLang === 'en' ? 'no' : undefined}
       >
         {/* HEADER A PRUEBA DE CONFLICTOS CSS */}
         <header className="drag-handle cursor-move bg-white border-b border-gray-100 p-3 flex justify-between items-center select-none w-full overflow-hidden gap-4">

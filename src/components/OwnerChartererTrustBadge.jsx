@@ -107,7 +107,10 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
 
   if (compact) {
     return (
-      <div className="inline-flex items-center gap-2">
+      <div
+        className={`inline-flex items-center gap-2 ${lang === 'en' ? 'notranslate' : ''}`}
+        translate={lang === 'en' ? 'no' : undefined}
+      >
         <span className={`px-2.5 py-0.5 rounded-full text-[10px] border ${badgeConfig.classes}`}>
           {badgeConfig.text}
         </span>
@@ -121,7 +124,10 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
   }
 
   return (
-    <div className="bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2 text-xs select-none">
+    <div
+      className={`bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2 text-xs select-none ${lang === 'en' ? 'notranslate' : ''}`}
+      translate={lang === 'en' ? 'no' : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={`px-2.5 py-1 rounded-lg text-[11px] border flex items-center gap-1.5 ${badgeConfig.classes}`}>
           <span>{badgeConfig.text}</span>

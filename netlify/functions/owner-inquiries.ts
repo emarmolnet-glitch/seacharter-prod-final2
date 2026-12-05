@@ -1,6 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
+import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
 export default async (request: Request, context: Context) => {
   // CORS Preflight
@@ -10,14 +11,17 @@ export default async (request: Request, context: Context) => {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role, x-lang, Accept-Language',
       },
     });
   }
 
+  let lang = resolveRequestLang(request);
+  const t = (msg: string) => tBackend(msg, lang);
+
   const auth = await authenticateOwnerRequest(request);
   if (!auth.session) {
-    return Response.json({ success: false, error: auth.error }, { status: auth.status });
+    return Response.json({ success: false, error: t(auth.error) }, { status: auth.status });
   }
 
   const session = auth.session;
@@ -38,7 +42,7 @@ export default async (request: Request, context: Context) => {
     // ------------------------------------------------------------------------
     if (request.method === 'GET' && isTrustAction) {
       if (!inquiryId) {
-        return Response.json({ success: false, error: 'Debe especificar el ID de la consulta.' }, { status: 400 });
+        return Response.json({ success: false, error: t('Debe especificar el ID de la consulta.') }, { status: 400 });
       }
 
       const existingRes = await pool.query(`
@@ -59,13 +63,13 @@ export default async (request: Request, context: Context) => {
       `, [inquiryId]);
 
       if (existingRes.rows.length === 0) {
-        return Response.json({ success: false, error: 'Consulta de carga no encontrada.' }, { status: 404 });
+        return Response.json({ success: false, error: t('Consulta de carga no encontrada.') }, { status: 404 });
       }
 
       const existing = existingRes.rows[0];
 
       if (!checkTenantAccess(session, existing.owner_org_id)) {
-        return Response.json({ success: false, error: 'Acceso denegado (HTTP 403 Forbidden).' }, { status: 403 });
+        return Response.json({ success: false, error: t('Acceso denegado (HTTP 403 Forbidden).') }, { status: 403 });
       }
 
       const apiOrigin = process.env.DATA_BRIDGE_PROXY_ORIGIN || process.env.DATA_BRIDGE_API_URL || process.env.VITE_DATA_BRIDGE_API_URL || "https://calm-shortbread-55bcfc.netlify.app";
@@ -344,7 +348,7 @@ export default async (request: Request, context: Context) => {
     // ------------------------------------------------------------------------
     if (request.method === 'POST') {
       if (!inquiryId) {
-        return Response.json({ success: false, error: 'Debe especificar el ID de la consulta.' }, { status: 400 });
+        return Response.json({ success: false, error: t('Debe especificar el ID de la consulta.') }, { status: 400 });
       }
 
       // Fetch existing inquiry
@@ -354,7 +358,7 @@ export default async (request: Request, context: Context) => {
       );
 
       if (existingRes.rows.length === 0) {
-        return Response.json({ success: false, error: 'Consulta de carga no encontrada (HTTP 404).' }, { status: 404 });
+        return Response.json({ success: false, error: t('Consulta de carga no encontrada (HTTP 404).') }, { status: 404 });
       }
 
       const existing = existingRes.rows[0];
@@ -363,7 +367,7 @@ export default async (request: Request, context: Context) => {
       if (!checkTenantAccess(session, existing.owner_org_id)) {
         return Response.json({
           success: false,
-          error: 'Acceso denegado: No tiene permisos sobre consultas de otra organización (HTTP 403 Forbidden).'
+          error: t('Acceso denegado: No tiene permisos sobre consultas de otra organización (HTTP 403 Forbidden).')
         }, { status: 403 });
       }
 
@@ -371,15 +375,17 @@ export default async (request: Request, context: Context) => {
       try {
         body = await request.json();
       } catch {
-        return Response.json({ success: false, error: 'Cuerpo de solicitud JSON no válido (HTTP 400)' }, { status: 400 });
+        return Response.json({ success: false, error: t('Cuerpo de solicitud JSON no válido (HTTP 400)') }, { status: 400 });
       }
+
+      lang = resolveRequestLang(request, body);
 
       const decision = String(body.decision || body.status || '').trim().toUpperCase();
 
       if (!['QUOTED', 'REJECTED'].includes(decision)) {
         return Response.json({
           success: false,
-          error: `Decisión no válida: "${decision}". Se requiere "QUOTED" o "REJECTED".`
+          error: t(`Decisión no válida: "${decision}". Se requiere "QUOTED" o "REJECTED".`)
         }, { status: 400 });
       }
 
@@ -413,21 +419,21 @@ export default async (request: Request, context: Context) => {
       return Response.json({
         success: true,
         message: decision === 'QUOTED'
-          ? 'Consulta de carga marcada como COTIZADA (QUOTED) exitosamente.'
-          : 'Consulta de carga RECHAZADA (REJECTED) exitosamente.',
+          ? t('Consulta de carga marcada como COTIZADA (QUOTED) exitosamente.')
+          : t('Consulta de carga RECHAZADA (REJECTED) exitosamente.'),
         inquiry: updated,
       }, {
         headers: { 'Access-Control-Allow-Origin': '*' }
       });
     }
 
-    return Response.json({ success: false, error: 'Método no permitido (HTTP 405)' }, { status: 405 });
+    return Response.json({ success: false, error: t('Método no permitido (HTTP 405)') }, { status: 405 });
 
   } catch (error: any) {
     console.error('[owner-inquiries] Error handling inquiries:', error);
     return Response.json({
       success: false,
-      error: `Error de servidor: ${error?.message || 'Error desconocido'}`
+      error: t(`Error de servidor: ${error?.message || 'Error desconocido'}`)
     }, { status: 500 });
   }
 };

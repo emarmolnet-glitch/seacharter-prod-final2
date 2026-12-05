@@ -321,6 +321,15 @@ export function translateMaritimeMessage(msg, lang) {
 /**
  * Maritime alert wrapper. Safe in browser and headless / SSR test environments.
  */
+export function getMaritimeApiHeaders(additionalHeaders = {}) {
+  const lang = getActiveLanguage();
+  return {
+    'Accept-Language': lang,
+    'x-lang': lang,
+    ...(additionalHeaders || {}),
+  };
+}
+
 export function maritimeAlert(msg, fallback) {
   const effectiveMsg = msg != null ? msg : fallback;
   const translated = translateMaritimeMessage(effectiveMsg, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effectiveMsg || ''));
@@ -346,6 +355,7 @@ export function maritimeConfirm(msg, fallback) {
 if (typeof window !== 'undefined') {
   window.getActiveLanguage = getActiveLanguage;
   window.getActiveMaritimeLang = getActiveLanguage;
+  window.getMaritimeApiHeaders = getMaritimeApiHeaders;
   window.translateMaritimeMessage = translateMaritimeMessage;
   window.maritimeAlert = maritimeAlert;
   window.maritimeConfirm = maritimeConfirm;
@@ -354,6 +364,7 @@ if (typeof window !== 'undefined') {
 if (typeof globalThis !== 'undefined') {
   globalThis.getActiveLanguage = getActiveLanguage;
   globalThis.getActiveMaritimeLang = getActiveLanguage;
+  globalThis.getMaritimeApiHeaders = getMaritimeApiHeaders;
   globalThis.translateMaritimeMessage = translateMaritimeMessage;
   globalThis.maritimeAlert = maritimeAlert;
   globalThis.maritimeConfirm = maritimeConfirm;
@@ -362,6 +373,7 @@ if (typeof globalThis !== 'undefined') {
 export default {
   getActiveLanguage,
   getActiveMaritimeLang,
+  getMaritimeApiHeaders,
   translateMaritimeMessage,
   maritimeAlert,
   maritimeConfirm,

@@ -484,16 +484,30 @@ export default async (req) => {
 
     if (body?.current_module === "decisiones" || body?.currentModule === "decisiones" || rawContexto?.current_module === "decisiones") {
       const { buildDssStrategicAuditResponse } = await import("./cerebro-ia.js");
-      const auditResult = buildDssStrategicAuditResponse(body?.contexto_ui || rawContexto || body);
+      const ctx = body?.contexto_ui || rawContexto || body;
+      const effectiveLang = body?.uiLanguage || body?.lang || rawContexto?.uiLanguage || rawContexto?.lang || req.headers?.get?.('x-lang') || req.headers?.get?.('accept-language');
+      const auditResult = buildDssStrategicAuditResponse({ ...ctx, lang: ctx?.lang || effectiveLang });
       return jsonResponse(200, auditResult);
     }
+
+    const uiLanguage = body?.uiLanguage
+      || body?.ui_language
+      || body?.lang
+      || body?.language
+      || rawContexto?.uiLanguage
+      || rawContexto?.lang
+      || req.headers?.get?.('x-lang')
+      || req.headers?.get?.('accept-language')
+      || (contentType.includes("multipart/form-data") && typeof formData !== "undefined" && formData?.get?.("uiLanguage") ? formData.get("uiLanguage") : null)
+      || "es-ES";
+    const isEn = String(uiLanguage).toLowerCase().startsWith('en');
 
     if (documentosExtraidos.length > 0) {
       mensaje = (mensaje || "") + `\n\n[DATOS EXTRAÍDOS DE ARCHIVOS ADJUNTOS PARA EL PROYECTO]:\n${documentosExtraidos.join("\n\n")}`;
     }
 
     if (typeof mensaje !== "string" && !imagenData?.data && multimodalParts.length === 0) {
-      return jsonResponse(400, { success: false, error: "Mensaje o imagen requeridos" });
+      return jsonResponse(400, { success: false, error: isEn ? "Message or image required" : "Mensaje o imagen requeridos" });
     }
     const locateVesselAction = extractLocateVesselAction(mensaje);
     if (locateVesselAction) {
@@ -506,7 +520,7 @@ export default async (req) => {
     }
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return jsonResponse(500, { success: false, error: "Servicio de IA no configurado" });
+      return jsonResponse(500, { success: false, error: isEn ? "AI service not configured" : "Servicio de IA no configurado" });
     }
 
     // --- BLINDAJE DE SEGURIDAD CONTRA REFERENCIAS CIRCULARES ---
@@ -540,14 +554,6 @@ export default async (req) => {
         content: "Información comercial web recopilada y verificada. Procedo a identificar al Commercial Operator, Chartering Desk o agentes correspondientes según las reglas comerciales.",
       });
     }
-
-    const uiLanguage = body?.uiLanguage
-      || body?.ui_language
-      || body?.lang
-      || body?.language
-      || rawContexto?.uiLanguage
-      || (contentType.includes("multipart/form-data") && typeof formData !== "undefined" && formData?.get?.("uiLanguage") ? formData.get("uiLanguage") : null)
-      || "es-ES";
 
     const intent = classifyChatIntent(mensaje || "Analiza esta imagen", { context: normalizedContext });
     const finalInstruction = buildSystemInstruction(normalizedContext, normalizedHistory, intent, uiLanguage);

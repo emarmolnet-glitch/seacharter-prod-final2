@@ -15,6 +15,7 @@ import {
   isValidFreightTerms,
   normalizeFreightTerms,
 } from './_shared/charter-terms.js';
+import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -39,11 +40,14 @@ export default async (request: Request, _context: Context) => {
       status: 204,
       headers: {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role, x-lang, Accept-Language',
       },
     });
   }
+
+  let lang = resolveRequestLang(request);
+  const t = (msg: string) => tBackend(msg, lang);
 
   const pool = getPool();
   await ensureSeedData(pool);
@@ -52,7 +56,7 @@ export default async (request: Request, _context: Context) => {
   // Authenticate session
   const auth = await authenticateOwnerRequest(request);
   if (!auth.session) {
-    return Response.json({ success: false, error: auth.error }, { status: auth.status });
+    return Response.json({ success: false, error: t(auth.error) }, { status: auth.status });
   }
 
   const session = auth.session;
@@ -65,13 +69,13 @@ export default async (request: Request, _context: Context) => {
     if (queryOrg && queryOrg !== session.organizationId) {
       return Response.json({
         success: false,
-        error: 'Acceso denegado: Un usuario fletador/cargador solo puede acceder a su propia organización (HTTP 403 Forbidden).'
+        error: t('Acceso denegado: Un usuario fletador/cargador solo puede acceder a su propia organización (HTTP 403 Forbidden).')
       }, { status: 403 });
     }
     if (headerOrg && headerOrg !== session.organizationId) {
       return Response.json({
         success: false,
-        error: 'Acceso denegado: No tiene permisos sobre organizaciones ajenas (HTTP 403 Forbidden).'
+        error: t('Acceso denegado: No tiene permisos sobre organizaciones ajenas (HTTP 403 Forbidden).')
       }, { status: 403 });
     }
   }
@@ -119,7 +123,7 @@ export default async (request: Request, _context: Context) => {
       `, [targetChartererOrgId]);
 
       if (orgRes.rows.length === 0) {
-        return Response.json({ success: false, error: 'Organización cargadora no encontrada.' }, { status: 404 });
+        return Response.json({ success: false, error: t('Organización cargadora no encontrada.') }, { status: 404 });
       }
 
       const org = orgRes.rows[0];
@@ -341,15 +345,17 @@ export default async (request: Request, _context: Context) => {
       try {
         body = await request.json();
       } catch {
-        return Response.json({ success: false, error: 'Cuerpo de solicitud JSON no válido (HTTP 400)' }, { status: 400 });
+        return Response.json({ success: false, error: t('Cuerpo de solicitud JSON no válido (HTTP 400)') }, { status: 400 });
       }
+
+      lang = resolveRequestLang(request, body);
 
       // Multi-tenant check on payload
       const requestedOrgId = body.charterer_org_id || body.chartererOrgId || body.organization_id || body.organizationId;
       if (session.role === 'CHARTERER' && requestedOrgId && requestedOrgId !== session.organizationId) {
         return Response.json({
           success: false,
-          error: 'Acceso denegado: No tiene permisos para publicar cargas en nombre de otra organización (HTTP 403 Forbidden).'
+          error: t('Acceso denegado: No tiene permisos para publicar cargas en nombre de otra organización (HTTP 403 Forbidden).')
         }, { status: 403 });
       }
 
@@ -363,16 +369,16 @@ export default async (request: Request, _context: Context) => {
       const laycanEnd = body.laycan_end || body.laycanEnd ? String(body.laycan_end || body.laycanEnd).slice(0, 10) : null;
 
       if (!cargoProduct) {
-        return Response.json({ success: false, error: 'El tipo o nombre de mercancía es obligatorio.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El tipo o nombre de mercancía es obligatorio.') }, { status: 400 });
       }
       if (!cargoQtyMt || isNaN(cargoQtyMt) || cargoQtyMt <= 0) {
-        return Response.json({ success: false, error: 'El volumen de carga debe ser mayor a 0 MT.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El volumen de carga debe ser mayor a 0 MT.') }, { status: 400 });
       }
       if (!polName) {
-        return Response.json({ success: false, error: 'El puerto de carga (POL) es obligatorio.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El puerto de carga (POL) es obligatorio.') }, { status: 400 });
       }
       if (!podName) {
-        return Response.json({ success: false, error: 'El puerto de descarga (POD) es obligatorio.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El puerto de descarga (POD) es obligatorio.') }, { status: 400 });
       }
 
       // Operational chartering parameters validation
@@ -380,26 +386,26 @@ export default async (request: Request, _context: Context) => {
       const dischargeRateRaw = body.discharge_rate_mt_day ?? body.dischargeRateMtDay;
 
       if (loadRateRaw === undefined || loadRateRaw === null || loadRateRaw === '') {
-        return Response.json({ success: false, error: 'El ritmo de carga en POL (MT/día) es obligatorio.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El ritmo de carga en POL (MT/día) es obligatorio.') }, { status: 400 });
       }
       const loadRateMtDay = Number(loadRateRaw);
       if (isNaN(loadRateMtDay) || loadRateMtDay <= 0) {
-        return Response.json({ success: false, error: 'El ritmo de carga en POL debe ser un número entero mayor a 0 MT/día.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El ritmo de carga en POL debe ser un número entero mayor a 0 MT/día.') }, { status: 400 });
       }
 
       if (dischargeRateRaw === undefined || dischargeRateRaw === null || dischargeRateRaw === '') {
-        return Response.json({ success: false, error: 'El ritmo de descarga en POD (MT/día) es obligatorio.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El ritmo de descarga en POD (MT/día) es obligatorio.') }, { status: 400 });
       }
       const dischargeRateMtDay = Number(dischargeRateRaw);
       if (isNaN(dischargeRateMtDay) || dischargeRateMtDay <= 0) {
-        return Response.json({ success: false, error: 'El ritmo de descarga en POD debe ser un número entero mayor a 0 MT/día.' }, { status: 400 });
+        return Response.json({ success: false, error: t('El ritmo de descarga en POD debe ser un número entero mayor a 0 MT/día.') }, { status: 400 });
       }
 
       const rawLoadLaytime = body.load_laytime_terms ?? body.loadLaytimeTerms;
       if (rawLoadLaytime && !isValidLaytimeTerms(rawLoadLaytime)) {
         return Response.json({
           success: false,
-          error: `Base de plancha en POL no válida: "${rawLoadLaytime}". Valores admitidos: ${ALLOWED_LAYTIME_TERMS.join(', ')}`
+          error: t(`Base de plancha en POL no válida: "${rawLoadLaytime}". Valores admitidos: ${ALLOWED_LAYTIME_TERMS.join(', ')}`)
         }, { status: 400 });
       }
       const loadLaytimeTerms = normalizeLaytimeTerms(rawLoadLaytime, 'SHINC');
@@ -408,7 +414,7 @@ export default async (request: Request, _context: Context) => {
       if (rawDischargeLaytime && !isValidLaytimeTerms(rawDischargeLaytime)) {
         return Response.json({
           success: false,
-          error: `Base de plancha en POD no válida: "${rawDischargeLaytime}". Valores admitidos: ${ALLOWED_LAYTIME_TERMS.join(', ')}`
+          error: t(`Base de plancha en POD no válida: "${rawDischargeLaytime}". Valores admitidos: ${ALLOWED_LAYTIME_TERMS.join(', ')}`)
         }, { status: 400 });
       }
       const dischargeLaytimeTerms = normalizeLaytimeTerms(rawDischargeLaytime, 'SHINC');
@@ -417,7 +423,7 @@ export default async (request: Request, _context: Context) => {
       if (rawFreightTerms && !isValidFreightTerms(rawFreightTerms)) {
         return Response.json({
           success: false,
-          error: `Condiciones de flete / estiba no válidas: "${rawFreightTerms}". Valores admitidos: ${ALLOWED_FREIGHT_TERMS.join(', ')}`
+          error: t(`Condiciones de flete / estiba no válidas: "${rawFreightTerms}". Valores admitidos: ${ALLOWED_FREIGHT_TERMS.join(', ')}`)
         }, { status: 400 });
       }
       const freightTerms = normalizeFreightTerms(rawFreightTerms, 'FIOST');
@@ -430,7 +436,7 @@ export default async (request: Request, _context: Context) => {
       `, [activeOrgId]);
 
       if (chartOrgRes.rows.length === 0) {
-        return Response.json({ success: false, error: 'Organización cargadora no encontrada.' }, { status: 404 });
+        return Response.json({ success: false, error: t('Organización cargadora no encontrada.') }, { status: 404 });
       }
 
       const chartOrg = chartOrgRes.rows[0];
@@ -463,7 +469,7 @@ export default async (request: Request, _context: Context) => {
       if (!positionId || !ownerOrgId) {
         return Response.json({
           success: false,
-          error: 'No hay posiciones de buque disponibles en la plataforma para asignar esta solicitud comercial.'
+          error: t('No hay posiciones de buque disponibles en la plataforma para asignar esta solicitud comercial.')
         }, { status: 422 });
       }
 
@@ -552,7 +558,7 @@ export default async (request: Request, _context: Context) => {
 
       return Response.json({
         success: true,
-        message: 'Requerimiento de carga publicado con éxito en la bolsa de armadores.',
+        message: t('Requerimiento de carga publicado con éxito en la bolsa de armadores.'),
         inquiryId: inserted.id,
         inquiry: {
           id: inserted.id,
@@ -597,14 +603,14 @@ export default async (request: Request, _context: Context) => {
         [singleInquiryId]
       );
       if (existingRes.rows.length === 0) {
-        return Response.json({ success: false, error: 'Requerimiento de carga no encontrado (HTTP 404).' }, { status: 404 });
+        return Response.json({ success: false, error: t('Requerimiento de carga no encontrado (HTTP 404).') }, { status: 404 });
       }
       const existing = existingRes.rows[0];
 
       if (session.role === 'CHARTERER' && existing.charterer_org_id !== session.organizationId) {
         return Response.json({
           success: false,
-          error: 'Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).'
+          error: t('Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).')
         }, { status: 403 });
       }
 
@@ -612,8 +618,10 @@ export default async (request: Request, _context: Context) => {
       try {
         body = await request.json();
       } catch {
-        return Response.json({ success: false, error: 'JSON no válido (HTTP 400)' }, { status: 400 });
+        return Response.json({ success: false, error: t('JSON no válido (HTTP 400)') }, { status: 400 });
       }
+
+      lang = resolveRequestLang(request, body);
 
       let snapshot = existing.vetting_snapshot_json || {};
       if (typeof snapshot !== 'object') snapshot = {};
@@ -655,7 +663,7 @@ export default async (request: Request, _context: Context) => {
 
       return Response.json({
         success: true,
-        message: 'Requerimiento de carga actualizado correctamente.',
+        message: t('Requerimiento de carga actualizado correctamente.'),
         inquiry: {
           id: updated.id,
           isActiveCargo,
@@ -675,13 +683,13 @@ export default async (request: Request, _context: Context) => {
       });
     }
 
-    return Response.json({ success: false, error: 'Ruta no encontrada o método no permitido (HTTP 404/405)' }, { status: 404 });
+    return Response.json({ success: false, error: t('Ruta no encontrada o método no permitido (HTTP 404/405)') }, { status: 404 });
 
   } catch (error: any) {
     console.error('[charterer-portal] Error procesando solicitud:', error);
     return Response.json({
       success: false,
-      error: `Error interno de servidor: ${error?.message || 'Error desconocido'}`
+      error: t(`Error interno de servidor: ${error?.message || 'Error desconocido'}`)
     }, { status: 500 });
   }
 };

@@ -5,7 +5,7 @@ import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
-import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 
 const OWNER_GLOBE_KEY = 'owner';
 
@@ -188,10 +188,13 @@ export function OwnerPortalWorkspace() {
 
   // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
+    const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
+    const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
     const res = await fetch(url, {
       ...options,
       headers: {
         Accept: 'application/json',
+        ...apiHeaders,
         ...(options.headers || {}),
       },
     });
@@ -1312,7 +1315,10 @@ export function OwnerPortalWorkspace() {
       {/* ========================================================================= */}
       {/* TOP HEADER / BARRA DE GOBERNANZA ARMADOR                                 */}
       {/* ========================================================================= */}
-      <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20">
+      <header
+        className={`h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20 ${lang === 'en' ? 'notranslate' : ''}`}
+        translate={lang === 'en' ? 'no' : undefined}
+      >
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
             <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -1348,7 +1354,10 @@ export function OwnerPortalWorkspace() {
 
         {/* Global tab navigation & controls */}
         <div className="flex items-center gap-3">
-          <nav className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
+          <nav
+            className={`flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1 ${lang === 'en' ? 'notranslate' : ''}`}
+            translate={lang === 'en' ? 'no' : undefined}
+          >
             <button
               type="button"
               onClick={() => setActiveTab('control')}
@@ -1769,10 +1778,17 @@ export function OwnerPortalWorkspace() {
         {/* PESTAÑA 2: CONSULTAS & VETTING (MADRE)                                  */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'vetting' && (
-          <div className="flex-1 overflow-y-auto p-6 min-h-full" style={{ backgroundColor: '#0B3040' }}>
+          <div
+            className={`flex-1 overflow-y-auto p-6 min-h-full ${lang === 'en' ? 'notranslate' : ''}`}
+            translate={lang === 'en' ? 'no' : undefined}
+            style={{ backgroundColor: '#0B3040' }}
+          >
             <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
               {/* Panel Izquierdo: Control de Cargas Reales */}
-              <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3">
+              <aside
+                className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3 ${lang === 'en' ? 'notranslate' : ''}`}
+                translate={lang === 'en' ? 'no' : undefined}
+              >
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                   <span className="text-base">🛡️</span>
                   <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
@@ -1792,7 +1808,10 @@ export function OwnerPortalWorkspace() {
               </aside>
 
               {/* Contenido Central: Header info & filters + Inquiries Grid */}
-              <div className="col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0">
+              <div
+                className={`col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0 ${lang === 'en' ? 'notranslate' : ''}`}
+                translate={lang === 'en' ? 'no' : undefined}
+              >
                 {/* Header info & filters */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
@@ -2094,7 +2113,10 @@ export function OwnerPortalWorkspace() {
             </div>
 
             {/* Panel Derecho: Protección Frente a Tanteos de Precio */}
-            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3">
+            <aside
+              className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3 ${lang === 'en' ? 'notranslate' : ''}`}
+              translate={lang === 'en' ? 'no' : undefined}
+            >
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                 <span className="text-base">🚫</span>
                 <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
