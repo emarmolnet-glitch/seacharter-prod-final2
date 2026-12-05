@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-cartography-loader.js';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
@@ -6,6 +6,15 @@ import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import {
+  initOwnerSeenMapIfNeeded,
+  getOwnerSeenMap,
+  buildInquiryEventSignature,
+  getOwnerInquiryAlerts,
+  markOwnerInquirySeen,
+  markAllOwnerInquiriesSeen,
+  formatRelativeTime
+} from '../utils/ownerInquiryAlerts.mjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -232,6 +241,92 @@ export function OwnerPortalWorkspace() {
   const [actionInProgressId, setActionInProgressId] = useState(null);
   const [copiedChartererId, setCopiedChartererId] = useState(null);
 
+  // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
+  const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
+  const [blockedShippers, setBlockedShippers] = useState(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('seacharter_owner_blocked_shippers');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const isChartererBlocked = useCallback((inq) => {
+    if (!inq) return false;
+    const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
+    const cId = inq.chartererOrgId;
+    const cName = inq.chartererName;
+    return blockedShippers.some((b) => {
+      if (typeof b === 'string') {
+        return b === cId || b === cName || b === `${currentOwnerOrg}:${cId}` || b === `${currentOwnerOrg}:${cName}`;
+      }
+      if (b && typeof b === 'object') {
+        return (b.chartererOrgId === cId || b.chartererName === cName) && (!b.ownerOrgId || b.ownerOrgId === currentOwnerOrg);
+      }
+      return false;
+    });
+  }, [blockedShippers, session?.organizationId]);
+
+  // Unread Alerts, Bell Dropdown & Realtime Toast State
+  const [ownerSeenMap, setOwnerSeenMap] = useState(() => (typeof window !== 'undefined' ? getOwnerSeenMap() : null));
+  const [isBellOpen, setIsBellOpen] = useState(false);
+  const [toastNotification, setToastNotification] = useState(null);
+  const prevUnreadIdsRef = useRef(null);
+
+  const markInquirySeenHandler = useCallback((inquiryId, inqOverride = null) => {
+    if (!inquiryId) return;
+    const inq = inqOverride || inquiries.find((i) => i.id === inquiryId);
+    const updated = markOwnerInquirySeen(inquiryId, inq);
+    setOwnerSeenMap({ ...(updated || {}) });
+  }, [inquiries]);
+
+  const markAllSeenHandler = useCallback(() => {
+    const unblocked = inquiries.filter((i) => !isChartererBlocked(i));
+    const updated = markAllOwnerInquiriesSeen(unblocked);
+    setOwnerSeenMap({ ...(updated || {}) });
+  }, [inquiries, isChartererBlocked]);
+
+  const alertsData = useMemo(() => {
+    const unblocked = inquiries.filter((i) => !isChartererBlocked(i));
+    return getOwnerInquiryAlerts(unblocked, ownerSeenMap);
+  }, [inquiries, ownerSeenMap, isChartererBlocked]);
+  const { alerts, unreadCount, unreadIds, filterUnreadCounts } = alertsData;
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('seacharter:owner-unread-count', {
+        detail: { count: unreadCount }
+      }));
+    }
+  }, [unreadCount]);
+
+  const handleAlertClick = (al) => {
+    setActiveTab('vetting');
+    if (al.filterId) {
+      setInquiryFilter(al.filterId);
+    }
+    markInquirySeenHandler(al.inquiryId);
+    setIsBellOpen(false);
+    setTimeout(() => {
+      const el = document.getElementById(`owner-inquiry-card-${al.inquiryId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+  };
+
+  const handleToastClick = () => {
+    if (toastNotification?.latest) {
+      handleAlertClick(toastNotification.latest);
+    } else {
+      setActiveTab('vetting');
+      setIsBellOpen(true);
+    }
+    setToastNotification(null);
+  };
+
   // Protected Mandate Viewer State
   const [activeMandateInquiry, setActiveMandateInquiry] = useState(null);
   const [mandateViewerLoading, setMandateViewerLoading] = useState(false);
@@ -240,6 +335,9 @@ export function OwnerPortalWorkspace() {
   const [mandateBlobUrl, setMandateBlobUrl] = useState(null);
 
   const handleOpenMandateViewer = async (inq) => {
+    if (inq?.id) {
+      markInquirySeenHandler(inq.id);
+    }
     setActiveMandateInquiry(inq);
     setMandateViewerLoading(true);
     setMandateViewerError('');
@@ -310,33 +408,6 @@ export function OwnerPortalWorkspace() {
       }
     };
   }, [mandateBlobUrl]);
-
-  // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
-  const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
-  const [blockedShippers, setBlockedShippers] = useState(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = localStorage.getItem('seacharter_owner_blocked_shippers');
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const isChartererBlocked = (inq) => {
-    const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
-    const cId = inq.chartererOrgId;
-    const cName = inq.chartererName;
-    return blockedShippers.some((b) => {
-      if (typeof b === 'string') {
-        return b === cId || b === cName || b === `${currentOwnerOrg}:${cId}` || b === `${currentOwnerOrg}:${cName}`;
-      }
-      if (b && typeof b === 'object') {
-        return (b.chartererOrgId === cId || b.chartererName === cName) && (!b.ownerOrgId || b.ownerOrgId === currentOwnerOrg);
-      }
-      return false;
-    });
-  };
 
   const handleBlockShipper = (inq) => {
     const name = inq.chartererName || 'este cargador';
@@ -479,7 +550,13 @@ export function OwnerPortalWorkspace() {
       // 3. Fetch inquiries & vetting
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?${antiCacheParam}`, { cache: 'no-store' });
       if (inqData?.success) {
-        setInquiries(inqData.inquiries || []);
+        const nextInqs = inqData.inquiries || [];
+        setInquiries(nextInqs);
+        const seen = initOwnerSeenMapIfNeeded(nextInqs);
+        setOwnerSeenMap(seen);
+        const unblockedInqs = nextInqs.filter((i) => !isChartererBlocked(i));
+        const { alerts: initialAlerts } = getOwnerInquiryAlerts(unblockedInqs, seen);
+        prevUnreadIdsRef.current = new Set(initialAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
       }
     } catch (err) {
       console.error('[OwnerPortal] Error loading data:', err);
@@ -488,7 +565,7 @@ export function OwnerPortalWorkspace() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [isChartererBlocked]);
 
   // Recarga silenciosa anti-caché de solicitudes
   const reloadInquiriesSilently = useCallback(async () => {
@@ -496,12 +573,51 @@ export function OwnerPortalWorkspace() {
       const ts = Date.now();
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?_ts=${ts}`, { cache: 'no-store' });
       if (inqData?.success) {
-        setInquiries(inqData.inquiries || []);
+        const nextInquiries = inqData.inquiries || [];
+        const seen = getOwnerSeenMap() || {};
+        const unblockedInquiries = nextInquiries.filter((i) => !isChartererBlocked(i));
+        const { alerts: currentAlerts } = getOwnerInquiryAlerts(unblockedInquiries, seen);
+        const currentUnreadKeys = new Set(currentAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
+
+        if (prevUnreadIdsRef.current !== null) {
+          const brandNewAlerts = currentAlerts.filter((a) => !prevUnreadIdsRef.current.has(`${a.inquiryId}:${a.currentSignature}`));
+          if (brandNewAlerts.length > 0) {
+            setToastNotification({
+              count: brandNewAlerts.length,
+              latest: brandNewAlerts[0],
+              timestamp: Date.now(),
+            });
+          }
+        }
+        prevUnreadIdsRef.current = currentUnreadKeys;
+        setInquiries(nextInquiries);
       }
     } catch (err) {
       console.warn('[OwnerPortal] Error en recarga silenciosa de consultas:', err);
     }
-  }, []);
+  }, [isChartererBlocked]);
+
+  // Sondeo silencioso ligero cada 25 segundos solo con pestaña visible
+  useEffect(() => {
+    const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reloadInquiriesSilently();
+      }
+    }, 25000);
+
+    return () => {
+      clearInterval(pollInterval);
+    };
+  }, [reloadInquiriesSilently]);
+
+  // Toast automático de 7 segundos
+  useEffect(() => {
+    if (!toastNotification) return;
+    const t = setTimeout(() => {
+      setToastNotification(null);
+    }, 7000);
+    return () => clearTimeout(t);
+  }, [toastNotification]);
 
   useEffect(() => {
     loadPortalData();
@@ -810,7 +926,7 @@ export function OwnerPortalWorkspace() {
         return;
       }
 
-      await fetchJsonSafe(`/api/v1/owner/inquiries/${inquiryId}/decision`, {
+      const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inquiryId}/decision`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -821,6 +937,11 @@ export function OwnerPortalWorkspace() {
           notes: quoteData.notes || (decision === 'QUOTED' ? 'Cotizado vía SeaCharter TCE Estimator' : 'Rechazado por armador'),
         }),
       });
+      if (res?.inquiry) {
+        markInquirySeenHandler(inquiryId, res.inquiry);
+      } else {
+        markInquirySeenHandler(inquiryId);
+      }
       await loadPortalData();
       if (selectedVettingInquiry && selectedVettingInquiry.id === inquiryId) {
         setSelectedVettingInquiry(null);
@@ -857,6 +978,11 @@ export function OwnerPortalWorkspace() {
         body: JSON.stringify({ action: 'unlock_contact' }),
       });
       if (res?.success) {
+        if (res?.inquiry) {
+          markInquirySeenHandler(inqId, res.inquiry);
+        } else {
+          markInquirySeenHandler(inqId);
+        }
         emitOwnerInquiriesSync(inqId);
         await loadPortalData();
         maritimeAlert(lang === 'en' ? 'Direct contact unlocked successfully! Contact details are now available.' : '¡Contacto directo desbloqueado exitosamente! Los datos ya están visibles.');
@@ -899,6 +1025,11 @@ export function OwnerPortalWorkspace() {
         }),
       });
       if (res?.success) {
+        if (res?.inquiry) {
+          markInquirySeenHandler(inqId, res.inquiry);
+        } else {
+          markInquirySeenHandler(inqId);
+        }
         setActiveRequoteInquiryId(null);
         setRequoteFreightRate('');
         setRequoteNotes('');
@@ -931,6 +1062,11 @@ export function OwnerPortalWorkspace() {
         body: JSON.stringify({ action: 'reject_after_response' }),
       });
       if (res?.success) {
+        if (res?.inquiry) {
+          markInquirySeenHandler(inqId, res.inquiry);
+        } else {
+          markInquirySeenHandler(inqId);
+        }
         emitOwnerInquiriesSync(inqId);
         await loadPortalData();
       } else {
@@ -969,6 +1105,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
   };
 
   const handleCopyChartererDetails = (inq) => {
+    if (inq?.id) {
+      markInquirySeenHandler(inq.id);
+    }
     const text = buildOwnerFixtureRecapText(inq);
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(text);
@@ -1705,7 +1844,6 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         reportText,
         rawResponse: cerebroData,
         sanctionsStatus: inq.vettingSnapshot?.sanctionsStatus,
-        inquiry: inq,
       };
 
       setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
@@ -1790,10 +1928,42 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     return true;
   });
 
-  const blockedCount = inquiries.filter(isChartererBlocked).length;
+  const filterCounts = useMemo(() => {
+    const counts = {
+      ALL: 0,
+      PENDING: 0,
+      QUOTED: 0,
+      ACCEPTED_PENDING_OWNER: 0,
+      COUNTER_OFFER: 0,
+      CONTACT_UNLOCKED: 0,
+      DECLINED: 0,
+      REJECTED: 0,
+      BLOCKED: 0,
+    };
+    (inquiries || []).forEach((inq) => {
+      const isBlocked = isChartererBlocked(inq);
+      if (isBlocked) {
+        counts.BLOCKED += 1;
+        return;
+      }
+      counts.ALL += 1;
+      const st = inq.status;
+      const cr = inq.chartererResponseStatus || inq.charterer_response_status;
+      if (st === 'PENDING' || cr === 'PENDING') counts.PENDING += 1;
+      if (st === 'QUOTED' || cr === 'QUOTED') counts.QUOTED += 1;
+      if (st === 'ACCEPTED_PENDING_OWNER' || cr === 'ACCEPTED_PENDING_OWNER') counts.ACCEPTED_PENDING_OWNER += 1;
+      if (st === 'COUNTER_OFFER' || cr === 'COUNTER_OFFER') counts.COUNTER_OFFER += 1;
+      if (st === 'CONTACT_UNLOCKED' || cr === 'CONTACT_UNLOCKED') counts.CONTACT_UNLOCKED += 1;
+      if (st === 'DECLINED' || cr === 'DECLINED') counts.DECLINED += 1;
+      if (st === 'REJECTED' || cr === 'REJECTED') counts.REJECTED += 1;
+    });
+    return counts;
+  }, [inquiries, isChartererBlocked]);
+
+  const blockedCount = filterCounts.BLOCKED;
 
   return (
-    <div className="w-full h-full flex flex-col font-sans select-none overflow-hidden" style={{ backgroundColor: activeTab === 'control' ? '#f8fafc' : '#0B3040' }}>
+    <div className="w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden" style={{ backgroundColor: activeTab === 'control' ? '#f8fafc' : '#0B3040' }}>
       {/* ========================================================================= */}
       {/* TOP HEADER / BARRA DE GOBERNANZA ARMADOR                                 */}
       {/* ========================================================================= */}
@@ -1867,11 +2037,19 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               }`}
             >
               <span>{tPortal('Consultas & Vetting', lang)}</span>
-              {inquiries.filter((i) => i.status === 'PENDING').length > 0 && (
+              {unreadCount > 0 ? (
+                <span
+                  data-solid-action="true"
+                  className="sc-btn-solid-blue px-2 py-0.5 rounded-full text-[10px] font-bold !text-white shadow-2xs"
+                  style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                >
+                  {`+${unreadCount} ${tPortal(unreadCount === 1 ? 'nueva' : 'nuevas', lang)}`}
+                </span>
+              ) : inquiries.filter((i) => i.status === 'PENDING').length > 0 ? (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
                   {inquiries.filter((i) => i.status === 'PENDING').length}
                 </span>
-              )}
+              ) : null}
             </button>
 
             <button
@@ -1891,8 +2069,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </button>
           </nav>
 
-          {/* Role switcher & refresh */}
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+          {/* Role switcher, Bell notifications & refresh */}
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200 relative">
             <button
               type="button"
               onClick={handleRoleToggle}
@@ -1902,6 +2080,98 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <span className="text-slate-500">Rol:</span>
               <span className="font-mono font-bold text-blue-600">{session?.user?.role || 'OWNER'}</span>
             </button>
+
+            {/* Bell Notifications Button */}
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="owner-bell-btn"
+                onClick={() => setIsBellOpen((prev) => !prev)}
+                className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 bg-white transition cursor-pointer relative shadow-2xs"
+                title={tPortal('Novedades', lang)}
+                aria-label={tPortal('Novedades', lang)}
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                </svg>
+                {unreadCount > 0 && (
+                  <span
+                    data-solid-action="true"
+                    className="sc-btn-solid-rose absolute -top-1.5 -right-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white flex items-center justify-center min-w-[18px] h-[18px] shadow-xs"
+                    style={{ color: '#ffffff', backgroundColor: '#e11d48' }}
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Bell Dropdown */}
+              {isBellOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden text-left animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800">{tPortal('Novedades', lang)}</span>
+                      {unreadCount > 0 && (
+                        <span
+                          data-solid-action="true"
+                          className="sc-btn-solid-blue px-2 py-0.2 rounded-full text-[10px] font-bold !text-white"
+                          style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                        >
+                          {unreadCount}
+                        </span>
+                      )}
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllSeenHandler}
+                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 transition cursor-pointer"
+                      >
+                        {tPortal('Marcar todo como visto', lang)}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    {alerts.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 text-xs">
+                        <svg className="w-8 h-8 mx-auto mb-2 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 13l4 4L19 7" />
+                        </svg>
+                        <p className="font-semibold">{tPortal('Sin novedades pendientes', lang)}</p>
+                      </div>
+                    ) : (
+                      alerts.map((al) => (
+                        <div
+                          key={al.inquiryId}
+                          onClick={() => handleAlertClick(al)}
+                          className="p-3 hover:bg-slate-50 transition cursor-pointer flex flex-col gap-1 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 truncate">{al.company || al.cargo}</span>
+                            <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                              {formatRelativeTime(al.timestamp, lang)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-blue-700">
+                            {typeof al.title === 'object' ? (al.title[lang] || al.title.es) : al.title}
+                          </p>
+                          <p className="text-[11px] text-slate-500 line-clamp-2">
+                            {typeof al.description === 'object' ? (al.description[lang] || al.description.es) : al.description}
+                          </p>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5">
+                            <span className="truncate">{al.route}</span>
+                            <span className="font-semibold text-slate-600 uppercase text-[9px] px-1.5 py-0.2 rounded bg-slate-100">
+                              {al.filterId}
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1919,6 +2189,43 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         </div>
       </header>
 
+      {/* Live Toast Notification */}
+      {toastNotification && (
+        <div className="fixed top-20 right-6 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-200 max-w-sm">
+          <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-slate-800 truncate">
+              {tPortal('Nuevas novedades comerciales detectadas', lang)}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {toastNotification.count} {tPortal(toastNotification.count === 1 ? 'nueva alerta' : 'nuevas alertas', lang)}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-solid-action="true"
+            onClick={handleToastClick}
+            className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-xs font-bold !text-white cursor-pointer transition shadow-2xs shrink-0"
+            style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+          >
+            {tPortal('Ver ahora', lang)}
+          </button>
+          <button
+            type="button"
+            onClick={() => setToastNotification(null)}
+            className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" stroke="currentColor" fill="none">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {/* Error notification banner */}
       {errorMsg && (
         <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-6 py-2.5 text-xs font-semibold flex items-center justify-between z-10">
@@ -1933,7 +2240,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {/* CONTENIDO PRINCIPAL: 3 PESTAÑAS                                           */}
       {/* ========================================================================= */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 1: TORRE DE CONTROL (GLOBO 3D + FLOTA OPEN / EN OPERATIVA)      */}
         {/* ----------------------------------------------------------------------- */}
@@ -2263,9 +2570,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'vetting' && (
           <div
-            className={`flex-1 overflow-y-auto p-6 min-h-full ${lang === 'en' ? 'notranslate' : ''}`}
+            className={`flex-1 overflow-y-auto p-6 min-h-0 ${lang === 'en' ? 'notranslate' : ''}`}
             translate={lang === 'en' ? 'no' : undefined}
-            style={{ backgroundColor: '#0B3040' }}
+            style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}
           >
             <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
               {/* Panel Izquierdo: Control de Cargas Reales */}
@@ -2321,39 +2628,44 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   {/* Status Filter */}
                   <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
                     {[
-                      { id: 'ALL', label: 'Todas' },
-                      { id: 'PENDING', label: 'Pendientes' },
-                      { id: 'QUOTED', label: 'Cotizadas' },
-                      { id: 'ACCEPTED_PENDING_OWNER', label: 'Aceptadas' },
-                      { id: 'COUNTER_OFFER', label: 'Contraofertas' },
-                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto' },
-                      { id: 'DECLINED', label: 'Descartadas' },
-                      { id: 'REJECTED', label: 'Rechazadas' },
+                      { id: 'ALL', label: 'Todas', count: filterCounts.ALL },
+                      { id: 'PENDING', label: 'Pendientes', count: filterCounts.PENDING, dot: (filterCounts.PENDING > 0 || (filterUnreadCounts?.PENDING > 0)) ? 'bg-blue-500' : null },
+                      { id: 'QUOTED', label: 'Cotizadas', count: filterCounts.QUOTED },
+                      { id: 'ACCEPTED_PENDING_OWNER', label: 'Aceptadas', count: filterCounts.ACCEPTED_PENDING_OWNER, dot: (filterCounts.ACCEPTED_PENDING_OWNER > 0 || (filterUnreadCounts?.ACCEPTED_PENDING_OWNER > 0)) ? 'bg-purple-500' : null },
+                      { id: 'COUNTER_OFFER', label: 'Contraofertas', count: filterCounts.COUNTER_OFFER, dot: (filterCounts.COUNTER_OFFER > 0 || (filterUnreadCounts?.COUNTER_OFFER > 0)) ? 'bg-amber-500' : null },
+                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto', count: filterCounts.CONTACT_UNLOCKED },
+                      { id: 'DECLINED', label: 'Descartadas', count: filterCounts.DECLINED },
+                      { id: 'REJECTED', label: 'Rechazadas', count: filterCounts.REJECTED },
                     ].map((st) => (
                       <button
                         key={st.id}
                         type="button"
                         onClick={() => setInquiryFilter(st.id)}
+                        data-solid-action={inquiryFilter === st.id ? "true" : undefined}
                         style={inquiryFilter === st.id ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
-                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
-                          inquiryFilter === st.id ? '!bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition flex items-center gap-1.5 ${
+                          inquiryFilter === st.id ? 'sc-btn-solid-blue !bg-blue-600 !text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {tPortal(st.label, lang)}
+                        {st.dot && (
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${st.dot}`} />
+                        )}
+                        <span>{tPortal(st.label, lang)} ({st.count})</span>
                       </button>
                     ))}
 
                     <button
                       type="button"
                       onClick={() => setInquiryFilter('BLOCKED')}
+                      data-solid-action={inquiryFilter === 'BLOCKED' ? "true" : undefined}
                       style={inquiryFilter === 'BLOCKED' ? { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#dc2626' } : {}}
                       className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition flex items-center gap-1.5 ${
                         inquiryFilter === 'BLOCKED'
-                          ? '!bg-red-600 !text-white shadow-xs'
+                          ? 'sc-btn-solid-rose !bg-red-600 !text-white shadow-xs'
                           : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
                       }`}
                     >
-                      <span>🚫</span>
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
                       <span>{tPortal('Bloqueados', lang)} ({blockedCount})</span>
                     </button>
                   </div>
@@ -2361,7 +2673,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               </div>
 
               {/* Inquiries Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-32" style={{ paddingBottom: '8rem' }}>
                 {displayedInquiries.length === 0 ? (
                   <div className="col-span-2 p-12 text-center border-2 border-dashed border-slate-300/40 rounded-2xl text-slate-300">
                     <p className="text-base font-semibold">{tPortal('No hay consultas de carga en esta bandeja.', lang)}</p>
@@ -2390,7 +2702,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     return (
                       <div
                         key={inq.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 transition overflow-hidden"
+                        id={`owner-inquiry-card-${inq.id}`}
+                        className={`bg-white border ${unreadIds?.has(inq.id) ? 'border-blue-400 ring-1 ring-blue-200' : 'border-slate-200'} rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 transition overflow-hidden`}
                       >
                         <div>
                           {/* Banda de Alarma a Ancho Completo Encima de Fletador Solicitante */}
@@ -2417,6 +2730,27 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              {unreadIds?.has(inq.id) && (
+                                <div className="flex items-center gap-1">
+                                  <span
+                                    data-solid-action="true"
+                                    className="sc-btn-solid-blue px-2 py-0.5 rounded-full text-[10px] font-bold !text-white"
+                                    style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                                  >
+                                    {(!ownerSeenMap || !ownerSeenMap[inq.id]) ? tPortal('NUEVO', lang) : tPortal('ACTUALIZADO', lang)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      markInquirySeenHandler(inq.id);
+                                    }}
+                                    className="text-[10px] font-semibold text-slate-400 hover:text-slate-700 px-1.5 py-0.5 rounded hover:bg-slate-100 transition cursor-pointer"
+                                  >
+                                    {tPortal('Marcar visto', lang)}
+                                  </button>
+                                </div>
+                              )}
                               {isVerifiedProof && (
                                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1 shadow-2xs">
                                   <span>✓</span>
@@ -2920,7 +3254,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         {/* PESTAÑA 3: ESTIMADOR & VIAJES (TCE + LAYTIME & SOF POR ORGANIZACIÓN)    */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'voyages' && (
-          <div className="flex-1 overflow-y-auto p-6" style={{ backgroundColor: '#0B3040' }}>
+          <div className="flex-1 overflow-y-auto p-6 min-h-0 pb-32" style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}>
             <div className="max-w-7xl mx-auto w-full space-y-6">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
