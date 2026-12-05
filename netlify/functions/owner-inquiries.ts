@@ -130,7 +130,12 @@ export default async (request: Request, context: Context) => {
           inquiryId,
           trust: fallbackTrust,
         }, {
-          headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0',
+          }
         });
       }
 
@@ -205,7 +210,12 @@ export default async (request: Request, context: Context) => {
         inquiryId,
         trust: sanitizedTrust,
       }, {
-        headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' }
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+        }
       });
     }
 
@@ -337,7 +347,9 @@ export default async (request: Request, context: Context) => {
         }
       }, {
         headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
           'Access-Control-Allow-Origin': '*',
         }
       });

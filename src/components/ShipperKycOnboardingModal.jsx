@@ -244,6 +244,23 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
       }
 
       setSuccessResult(result);
+
+      // Notificar actualización de consultas y sincronizar con Portal Armador
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('seacharter:inquiries-updated', {
+          detail: { source: 'charterer-portal', ts: Date.now() }
+        }));
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const syncChannel = new BroadcastChannel('seacharter_inquiries_sync');
+            syncChannel.postMessage({ source: 'charterer-portal', ts: Date.now() });
+            syncChannel.close();
+          }
+        } catch (bcErr) {
+          console.warn('[ShipperKycOnboardingModal] BroadcastChannel sync notice:', bcErr);
+        }
+      }
+
       if (typeof onCreated === 'function') {
         onCreated(result);
       }

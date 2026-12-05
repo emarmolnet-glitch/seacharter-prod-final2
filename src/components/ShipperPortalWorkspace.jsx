@@ -259,6 +259,24 @@ export default function ShipperPortalWorkspace() {
           mandateProofFile: null,
           mandateProofName: '',
         });
+
+        // Sincronización automática con Portal Armador (CustomEvent + BroadcastChannel)
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('seacharter:inquiries-updated', {
+            detail: { source: 'charterer-portal', ts: Date.now() }
+          }));
+
+          try {
+            if (typeof BroadcastChannel !== 'undefined') {
+              const syncChannel = new BroadcastChannel('seacharter_inquiries_sync');
+              syncChannel.postMessage({ source: 'charterer-portal', ts: Date.now() });
+              syncChannel.close();
+            }
+          } catch (bcErr) {
+            console.warn('[ShipperPortal] BroadcastChannel sync notice:', bcErr);
+          }
+        }
+
         await loadPortalData();
         setActiveTab('inquiries');
       }
