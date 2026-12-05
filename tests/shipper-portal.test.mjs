@@ -469,7 +469,7 @@ test('11. ShipperPortalWorkspace and OwnerPortalWorkspace enforce Active Cargo, 
   // 3. Adjunto de prueba documental confidencial
   assert.match(currentWorkspaceSource, /mandateProofFile/);
   assert.match(currentWorkspaceSource, /\.pdf,\.jpg,\.jpeg,\.png/);
-  assert.match(currentWorkspaceSource, /Documento confidencial de verificación \(puedes tachar precios y datos del comprador\)\. Nunca se muestra a terceros\./);
+  assert.match(currentWorkspaceSource, /Sube mandato, contrato de venta o LOI \(PDF\/JPG\/PNG, máx\. 3 MB\)/);
 
   // 4. Laycan deja de mostrar (OPCIONAL) y se recomienda para cargas activas
   assert.doesNotMatch(currentWorkspaceSource, /Laycan Inicio \(opcional\)/i);
@@ -514,7 +514,7 @@ test('11. ShipperPortalWorkspace and OwnerPortalWorkspace enforce Active Cargo, 
   // 10. Paneles laterales en MAYÚSCULAS en ShipperPortalWorkspace.jsx
   assert.match(currentWorkspaceSource, /PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL/);
   assert.match(currentWorkspaceSource, /PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO/);
-  assert.match(currentWorkspaceSource, /NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA/);
+  assert.match(currentWorkspaceSource, /LOS ARMADORES VERIFICADOS SOLO PUEDEN INSPECCIONAR TU DOCUMENTO CENSURADO DENTRO DE UN VISOR PROTEGIDO CON MARCA DE AGUA Y SIN DESCARGA DIRECTA/);
   assert.match(currentWorkspaceSource, /ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES/);
   assert.match(currentWorkspaceSource, /TU OPERACIÓN NO SE QUEMA EN EL MERCADO/);
   assert.match(currentWorkspaceSource, /ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS/);
@@ -555,6 +555,7 @@ test('12. Backend persists active cargo, role, verification status and protects 
       freight_terms: 'FIOST',
       is_active_cargo: true,
       shipper_role: 'PRINCIPAL',
+      mandate_proof_data: 'data:application/pdf;base64,JVBERi0xLjQKJcTl8uXrCjEgMCBvYmoKPDwgL1R5cGUgL0NhdGFsb2cgL1BhZ2VzIDIgMCBSID4+CmVuZG9iago=',
       mandate_proof_name: 'contrato_compraventa_confidencial.pdf',
       verification_status: 'PROOF_ATTACHED',
     }),
@@ -596,11 +597,12 @@ test('12. Backend persists active cargo, role, verification status and protects 
   assert.equal(ownerInq.isActiveCargo, true);
   assert.equal(ownerInq.shipperRole, 'PRINCIPAL');
   assert.equal(ownerInq.verificationStatus, 'PROOF_ATTACHED');
-  // Estricto Zero-Leak:
-  assert.equal(ownerInq.mandateProofName, undefined);
-  assert.equal(ownerInq.mandate_proof_name, undefined);
-  assert.equal(ownerInq.vettingSnapshot?.mandateProofName, undefined);
-  assert.equal(ownerInq.vettingSnapshot?.mandate_proof_name, undefined);
+  assert.equal(ownerInq.hasMandateProof, true);
+  // Estricto Zero-Leak: mandate_proof_data NUNCA se expone en el listado
+  assert.equal(ownerInq.mandate_proof_data, undefined);
+  assert.equal(ownerInq.mandateProofData, undefined);
+  assert.equal(ownerInq.vettingSnapshot?.mandate_proof_data, undefined);
+  assert.equal(ownerInq.vettingSnapshot?.mandateProofData, undefined);
 
   // D. PATCH /api/v1/charterer/inquiries/:id actualiza estado de carga activa a posteriori
   const patchRes = await chartererHandler(new Request(`http://localhost/api/v1/charterer/inquiries/${inquiryId}`, {

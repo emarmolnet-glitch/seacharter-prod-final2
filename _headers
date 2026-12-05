@@ -7,4 +7,4 @@
   Cache-Control: public, max-age=31536000, immutable
 
 /*
-  Content-Security-Policy: default-src * 'unsafe-inline' 'unsafe-eval'; script-src * 'unsafe-inline' 'unsafe-eval' blob:; worker-src * 'self' blob: data:; connect-src * wss: https:; img-src * data: blob:; style-src * 'unsafe-inline';
+  Content-Security-Policy: default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * 'unsafe-inline' 'unsafe-eval' blob: data:; worker-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; frame-src * blob: data:; connect-src * wss: https: data: blob:; img-src * data: blob:; style-src * 'unsafe-inline';

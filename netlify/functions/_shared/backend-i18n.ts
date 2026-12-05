@@ -139,6 +139,14 @@ export const BACKEND_MESSAGES_EN: Record<string, string> = {
   'Nueva cotización enviada al cargador con éxito.': 'New quotation successfully sent to the charterer.',
   'Solicitud rechazada sin revelar datos de contacto.': 'Inquiry rejected without revealing contact details.',
 
+  // Mandate Proof & Protected Viewer
+  'Acceso denegado: Rol no autorizado (HTTP 403 Forbidden).': 'Access denied: Unauthorized role (HTTP 403 Forbidden).',
+  'Acceso denegado: El cargador asociado a esta solicitud se encuentra bloqueado (HTTP 403 Forbidden).': 'Access denied: The charterer associated with this inquiry is blocked (HTTP 403 Forbidden).',
+  'No existe documento de mandato adjunto a esta solicitud.': 'No mandate document attached to this inquiry.',
+  'Formato de archivo inválido. Se requiere Data URL Base64.': 'Invalid file format. Base64 Data URL is required.',
+  'Codificación base64 no válida.': 'Invalid base64 encoding.',
+  'El archivo excede el tamaño máximo permitido de 3 MB.': 'File exceeds maximum allowed size of 3 MB.',
+
   // Generic errors
   'Error interno de servidor: Error desconocido': 'Internal server error: Unknown error',
   'Error de servidor: Error desconocido': 'Server error: Unknown error',
@@ -172,6 +180,10 @@ export const BACKEND_DYNAMIC_PATTERNS = [
   {
     regex: /^El archivo (.*?) supera el límite de 1\.5 MB \((.*?) MB\)\.$/,
     formatEn: (_m: RegExpMatchArray, p1: string, p2: string) => `File ${p1} exceeds 1.5 MB limit (${p2} MB).`,
+  },
+  {
+    regex: /^Tipo de archivo no permitido \("(.*?)"\)\. Solo se admiten PDF, JPG y PNG\.$/,
+    formatEn: (_m: RegExpMatchArray, p1: string) => `File type not allowed ("${p1}"). Only PDF, JPG and PNG are supported.`,
   },
   {
     regex: /^Error interno de servidor:\s*(.*?)$/,

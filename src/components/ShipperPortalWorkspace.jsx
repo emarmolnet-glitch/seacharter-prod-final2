@@ -68,6 +68,9 @@ export default function ShipperPortalWorkspace() {
     shipperRole: 'PRINCIPAL', // 'PRINCIPAL' | 'BROKER_MANDATE'
     mandateProofFile: null,
     mandateProofName: '',
+    mandateProofData: null,
+    mandateProofMime: null,
+    mandateProofSize: null,
   });
   const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
   const [cargoSubmitError, setCargoSubmitError] = useState('');
@@ -280,6 +283,9 @@ export default function ShipperPortalWorkspace() {
           shipper_role: newCargoForm.shipperRole,
           verification_status: verificationStatus,
           mandate_proof_name: newCargoForm.mandateProofName || null,
+          mandate_proof_data: newCargoForm.mandateProofData || null,
+          mandate_proof_mime: newCargoForm.mandateProofMime || null,
+          mandate_proof_size: newCargoForm.mandateProofSize || null,
           ...orgPayload,
         }),
       });
@@ -303,6 +309,9 @@ export default function ShipperPortalWorkspace() {
           shipperRole: 'PRINCIPAL',
           mandateProofFile: null,
           mandateProofName: '',
+          mandateProofData: null,
+          mandateProofMime: null,
+          mandateProofSize: null,
         });
 
         // Sincronización automática con Portal Armador (CustomEvent + BroadcastChannel)
@@ -336,17 +345,32 @@ export default function ShipperPortalWorkspace() {
   const handleModalProofChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      setCargoSubmitError('El archivo excede el tamaño máximo permitido de 15 MB.');
+    if (file.size > 3 * 1024 * 1024) {
+      setCargoSubmitError(lang === 'en' ? 'File exceeds maximum 3 MB limit.' : 'El archivo excede el tamaño máximo permitido de 3 MB.');
       return;
     }
-    setNewCargoForm((prev) => ({
-      ...prev,
-      mandateProofFile: file,
-      mandateProofName: file.name,
-    }));
-    setShowUnverifiedWarning(false);
-    setCargoSubmitError('');
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowed.includes(file.type)) {
+      setCargoSubmitError(lang === 'en' ? 'Only PDF, JPG, and PNG files are allowed.' : 'Solo se admiten archivos PDF, JPG y PNG.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setNewCargoForm((prev) => ({
+        ...prev,
+        mandateProofFile: file,
+        mandateProofName: file.name,
+        mandateProofData: reader.result,
+        mandateProofMime: file.type,
+        mandateProofSize: file.size,
+      }));
+      setShowUnverifiedWarning(false);
+      setCargoSubmitError('');
+    };
+    reader.onerror = () => {
+      setCargoSubmitError(lang === 'en' ? 'Error reading file in browser.' : 'Error al leer el archivo en el navegador.');
+    };
+    reader.readAsDataURL(file);
   };
 
   // Attach proof to existing card
@@ -361,42 +385,77 @@ export default function ShipperPortalWorkspace() {
   const handleCardProofSelected = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !targetInquiryIdForProof) return;
-    if (file.size > 15 * 1024 * 1024) {
-      maritimeAlert('El archivo excede el límite de 15 MB.');
+    if (file.size > 3 * 1024 * 1024) {
+      maritimeAlert(lang === 'en' ? 'File exceeds maximum 3 MB limit.' : 'El archivo excede el límite máximo de 3 MB.');
+      return;
+    }
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowed.includes(file.type)) {
+      maritimeAlert(lang === 'en' ? 'Only PDF, JPG, and PNG files are allowed.' : 'Solo se admiten archivos PDF, JPG y PNG.');
       return;
     }
 
-    try {
-      const res = await fetchJsonSafe(`/api/v1/charterer/inquiries/${targetInquiryIdForProof}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mandate_proof_name: file.name,
-          verification_status: 'PROOF_ATTACHED',
-        }),
-      });
-      if (res?.success) {
-        setInquiries((prev) =>
-          prev.map((item) =>
-            item.id === targetInquiryIdForProof
-              ? {
-                  ...item,
-                  mandateProofName: file.name,
-                  mandate_proof_name: file.name,
-                  verificationStatus: 'PROOF_ATTACHED',
-                  verification_status: 'PROOF_ATTACHED',
-                }
-              : item
-          )
-        );
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await fetchJsonSafe(`/api/v1/charterer/inquiries/${targetInquiryIdForProof}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mandate_proof_data: reader.result,
+            mandate_proof_mime: file.type,
+            mandate_proof_name: file.name,
+            mandate_proof_size: file.size,
+            verification_status: 'PROOF_ATTACHED',
+          }),
+        });
+        if (res?.success) {
+          setInquiries((prev) =>
+            prev.map((item) =>
+              item.id === targetInquiryIdForProof
+                ? {
+                    ...item,
+                    hasMandateProof: true,
+                    mandateProofName: file.name,
+                    mandate_proof_name: file.name,
+                    mandateProofMime: file.type,
+                    verificationStatus: 'PROOF_ATTACHED',
+                    verification_status: 'PROOF_ATTACHED',
+                  }
+                : item
+            )
+          );
+
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('seacharter:inquiries-updated', {
+              detail: { source: 'charterer-portal', ts: Date.now() }
+            }));
+
+            try {
+              if (typeof BroadcastChannel !== 'undefined') {
+                const syncChannel = new BroadcastChannel('seacharter_inquiries_sync');
+                syncChannel.postMessage({ source: 'charterer-portal', ts: Date.now() });
+                syncChannel.close();
+              }
+            } catch (bcErr) {
+              console.warn('[ShipperPortal] BroadcastChannel sync notice:', bcErr);
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Error subiendo prueba:', err);
+        maritimeAlert('Error al adjuntar la prueba documental: ' + (err.message || 'Error de conexión'));
+      } finally {
+        setTargetInquiryIdForProof(null);
+        if (cardProofInputRef.current) cardProofInputRef.current.value = '';
       }
-    } catch (err) {
-      console.error('Error subiendo prueba:', err);
-      maritimeAlert('Error al adjuntar la prueba documental: ' + (err.message || 'Error de conexión'));
-    } finally {
+    };
+    reader.onerror = () => {
+      maritimeAlert(lang === 'en' ? 'Error reading file in browser.' : 'Error al leer el archivo en el navegador.');
       setTargetInquiryIdForProof(null);
       if (cardProofInputRef.current) cardProofInputRef.current.value = '';
-    }
+    };
+    reader.readAsDataURL(file);
   };
 
   // Toggle active cargo from card
@@ -777,7 +836,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-blue-600 font-bold shrink-0">2.</span>
-                  <span>{tPortal('NINGÚN ARMADOR VE JAMÁS TU ARCHIVO NI SU NOMBRE: SOLO RECIBE EL SELLO DE CARGA ACTIVA VERIFICADA.', lang)}</span>
+                  <span>{tPortal('LOS ARMADORES VERIFICADOS SOLO PUEDEN INSPECCIONAR TU DOCUMENTO CENSURADO DENTRO DE UN VISOR PROTEGIDO CON MARCA DE AGUA Y SIN DESCARGA DIRECTA, ÚNICAMENTE PARA VALIDAR QUE LA CARGA ES REAL.', lang)}</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-blue-600 font-bold shrink-0">3.</span>
@@ -1756,7 +1815,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                     )}
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    {tPortal('Documento confidencial de verificación (puedes tachar precios y datos del comprador). Nunca se muestra a terceros.', lang)}
+                    {tPortal('Sube mandato, contrato de venta o LOI (PDF/JPG/PNG, máx. 3 MB). Puedes tachar precios FOB/CIF, datos bancarios o teléfonos; deja visibles ruta, tonelaje, laycan y firma/sello para validar la carga.', lang)}
                   </p>
                 </div>
 
