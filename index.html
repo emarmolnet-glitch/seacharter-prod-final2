@@ -3354,22 +3354,100 @@
             border-color: #1e40af !important;
         }
 
+        body.theme-light button.sc-btn-solid-purple,
+        body.theme-light a.sc-btn-solid-purple,
+        body.theme-light span.sc-btn-solid-purple,
+        body.theme-light [data-solid-action="true"].sc-btn-solid-purple,
+        .theme-light button.sc-btn-solid-purple,
+        .theme-light a.sc-btn-solid-purple,
+        .theme-light span.sc-btn-solid-purple,
+        .theme-light [data-solid-action="true"].sc-btn-solid-purple,
+        button.sc-btn-solid-purple,
+        a.sc-btn-solid-purple,
+        span.sc-btn-solid-purple,
+        [data-solid-action="true"].sc-btn-solid-purple,
+        .sc-btn-solid-purple {
+            background-color: #9333ea !important;
+            background-image: none !important;
+            color: #ffffff !important;
+            border: 1px solid #7e22ce !important;
+            border-color: #7e22ce !important;
+        }
+
+        body.theme-light button.sc-btn-solid-rose,
+        body.theme-light a.sc-btn-solid-rose,
+        body.theme-light span.sc-btn-solid-rose,
+        body.theme-light [data-solid-action="true"].sc-btn-solid-rose,
+        .theme-light button.sc-btn-solid-rose,
+        .theme-light a.sc-btn-solid-rose,
+        .theme-light span.sc-btn-solid-rose,
+        .theme-light [data-solid-action="true"].sc-btn-solid-rose,
+        button.sc-btn-solid-rose,
+        a.sc-btn-solid-rose,
+        span.sc-btn-solid-rose,
+        [data-solid-action="true"].sc-btn-solid-rose,
+        .sc-btn-solid-rose {
+            background-color: #e11d48 !important;
+            background-image: none !important;
+            color: #ffffff !important;
+            border: 1px solid #be123c !important;
+            border-color: #be123c !important;
+        }
+
+        body.theme-light button.sc-btn-solid-amber,
+        body.theme-light a.sc-btn-solid-amber,
+        body.theme-light span.sc-btn-solid-amber,
+        body.theme-light [data-solid-action="true"].sc-btn-solid-amber,
+        .theme-light button.sc-btn-solid-amber,
+        .theme-light a.sc-btn-solid-amber,
+        .theme-light span.sc-btn-solid-amber,
+        .theme-light [data-solid-action="true"].sc-btn-solid-amber,
+        button.sc-btn-solid-amber,
+        a.sc-btn-solid-amber,
+        span.sc-btn-solid-amber,
+        [data-solid-action="true"].sc-btn-solid-amber,
+        .sc-btn-solid-amber {
+            background-color: #d97706 !important;
+            background-image: none !important;
+            color: #ffffff !important;
+            border: 1px solid #b45309 !important;
+            border-color: #b45309 !important;
+        }
+
         body.theme-light .sc-btn-solid-emerald span,
         body.theme-light .sc-btn-solid-emerald *,
         body.theme-light .sc-btn-solid-blue span,
         body.theme-light .sc-btn-solid-blue *,
+        body.theme-light .sc-btn-solid-purple span,
+        body.theme-light .sc-btn-solid-purple *,
+        body.theme-light .sc-btn-solid-rose span,
+        body.theme-light .sc-btn-solid-rose *,
+        body.theme-light .sc-btn-solid-amber span,
+        body.theme-light .sc-btn-solid-amber *,
         body.theme-light [data-solid-action="true"] span,
         body.theme-light [data-solid-action="true"] *,
         .theme-light .sc-btn-solid-emerald span,
         .theme-light .sc-btn-solid-emerald *,
         .theme-light .sc-btn-solid-blue span,
         .theme-light .sc-btn-solid-blue *,
+        .theme-light .sc-btn-solid-purple span,
+        .theme-light .sc-btn-solid-purple *,
+        .theme-light .sc-btn-solid-rose span,
+        .theme-light .sc-btn-solid-rose *,
+        .theme-light .sc-btn-solid-amber span,
+        .theme-light .sc-btn-solid-amber *,
         .theme-light [data-solid-action="true"] span,
         .theme-light [data-solid-action="true"] *,
         .sc-btn-solid-emerald span,
         .sc-btn-solid-emerald *,
         .sc-btn-solid-blue span,
         .sc-btn-solid-blue *,
+        .sc-btn-solid-purple span,
+        .sc-btn-solid-purple *,
+        .sc-btn-solid-rose span,
+        .sc-btn-solid-rose *,
+        .sc-btn-solid-amber span,
+        .sc-btn-solid-amber *,
         [data-solid-action="true"] span,
         [data-solid-action="true"] * {
             color: #ffffff !important;
@@ -7402,7 +7480,9 @@
             padding: clamp(0.75rem, 1.8vw, 1.5rem) !important;
         }
 
-        #view-map.view-section.absolute.inset-0 {
+        #view-map.view-section.absolute.inset-0,
+        #view-owner.view-section.absolute.inset-0,
+        #view-shipper.view-section.absolute.inset-0 {
             padding: 0 !important;
         }
 
@@ -16439,12 +16519,12 @@
         <!-- ========================================== -->
         <!-- MÓDULO: PORTAL DEL ARMADOR (ROLE: OWNER)   -->
         <!-- ========================================== -->
-        <div id="view-owner" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Portal del Armador (Owner Portal)">
-            <div id="owner-portal-root" class="w-full h-full"></div>
+        <div id="view-owner" class="view-section absolute inset-0 overflow-hidden hidden flex-1 min-h-0 flex flex-col" aria-label="Portal del Armador (Owner Portal)">
+            <div id="owner-portal-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
-        <div id="view-shipper" class="view-section absolute inset-0 overflow-hidden hidden" aria-label="Portal del Cargador (Shipper Portal)">
-            <div id="shipper-portal-root" class="w-full h-full"></div>
+        <div id="view-shipper" class="view-section absolute inset-0 overflow-hidden hidden flex-1 min-h-0 flex flex-col" aria-label="Portal del Cargador (Shipper Portal)">
+            <div id="shipper-portal-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
         <!-- BOTÓN FLOTANTE (FAB) DEL ASISTENTE IA -->
@@ -33112,7 +33192,7 @@ function createRouteAnchorElement(type) {
                 const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
                 ownerBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${ownerLabel}</span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${ownerLabel}</span></span>
                 `;
                 ownerBtn.addEventListener('click', () => {
                     switchTab('OWNER');
@@ -33131,7 +33211,7 @@ function createRouteAnchorElement(type) {
                 const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
                 shipperBtn.innerHTML = `
                     <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${shipperLabel}</span>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${shipperLabel}</span></span>
                 `;
                 shipperBtn.addEventListener('click', () => {
                     switchTab('SHIPPER');
@@ -33188,8 +33268,10 @@ function createRouteAnchorElement(type) {
                 mobileOwnerBtn.type = 'button';
                 mobileOwnerBtn.id = 'mobile-tab-btn-owner';
                 mobileOwnerBtn.dataset.moduleId = 'OWNER';
-                mobileOwnerBtn.className = 'tools-dropdown-action';
-                mobileOwnerBtn.textContent = getLocalizedModuleLabel('PORTAL ARMADOR');
+                mobileOwnerBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
+                mobileOwnerBtn.innerHTML = `
+                    <span>${getLocalizedModuleLabel('PORTAL ARMADOR')}</span>
+                `;
                 mobileOwnerBtn.addEventListener('click', () => {
                     switchTab('OWNER');
                     closeMobileModuleNav();
@@ -33204,14 +33286,16 @@ function createRouteAnchorElement(type) {
                 mobileShipperBtn.type = 'button';
                 mobileShipperBtn.id = 'mobile-tab-btn-shipper';
                 mobileShipperBtn.dataset.moduleId = 'SHIPPER';
-                mobileShipperBtn.className = 'tools-dropdown-action';
-                mobileShipperBtn.textContent = '📦 ' + getLocalizedModuleLabel('PORTAL CARGADOR');
+                mobileShipperBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
+                mobileShipperBtn.innerHTML = `
+                    <span>📦 ${getLocalizedModuleLabel('PORTAL CARGADOR')}</span>
+                `;
                 mobileShipperBtn.addEventListener('click', () => {
                     switchTab('SHIPPER');
                     closeMobileModuleNav();
                 });
-                mobileItem.appendChild(mobileBtn);
-                mobileMenu.appendChild(mobileItem);
+                mobileShipperItem.appendChild(mobileShipperBtn);
+                mobileMenu.appendChild(mobileShipperItem);
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
         }
@@ -34062,7 +34146,7 @@ function createRouteAnchorElement(type) {
                 view.classList.remove('active-block', 'active-flex');
             });
             targetView.classList.remove('hidden');
-            targetView.classList.add(tabId === 'auditor' ? 'active-flex' : 'active-block');
+            targetView.classList.add((tabId === 'auditor' || tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador' || tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') ? 'active-flex' : 'active-block');
             try {
                 sessionStorage.setItem('seacharter_active_tab', tabId);
             } catch (_) {}

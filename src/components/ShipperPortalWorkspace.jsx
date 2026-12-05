@@ -1,9 +1,18 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import {
+  initShipperSeenMapIfNeeded,
+  getShipperSeenMap,
+  buildShipperInquirySignature,
+  getShipperInquiryAlerts,
+  markShipperInquirySeen,
+  markAllShipperInquiriesSeen,
+  formatRelativeTime
+} from '../utils/shipperInquiryAlerts.mjs';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -36,6 +45,12 @@ export default function ShipperPortalWorkspace() {
   // Selected charterer org for pre-VPS testing / multi-org switching
   const [selectedOrgId, setSelectedOrgId] = useState('');
   const [availableOrgs, setAvailableOrgs] = useState([]);
+
+  // Unread Alerts, Bell Dropdown & Realtime Toast State
+  const [shipperSeenMap, setShipperSeenMap] = useState(null);
+  const [isBellOpen, setIsBellOpen] = useState(false);
+  const [toastNotification, setToastNotification] = useState(null);
+  const prevUnreadIdsRef = useRef(null);
 
   // Modals & Refs
   const modalProofInputRef = useRef(null);
@@ -111,12 +126,18 @@ export default function ShipperPortalWorkspace() {
       }
 
       // 2. Inquiries
-      const inqData = await fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`);
+      const inqData = await fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`, { cache: 'no-store' });
       if (inqData?.success) {
-        setInquiries(inqData.inquiries || []);
+        const nextInqs = inqData.inquiries || [];
+        setInquiries(nextInqs);
         if (inqData.stats) {
           setStats(inqData.stats);
         }
+        const orgKey = orgIdOverride || selectedOrgId || profData?.organization?.id || 'default';
+        const seen = initShipperSeenMapIfNeeded(orgKey, nextInqs);
+        setShipperSeenMap(seen);
+        const { alerts: initialAlerts } = getShipperInquiryAlerts(orgKey, nextInqs, seen);
+        prevUnreadIdsRef.current = new Set(initialAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
       }
     } catch (err) {
       console.error('[ShipperPortal] Error cargando datos:', err);
@@ -126,6 +147,61 @@ export default function ShipperPortalWorkspace() {
     }
   }, [selectedOrgId]);
 
+  // Recarga silenciosa anti-caché de cargas
+  const reloadInquiriesSilently = useCallback(async () => {
+    try {
+      const orgKey = selectedOrgId || profile?.organization?.id || 'default';
+      const orgParam = selectedOrgId ? `?organization_id=${encodeURIComponent(selectedOrgId)}&_ts=${Date.now()}` : `?_ts=${Date.now()}`;
+      const inqData = await fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`, { cache: 'no-store' });
+      if (inqData?.success) {
+        const nextInquiries = inqData.inquiries || [];
+        const seen = getShipperSeenMap(orgKey) || {};
+        const { alerts: currentAlerts } = getShipperInquiryAlerts(orgKey, nextInquiries, seen);
+        const currentUnreadKeys = new Set(currentAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
+
+        if (prevUnreadIdsRef.current !== null) {
+          const brandNewAlerts = currentAlerts.filter((a) => !prevUnreadIdsRef.current.has(`${a.inquiryId}:${a.currentSignature}`));
+          if (brandNewAlerts.length > 0) {
+            setToastNotification({
+              count: brandNewAlerts.length,
+              latest: brandNewAlerts[0],
+              timestamp: Date.now(),
+            });
+          }
+        }
+        prevUnreadIdsRef.current = currentUnreadKeys;
+        setInquiries(nextInquiries);
+        if (inqData.stats) {
+          setStats(inqData.stats);
+        }
+      }
+    } catch (err) {
+      console.warn('[ShipperPortal] Error en recarga silenciosa de cargas:', err);
+    }
+  }, [selectedOrgId, profile?.organization?.id]);
+
+  // Sondeo ligero cada 25 segundos solo con pestaña visible
+  useEffect(() => {
+    const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reloadInquiriesSilently();
+      }
+    }, 25000);
+
+    return () => {
+      clearInterval(pollInterval);
+    };
+  }, [reloadInquiriesSilently]);
+
+  // Toast automático de 7 segundos
+  useEffect(() => {
+    if (!toastNotification) return;
+    const t = setTimeout(() => {
+      setToastNotification(null);
+    }, 7000);
+    return () => clearTimeout(t);
+  }, [toastNotification]);
+
   // Initial load
   useEffect(() => {
     loadPortalData();
@@ -134,7 +210,7 @@ export default function ShipperPortalWorkspace() {
   // Sincronización reactiva automática con Portal Armador (CustomEvent + BroadcastChannel)
   useEffect(() => {
     const handleInquiriesUpdated = () => {
-      loadPortalData();
+      reloadInquiriesSilently();
     };
 
     window.addEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
@@ -144,7 +220,7 @@ export default function ShipperPortalWorkspace() {
       if (typeof BroadcastChannel !== 'undefined') {
         channel = new BroadcastChannel('seacharter_inquiries_sync');
         channel.onmessage = () => {
-          loadPortalData();
+          reloadInquiriesSilently();
         };
       }
     } catch (bcErr) {
@@ -153,7 +229,7 @@ export default function ShipperPortalWorkspace() {
 
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        loadPortalData();
+        reloadInquiriesSilently();
       }
     };
     if (typeof document !== 'undefined') {
@@ -169,7 +245,57 @@ export default function ShipperPortalWorkspace() {
         channel.close();
       }
     };
-  }, [loadPortalData]);
+  }, [reloadInquiriesSilently]);
+
+  const currentOrgKey = selectedOrgId || profile?.organization?.id || 'default';
+
+  const markInquirySeenHandler = useCallback((inquiryId, inqOverride = null) => {
+    if (!inquiryId) return;
+    const inq = inqOverride || inquiries.find((i) => i.id === inquiryId);
+    const updated = markShipperInquirySeen(currentOrgKey, inquiryId, inq);
+    setShipperSeenMap({ ...(updated || {}) });
+  }, [inquiries, currentOrgKey]);
+
+  const markAllSeenHandler = useCallback(() => {
+    const updated = markAllShipperInquiriesSeen(currentOrgKey, inquiries);
+    setShipperSeenMap({ ...(updated || {}) });
+  }, [inquiries, currentOrgKey]);
+
+  const alertsData = useMemo(() => getShipperInquiryAlerts(currentOrgKey, inquiries, shipperSeenMap), [currentOrgKey, inquiries, shipperSeenMap]);
+  const { alerts, unreadCount, unreadIds, filterUnreadCounts } = alertsData;
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('seacharter:shipper-unread-count', {
+        detail: { count: unreadCount }
+      }));
+    }
+  }, [unreadCount]);
+
+  const handleAlertClick = (al) => {
+    setActiveTab('inquiries');
+    if (al.filterId) {
+      setInquiryFilter(al.filterId);
+    }
+    markInquirySeenHandler(al.inquiryId);
+    setIsBellOpen(false);
+    setTimeout(() => {
+      const el = document.getElementById(`shipper-inquiry-card-${al.inquiryId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+  };
+
+  const handleToastClick = () => {
+    if (toastNotification?.latest) {
+      handleAlertClick(toastNotification.latest);
+    } else {
+      setActiveTab('inquiries');
+      setIsBellOpen(true);
+    }
+    setToastNotification(null);
+  };
 
   // Sync mode 60 with window events
   useEffect(() => {
@@ -410,6 +536,7 @@ export default function ShipperPortalWorkspace() {
           }),
         });
         if (res?.success) {
+          markInquirySeenHandler(targetInquiryIdForProof);
           setInquiries((prev) =>
             prev.map((item) =>
               item.id === targetInquiryIdForProof
@@ -460,6 +587,7 @@ export default function ShipperPortalWorkspace() {
 
   // Toggle active cargo from card
   const handleToggleActiveCargo = async (inq) => {
+    markInquirySeenHandler(inq.id);
     const newActive = inq.isActiveCargo === false ? true : false;
     setInquiries((prev) =>
       prev.map((item) =>
@@ -530,6 +658,11 @@ export default function ShipperPortalWorkspace() {
         maritimeAlert(data.error || 'Error al aceptar la cotización.');
         return;
       }
+      if (data.inquiry) {
+        markInquirySeenHandler(inq.id, data.inquiry);
+      } else {
+        markInquirySeenHandler(inq.id);
+      }
       emitInquiriesSync(inq.id);
       await loadPortalData();
     } catch (err) {
@@ -573,6 +706,11 @@ export default function ShipperPortalWorkspace() {
         maritimeAlert(data.error || 'Error al enviar contraoferta.');
         return;
       }
+      if (data.inquiry) {
+        markInquirySeenHandler(inq.id, data.inquiry);
+      } else {
+        markInquirySeenHandler(inq.id);
+      }
       setActiveCounterOfferInquiryId(null);
       setCounterOfferRate('');
       setCounterOfferNotes('');
@@ -606,6 +744,11 @@ export default function ShipperPortalWorkspace() {
       if (!res.ok || !data.success) {
         maritimeAlert(data.error || 'Error al descartar la cotización.');
         return;
+      }
+      if (data.inquiry) {
+        markInquirySeenHandler(inq.id, data.inquiry);
+      } else {
+        markInquirySeenHandler(inq.id);
       }
       emitInquiriesSync(inq.id);
       await loadPortalData();
@@ -641,6 +784,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
   };
 
   const handleCopyRecap = (inq) => {
+    markInquirySeenHandler(inq.id);
     const text = buildFixtureRecapText(inq);
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(text);
@@ -648,6 +792,28 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
       setTimeout(() => setCopiedRecapId(null), 2500);
     }
   };
+
+  // Contadores por estado de filtro calculados reactivamente
+  const filterCounts = useMemo(() => {
+    const counts = {
+      ALL: inquiries.length,
+      PENDING: 0,
+      QUOTED: 0,
+      COUNTER_OFFER: 0,
+      ACCEPTED_PENDING_OWNER: 0,
+      CONTACT_UNLOCKED: 0,
+      REJECTED: 0,
+    };
+    for (const inq of inquiries) {
+      if (inq.status === 'PENDING') counts.PENDING++;
+      else if (inq.status === 'QUOTED') counts.QUOTED++;
+      else if (inq.status === 'COUNTER_OFFER') counts.COUNTER_OFFER++;
+      else if (inq.status === 'ACCEPTED_PENDING_OWNER') counts.ACCEPTED_PENDING_OWNER++;
+      else if (inq.status === 'CONTACT_UNLOCKED') counts.CONTACT_UNLOCKED++;
+      else if (inq.status === 'REJECTED' || inq.status === 'DECLINED') counts.REJECTED++;
+    }
+    return counts;
+  }, [inquiries]);
 
   // Filtered Inquiries
   const displayedInquiries = inquiries.filter((inq) => {
@@ -662,7 +828,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
 
   return (
     <div
-      className={`w-full h-full flex flex-col font-sans select-none overflow-hidden bg-[#0B3040] ${lang === 'en' ? 'notranslate' : ''}`}
+      className={`w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden bg-[#0B3040] ${lang === 'en' ? 'notranslate' : ''}`}
       translate={lang === 'en' ? 'no' : undefined}
       style={{ backgroundColor: '#0B3040' }}
     >
@@ -764,6 +930,17 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold">
                 {stats.total}
               </span>
+              {unreadCount > 0 && (
+                <span
+                  data-solid-action="true"
+                  style={{ color: '#ffffff', backgroundColor: '#e11d48' }}
+                  className="sc-btn-solid-rose px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white animate-pulse"
+                >
+                  <span className="!text-white" style={{ color: '#ffffff' }}>
+                    +{unreadCount} {lang === 'en' ? 'new' : 'nuevas'}
+                  </span>
+                </span>
+              )}
             </button>
 
             <button
@@ -788,6 +965,101 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
             </button>
           </nav>
 
+          {/* Alarma de Novedades (Campana) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsBellOpen(!isBellOpen)}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition cursor-pointer relative"
+              title={lang === 'en' ? 'Commercial updates' : 'Novedades comerciales'}
+              aria-label="Notificaciones"
+              data-testid="shipper-bell-btn"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+              </svg>
+              {unreadCount > 0 && (
+                <span
+                  data-solid-action="true"
+                  style={{ color: '#ffffff', backgroundColor: '#e11d48', borderColor: '#be123c' }}
+                  className="sc-btn-solid-rose absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 text-[10px] font-extrabold !text-white rounded-full flex items-center justify-center border shadow-xs animate-pulse"
+                >
+                  <span className="!text-white" style={{ color: '#ffffff' }}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                </span>
+              )}
+            </button>
+
+            {/* Dropdown de Novedades */}
+            {isBellOpen && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden text-slate-800">
+                <div className="p-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-xs text-slate-800">{tPortal('Novedades Comerciales', lang)}</span>
+                    {unreadCount > 0 && (
+                      <span
+                        data-solid-action="true"
+                        style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                        className="sc-btn-solid-blue px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white"
+                      >
+                        <span className="!text-white" style={{ color: '#ffffff' }}>{unreadCount}</span>
+                      </span>
+                    )}
+                  </div>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllSeenHandler}
+                      className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    >
+                      {tPortal('Marcar todo como visto', lang)}
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                  {alerts.length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 text-xs">
+                      <svg className="w-8 h-8 mx-auto mb-2 opacity-50 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                      </svg>
+                      <p className="font-medium">{tPortal('No hay novedades pendientes', lang)}</p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{tPortal('Todas las cargas y respuestas están al día', lang)}</p>
+                    </div>
+                  ) : (
+                    alerts.map((al) => (
+                      <div
+                        key={al.inquiryId}
+                        onClick={() => handleAlertClick(al)}
+                        className="p-3 hover:bg-slate-50 transition cursor-pointer flex flex-col gap-1 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 truncate">{al.cargo || al.company}</span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {formatRelativeTime(al.timestamp, lang)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-blue-700">
+                          {typeof al.title === 'object' ? (al.title[lang] || al.title.es) : al.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 line-clamp-2">
+                          {typeof al.description === 'object' ? (al.description[lang] || al.description.es) : al.description}
+                        </p>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5">
+                          <span className="truncate">{al.route}</span>
+                          <span className="font-semibold text-slate-600 uppercase text-[9px] px-1.5 py-0.2 rounded bg-slate-100">
+                            {al.filterId}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Botón Principal Publicar Carga */}
           <button
             type="button"
@@ -800,6 +1072,43 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
           </button>
         </div>
       </header>
+
+      {/* Live Toast Notification */}
+      {toastNotification && (
+        <div className="fixed top-20 right-6 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-200 max-w-sm">
+          <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-slate-800 truncate">
+              {tPortal('Nuevas novedades comerciales detectadas', lang)}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {toastNotification.count} {tPortal(toastNotification.count === 1 ? 'nueva alerta' : 'nuevas alertas', lang)}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-solid-action="true"
+            onClick={handleToastClick}
+            className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-xs font-bold !text-white cursor-pointer transition shadow-2xs shrink-0"
+            style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+          >
+            {tPortal('Ver ahora', lang)}
+          </button>
+          <button
+            type="button"
+            onClick={() => setToastNotification(null)}
+            className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" stroke="currentColor" fill="none">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {/* Banner de error si existe */}
       {errorMsg && (
@@ -817,7 +1126,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
       {/* ------------------------------------------------------------------- */}
       {/* 3. CONTENIDO PRINCIPAL POR PESTAÑAS                                 */}
       {/* ------------------------------------------------------------------- */}
-      <div className="flex-1 overflow-y-auto p-6 min-h-full bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+      <div className="flex-1 overflow-y-auto p-6 min-h-0 bg-[#0B3040] pb-32" style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}>
         {/* =============================================================== */}
         {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
         {/* =============================================================== */}
@@ -907,27 +1216,48 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
               <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
                   {[
-                    { id: 'ALL', label: 'Todas' },
-                    { id: 'PENDING', label: 'Pendientes' },
-                    { id: 'QUOTED', label: 'Cotizadas' },
-                    { id: 'COUNTER_OFFER', label: 'Contraoferta' },
-                    { id: 'ACCEPTED_PENDING_OWNER', label: 'Oferta Aceptada' },
-                    { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto' },
-                    { id: 'REJECTED', label: 'Rechazadas' },
-                  ].map((filter) => (
-                    <button
-                      key={filter.id}
-                      type="button"
-                      onClick={() => setInquiryFilter(filter.id)}
-                      className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
-                        inquiryFilter === filter.id
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {tPortal(filter.label, lang)}
-                    </button>
-                  ))}
+                    { id: 'ALL', label: 'Todas', count: filterCounts.ALL },
+                    { id: 'PENDING', label: 'Pendientes', count: filterCounts.PENDING },
+                    { id: 'QUOTED', label: 'Cotizadas', count: filterCounts.QUOTED, hasDot: filterCounts.QUOTED > 0 || (filterUnreadCounts?.QUOTED || 0) > 0, dotColor: 'bg-blue-500' },
+                    { id: 'COUNTER_OFFER', label: 'Contraoferta', count: filterCounts.COUNTER_OFFER },
+                    { id: 'ACCEPTED_PENDING_OWNER', label: 'Oferta Aceptada', count: filterCounts.ACCEPTED_PENDING_OWNER },
+                    { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto', count: filterCounts.CONTACT_UNLOCKED, hasDot: filterCounts.CONTACT_UNLOCKED > 0 || (filterUnreadCounts?.CONTACT_UNLOCKED || 0) > 0, dotColor: 'bg-emerald-500' },
+                    { id: 'REJECTED', label: 'Rechazadas', count: filterCounts.REJECTED },
+                  ].map((filter) => {
+                    const isSelected = inquiryFilter === filter.id;
+                    const unreadInFilter = filterUnreadCounts?.[filter.id] || 0;
+                    return (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        onClick={() => setInquiryFilter(filter.id)}
+                        className={`px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {filter.hasDot && (
+                          <span className={`w-1.5 h-1.5 rounded-full ${filter.dotColor} ${unreadInFilter > 0 ? 'animate-ping' : ''}`} />
+                        )}
+                        <span>{tPortal(filter.label, lang)}</span>
+                        <span className={`text-[11px] font-mono px-1 rounded ${
+                          isSelected ? 'bg-blue-700/60 text-white' : 'bg-slate-200/80 text-slate-600'
+                        }`}>
+                          ({filter.count})
+                        </span>
+                        {unreadInFilter > 0 && !isSelected && (
+                          <span
+                            data-solid-action="true"
+                            style={{ color: '#ffffff', backgroundColor: '#e11d48' }}
+                            className="sc-btn-solid-rose text-[9px] font-bold px-1 rounded-full !text-white"
+                          >
+                            +{unreadInFilter}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -964,8 +1294,9 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-32" style={{ paddingBottom: '8rem' }}>
                   {displayedInquiries.map((inq) => {
+                    const isUnread = unreadIds.has(inq.id);
                     const isQuoted = inq.status === 'QUOTED';
                     const isPending = inq.status === 'PENDING';
                     const isCounterOffer = inq.status === 'COUNTER_OFFER';
@@ -1006,15 +1337,40 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                     return (
                       <div
                         key={inq.id}
+                        id={`shipper-inquiry-card-${inq.id}`}
                         className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-slate-300 transition"
                       >
                         <div>
                           {/* Cabecera Tarjeta: Mercancía + Estado */}
                           <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
                             <div>
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                {tPortal('Requerimiento de Carga', lang)}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                  {tPortal('Requerimiento de Carga', lang)}
+                                </span>
+                                {isUnread && (
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      data-solid-action="true"
+                                      style={{ color: '#ffffff', backgroundColor: '#e11d48', borderColor: '#be123c' }}
+                                      className="sc-btn-solid-rose px-2 py-0.5 rounded-md text-[10px] font-extrabold !text-white uppercase tracking-wider shadow-2xs flex items-center gap-1 animate-pulse"
+                                    >
+                                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>
+                                        {(inq.status === 'PENDING' && !inq.ownerResponse?.quoteFreightUsd) ? (lang === 'en' ? 'NEW' : 'NUEVO') : (lang === 'en' ? 'UPDATED' : 'ACTUALIZADO')}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => markInquirySeenHandler(inq.id)}
+                                      title={lang === 'en' ? 'Mark as read' : 'Marcar como visto'}
+                                      className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-600 transition border border-slate-200 cursor-pointer"
+                                    >
+                                      {lang === 'en' ? 'Mark read' : 'Marcar visto'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                               <h3 className="text-sm font-bold text-slate-900 mt-0.5">
                                 {inq.cargoProduct}
                               </h3>

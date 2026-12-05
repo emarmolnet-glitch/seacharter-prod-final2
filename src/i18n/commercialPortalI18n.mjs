@@ -371,7 +371,41 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Recap copiado al portapapeles con éxito.": "Fixture Recap successfully copied to clipboard.",
   "¿Confirmar aceptación de la oferta?": "Confirm offer acceptance?",
   "Esta aceptación se realiza bajo 'Subject to Recap / Stem'. El armador recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.": "This acceptance is subject to Recap / Stem. The shipowner will receive an immediate notification and upon confirmation will unlock direct contact details.",
-  "¿Seguro que deseas descartar esta cotización?": "Are you sure you want to decline this quote?"
+  "¿Seguro que deseas descartar esta cotización?": "Are you sure you want to decline this quote?",
+
+  // =========================================================================
+  // 5. UNREAD ALERTS, COUNTERS & NOTIFICATIONS
+  // =========================================================================
+  "Aceptadas": "Accepted",
+  "Contraofertas": "Counter-offers",
+  "Contraoferta": "Counter-offer",
+  "Oferta Aceptada": "Accepted Offer",
+  "Contacto Abierto": "Contact Unlocked",
+  "Descartadas": "Declined",
+  "Novedades": "Updates",
+  "Sin novedades": "No updates",
+  "Sin novedades pendientes": "No pending updates",
+  "Marcar todo como visto": "Mark all as read",
+  "Marcar visto": "Mark as read",
+  "Ver ahora": "View now",
+  "NUEVO": "NEW",
+  "ACTUALIZADO": "UPDATED",
+  "Novedades comerciales": "Commercial updates",
+  "Nueva consulta de carga": "New cargo inquiry",
+  "Oferta aceptada por cargador": "Offer accepted by charterer",
+  "Contraoferta recibida": "Counter-offer received",
+  "Contacto comercial abierto": "Commercial contact unlocked",
+  "Oferta descartada": "Offer declined",
+  "Mandato adjuntado": "Mandate proof attached",
+  "Estado actualizado": "Status updated",
+  "Cotización recibida": "Quote received",
+  "Armador recotizó flete": "Shipowner updated quote",
+  "Cotización rechazada": "Inquiry rejected",
+  "Nuevas novedades comerciales detectadas": "New commercial updates detected",
+  "nueva": "new",
+  "nuevas": "new",
+  "nuevas alertas": "new alerts",
+  "nueva alerta": "new alert"
 };
 
 // Build reverse dictionary for bidirectional support (EN -> ES)
@@ -382,6 +416,28 @@ export const COMMERCIAL_PORTAL_REVERSE = Object.entries(COMMERCIAL_PORTAL_TRANSL
 
 // Dynamic regex pattern helpers for patterns with variables
 const DYNAMIC_PATTERNS = [
+  // +N nuevas / +N new
+  {
+    pattern: /^\+(\d+)\s+nuevas?$/i,
+    translateEn: (m) => `+${m[1]} new`,
+    translateEs: (m) => `+${m[1]} ${m[1] === '1' ? 'nueva' : 'nuevas'}`
+  },
+  {
+    pattern: /^\+(\d+)\s+new$/i,
+    translateEn: (m) => `+${m[1]} new`,
+    translateEs: (m) => `+${m[1]} ${m[1] === '1' ? 'nueva' : 'nuevas'}`
+  },
+  // Novedades (N)
+  {
+    pattern: /^Novedades\s*\((\d+)\)$/i,
+    translateEn: (m) => `Updates (${m[1]})`,
+    translateEs: (m) => `Novedades (${m[1]})`
+  },
+  {
+    pattern: /^Updates\s*\((\d+)\)$/i,
+    translateEn: (m) => `Updates (${m[1]})`,
+    translateEs: (m) => `Novedades (${m[1]})`
+  },
   // Bloqueados (N) -> Blocked (N)
   {
     pattern: /^Bloqueados \((\d+)\)$/i,
