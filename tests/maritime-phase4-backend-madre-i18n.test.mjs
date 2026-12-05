@@ -375,4 +375,9 @@ test('6. GlobalMadreDrawer and chat-assistant propagate and respect uiLanguage a
   assert.match(chatAssistantSource, /buildDssStrategicAuditResponse/);
   assert.match(chatAssistantSource, /buildSystemInstruction/);
   assert.match(chatAssistantSource, /uiLanguage/);
+
+  // 6c. madre-voice payload in GlobalMadreDrawer passes British female voice en-GB-Neural2-C and languageCode: en-GB when English
+  assert.match(drawerSource, /languageCode:\s*['"]en-GB['"]/);
+  assert.match(drawerSource, /voiceName:\s*['"]en-GB-Neural2-C['"]/);
+  assert.match(drawerSource, /text:\s*textToSpeak/);
 });

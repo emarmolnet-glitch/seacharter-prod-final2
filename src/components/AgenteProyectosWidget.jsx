@@ -106,7 +106,9 @@ export default function AgenteProyectosWidget({
     try {
       window.speechSynthesis.cancel();
       const clean = text.replace(/[✅📂📎🎙️🔊🔇●✕🗕•]/g, '').trim();
-      const uiLang = getUILanguage();
+      const rawLang = getUILanguage();
+      const isEnglish = String(rawLang || '').toLowerCase().startsWith('en');
+      const uiLang = isEnglish ? 'en-GB' : (String(rawLang || '').toLowerCase().startsWith('es') ? 'es-ES' : rawLang);
       const utterance = new SpeechSynthesisUtterance(clean);
       utterance.lang = uiLang;
       utterance.rate = 1.05;

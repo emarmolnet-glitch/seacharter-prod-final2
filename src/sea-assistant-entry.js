@@ -2990,7 +2990,9 @@ const fileInput = root.querySelector("#sca-file-input");
       const cleanText = cleanTextForSpeech(text);
       if (!cleanText) return;
 
-      const uiLang = getUILanguage();
+      const rawLang = getUILanguage();
+      const isEnglish = String(rawLang || '').toLowerCase().startsWith('en');
+      const uiLang = isEnglish ? 'en-GB' : (String(rawLang || '').toLowerCase().startsWith('es') ? 'es-ES' : rawLang);
       const utterance = new window.SpeechSynthesisUtterance(cleanText);
       utterance.lang = uiLang;
       utterance.rate = 1.1;

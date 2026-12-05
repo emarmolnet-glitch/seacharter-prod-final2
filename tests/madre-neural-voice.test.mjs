@@ -61,8 +61,13 @@ test('3. Definición y lógica de playNeuralMotherVoice conectando con DataBridg
   );
   assert.match(
     globalMadreDrawerSource,
-    /body:\s*JSON\.stringify\(\{\s*text:\s*textToSpeak\s*\}\)/,
+    /body:\s*JSON\.stringify\(voicePayload\)/,
     'Debe enviar textToSpeak dinámicamente en el body del fetch'
+  );
+  assert.match(
+    globalMadreDrawerSource,
+    /text:\s*textToSpeak/,
+    'Debe incluir textToSpeak en el payload de voz'
   );
 
   // Verificación de que speakText pasa la variable limpia clean
