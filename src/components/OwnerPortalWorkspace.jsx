@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-cartography-loader.js';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
@@ -78,6 +78,7 @@ export function OwnerPortalWorkspace() {
   const [inquiries, setInquiries] = useState([]);
   const [session, setSession] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
@@ -222,26 +223,33 @@ export function OwnerPortalWorkspace() {
     return data;
   };
 
-  // Fetch session & initial data
-  const loadPortalData = async () => {
-    setIsLoading(true);
+  // Fetch session & initial / manual refresh data
+  const loadPortalData = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
     setErrorMsg('');
     try {
+      const ts = Date.now();
+      const antiCacheParam = `_ts=${ts}`;
+
       // 1. Fetch current session / auth
-      const authData = await fetchJsonSafe('/api/v1/owner/auth/me');
+      const authData = await fetchJsonSafe(`/api/v1/owner/auth/me?${antiCacheParam}`, { cache: 'no-store' });
       if (authData?.success) {
         setSession(authData);
       }
 
       // 2. Fetch fleet & voyages
-      const fleetData = await fetchJsonSafe('/api/v1/owner/fleet');
+      const fleetData = await fetchJsonSafe(`/api/v1/owner/fleet?${antiCacheParam}`, { cache: 'no-store' });
       if (fleetData?.success) {
         setFleet(fleetData.fleet || []);
         setVoyages(fleetData.voyages || []);
       }
 
       // 3. Fetch inquiries & vetting
-      const inqData = await fetchJsonSafe('/api/v1/owner/inquiries');
+      const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?${antiCacheParam}`, { cache: 'no-store' });
       if (inqData?.success) {
         setInquiries(inqData.inquiries || []);
       }
@@ -250,12 +258,82 @@ export function OwnerPortalWorkspace() {
       setErrorMsg(err.message || 'Error de conexión con el servidor del portal.');
     } finally {
       setIsLoading(false);
+      setIsRefreshing(false);
     }
-  };
+  }, []);
+
+  // Recarga silenciosa anti-caché de solicitudes
+  const reloadInquiriesSilently = useCallback(async () => {
+    try {
+      const ts = Date.now();
+      const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?_ts=${ts}`, { cache: 'no-store' });
+      if (inqData?.success) {
+        setInquiries(inqData.inquiries || []);
+      }
+    } catch (err) {
+      console.warn('[OwnerPortal] Error en recarga silenciosa de consultas:', err);
+    }
+  }, []);
 
   useEffect(() => {
     loadPortalData();
-  }, []);
+  }, [loadPortalData]);
+
+  // Sincronización automática de consultas entre Portal Cargador y Portal Armador
+  useEffect(() => {
+    const handleInquiriesUpdated = () => {
+      reloadInquiriesSilently();
+    };
+
+    window.addEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
+
+    let channel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('seacharter_inquiries_sync');
+        channel.onmessage = () => {
+          reloadInquiriesSilently();
+        };
+      }
+    } catch (bcErr) {
+      console.warn('[OwnerPortal] BroadcastChannel sync notice:', bcErr);
+    }
+
+    const handleNavViewChange = (e) => {
+      const view = e?.detail?.view || e?.detail;
+      if (view === 'OWNER' || view === 'owner' || view === 'portal-armador') {
+        reloadInquiriesSilently();
+      }
+    };
+    window.addEventListener('navigation:view-change', handleNavViewChange);
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reloadInquiriesSilently();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      window.removeEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
+      window.removeEventListener('navigation:view-change', handleNavViewChange);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (channel) {
+        channel.close();
+      }
+    };
+  }, [reloadInquiriesSilently]);
+
+  // Recarga silenciosa anti-caché al cambiar a la pestaña 'vetting'
+  useEffect(() => {
+    if (activeTab === 'vetting') {
+      reloadInquiriesSilently();
+    }
+  }, [activeTab, reloadInquiriesSilently]);
 
   // 3D Globe Lifecycle: GlobalFleetGlobe + Zoom to berths & docks
   useEffect(() => {
@@ -1450,11 +1528,13 @@ export function OwnerPortalWorkspace() {
 
             <button
               type="button"
-              onClick={loadPortalData}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition cursor-pointer"
-              title="Recargar datos de flota"
+              onClick={() => loadPortalData(true)}
+              disabled={isRefreshing}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition cursor-pointer disabled:opacity-50"
+              title="Recargar datos de flota y consultas"
+              data-testid="owner-refresh-btn"
             >
-              <svg className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className={`w-4 h-4 ${(isLoading || isRefreshing) ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </button>

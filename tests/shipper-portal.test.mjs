@@ -621,3 +621,52 @@ test('12. Backend persists active cargo, role, verification status and protects 
   assert.equal(patchData.inquiry.isActiveCargo, false);
   assert.equal(patchData.inquiry.shipperRole, 'BROKER_MANDATE');
 });
+
+// ---------------------------------------------------------------------------
+// 13. Auto-Sync and Anti-Cache Verification for Owner & Shipper Portals
+// ---------------------------------------------------------------------------
+test('13. Endpoints return Cache-Control: no-store and components sync via seacharter:inquiries-updated', async () => {
+  const currentOwnerSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+  const currentShipperSource = readFileSync(new URL('../src/components/ShipperPortalWorkspace.jsx', import.meta.url), 'utf8');
+  const currentKycModalSource = readFileSync(new URL('../src/components/ShipperKycOnboardingModal.jsx', import.meta.url), 'utf8');
+
+  // 1. netlify/functions/owner-inquiries.ts returns Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate
+  const ownerRes = await ownerInquiriesHandler(new Request('http://localhost/api/v1/owner/inquiries', {
+    headers: { 'x-role': 'OWNER' },
+  }), {});
+  assert.equal(ownerRes.status, 200);
+  const ownerCacheControl = ownerRes.headers.get('cache-control') || '';
+  assert.match(ownerCacheControl, /no-store/);
+  assert.match(ownerCacheControl, /no-cache/);
+  assert.match(ownerCacheControl, /must-revalidate/);
+  assert.equal(ownerRes.headers.get('pragma'), 'no-cache');
+  assert.equal(ownerRes.headers.get('expires'), '0');
+
+  // Charterer inquiries also returns anti-cache headers
+  const charRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
+    headers: { 'x-role': 'CHARTERER', 'x-user-id': '33333333-3333-3333-3333-333333333333' },
+  }), {});
+  assert.equal(charRes.status, 200);
+  const charCacheControl = charRes.headers.get('cache-control') || '';
+  assert.match(charCacheControl, /no-store/);
+  assert.equal(charRes.headers.get('pragma'), 'no-cache');
+  assert.equal(charRes.headers.get('expires'), '0');
+
+  // 2. ShipperPortalWorkspace.jsx and ShipperKycOnboardingModal.jsx emit seacharter:inquiries-updated and broadcast
+  assert.match(currentShipperSource, /seacharter:inquiries-updated/);
+  assert.match(currentShipperSource, /seacharter_inquiries_sync/);
+  assert.match(currentKycModalSource, /seacharter:inquiries-updated/);
+  assert.match(currentKycModalSource, /seacharter_inquiries_sync/);
+
+  // 3. OwnerPortalWorkspace.jsx listens to seacharter:inquiries-updated and BroadcastChannel, uses cache: 'no-store' & _ts, and handles refresh button
+  assert.match(currentOwnerSource, /seacharter:inquiries-updated/);
+  assert.match(currentOwnerSource, /seacharter_inquiries_sync/);
+  assert.match(currentOwnerSource, /cache:\s*'no-store'/);
+  assert.match(currentOwnerSource, /_ts=\$\{Date\.now\(\)\}|_ts=\$\{ts\}/);
+  assert.match(currentOwnerSource, /isRefreshing/);
+  assert.match(currentOwnerSource, /owner-refresh-btn|animate-spin/);
+  assert.match(currentOwnerSource, /reloadInquiriesSilently/);
+  assert.match(currentOwnerSource, /activeTab === 'vetting'/);
+  assert.match(currentOwnerSource, /navigation:view-change/);
+});
+
