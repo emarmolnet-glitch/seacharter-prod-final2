@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 
 const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB per file
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }) {
   const { lang } = useCommercialPortalLang();
+  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
+  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
+  const tPortal = (key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params);
   const [step, setStep] = useState(1); // 1: Datos Corporativos, 2: Documentación KYC, 3: Solicitud de Carga
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -277,14 +280,12 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
   const modalContent = (
     <div
       data-allow-charterer-60="true"
-      className={`fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto ${lang === 'en' ? 'notranslate' : ''}`}
-      translate={lang === 'en' ? 'no' : undefined}
+      className="fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
       style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
     >
       <div
         data-allow-charterer-60="true"
-        className={`bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] ${lang === 'en' ? 'notranslate' : ''}`}
-        translate={lang === 'en' ? 'no' : undefined}
+        className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Cabecera Modal */}
         <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between">

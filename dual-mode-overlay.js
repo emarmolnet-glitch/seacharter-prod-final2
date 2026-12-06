@@ -262,5 +262,61 @@ async function openDualModeOverlay(event, readOnlyStateSource = null) {
     }
 }
 
-window.openDualModeOverlay = openDualModeOverlay;
-window.closeDualModeOverlay = closeDualModeOverlay;
+// --- GUARDA DE FIRMA DETERMINISTA Y PROTECCIÓN GOOGLE TRANSLATE PARA EXECUTIVE VIEW ---
+let lastExecutiveViewRenderSignature = null;
+
+export function shouldIgnoreGoogleTranslateMutation(mutation) {
+    if (!mutation) return true;
+    const target = mutation.target;
+    if (!target) return false;
+    const el = target.nodeType === 3 ? target.parentElement : target;
+    if (!el) return false;
+    if (el.tagName === 'FONT' || (typeof el.closest === 'function' && el.closest('font'))) return true;
+    const classStr = String(el.className || '');
+    if (classStr.includes('notranslate') || classStr.includes('skiptranslate') || /goog-|skiptranslate|translated-/.test(classStr)) return true;
+    if (mutation.type === 'characterData' && target.parentNode && String(target.parentNode.nodeName).toUpperCase() === 'FONT') return true;
+    return false;
+}
+
+export function syncExecutiveViewWithSignatureGuard(data = {}, documentRef = typeof document !== 'undefined' ? document : null) {
+    if (!documentRef || typeof documentRef.getElementById !== 'function') return false;
+    const nextSignature = JSON.stringify({
+        pol: String(data.pol || ''),
+        pod: String(data.pod || ''),
+        cargoQty: Number(data.cargoQty || 0),
+        totalDays: Number(data.totalDays || data.days || 0),
+        tce: Number(data.tce || 0),
+        buyFreight: Number(data.buyFreight || data.freight || 0),
+        sellFreight: Number(data.sellFreight || 0),
+        totalProfit: Number(data.totalProfit || data.chartererProfit || 0),
+        operationStatus: String(data.operationStatus || data.status || 'OPERACIÓN PENDIENTE')
+    });
+
+    if (nextSignature === lastExecutiveViewRenderSignature) {
+        return false;
+    }
+    lastExecutiveViewRenderSignature = nextSignature;
+
+    const setText = (id, val) => {
+        const el = documentRef.getElementById(id);
+        if (!el || val === undefined || val === null) return;
+        const nextStr = String(val);
+        if (el.dataset && el.dataset.rawText === nextStr) return;
+        if (el.dataset) el.dataset.rawText = nextStr;
+        el.textContent = nextStr;
+    };
+
+    setText('exec-operation-status', data.operationStatus || 'OPERACIÓN PENDIENTE');
+    setText('exec-pol', data.pol || 'N/D');
+    setText('exec-pod', data.pod || 'N/D');
+    if (data.totalDays !== undefined) setText('exec-total-days', `${Number(data.totalDays).toFixed(1)} días`);
+    if (data.tce !== undefined) setText('exec-tce', `$${Number(data.tce).toLocaleString('en-US')} / día`);
+    return true;
+}
+
+if (typeof window !== 'undefined') {
+    window.openDualModeOverlay = openDualModeOverlay;
+    window.closeDualModeOverlay = closeDualModeOverlay;
+    window.syncExecutiveViewWithSignatureGuard = syncExecutiveViewWithSignatureGuard;
+    window.shouldIgnoreGoogleTranslateMutation = shouldIgnoreGoogleTranslateMutation;
+}

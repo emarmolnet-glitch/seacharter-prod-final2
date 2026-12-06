@@ -76,7 +76,7 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * 'unsafe-inline' 'unsafe-eval' blob: data:; worker-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; frame-src * blob: data:; connect-src * wss: https: data: blob:; img-src * data: blob:; style-src * 'unsafe-inline';"
+    Content-Security-Policy = "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * 'unsafe-inline' 'unsafe-eval' blob: data: https://translate.googleapis.com https://translate.google.com https://translate-pa.googleapis.com; worker-src 'self' blob: data:; child-src 'self' blob: data:; object-src 'self' blob: data:; frame-src * blob: data: https://translate.googleapis.com https://translate.google.com; connect-src * wss: https: data: blob: https://translate.googleapis.com https://translate.google.com https://translate-pa.googleapis.com; img-src * data: blob: https://translate.googleapis.com https://translate.google.com https://www.google.com; style-src * 'unsafe-inline' https://translate.googleapis.com;"
 
 [[redirects]]
   from = "/api/syncPull/*"

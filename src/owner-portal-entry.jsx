@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import OwnerPortalWorkspace from './components/OwnerPortalWorkspace.jsx';
 import { ensureGlobalFleetGlobeLoaded } from './map-cartography-loader.js';
+import './utils/maritimeTranslateGuard.mjs';
 
 let ownerPortalRoot = null;
 

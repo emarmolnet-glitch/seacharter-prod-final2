@@ -7,6 +7,9 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 
 let latestSnapshot = null;
 let lastObservedVesselType = '';
+let lastEmittedMarketRef = { vesselClass: null, tce: null };
+let lastRenderedTceSpotSignature = '';
+let lastRenderedBdiSignature = '';
 
 function formatDate(value) {
   if (!value) return 'Fecha no disponible';
@@ -83,7 +86,12 @@ function getSelectedVesselClass() {
 
 function setText(id, value) {
   const element = document.getElementById(id);
-  if (element) element.textContent = value;
+  if (element) {
+    const nextStr = String(value ?? '');
+    if (element.dataset && element.dataset.rawText === nextStr) return element;
+    if (element.dataset) element.dataset.rawText = nextStr;
+    element.textContent = nextStr;
+  }
   return element;
 }
 
@@ -107,6 +115,18 @@ function renderStatus(id, label, layoutClass = '') {
 
 function renderBdi(snapshot) {
   const bdi = snapshot?.bdi;
+  const currentBdiSignature = JSON.stringify({
+    val: bdi?.value ?? null,
+    updatedAt: bdi?.updatedAt || '',
+    changeVal: bdi?.changeValue ?? null,
+    changePct: bdi?.changePct ?? null,
+    status: bdi?.status || snapshot?.status || ''
+  });
+  if (currentBdiSignature === lastRenderedBdiSignature) {
+    return;
+  }
+  lastRenderedBdiSignature = currentBdiSignature;
+
   setText('baltic-spot-index', 'BDI');
   setText('baltic-spot-value', bdi?.value === null || bdi?.value === undefined ? '—' : indexFormatter.format(bdi.value));
   setText('baltic-spot-updated', formatDate(bdi?.updatedAt));
@@ -134,6 +154,23 @@ function renderTceSpot(snapshot) {
   const activeSnapshot = snapshot || latestSnapshot || (typeof window !== 'undefined' ? (window.MarketIntelligenceHydration?.getSnapshot?.() || window.State?.marketSnapshot) : null);
   const vesselClass = getSelectedVesselClass();
   const tceSpot = vesselClass ? (activeSnapshot?.tceSpotByClass?.[vesselClass] || activeSnapshot?.tceSpotByClass?.[vesselClass.toLowerCase()]) : null;
+
+  const currentSignature = JSON.stringify({
+    vesselClass: vesselClass || '',
+    tce: tceSpot?.theoreticalSpotTce ?? null,
+    bdiVal: activeSnapshot?.bdi?.value ?? null,
+    status: tceSpot?.status || tceSpot?.algorithmLabel || '',
+    updatedAt: tceSpot?.updatedAt || '',
+    fuel: tceSpot?.fuelLabel || '',
+    spreadUsd: tceSpot?.spreadUsd ?? null,
+    spreadPct: tceSpot?.spreadPct ?? null,
+  });
+
+  if (currentSignature === lastRenderedTceSpotSignature) {
+    return;
+  }
+  lastRenderedTceSpotSignature = currentSignature;
+
   setText('tce-spot-theoretical-class', vesselClass || 'Clase no detectada');
   setText(
     'tce-spot-theoretical-value',
@@ -176,10 +213,15 @@ function renderTceSpot(snapshot) {
         window.State.theoreticalSpotTce = Number(tceSpot.theoreticalSpotTce);
       }
     }
-    if (Number.isFinite(Number(tceSpot?.theoreticalSpotTce)) && Number(tceSpot.theoreticalSpotTce) > 0 && typeof window.dispatchEvent === 'function') {
+    const numericTce = Number(tceSpot?.theoreticalSpotTce);
+    if (Number.isFinite(numericTce) && numericTce > 0 && typeof window.dispatchEvent === 'function') {
+      if (lastEmittedMarketRef.vesselClass === vesselClass && lastEmittedMarketRef.tce === numericTce) {
+        return;
+      }
+      lastEmittedMarketRef = { vesselClass, tce: numericTce };
       window.dispatchEvent(new CustomEvent('MARKET_REFERENCE_UPDATED', {
         detail: {
-          tce: Number(tceSpot.theoreticalSpotTce),
+          tce: numericTce,
           mode: 'live',
           vesselClass,
           status: tceSpot.status || 'LIVE',
@@ -197,11 +239,16 @@ function renderSnapshot(snapshot) {
 
 function refreshWhenVesselTypeChanges(force = false) {
   const currentClass = getSelectedVesselClass();
-  const rawBadge = String(document.getElementById('vessel-badge')?.textContent || '').trim();
-  const routerBadge = String(document.getElementById('vessel-pricing-router-badge')?.textContent || '').trim();
-  const routerStatus = String(document.getElementById('vessel-pricing-router-status')?.textContent || '').trim();
+  const vesselBadge = document.getElementById('vessel-badge');
+  const routerBadge = document.getElementById('vessel-pricing-router-badge');
+  const routerStatus = document.getElementById('vessel-pricing-router-status');
+  const routerCard = document.getElementById('vessel-pricing-router-card');
+  const rawBadge = String(vesselBadge?.dataset?.operationalClass || vesselBadge?.dataset?.vesselClass || '').trim();
+  const routerBadgeVal = String(routerBadge?.dataset?.vesselClass || '').trim();
+  const routerStatusVal = String(routerStatus?.dataset?.vesselClass || routerStatus?.dataset?.rawStatus || '').trim();
+  const routerCardVal = String(routerCard?.dataset?.vesselClass || '').trim();
   const dwtVal = String(document.getElementById('vessel-dwt')?.value || '').trim();
-  const signature = `${currentClass}|${rawBadge}|${routerBadge}|${routerStatus}|${dwtVal}`;
+  const signature = `${currentClass}|${rawBadge}|${routerBadgeVal}|${routerStatusVal}|${routerCardVal}|${dwtVal}`;
   if (!force && signature === lastObservedVesselType) return;
   lastObservedVesselType = signature;
   renderTceSpot(latestSnapshot);
@@ -214,8 +261,50 @@ function initializeBalticSpotReference() {
   const routerBadge = document.getElementById('vessel-pricing-router-badge');
   const vesselDwt = document.getElementById('vessel-dwt');
 
+  const handleFilteredMutation = (mutations) => {
+    const isGoogleTranslateActive = typeof document !== 'undefined' && document.documentElement && (
+      document.documentElement.classList.contains('translated-ltr') ||
+      document.documentElement.classList.contains('translated-rtl') ||
+      document.body?.classList.contains('translated-ltr') ||
+      document.body?.classList.contains('translated-rtl')
+    );
+
+    if (Array.isArray(mutations)) {
+      for (const m of mutations) {
+        if (isGoogleTranslateActive && m.type === 'characterData') {
+          return;
+        }
+        const target = m.target;
+        const el = target && target.nodeType === 3 ? target.parentElement : target;
+        if (el && (
+          el.tagName === 'FONT' ||
+          (typeof el.closest === 'function' && el.closest('font')) ||
+          /goog-|skiptranslate|translated-/.test(String(el.className || ''))
+        )) {
+          return;
+        }
+        if (m.type === 'characterData' && target && target.parentNode && String(target.parentNode.nodeName).toUpperCase() === 'FONT') {
+          return;
+        }
+        const hasFontNode = (nodes) => {
+          if (!nodes || !nodes.length) return false;
+          for (const node of nodes) {
+            if (node.nodeName === 'FONT' || (node.querySelector && node.querySelector('font')) || (typeof node.closest === 'function' && node.closest('font'))) {
+              return true;
+            }
+          }
+          return false;
+        };
+        if (hasFontNode(m.addedNodes) || hasFontNode(m.removedNodes)) {
+          return;
+        }
+      }
+    }
+    refreshWhenVesselTypeChanges();
+  };
+
   if (vesselBadge) {
-    new MutationObserver(() => refreshWhenVesselTypeChanges()).observe(vesselBadge, {
+    new MutationObserver(handleFilteredMutation).observe(vesselBadge, {
       childList: true,
       characterData: true,
       subtree: true,
@@ -223,7 +312,7 @@ function initializeBalticSpotReference() {
   }
 
   if (routerStatus) {
-    new MutationObserver(() => refreshWhenVesselTypeChanges()).observe(routerStatus, {
+    new MutationObserver(handleFilteredMutation).observe(routerStatus, {
       childList: true,
       characterData: true,
       subtree: true,
@@ -231,7 +320,7 @@ function initializeBalticSpotReference() {
   }
 
   if (routerBadge) {
-    new MutationObserver(() => refreshWhenVesselTypeChanges()).observe(routerBadge, {
+    new MutationObserver(handleFilteredMutation).observe(routerBadge, {
       childList: true,
       characterData: true,
       subtree: true,

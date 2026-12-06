@@ -1,5 +1,5 @@
 import React from 'react';
-import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal as commercialTPortal } from '../i18n/commercialPortalI18n.mjs';
 
 /**
  * OwnerChartererTrustBadge
@@ -10,6 +10,7 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
   if (!inquiry) return null;
 
   const { lang } = useCommercialPortalLang();
+  const tPortal = (key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params);
   const vetting = inquiry.vettingSnapshot || {};
   const isDataBridgeSource = vetting.source === 'DATABRIDGE_KYC_5_PILLARS';
 
@@ -107,27 +108,21 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
 
   if (compact) {
     return (
-      <div
-        className={`inline-flex items-center gap-2 ${lang === 'en' ? 'notranslate' : ''}`}
-        translate={lang === 'en' ? 'no' : undefined}
-      >
+      <div className="inline-flex items-center gap-2">
         <span className={`px-2.5 py-0.5 rounded-full text-[10px] border ${badgeConfig.classes}`}>
           {badgeConfig.text}
         </span>
         <span className={`px-2 py-0.5 rounded text-[10px] border ${riskColorClasses}`}>
           {rawRiskScore !== null
-            ? (lang === 'en' ? `Risk ${rawRiskScore}/100` : `Riesgo ${rawRiskScore}/100`)
-            : tPortal('Riesgo: Pendiente', lang)}
+            ? `Riesgo ${rawRiskScore}/100`
+            : tPortal('Riesgo: Pendiente', 'es')}
         </span>
       </div>
     );
   }
 
   return (
-    <div
-      className={`bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2 text-xs select-none ${lang === 'en' ? 'notranslate' : ''}`}
-      translate={lang === 'en' ? 'no' : undefined}
-    >
+    <div className="bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2 text-xs select-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={`px-2.5 py-1 rounded-lg text-[11px] border flex items-center gap-1.5 ${badgeConfig.classes}`}>
           <span>{badgeConfig.text}</span>

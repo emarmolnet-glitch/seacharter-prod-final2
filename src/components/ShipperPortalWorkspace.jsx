@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
-import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 import {
   initShipperSeenMapIfNeeded,
   getShipperSeenMap,
@@ -19,6 +19,10 @@ export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'L
 
 export default function ShipperPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
+  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
+  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
+  // El parámetro real 'lang' se preserva estrictamente para salidas externas (mailto, portapapeles, cabeceras HTTP, MADRE).
+  const tPortal = useCallback((key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params), []);
   const [profile, setProfile] = useState(null);
   const [inquiries, setInquiries] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, quoted: 0, rejected: 0 });
@@ -760,13 +764,30 @@ export default function ShipperPortalWorkspace() {
   };
 
   const buildFixtureRecapText = (inq) => {
+    const isEn = lang === 'en';
     const ownerSnap = inq.ownerContactSnapshot || {};
-    const vessel = ownerSnap.vesselName || inq.vesselSummary?.dwtRangeLabel || 'Buque Comercial Designado';
+    const vessel = ownerSnap.vesselName || inq.vesselSummary?.dwtRangeLabel || (isEn ? 'Nominated Commercial Vessel' : 'Buque Comercial Designado');
     const freightVal = inq.quotedFreightRate != null
       ? inq.quotedFreightRate
       : (inq.ownerResponse?.quoteFreightUsd != null
         ? inq.ownerResponse.quoteFreightUsd
-        : (inq.counterOfferRate || 'A convenir'));
+        : (inq.counterOfferRate || (isEn ? 'To be agreed' : 'A convenir')));
+    if (isEn) {
+      return `[SeaCharter Core PRO] FIXTURE RECAP
+--------------------------------------------------
+Route: ${inq.polName} ➔ ${inq.podName}
+Cargo: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
+Agreed Freight: $${freightVal} USD/MT (${inq.freightTerms || 'FIOST'})
+Nominated Vessel: ${vessel}
+Owner / Carrier: ${ownerSnap.companyName || inq.ownerName || 'Verified Shipowner'}
+Owner Contact: ${ownerSnap.contactName || 'Chartering Dept'} | ${ownerSnap.email || 'N/A'} | ${ownerSnap.phone || 'N/A'}
+Laycan: ${inq.laycanStart || 'Prompt'} to ${inq.laycanEnd || 'Open'}
+Loading Rate (POL): ${Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d (${inq.loadLaytimeTerms || 'SHINC'})
+Discharge Rate (POD): ${Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d (${inq.dischargeLaytimeTerms || 'SHINC'})
+Terms: Subject to stem / Recap confirmation
+Date: ${new Date().toISOString().slice(0, 10)}
+--------------------------------------------------`;
+    }
     return `[SeaCharter Core PRO] FIXTURE RECAP
 --------------------------------------------------
 Ruta: ${inq.polName} ➔ ${inq.podName}
@@ -828,8 +849,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
 
   return (
     <div
-      className={`w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden bg-[#0B3040] ${lang === 'en' ? 'notranslate' : ''}`}
-      translate={lang === 'en' ? 'no' : undefined}
+      className="w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden bg-[#0B3040]"
       style={{ backgroundColor: '#0B3040' }}
     >
       {/* ------------------------------------------------------------------- */}
