@@ -110,9 +110,8 @@ export async function upsertSessionSync(input: SessionSyncInput) {
     `
       INSERT INTO session_sync (user_id, sync_id, module_type, last_sync_data, last_action_module, updated_at)
       VALUES ($1, $2, 'vessel_tracking', $3::jsonb, $4, NOW())
-      ON CONFLICT (user_id) DO UPDATE SET
-        sync_id = EXCLUDED.sync_id,
-        module_type = EXCLUDED.module_type,
+      ON CONFLICT (sync_id, module_type) DO UPDATE SET
+        user_id = EXCLUDED.user_id,
         last_sync_data = EXCLUDED.last_sync_data,
         last_action_module = EXCLUDED.last_action_module,
         updated_at = NOW()
@@ -142,6 +141,7 @@ export async function getFleetRow(userId = SESSION_SYNC_USER_ID) {
       SELECT user_id, sync_id, last_sync_data, last_action_module, updated_at
       FROM session_sync
       WHERE user_id = $1
+      ORDER BY updated_at DESC
       LIMIT 1
     `,
     [userId],
@@ -160,6 +160,7 @@ export async function getFleetRowBySyncId(syncId: string, userId = SESSION_SYNC_
       SELECT user_id, sync_id, last_sync_data, last_action_module, updated_at
       FROM session_sync
       WHERE user_id = $1 AND sync_id = $2
+      ORDER BY updated_at DESC
       LIMIT 1
     `,
     [userId, normalizedSyncId],

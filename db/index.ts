@@ -54,17 +54,28 @@ export async function ensureApplicationSchema() {
       ON user_sessions (current_session_ref) WHERE current_session_ref IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS session_sync (
-      user_id TEXT PRIMARY KEY,
+      user_id TEXT,
       sync_id TEXT NOT NULL,
+      module_type TEXT NOT NULL DEFAULT 'vessel_tracking',
       last_sync_data JSONB NOT NULL,
       last_action_module TEXT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (sync_id, module_type),
       CONSTRAINT session_sync_payload_object_check
         CHECK (jsonb_typeof(last_sync_data) = 'object')
     );
 
     ALTER TABLE session_sync
       DROP CONSTRAINT IF EXISTS session_sync_vessel_array_check;
+
+    ALTER TABLE session_sync
+      DROP CONSTRAINT IF EXISTS session_sync_user_id_key;
+
+    ALTER TABLE session_sync
+      DROP CONSTRAINT IF EXISTS session_sync_ref_id_key;
+
+    DROP INDEX IF EXISTS session_sync_user_id_key;
+    DROP INDEX IF EXISTS session_sync_ref_id_key;
 
     ALTER TABLE session_sync
       ALTER COLUMN user_id TYPE TEXT USING user_id::text;
@@ -74,6 +85,11 @@ export async function ensureApplicationSchema() {
 
     ALTER TABLE session_sync
       ADD COLUMN IF NOT EXISTS sync_id TEXT;
+
+    ALTER TABLE session_sync
+      ADD COLUMN IF NOT EXISTS module_type TEXT NOT NULL DEFAULT 'vessel_tracking';
+
+    CREATE INDEX IF NOT EXISTS "session_sync_user_id_idx" ON "session_sync" ("user_id");
 
     UPDATE session_sync
     SET
@@ -109,30 +125,6 @@ export async function ensureApplicationSchema() {
 
     ALTER TABLE session_sync
       ALTER COLUMN sync_id SET NOT NULL;
-
-    DO $session_sync_schema_fix$
-    BEGIN
-      IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'session_sync' AND column_name = 'module_type'
-      ) THEN
-        ALTER TABLE session_sync ALTER COLUMN module_type SET DEFAULT 'vessel_tracking';
-      ELSE
-        ALTER TABLE session_sync ADD COLUMN module_type TEXT NOT NULL DEFAULT 'vessel_tracking';
-      END IF;
-
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint c
-        JOIN pg_class t ON c.conrelid = t.oid
-        WHERE t.relname = 'session_sync' AND c.contype IN ('p', 'u') AND pg_get_constraintdef(c.oid) LIKE '%user_id%'
-      ) AND NOT EXISTS (
-        SELECT 1 FROM pg_indexes
-        WHERE tablename = 'session_sync' AND indexdef LIKE '%UNIQUE%user_id%'
-      ) THEN
-        ALTER TABLE session_sync ADD CONSTRAINT session_sync_user_id_key UNIQUE (user_id);
-      END IF;
-    END
-    $session_sync_schema_fix$;
 
     DO $schema_update$
     BEGIN

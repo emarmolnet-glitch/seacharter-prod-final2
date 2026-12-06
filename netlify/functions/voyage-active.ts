@@ -93,7 +93,7 @@ export default async (request: Request, context: Context) => {
         if (!fallbackPol && !fallbackPod) {
           const syncRes = targetRef
             ? await pool.query(
-                `SELECT sync_id, last_sync_data FROM session_sync WHERE upper(sync_id) = $1 LIMIT 1`,
+                `SELECT sync_id, last_sync_data FROM session_sync WHERE upper(sync_id) = $1 ORDER BY updated_at DESC LIMIT 1`,
                 [targetRef]
               )
             : await pool.query(

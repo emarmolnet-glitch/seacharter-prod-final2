@@ -30,7 +30,7 @@ test('3. app-state.ts extracts POL and POD and performs direct UPSERT into voyag
   assert.match(appStateFnSource, /pol_name,\s*pol_code,\s*pol_latitude,\s*pol_longitude,\s*pod_name,\s*pod_code,\s*pod_latitude,\s*pod_longitude/);
   assert.match(appStateFnSource, /ON CONFLICT \(\(upper\(contract_ref\)\)\) DO UPDATE/);
   assert.match(appStateFnSource, /INSERT INTO session_sync/);
-  assert.match(appStateFnSource, /ON CONFLICT \(user_id\) DO UPDATE/);
+  assert.match(appStateFnSource, /ON CONFLICT \(sync_id,\s*module_type\) DO UPDATE/);
   assert.match(appStateFnSource, /INSERT INTO charter_dossiers/);
 });
 
