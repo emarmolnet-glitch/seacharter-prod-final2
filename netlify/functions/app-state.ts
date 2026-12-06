@@ -589,10 +589,10 @@ export default async (req: Request) => {
         };
 
         await pool.query(
-          `INSERT INTO session_sync (user_id, sync_id, last_sync_data, last_action_module, updated_at)
-           VALUES ('1c8db801b-b053-4847-bbc4-edd7d0abbe0e', $1, $2::jsonb, 'CORE_PRO_MATCHING', NOW())
-           ON CONFLICT (user_id) DO UPDATE
-           SET sync_id = EXCLUDED.sync_id,
+          `INSERT INTO session_sync (user_id, sync_id, module_type, last_sync_data, last_action_module, updated_at)
+           VALUES ('1c8db801b-b053-4847-bbc4-edd7d0abbe0e', $1, 'vessel_tracking', $2::jsonb, 'CORE_PRO_MATCHING', NOW())
+           ON CONFLICT (sync_id, module_type) DO UPDATE
+           SET user_id = EXCLUDED.user_id,
                last_sync_data = session_sync.last_sync_data || EXCLUDED.last_sync_data,
                last_action_module = EXCLUDED.last_action_module,
                updated_at = NOW()`,

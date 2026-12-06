@@ -11,6 +11,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   serial,
   smallint,
   text,
@@ -127,13 +128,16 @@ export const pdaEstimations = pgTable(
 export const sessionSync = pgTable(
   "session_sync",
   {
-    userId: text("user_id").primaryKey(),
+    userId: text("user_id"),
     syncId: text("sync_id").notNull(),
+    moduleType: text("module_type").default("vessel_tracking").notNull(),
     lastSyncData: jsonb("last_sync_data").notNull(),
     lastActionModule: text("last_action_module").notNull(),
     updatedAt: updatedAt(),
   },
   (table) => [
+    primaryKey({ columns: [table.syncId, table.moduleType] }),
+    index("session_sync_user_id_idx").on(table.userId),
     check("session_sync_payload_object_check", sql`jsonb_typeof(${table.lastSyncData}) = 'object'`),
   ],
 );

@@ -1,6 +1,8 @@
 import type { Config } from "@netlify/functions";
 import {
   fetchFleetRows,
+  getFleetRow,
+  getFleetRowBySyncId,
   normalizeSessionSyncVessels,
   SESSION_SYNC_ACTION_MODULE,
   SESSION_SYNC_USER_ID,
@@ -93,6 +95,25 @@ export async function handleSessionSync(reqOrEvent: unknown) {
 
   if (method === "GET") {
     try {
+      let syncIdParam: string | null = null;
+      let userIdParam: string | null = null;
+      if (reqOrEvent && typeof (reqOrEvent as Request).url === "string") {
+        try {
+          const url = new URL((reqOrEvent as Request).url);
+          syncIdParam = url.searchParams.get("sync_id") || url.searchParams.get("syncId");
+          userIdParam = url.searchParams.get("user_id") || url.searchParams.get("userId");
+        } catch (_) {}
+      } else if (reqOrEvent && typeof reqOrEvent === "object") {
+        const q = (reqOrEvent as any).queryStringParameters || {};
+        syncIdParam = q.sync_id || q.syncId || null;
+        userIdParam = q.user_id || q.userId || null;
+      }
+
+      if (syncIdParam) {
+        const row = await getFleetRowBySyncId(syncIdParam, userIdParam || SESSION_SYNC_USER_ID);
+        return respond(200, { success: true, session_sync: row ? [row] : [], row: row || null }, isEvent);
+      }
+
       const rows = await fetchFleetRows();
       return respond(200, { success: true, session_sync: rows }, isEvent);
     } catch {
