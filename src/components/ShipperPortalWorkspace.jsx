@@ -19,10 +19,8 @@ export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'L
 
 export default function ShipperPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
-  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
-  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
-  // El parámetro real 'lang' se preserva estrictamente para salidas externas (mailto, portapapeles, cabeceras HTTP, MADRE).
-  const tPortal = useCallback((key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params), []);
+  // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
+  const tPortal = useCallback((key, targetLang = lang, params) => commercialTPortal(key, targetLang, params), [lang]);
   const [profile, setProfile] = useState(null);
   const [inquiries, setInquiries] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, quoted: 0, rejected: 0 });

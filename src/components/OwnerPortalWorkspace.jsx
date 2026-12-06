@@ -225,10 +225,8 @@ export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
 
 export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
-  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
-  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
-  // El parámetro real 'lang' se preserva estrictamente para salidas externas (mailto, portapapeles, cabeceras HTTP, MADRE).
-  const tPortal = useCallback((key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params), []);
+  // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
+  const tPortal = useCallback((key, targetLang = lang, params) => commercialTPortal(key, targetLang, params), [lang]);
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);

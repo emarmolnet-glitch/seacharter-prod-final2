@@ -3,6 +3,13 @@ import { getApiUrl } from "../utils/apiConfig.js";
 import { voyageStore } from "../stores/voyage-store.js";
 import { workflowProgressStore } from "../stores/workflow-progress-store.js";
 
+function trRoute(text: string): string {
+  if (typeof window !== 'undefined' && typeof (window as any).tr === 'function') {
+    return (window as any).tr(text);
+  }
+  return text;
+}
+
 export interface DraftValidationResponse {
   portUuid?: string;
   portUnlocode?: string;
@@ -547,6 +554,13 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
   const validationStatusLabel = isCleared
     ? "CALADO OK"
     : isDraftWarning ? "CALADO PENDIENTE" : isRiskAccepted ? "RIESGO ACEPTADO" : "OVERSIZED";
+  const [, setLangTick] = useState(0);
+  useEffect(() => {
+    const handleLang = () => setLangTick(t => t + 1);
+    window.addEventListener('language:change', handleLang);
+    return () => window.removeEventListener('language:change', handleLang);
+  }, []);
+
   const canValidate = Boolean(selection.portName && selection.vesselDraft > 0 && !isLoading);
   const canConfirm = Boolean((isCleared || isRiskAccepted) && !isLoading && !isSaving);
 
@@ -555,14 +569,14 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
       <div className="flex flex-col gap-4 border-b border-slate-200 bg-slate-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-teal-700">Datalastic Port Intelligence</p>
-          <h3 className="mt-1 text-sm font-semibold text-slate-900">Validación reactiva de profundidad y calado</h3>
+          <h3 className="mt-1 text-sm font-semibold text-slate-900">{trRoute("Validación reactiva de profundidad y calado")}</h3>
           <p className="mt-1 text-xs text-slate-600">
             <span className="font-bold text-slate-800">{selection.role}</span>
-            {" · "}{selection.portName || "Sin puerto seleccionado"}
+            {" · "}{selection.portName || trRoute("Sin puerto seleccionado")}
             {selection.portUnlocode ? ` · ${selection.portUnlocode}` : ""}
             {selection.actualDraft > 0
-              ? ` · Calado operativo ${selection.actualDraft.toFixed(2)} m`
-              : ` · Calado máximo ${selection.maxDraft > 0 ? `${selection.maxDraft.toFixed(2)} m` : "pendiente"}`}
+              ? ` · ${trRoute("Calado operativo")} ${selection.actualDraft.toFixed(2)} m`
+              : ` · ${trRoute("Calado máximo")} ${selection.maxDraft > 0 ? `${selection.maxDraft.toFixed(2)} m` : trRoute("pendiente")}`}
           </p>
         </div>
 
@@ -572,14 +586,14 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
           disabled={!canValidate}
           className="inline-flex min-w-40 items-center justify-center rounded-lg border border-teal-800 bg-teal-800 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white shadow-sm transition hover:border-teal-700 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none"
         >
-          {isLoading ? "Verificando..." : `Validar ${selection.role}`}
+          {isLoading ? trRoute("Verificando...") : (selection.role === 'POL' ? trRoute('VALIDAR POL') : trRoute('VALIDAR POD'))}
         </button>
       </div>
 
       <div className="space-y-3 p-4" aria-live="polite">
         {!validation && !error && !isLoading && (
           <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-            La auditoría sigue el último puerto POL o POD seleccionado y se actualiza cuando cambia la ruta o el calado.
+            {trRoute("La auditoría sigue el último puerto POL o POD seleccionado y se actualiza cuando cambia la ruta o el calado.")}
           </div>
         )}
 
@@ -629,15 +643,15 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
               </span>
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3 text-xs sm:grid-cols-3">
-              <div><dt className="text-slate-500">Fuente</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.depthSource === "MANUAL" ? "Manual" : validation.depthSource === "WPI" ? "WPI" : "N/A"}</dd></div>
-              <div><dt className="text-slate-500">Calado operativo máximo</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.safeDepthMeters > 0 ? `${validation.safeDepthMeters.toFixed(2)} m` : "N/A"}</dd></div>
-              <div><dt className="text-slate-500">{validation.draftBasis === "ACTUAL" ? "Calado operativo calculado" : "Calado máximo (fallback)"}</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.vesselDraft.toFixed(2)} m</dd></div>
+              <div><dt className="text-slate-500">{trRoute("Fuente")}</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.depthSource === "MANUAL" ? trRoute("Manual") : validation.depthSource === "WPI" ? "WPI" : "N/A"}</dd></div>
+              <div><dt className="text-slate-500">{trRoute("Calado operativo máximo")}</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.safeDepthMeters > 0 ? `${validation.safeDepthMeters.toFixed(2)} m` : "N/A"}</dd></div>
+              <div><dt className="text-slate-500">{validation.draftBasis === "ACTUAL" ? trRoute("Calado operativo calculado") : trRoute("Calado máximo (fallback)")}</dt><dd className="mt-0.5 font-bold text-slate-800">{validation.vesselDraft.toFixed(2)} m</dd></div>
             </dl>
             <p className="mt-3 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-600">{validation.message}</p>
             {isDraftWarning && (
               <div className="mt-3 grid gap-3 border-t border-amber-200 pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <label className="text-xs font-semibold text-amber-950">
-                  Calado operativo máximo manual (m)
+                  {trRoute("Calado operativo máximo manual (m)")}
                   <input
                     type="number"
                     min="0.1"
@@ -654,14 +668,14 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
                   onClick={() => void validateActivePort({ manualDraft: Number(manualPortDraft) })}
                   className="self-end rounded-lg border border-amber-700 bg-amber-700 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-white transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:border-amber-200 disabled:bg-amber-100 disabled:text-amber-400"
                 >
-                  Validar manualmente
+                  {trRoute("Validar manualmente")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void validateActivePort({ acceptUnknownDraft: true, manualDraft: null })}
                   className="rounded-lg border border-amber-400 bg-amber-100 px-4 py-2 text-xs font-bold text-amber-950 transition hover:bg-amber-200 sm:col-span-2"
                 >
-                  Aceptar riesgo de calado no informado y continuar
+                  {trRoute("Aceptar riesgo de calado no informado y continuar")}
                 </button>
               </div>
             )}

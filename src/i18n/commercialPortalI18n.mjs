@@ -7,6 +7,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { getActiveLanguage as getBaseActiveLanguage } from '../utils/maritimeDialogs.mjs';
+import { EN_DICT } from './enDict.mjs';
 
 export function getActiveLanguage() {
   if (typeof getBaseActiveLanguage === 'function') {
@@ -486,9 +487,11 @@ export function tPortal(keyOrText, lang, params) {
   const str = String(keyOrText);
   if (!str) return '';
 
-  const targetLang = (lang && String(lang).toLowerCase().startsWith('en'))
+  const isExplicitEn = Boolean(lang && String(lang).toLowerCase().startsWith('en'));
+  const isSecondaryOrEs = Boolean(lang && !String(lang).toLowerCase().startsWith('en'));
+  const targetLang = isExplicitEn
     ? 'en'
-    : (lang && String(lang).toLowerCase().startsWith('es'))
+    : isSecondaryOrEs
     ? 'es'
     : (getActiveLanguage() === 'en' ? 'en' : 'es');
 
@@ -510,24 +513,38 @@ export function tPortal(keyOrText, lang, params) {
     }
   } else {
     // targetLang === 'en'
-    // 1. Direct dictionary match
-    if (COMMERCIAL_PORTAL_TRANSLATIONS[str]) {
+    // 1. Direct match on unified static dictionary (window.__SEACHARTER_EN_DICT__ -> EN_DICT -> COMMERCIAL_PORTAL_TRANSLATIONS)
+    const globalDict = (typeof window !== 'undefined' && window.__SEACHARTER_EN_DICT__)
+      || (typeof globalThis !== 'undefined' && globalThis.__SEACHARTER_EN_DICT__)
+      || EN_DICT;
+
+    if (globalDict && Object.prototype.hasOwnProperty.call(globalDict, str)) {
+      result = globalDict[str];
+    } else if (COMMERCIAL_PORTAL_TRANSLATIONS[str]) {
       result = COMMERCIAL_PORTAL_TRANSLATIONS[str];
     } else {
-      // 2. Check dynamic patterns
-      let matched = false;
-      for (const rule of DYNAMIC_PATTERNS) {
-        const m = str.match(rule.pattern);
-        if (m && typeof rule.translateEn === 'function') {
-          result = rule.translateEn(m);
-          matched = true;
-          break;
+      const trimmed = str.trim();
+      const normalized = trimmed.replace(/\s+/g, ' ');
+      if (globalDict && Object.prototype.hasOwnProperty.call(globalDict, normalized)) {
+        const leading = str.match(/^\s*/)?.[0] || '';
+        const trailing = str.match(/\s*$/)?.[0] || '';
+        result = leading + globalDict[normalized] + trailing;
+      } else {
+        // 2. Check dynamic patterns
+        let matched = false;
+        for (const rule of DYNAMIC_PATTERNS) {
+          const m = str.match(rule.pattern);
+          if (m && typeof rule.translateEn === 'function') {
+            result = rule.translateEn(m);
+            matched = true;
+            break;
+          }
         }
-      }
 
-      // 3. Fallback: if not matched, keep original string
-      if (!matched) {
-        result = str;
+        // 3. Fallback: if not matched, keep original string
+        if (!matched) {
+          result = str;
+        }
       }
     }
   }

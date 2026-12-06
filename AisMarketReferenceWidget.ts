@@ -66,6 +66,13 @@ const OWNER_FREIGHT_INPUT_ID = 'freight-rate';
 const CHARTERER_FREIGHT_INPUT_ID = 'freight-sell';
 const WIDGET_HOST_ID = 'ais-market-reference-widget';
 
+function trWidget(text: string): string {
+    if (typeof window !== 'undefined' && typeof (window as any).tr === 'function') {
+        return (window as any).tr(text);
+    }
+    return text;
+}
+
 function parseAisMarketRate(value: unknown): AisMarketRate | null {
     const parsedValue = typeof value === 'number'
         ? value
@@ -159,6 +166,16 @@ export class AisMarketReferenceWidget {
             const rates = readAisMarketRatesFromEngine();
             if (rates) this.#renderRates(rates);
         }, { signal: this.#eventController.signal });
+        window.addEventListener('language:change', () => {
+            if (typeof (window as any).applyStaticEnglishToDom === 'function') {
+                (window as any).applyStaticEnglishToDom(this.#host);
+            }
+            if (!this.#rates) {
+                this.#renderPending();
+            } else {
+                this.#renderRates(this.#rates);
+            }
+        }, { signal: this.#eventController.signal });
 
         if (!hasConfirmedAisData()) {
             this.#renderPending();
@@ -178,7 +195,7 @@ export class AisMarketReferenceWidget {
 
         const title = document.createElement('h3');
         title.className = 'ais-market-reference-widget__title';
-        title.textContent = 'Referencia de Mercado AIS';
+        title.textContent = trWidget('Referencia de Mercado AIS');
 
         header.append(title, eyebrow);
         return header;
@@ -204,11 +221,11 @@ export class AisMarketReferenceWidget {
 
         const label = document.createElement('span');
         label.className = 'ais-market-reference-widget__scenario-label';
-        label.textContent = scenario.label;
+        label.textContent = trWidget(scenario.label);
 
         const description = document.createElement('span');
         description.className = 'ais-market-reference-widget__scenario-description';
-        description.textContent = scenario.description;
+        description.textContent = trWidget(scenario.description);
 
         const rate = document.createElement('strong');
         rate.className = 'ais-market-reference-widget__rate';
@@ -224,8 +241,8 @@ export class AisMarketReferenceWidget {
         button.type = 'button';
         button.disabled = true;
         button.dataset.aisApply = scenario.id;
-        button.textContent = 'Aplicar';
-        button.setAttribute('aria-label', `Aplicar ${scenario.label} al flete de compra del armador`);
+        button.textContent = trWidget('Aplicar');
+        button.setAttribute('aria-label', `${trWidget('Aplicar')} ${trWidget(scenario.label)}`);
         button.addEventListener('click', () => this.#applyScenario(scenario));
 
         content.append(label, description);
@@ -239,7 +256,7 @@ export class AisMarketReferenceWidget {
         status.dataset.aisMarketStatus = '';
         status.setAttribute('role', 'status');
         status.setAttribute('aria-live', 'polite');
-        status.textContent = 'Pendiente: ejecuta el barrido radar para habilitar el mercado AIS.';
+        status.textContent = trWidget('Pendiente: ejecuta el barrido radar para habilitar el mercado AIS.');
         return status;
     }
 
@@ -250,13 +267,20 @@ export class AisMarketReferenceWidget {
             const rateElement = this.#host.querySelector<HTMLElement>(`[data-ais-rate="${scenario.id}"]`);
             const applyButton = this.#host.querySelector<HTMLButtonElement>(`[data-ais-apply="${scenario.id}"]`);
             if (rateElement) rateElement.textContent = '--.--$';
-            if (applyButton) applyButton.disabled = true;
+            if (applyButton) {
+                applyButton.disabled = true;
+                applyButton.textContent = trWidget('Aplicar');
+            }
+            const labelEl = this.#host.querySelector<HTMLElement>(`.ais-market-reference-widget__scenario--${scenario.tone} .ais-market-reference-widget__scenario-label`);
+            if (labelEl) labelEl.textContent = trWidget(scenario.label);
+            const descEl = this.#host.querySelector<HTMLElement>(`.ais-market-reference-widget__scenario--${scenario.tone} .ais-market-reference-widget__scenario-description`);
+            if (descEl) descEl.textContent = trWidget(scenario.description);
         });
 
         const status = this.#getStatus();
         if (status) {
             status.dataset.state = 'pending';
-            status.textContent = 'Pendiente: ejecuta el barrido radar para habilitar el mercado AIS.';
+            status.textContent = trWidget('Pendiente: ejecuta el barrido radar para habilitar el mercado AIS.');
         }
     }
 
@@ -271,13 +295,20 @@ export class AisMarketReferenceWidget {
             const rateElement = this.#host.querySelector<HTMLElement>(`[data-ais-rate="${scenario.id}"]`);
             const applyButton = this.#host.querySelector<HTMLButtonElement>(`[data-ais-apply="${scenario.id}"]`);
             if (rateElement) rateElement.textContent = `$${rates[scenario.id].toFixed(2)}`;
-            if (applyButton) applyButton.disabled = false;
+            if (applyButton) {
+                applyButton.disabled = false;
+                applyButton.textContent = trWidget('Aplicar');
+            }
+            const labelEl = this.#host.querySelector<HTMLElement>(`.ais-market-reference-widget__scenario--${scenario.tone} .ais-market-reference-widget__scenario-label`);
+            if (labelEl) labelEl.textContent = trWidget(scenario.label);
+            const descEl = this.#host.querySelector<HTMLElement>(`.ais-market-reference-widget__scenario--${scenario.tone} .ais-market-reference-widget__scenario-description`);
+            if (descEl) descEl.textContent = trWidget(scenario.description);
         });
 
         const status = this.#getStatus();
         if (status) {
             status.dataset.state = 'synced';
-            status.textContent = 'Sincronizado con el algoritmo de densidad y flete AIS.';
+            status.textContent = trWidget('Sincronizado con el algoritmo de densidad y flete AIS.');
         }
     }
 
@@ -293,8 +324,8 @@ export class AisMarketReferenceWidget {
         const applied = this.#options.onApplyRate(rate);
         status.dataset.state = applied ? 'success' : 'error';
         status.textContent = applied
-            ? `${scenario.label} aplicado; compra del armador y venta del fletador sincronizadas.`
-            : 'No se pudo sincronizar el flete del armador con la venta del fletador.';
+            ? `${trWidget(scenario.label)} ${trWidget('aplicado; compra del armador y venta del fletador sincronizadas.')}`
+            : trWidget('No se pudo sincronizar el flete del armador con la venta del fletador.');
     }
 
     #getStatus(): HTMLElement | null {

@@ -111,6 +111,26 @@ const icons = {
 
 let iaActiva = 'cerebro';
 
+function getActiveMaritimeLanguage() {
+  const rawLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : null)))
+    || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
+    || (typeof getUILanguage === 'function' && getUILanguage()?.startsWith('en') ? 'en' : 'es');
+  return String(rawLang).toLowerCase().startsWith('en') ? 'en' : 'es';
+}
+
+function trChatText(text) {
+  if (typeof window !== 'undefined' && typeof window.tr === 'function') {
+    return window.tr(text, getActiveMaritimeLanguage());
+  }
+  return text;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('language:change', () => {
+    updateAiUI(iaActiva);
+  });
+}
+
 function updateAiUI(type) {
   iaActiva = type;
   const dot = document.getElementById('sea-assistant-dot');
@@ -122,11 +142,11 @@ function updateAiUI(type) {
   if (type === 'cerebro') {
     dot.className = "sca-presence-dot w-2.5 h-2.5 rounded-full shrink-0 bg-[#6366f1]";
     title.textContent = "🧠 Cerebro.ia";
-    input.placeholder = "Analizando con Data Bridge. Describe la carga...";
+    input.placeholder = trChatText("Analizando con Data Bridge. Describe la carga...");
   } else {
     dot.className = "sca-presence-dot w-2.5 h-2.5 rounded-full shrink-0 bg-green-500";
     title.textContent = "🤖 Asistente Core";
-    input.placeholder = "Haz una consulta rápida de fletamento...";
+    input.placeholder = trChatText("Haz una consulta rápida de fletamento...");
   }
 }
 
@@ -618,14 +638,19 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
   }
 
   const historial = collectConversationHistory(historyElement);
-  const uiLanguage = getUILanguage();
+  const rawLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : null)))
+    || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
+    || (getUILanguage()?.startsWith('en') ? 'en' : 'es');
+  const activeLang = String(rawLang).toLowerCase().startsWith('en') ? 'en' : (String(rawLang).toLowerCase().startsWith('es') ? 'es' : rawLang);
+  const uiLanguage = activeLang;
   
   const requestPayload = {
     CalculationData: collectCalculationData(),
     MarketData: collectMarketData(),
     UserContext: userText,
     ConversationHistory: historial,
-    uiLanguage,
+    uiLanguage: activeLang,
+    lang: activeLang,
   };
 
   if (attachedFiles.length > 0 || (iaActiva === 'local' && isSimulationQuery(userText))) {
@@ -644,9 +669,11 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
         sanitized.activeVessel = activeSessionVessel;
         sanitized.sessionVessel = activeSessionVessel;
       }
-      sanitized.uiLanguage = uiLanguage;
+      sanitized.uiLanguage = activeLang;
+      sanitized.lang = activeLang;
       formData.append("body", JSON.stringify(sanitized));
-      formData.append("uiLanguage", uiLanguage);
+      formData.append("uiLanguage", activeLang);
+      formData.append("lang", activeLang);
 
       attachedFiles.forEach((file, index) => {
         formData.append(`documento_${index}`, file);
@@ -654,6 +681,7 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
 
       response = await fetch(endpointUrl, {
         method: "POST",
+        headers: { "X-Maritime-Lang": activeLang },
         body: formData,
         signal,
       });
@@ -665,14 +693,19 @@ async function requestAssistantResponse(userText, historyElement, signal, attach
       }
       sanitizedPayload.contexto = sanitizeAiContextValue(collectChatContext());
       if (sanitizedPayload.contexto && typeof sanitizedPayload.contexto === "object") {
-        sanitizedPayload.contexto.uiLanguage = uiLanguage;
+        sanitizedPayload.contexto.uiLanguage = activeLang;
+        sanitizedPayload.contexto.lang = activeLang;
       }
       sanitizedPayload.mensaje = userText;
-      sanitizedPayload.uiLanguage = uiLanguage;
+      sanitizedPayload.uiLanguage = activeLang;
+      sanitizedPayload.lang = activeLang;
 
       response = await fetch(endpointUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Maritime-Lang": activeLang,
+        },
         body: JSON.stringify(sanitizedPayload),
         signal,
       });
@@ -2838,7 +2871,7 @@ function mountSeaAssistant() {
             ${icons.clip}
             <input type="file" id="sca-file-input" multiple accept=".pdf, .xlsx, .xls, .docx, .txt, image/*" class="hidden" />
           </label>
-          <textarea class="sca-input flex-1 h-10 px-3 border border-gray-300 rounded-lg text-[14px] outline-none" rows="1" maxlength="2000" placeholder="Analizando con Data Bridge. Describe la carga..." aria-label="Mensaje para el asistente" required></textarea>
+          <textarea class="sca-input flex-1 h-10 px-3 border border-gray-300 rounded-lg text-[14px] outline-none" rows="1" maxlength="2000" placeholder="${trChatText("Analizando con Data Bridge. Describe la carga...")}" aria-label="Mensaje para el asistente" required></textarea>
           <button class="sca-mic w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#0e1b2a] text-white hover:bg-gray-800 transition-colors" id="sea-assistant-mic-btn" type="button" aria-label="Iniciar dictado por voz" aria-pressed="false" title="Dictar consulta" hidden>${icons.microphone}</button>
           <button class="sca-stop" type="button" aria-label="Detener respuesta" title="Detener respuesta" hidden>${icons.stop}</button>
           <button class="sca-send w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#0e1b2a] text-white hover:bg-gray-800 transition-colors" type="submit" aria-label="Enviar mensaje" disabled>${icons.send}</button>

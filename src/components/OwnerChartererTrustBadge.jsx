@@ -10,7 +10,7 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
   if (!inquiry) return null;
 
   const { lang } = useCommercialPortalLang();
-  const tPortal = (key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params);
+  const tPortal = (key, targetLang = lang, params) => commercialTPortal(key, targetLang, params);
   const vetting = inquiry.vettingSnapshot || {};
   const isDataBridgeSource = vetting.source === 'DATABRIDGE_KYC_5_PILLARS';
 
