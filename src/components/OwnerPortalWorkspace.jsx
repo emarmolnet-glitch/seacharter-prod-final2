@@ -5,7 +5,7 @@ import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
-import { useCommercialPortalLang, tPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 import {
   initOwnerSeenMapIfNeeded,
   getOwnerSeenMap,
@@ -225,6 +225,10 @@ export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
 
 export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
+  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
+  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
+  // El parámetro real 'lang' se preserva estrictamente para salidas externas (mailto, portapapeles, cabeceras HTTP, MADRE).
+  const tPortal = useCallback((key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params), []);
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
@@ -1080,13 +1084,31 @@ export function OwnerPortalWorkspace() {
   };
 
   const buildOwnerFixtureRecapText = (inq) => {
+    const isEn = lang === 'en';
     const chartSnap = inq.chartererContactSnapshot || {};
-    const vessel = inq.vessel?.vesselName || inq.vessel?.dwtRangeLabel || 'Buque Comercial Designado';
+    const vessel = inq.vessel?.vesselName || inq.vessel?.dwtRangeLabel || (isEn ? 'Nominated Commercial Vessel' : 'Buque Comercial Designado');
     const freightVal = inq.quotedFreightRate != null
       ? inq.quotedFreightRate
       : (inq.vettingSnapshot?.ownerDecision?.quoteFreightUsd != null
         ? inq.vettingSnapshot.ownerDecision.quoteFreightUsd
-        : (inq.counterOfferRate || 'Flete Acordado'));
+        : (inq.counterOfferRate || (isEn ? 'Agreed Freight' : 'Flete Acordado')));
+    if (isEn) {
+      return `[SeaCharter Core PRO] FIXTURE RECAP / FIXTURE CONFIRMATION
+--------------------------------------------------
+Vessel: ${vessel} (IMO: ${inq.vessel?.imoNumber || 'N/A'})
+Owner: ${session?.organization?.name || 'Naviera Atlántico Sur SL'}
+Charterer / Shipper: ${chartSnap.companyName || inq.chartererName}
+Charterer Contact: ${chartSnap.contactName || 'N/A'} | ${chartSnap.email || 'N/A'} | ${chartSnap.phone || 'N/A'}
+Cargo: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
+Route: ${inq.polName} ➔ ${inq.podName}
+Agreed Freight: $${freightVal} USD/MT (${inq.freightTerms || 'FIOST'})
+Laycan: ${inq.laycanStart || 'Prompt'} to ${inq.laycanEnd || 'Open'}
+Loading Rate (POL): ${Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d (${inq.loadLaytimeTerms || 'SHINC'})
+Discharge Rate (POD): ${Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d (${inq.dischargeLaytimeTerms || 'SHINC'})
+Terms: Subject to stem / Recap confirmation
+Issue Date: ${new Date().toISOString().slice(0, 10)}
+--------------------------------------------------`;
+    }
     return `[SeaCharter Core PRO] FIXTURE RECAP / CONFIRMACIÓN DE OPERACIÓN
 --------------------------------------------------
 Buque: ${vessel} (IMO: ${inq.vessel?.imoNumber || 'N/D'})
@@ -1968,8 +1990,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* TOP HEADER / BARRA DE GOBERNANZA ARMADOR                                 */}
       {/* ========================================================================= */}
       <header
-        className={`h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20 ${lang === 'en' ? 'notranslate' : ''}`}
-        translate={lang === 'en' ? 'no' : undefined}
+        className="h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20"
       >
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
@@ -2007,8 +2028,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         {/* Global tab navigation & controls */}
         <div className="flex items-center gap-3">
           <nav
-            className={`flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1 ${lang === 'en' ? 'notranslate' : ''}`}
-            translate={lang === 'en' ? 'no' : undefined}
+            className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1"
           >
             <button
               type="button"
@@ -2570,15 +2590,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'vetting' && (
           <div
-            className={`flex-1 overflow-y-auto p-6 min-h-0 ${lang === 'en' ? 'notranslate' : ''}`}
-            translate={lang === 'en' ? 'no' : undefined}
+            className="flex-1 overflow-y-auto p-6 min-h-0"
             style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}
           >
             <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
               {/* Panel Izquierdo: Control de Cargas Reales */}
               <aside
-                className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3 ${lang === 'en' ? 'notranslate' : ''}`}
-                translate={lang === 'en' ? 'no' : undefined}
+                className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3"
               >
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                   <span className="text-base">🛡️</span>
@@ -2600,8 +2618,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
               {/* Contenido Central: Header info & filters + Inquiries Grid */}
               <div
-                className={`col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0 ${lang === 'en' ? 'notranslate' : ''}`}
-                translate={lang === 'en' ? 'no' : undefined}
+                className="col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0"
               >
                 {/* Header info & filters */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
@@ -3226,8 +3243,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
             {/* Panel Derecho: Protección Frente a Tanteos de Precio */}
             <aside
-              className={`bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3 ${lang === 'en' ? 'notranslate' : ''}`}
-              translate={lang === 'en' ? 'no' : undefined}
+              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3"
             >
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
                 <span className="text-base">🚫</span>

@@ -284,16 +284,45 @@
             : vesselType;
     }
 
+    let lastExecutiveDashboardSignature = null;
     function updateExecutiveDashboard(calcResults = {}, riskData = {}, documentRef = root.document) {
         if (documentRef === root.document && typeof root.updateCargoVesselClassDisplay === 'function') {
             root.updateCargoVesselClassDisplay();
         }
         if (!documentRef || typeof documentRef.getElementById !== 'function') return false;
 
+        const nextSignature = JSON.stringify({
+            forceEmpty: Boolean(calcResults.forceEmpty),
+            pol: String(calcResults.pol || ''),
+            pod: String(calcResults.pod || ''),
+            cargoQty: Number(calcResults.cargoQty) || 0,
+            cargoType: String(calcResults.cargoType || ''),
+            loadRate: Number(calcResults.loadRate) || 0,
+            dischargeRate: Number(calcResults.dischargeRate) || 0,
+            vesselType: String(calcResults.vesselType || ''),
+            seaDays: Number(calcResults.seaDays) || 0,
+            portDays: Number(calcResults.portDays) || 0,
+            totalDays: Number(calcResults.totalDays) || 0,
+            buyFreight: Number(calcResults.buyFreight) || 0,
+            tce: Number(calcResults.tce) || 0,
+            sellFreight: Number(calcResults.sellFreight) || 0,
+            chartererProfit: Number(calcResults.chartererProfit) || 0,
+            totalProfit: Number(calcResults.totalProfit) || 0,
+            riskLevel: String(riskData.riskLevel || '')
+        });
+
+        if (nextSignature === lastExecutiveDashboardSignature) {
+            return true;
+        }
+        lastExecutiveDashboardSignature = nextSignature;
+
         const setText = (id, value) => {
             const element = documentRef.getElementById(id);
             if (!element || value === undefined || value === null) return;
-            element.textContent = String(value);
+            const nextStr = String(value);
+            if (element.dataset && element.dataset.rawText === nextStr) return;
+            if (element.dataset) element.dataset.rawText = nextStr;
+            element.textContent = nextStr;
         };
         const formatMoney = (value, decimals = 0) => {
             const amount = Number(value);
@@ -1929,7 +1958,10 @@
         showDataAlert(message) {
             const alert = this.el('voyage-cost-data-alert');
             if (!alert) return;
-            alert.textContent = message || 'Faltan datos operativos';
+            const nextStr = message || (message === '' ? '' : 'Faltan datos operativos');
+            if (alert.dataset && alert.dataset.rawText === nextStr) return;
+            if (alert.dataset) alert.dataset.rawText = nextStr;
+            alert.textContent = nextStr;
             alert.classList.toggle('hidden', !message);
         }
 
@@ -2044,36 +2076,49 @@
             if (opexBadge) {
                 const estimatedOpex = usedKeys.includes('opex_fijo_diario');
                 opexBadge.classList.toggle('hidden', !estimatedOpex);
-                opexBadge.textContent = estimatedOpex
+                const nextOpex = estimatedOpex
                     ? `Autocalculado por IA: media de mercado ${moneyFormatter.format(fallbacks.opex_fijo_diario)} / dia para este DWT.`
                     : '';
+                if (!opexBadge.dataset || opexBadge.dataset.rawText !== nextOpex) {
+                    if (opexBadge.dataset) opexBadge.dataset.rawText = nextOpex;
+                    opexBadge.textContent = nextOpex;
+                }
             }
 
             const note = this.el('vessel-specs-inference-note');
             if (!note) return;
             note.classList.toggle('hidden', usedKeys.length === 0);
-            note.textContent = usedKeys.length > 0
+            const nextNote = usedKeys.length > 0
                 ? 'Valores estimados por IA basados en DWT. Se usan solo para este cálculo y no sustituyen la ficha técnica del buque.'
                 : '';
+            if (!note.dataset || note.dataset.rawText !== nextNote) {
+                if (note.dataset) note.dataset.rawText = nextNote;
+                note.textContent = nextNote;
+            }
         }
 
         renderCraneAlert(cranes) {
             const alert = this.el('crane-validation-alert');
             if (!alert) return;
             alert.classList.remove('hidden', 'border-red-300', 'bg-red-50', 'text-red-800', 'border-emerald-300', 'bg-emerald-50', 'text-emerald-800');
+            let nextText = '';
             if (cranes.missing_piece_inputs) {
                 alert.classList.add('border-red-300', 'bg-red-50', 'text-red-800');
-                alert.textContent = 'RIESGO ALTO: define Peso por pieza y Ciclos/hora para calcular Hierro/Acero.';
+                nextText = 'RIESGO ALTO: define Peso por pieza y Ciclos/hora para calcular Hierro/Acero.';
             } else if (cranes.piece_overload) {
                 const swl = toNumber(root.document?.getElementById('crane-swl-mt')?.value);
                 alert.classList.add('border-red-300', 'bg-red-50', 'text-red-800');
-                alert.textContent = `RIESGO ALTO: Excede SWL. Peso por pieza ${cranes.peso_pieza_mt.toFixed(2)} MT > Crane SWL ${swl.toFixed(2)} MT.`;
+                nextText = `RIESGO ALTO: Excede SWL. Peso por pieza ${cranes.peso_pieza_mt.toFixed(2)} MT > Crane SWL ${swl.toFixed(2)} MT.`;
             } else if (cranes.overload) {
                 alert.classList.add('border-red-300', 'bg-red-50', 'text-red-800');
-                alert.textContent = `ALERTA CRITICA: sobrecarga de grua. Izado estimado ${cranes.peso_total_izado.toFixed(2)} MT por ciclo.`;
+                nextText = `ALERTA CRITICA: sobrecarga de grua. Izado estimado ${cranes.peso_total_izado.toFixed(2)} MT por ciclo.`;
             } else {
                 alert.classList.add('border-emerald-300', 'bg-emerald-50', 'text-emerald-800');
-                alert.textContent = `Gruas OK: izado estimado ${cranes.peso_total_izado.toFixed(2)} MT por ciclo.`;
+                nextText = `Gruas OK: izado estimado ${cranes.peso_total_izado.toFixed(2)} MT por ciclo.`;
+            }
+            if (!alert.dataset || alert.dataset.rawText !== nextText) {
+                if (alert.dataset) alert.dataset.rawText = nextText;
+                alert.textContent = nextText;
             }
         }
 
