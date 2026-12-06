@@ -291,7 +291,11 @@
         }
         if (!documentRef || typeof documentRef.getElementById !== 'function') return false;
 
+        const isEn = (typeof root !== 'undefined' && (root.__SEACHARTER_LANG__ === 'en' || (typeof root.getActiveLanguage === 'function' && root.getActiveLanguage() === 'en')))
+            || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('rodahmar_lang') === 'en'));
+
         const nextSignature = JSON.stringify({
+            lang: isEn ? 'en' : 'es',
             forceEmpty: Boolean(calcResults.forceEmpty),
             pol: String(calcResults.pol || ''),
             pod: String(calcResults.pod || ''),
@@ -320,9 +324,16 @@
             const element = documentRef.getElementById(id);
             if (!element || value === undefined || value === null) return;
             const nextStr = String(value);
-            if (element.dataset && element.dataset.rawText === nextStr) return;
-            if (element.dataset) element.dataset.rawText = nextStr;
-            element.textContent = nextStr;
+            const currentLang = (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) || 'es';
+            if (element.dataset && element.dataset.rawText === nextStr && element.dataset.rawLang === currentLang) return;
+            if (element.dataset) {
+                element.dataset.rawText = nextStr;
+                element.dataset.rawLang = currentLang;
+            }
+            const translatedStr = (typeof window !== 'undefined' && typeof window.tr === 'function')
+                ? window.tr(nextStr)
+                : nextStr;
+            element.textContent = translatedStr;
         };
         const formatMoney = (value, decimals = 0) => {
             const amount = Number(value);
@@ -336,12 +347,18 @@
             })}`;
         };
         const formatRate = (value) => `$${Math.max(0, toNumber(value)).toFixed(2)} / MT`;
-        const formatDays = (value) => `${Math.max(0, toNumber(value)).toFixed(1)} días`;
+        const formatDays = (value) => `${Math.max(0, toNumber(value)).toFixed(1)} ${isEn ? 'days' : 'días'}`;
         const formatTons = (value) => `${Math.max(0, toNumber(value)).toLocaleString('en-US', { maximumFractionDigits: 0 })} MT`;
         const formatDailyRate = (value) => Math.max(0, toNumber(value)).toLocaleString('en-US', { maximumFractionDigits: 0 });
+
         const formatOperationalDuration = (hours) => {
             const normalizedHours = Math.max(0, toNumber(hours));
             const roundedHours = Math.round(normalizedHours);
+            if (isEn) {
+                if (normalizedHours < 48) return `~${roundedHours.toLocaleString('en-US')} hours`;
+                const days = normalizedHours / 24;
+                return `~${days.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} days (${roundedHours.toLocaleString('en-US')} hours)`;
+            }
             if (normalizedHours < 48) return `~${roundedHours.toLocaleString('es-ES')} horas`;
             const days = normalizedHours / 24;
             return `~${days.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} días (${roundedHours.toLocaleString('es-ES')} horas)`;
@@ -351,11 +368,36 @@
             .replace(/[\u0300-\u036f]/g, '')
             .toLowerCase();
         const buildEquipmentRequirement = () => {
-            const cargoType = toText(calcResults.cargoType) || 'carga declarada';
+            const cargoType = toText(calcResults.cargoType) || (isEn ? 'declared cargo' : 'carga declarada');
             const cargoKey = normalizeInsightText(cargoType);
             const methodsKey = normalizeInsightText(`${calcResults.loadMethod || ''} ${calcResults.dischargeMethod || ''}`);
             const usesShipGear = /(grua barco|grua del buque|ship crane|geared|_barco)/.test(methodsKey);
-            const equipmentPrefix = `Por la naturaleza de la carga (${cargoType}),`;
+            if (isEn) {
+                const equipmentPrefix = `Given the nature of the cargo (${cargoType}),`;
+                if (/big bags?|sacos|ensacad/.test(`${cargoKey} ${methodsKey}`)) {
+                    return `${equipmentPrefix} full vessel crane operability (Geared), certified rigging and dedicated stowage supervision are required.`;
+                }
+                if (/cement|clin?ker|yeso|cal|powder|polvo/.test(cargoKey)) {
+                    return `${equipmentPrefix} clean, dry holds, dust control and compatible pneumatic or conveyor systems at the terminal are required.`;
+                }
+                if (/hierro|acero|steel|metal/.test(cargoKey)) {
+                    return `${equipmentPrefix} certified cranes and rigging, lashing materials and reinforced stowage/weight distribution control are required.`;
+                }
+                if (/maquinaria|vehiculo|equipo pesado|heavy|project cargo/.test(cargoKey)) {
+                    return `${equipmentPrefix} validated Geared or Heavy Lift capability, lifting plan and certified lashing gear are required.`;
+                }
+                if (/fertiliz|quimic|plastic/.test(cargoKey)) {
+                    return `${equipmentPrefix} clean, dry holds, moisture protection and segregation according to SDS are required.`;
+                }
+                if (/cereal|grano|soja|carbon|mineral|granel|bulk/.test(cargoKey)) {
+                    return `${equipmentPrefix} clean holds, adequate ventilation and grabs or conveyor availability at port are required.`;
+                }
+                if (usesShipGear) {
+                    return `${equipmentPrefix} planned sequence depends on full vessel crane (Geared) availability and certified rigging.`;
+                }
+                return `${equipmentPrefix} handling gear, hold compatibility and stowage plan must be confirmed with POL and POD prior to fixture.`;
+            }
+            const equipmentPrefix = `Por la naturaleza de la cargo (${cargoType}),`;
 
             if (/big bags?|sacos|ensacad/.test(`${cargoKey} ${methodsKey}`)) {
                 return `${equipmentPrefix} se requiere operatividad total de las grúas del buque (Geared), aparejos certificados y supervisión especial de estiba.`;
@@ -392,43 +434,45 @@
                 if (root.State) root.State.executiveOperationalTimes = null;
             }
             setText('exec-operation-icon', '⚪');
-            setText('exec-operation-status', 'OPERACIÓN PENDIENTE');
-            setText('exec-pol', 'N/D');
-            setText('exec-pod', 'N/D');
+            setText('exec-operation-status', isEn ? 'PENDING OPERATION' : 'OPERACIÓN PENDIENTE');
+            setText('exec-pol', isEn ? 'N/A' : 'N/D');
+            setText('exec-pod', isEn ? 'N/A' : 'N/D');
             setText('exec-cargo-qty', formatTons(0));
-            setText('exec-cargo-type', 'N/D');
+            setText('exec-cargo-type', isEn ? 'N/A' : 'N/D');
             setText('exec-load-rate', formatDailyRate(0));
             setText('exec-disch-rate', formatDailyRate(0));
-            setText('exec-vessel-type', 'N/D');
+            setText('exec-vessel-type', isEn ? 'N/A' : 'N/D');
             setText('exec-sea-days', formatDays(0));
             setText('exec-port-days', formatDays(0));
             setText('exec-total-days', formatDays(0));
             setText('exec-buy-freight', formatRate(0));
-            setText('exec-tce', `${formatMoney(0)} / día`);
+            setText('exec-tce', `${formatMoney(0)} / ${isEn ? 'day' : 'día'}`);
             setText('exec-sell-freight', formatRate(0));
             setText('exec-charterer-profit', formatMoney(0));
             setText('exec-spread-mt', `${formatMoney(0, 2)} / MT`);
-            setText('exec-risk-level', 'N/D');
-            setText('exec-insight-text', 'Introduce POL, POD y volumen de carga para generar el análisis ejecutivo.');
+            setText('exec-risk-level', isEn ? 'N/A' : 'N/D');
+            setText('exec-insight-text', isEn ? 'Enter POL, POD and cargo volume to generate the executive analysis.' : 'Introduce POL, POD y volumen de carga para generar el análisis ejecutivo.');
             return true;
         }
 
         const isProfitable = toNumber(calcResults.totalProfit) >= 0;
         setText('exec-operation-icon', isProfitable ? '🟢' : '🟠');
-        setText('exec-operation-status', isProfitable ? 'OPERACIÓN RENTABLE' : 'OPERACIÓN A REVISAR');
+        setText('exec-operation-status', isProfitable
+            ? (isEn ? 'PROFITABLE OPERATION' : 'OPERACIÓN RENTABLE')
+            : (isEn ? 'OPERATION TO REVIEW' : 'OPERACIÓN A REVISAR'));
         setText('exec-pol', calcResults.pol);
         setText('exec-pod', calcResults.pod);
         setText('exec-total-margin', formatMoney(calcResults.totalProfit));
         setText('exec-cargo-qty', formatTons(calcResults.cargoQty));
-        setText('exec-cargo-type', calcResults.cargoType || 'Carga no definida');
+        setText('exec-cargo-type', calcResults.cargoType || (isEn ? 'Undefined cargo' : 'Carga no definida'));
         setText('exec-load-rate', formatDailyRate(calcResults.loadRate));
         setText('exec-disch-rate', formatDailyRate(calcResults.dischargeRate));
-        setText('exec-vessel-type', getVesselTypeDisplayLabel(calcResults.vesselType || 'Buque no definido', calcResults, documentRef));
+        setText('exec-vessel-type', getVesselTypeDisplayLabel(calcResults.vesselType || (isEn ? 'Undefined vessel' : 'Buque no definido'), calcResults, documentRef));
         setText('exec-sea-days', formatDays(calcResults.seaDays));
         setText('exec-port-days', formatDays(calcResults.portDays));
         setText('exec-total-days', formatDays(calcResults.totalDays));
         setText('exec-buy-freight', formatRate(calcResults.buyFreight));
-        setText('exec-tce', `${formatMoney(calcResults.tce)} / día`);
+        setText('exec-tce', `${formatMoney(calcResults.tce)} / ${isEn ? 'day' : 'día'}`);
         setText('exec-sell-freight', formatRate(calcResults.sellFreight));
         setText('exec-charterer-profit', formatMoney(calcResults.chartererProfit));
         setText('exec-spread-mt', `${formatMoney(toNumber(calcResults.sellFreight) - toNumber(calcResults.buyFreight), 2)} / MT`);
@@ -450,8 +494,13 @@
             MODERADO: { color: '#b45309', backgroundColor: '#fef3c7' },
             ALTO: { color: '#b91c1c', backgroundColor: '#fee2e2' }
         };
+        const riskLabels = {
+            BAJO: isEn ? 'LOW' : 'BAJO',
+            MODERADO: isEn ? 'MODERATE' : 'MODERADO',
+            ALTO: isEn ? 'HIGH' : 'ALTO'
+        };
         if (riskElement) {
-            riskElement.textContent = riskLevel;
+            riskElement.textContent = riskLabels[riskLevel] || riskLevel;
             riskElement.style.color = riskStyles[riskLevel].color;
             riskElement.style.backgroundColor = riskStyles[riskLevel].backgroundColor;
             riskElement.style.padding = '0.2rem 0.55rem';
@@ -469,10 +518,16 @@
         if (hasOperationalRates) {
             const loadingHours = (cargoQuantity / loadRate) * 24;
             const dischargeHours = (cargoQuantity / dischargeRate) * 24;
-            insightParts.push(`Tiempo operativo estimado: ${formatOperationalDuration(loadingHours)} de carga en ${toText(calcResults.pol)} y ${formatOperationalDuration(dischargeHours)} de descarga en ${toText(calcResults.pod)}.`);
+            if (isEn) {
+                insightParts.push(`Estimated operational time: ${formatOperationalDuration(loadingHours)} loading at ${toText(calcResults.pol)} and ${formatOperationalDuration(dischargeHours)} discharging at ${toText(calcResults.pod)}.`);
+            } else {
+                insightParts.push(`Tiempo operativo estimado: ${formatOperationalDuration(loadingHours)} de carga en ${toText(calcResults.pol)} y ${formatOperationalDuration(dischargeHours)} de descarga en ${toText(calcResults.pod)}.`);
+            }
             insightParts.push(buildEquipmentRequirement());
         } else {
-            insightParts.push('Define ritmos efectivos de carga y descarga en Modo Técnico para completar la previsión horaria y los medios requeridos.');
+            insightParts.push(isEn
+                ? 'Define effective loading and discharging rates in Technical Mode to complete the hourly forecast and required equipment.'
+                : 'Define ritmos efectivos de carga y descarga en Modo Técnico para completar la previsión horaria y los medios requeridos.');
         }
         const overtimeHours = Math.max(0, toNumber(riskData.overtimeHours));
         const standardHours = Math.max(0, toNumber(riskData.standardHours));
@@ -482,36 +537,68 @@
             ?? riskData.penaltyAmount
         ));
         if (overtimeHours > 0) {
-            insightParts.push(`La simulación horaria asigna ${standardHours.toFixed(1)} h a turnos ordinarios y ${overtimeHours.toFixed(1)} h a Overtime${countries.length ? ` en ${countries.join(' y ')}` : ''}.`);
+            if (isEn) {
+                insightParts.push(`The hourly simulation allocates ${standardHours.toFixed(1)} h to regular shifts and ${overtimeHours.toFixed(1)} h to Overtime${countries.length ? ` in ${countries.join(' and ')}` : ''}.`);
+            } else {
+                insightParts.push(`La simulación horaria asigna ${standardHours.toFixed(1)} h a turnos ordinarios y ${overtimeHours.toFixed(1)} h a Overtime${countries.length ? ` en ${countries.join(' y ')}` : ''}.`);
+            }
         } else {
-            insightParts.push('La ventana operativa no genera horas de Overtime facturables con las tarifas informadas.');
+            insightParts.push(isEn
+                ? 'The operational window generates no billable Overtime hours under informed tariffs.'
+                : 'La ventana operativa no genera horas de Overtime facturables con las tarifas informadas.');
         }
         if (riskData.isDraftExceeded) {
-            insightParts.push('El calado del buque no es compatible con ningún muelle informado; requiere revisión inmediata.');
+            insightParts.push(isEn
+                ? 'Vessel draft is not compatible with any reported berth; immediate review required.'
+                : 'El calado del buque no es compatible con ningún muelle informado; requiere revisión inmediata.');
         } else if (riskData.hasMinorityBerthAvailability) {
             const compatibleBerths = Math.max(0, toNumber(riskData.compatibleBerths));
             const totalBerths = Math.max(0, toNumber(riskData.totalBerths));
-            insightParts.push(`Solo ${compatibleBerths} de ${totalBerths} muelles admiten el calado del buque; el riesgo de espera en fondeo escala a ALTO.`);
+            insightParts.push(isEn
+                ? `Only ${compatibleBerths} of ${totalBerths} berths accommodate the vessel draft; waiting at anchorage risk escalates to HIGH.`
+                : `Solo ${compatibleBerths} de ${totalBerths} muelles admiten el calado del buque; el riesgo de espera en fondeo escala a ALTO.`);
         } else if (riskData.hasDraftData === false) {
-            insightParts.push('No hay matriz de calados por muelle disponible y se requiere validación manual.');
+            insightParts.push(isEn
+                ? 'No berth draft matrix available and manual validation is required.'
+                : 'No hay matriz de calados por muelle disponible y se requiere validación manual.');
         } else {
             const compatibleBerths = Math.max(0, toNumber(riskData.compatibleBerths));
             const totalBerths = Math.max(0, toNumber(riskData.totalBerths));
-            insightParts.push(totalBerths > 0
-                ? `El calado es compatible con ${compatibleBerths} de ${totalBerths} muelles informados.`
-                : 'Calado del buque dentro del límite general informado por el puerto.');
+            if (isEn) {
+                insightParts.push(totalBerths > 0
+                    ? `Draft is compatible with ${compatibleBerths} of ${totalBerths} reported berths.`
+                    : 'Vessel draft within general port limits.');
+            } else {
+                insightParts.push(totalBerths > 0
+                    ? `El calado es compatible con ${compatibleBerths} de ${totalBerths} muelles informados.`
+                    : 'Calado del buque dentro del límite general informado por el puerto.');
+            }
         }
         if (riskData.hasAdjustedRates) {
-            insightParts.push('Los ritmos operativos contienen ajustes y elevan el seguimiento a riesgo moderado.');
+            insightParts.push(isEn
+                ? 'Operational rates contain adjustments, raising monitoring to moderate risk.'
+                : 'Los ritmos operativos contienen ajustes y elevan el seguimiento a riesgo moderado.');
         }
-        insightParts.push(overtimeSurcharge > 0
-            ? `Se ha integrado un coste incremental de ${moneyFormatter.format(overtimeSurcharge)} en la PDA por recargos operativos (FHEX/SHEX).`
-            : `No se ha aplicado coste incremental en la PDA por recargos operativos (FHEX/SHEX): ${moneyFormatter.format(0)}.`);
+        if (isEn) {
+            insightParts.push(overtimeSurcharge > 0
+                ? `An incremental cost of ${moneyFormatter.format(overtimeSurcharge)} has been integrated into the PDA for operational surcharges (FHEX/SHEX).`
+                : `No incremental cost applied in the PDA for operational surcharges (FHEX/SHEX): ${moneyFormatter.format(0)}.`);
+        } else {
+            insightParts.push(overtimeSurcharge > 0
+                ? `Se ha integrado un coste incremental de ${moneyFormatter.format(overtimeSurcharge)} en la PDA por recargos operativos (FHEX/SHEX).`
+                : `No se ha aplicado coste incremental en la PDA por recargos operativos (FHEX/SHEX): ${moneyFormatter.format(0)}.`);
+        }
         const projectCargoAssessment = calcResults.projectCargoAssessment;
         if (projectCargoAssessment?.isProjectCargo) {
-            insightParts.push(projectCargoAssessment.insightMessage);
+            const rawMsg = projectCargoAssessment.insightMessage;
+            const msg = isEn
+                ? (typeof root !== 'undefined' && root.tr ? root.tr(rawMsg, 'en') : rawMsg)
+                : rawMsg;
+            insightParts.push(msg);
             if (Array.isArray(projectCargoAssessment.requiredEquipment) && projectCargoAssessment.requiredEquipment.length > 0) {
-                insightParts.push(`Medios obligatorios: ${projectCargoAssessment.requiredEquipment.join(', ')}.`);
+                insightParts.push(isEn
+                    ? `Mandatory equipment: ${projectCargoAssessment.requiredEquipment.join(', ')}.`
+                    : `Medios obligatorios: ${projectCargoAssessment.requiredEquipment.join(', ')}.`);
             }
         }
         setText('exec-insight-text', insightParts.join(' '));

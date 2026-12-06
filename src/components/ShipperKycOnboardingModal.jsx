@@ -7,9 +7,8 @@ const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }) {
   const { lang } = useCommercialPortalLang();
-  // Modo UI Passthrough: el DOM visual se mantiene en español base ('es')
-  // para que Google Translate traduzca el 100% de la interfaz sin mezclas híbridas.
-  const tPortal = (key, _targetLang = 'es', params) => commercialTPortal(key, 'es', params);
+  // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
+  const tPortal = (key, targetLang = lang, params) => commercialTPortal(key, targetLang, params);
   const [step, setStep] = useState(1); // 1: Datos Corporativos, 2: Documentación KYC, 3: Solicitud de Carga
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');

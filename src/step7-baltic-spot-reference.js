@@ -88,9 +88,16 @@ function setText(id, value) {
   const element = document.getElementById(id);
   if (element) {
     const nextStr = String(value ?? '');
-    if (element.dataset && element.dataset.rawText === nextStr) return element;
-    if (element.dataset) element.dataset.rawText = nextStr;
-    element.textContent = nextStr;
+    const currentLang = (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) || 'es';
+    if (element.dataset && element.dataset.rawText === nextStr && element.dataset.rawLang === currentLang) return element;
+    if (element.dataset) {
+      element.dataset.rawText = nextStr;
+      element.dataset.rawLang = currentLang;
+    }
+    const translatedStr = (typeof window !== 'undefined' && typeof window.tr === 'function')
+      ? window.tr(nextStr)
+      : nextStr;
+    element.textContent = translatedStr;
   }
   return element;
 }
@@ -156,6 +163,7 @@ function renderTceSpot(snapshot) {
   const tceSpot = vesselClass ? (activeSnapshot?.tceSpotByClass?.[vesselClass] || activeSnapshot?.tceSpotByClass?.[vesselClass.toLowerCase()]) : null;
 
   const currentSignature = JSON.stringify({
+    lang: (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) || 'es',
     vesselClass: vesselClass || '',
     tce: tceSpot?.theoreticalSpotTce ?? null,
     bdiVal: activeSnapshot?.bdi?.value ?? null,
@@ -335,6 +343,12 @@ function initializeBalticSpotReference() {
   window.addEventListener('CALCULATION_EVENT', () => refreshWhenVesselTypeChanges());
   window.addEventListener('VESSEL_PRICING_ROUTER_UPDATED', () => refreshWhenVesselTypeChanges(true));
   window.addEventListener('seacharter:dwt-pricing-router-updated', () => refreshWhenVesselTypeChanges(true));
+  window.addEventListener('language:change', () => {
+    lastRenderedTceSpotSignature = '';
+    lastRenderedBdiSignature = '';
+    lastObservedVesselType = '';
+    renderSnapshot(latestSnapshot);
+  });
   window.refreshBalticSpotReference = () => hydration?.refresh({ force: true });
   window.refreshBalticSpotReferenceFromRouter = () => refreshWhenVesselTypeChanges(true);
   window.renderTceSpotBalticReference = () => renderTceSpot(latestSnapshot);

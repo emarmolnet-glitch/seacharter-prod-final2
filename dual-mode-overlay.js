@@ -281,6 +281,7 @@ export function shouldIgnoreGoogleTranslateMutation(mutation) {
 export function syncExecutiveViewWithSignatureGuard(data = {}, documentRef = typeof document !== 'undefined' ? document : null) {
     if (!documentRef || typeof documentRef.getElementById !== 'function') return false;
     const nextSignature = JSON.stringify({
+        lang: (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) || 'es',
         pol: String(data.pol || ''),
         pod: String(data.pod || ''),
         cargoQty: Number(data.cargoQty || 0),
@@ -301,9 +302,16 @@ export function syncExecutiveViewWithSignatureGuard(data = {}, documentRef = typ
         const el = documentRef.getElementById(id);
         if (!el || val === undefined || val === null) return;
         const nextStr = String(val);
-        if (el.dataset && el.dataset.rawText === nextStr) return;
-        if (el.dataset) el.dataset.rawText = nextStr;
-        el.textContent = nextStr;
+        const currentLang = (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) || 'es';
+        if (el.dataset && el.dataset.rawText === nextStr && el.dataset.rawLang === currentLang) return;
+        if (el.dataset) {
+            el.dataset.rawText = nextStr;
+            el.dataset.rawLang = currentLang;
+        }
+        const translatedStr = (typeof window !== 'undefined' && typeof window.tr === 'function')
+            ? window.tr(nextStr)
+            : nextStr;
+        el.textContent = translatedStr;
     };
 
     setText('exec-operation-status', data.operationStatus || 'OPERACIÓN PENDIENTE');

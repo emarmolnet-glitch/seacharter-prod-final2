@@ -7,6 +7,8 @@
     "start": "electron .",
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "i18n:en:build": "node scripts/sync-en-translations.mjs --build",
+    "i18n:en": "node scripts/sync-en-translations.mjs",
     "electron:build": "vite build && electron-builder --win --x64",
     "db:generate": "drizzle-kit generate",
     "test": "node --test tests/*.test.mjs"

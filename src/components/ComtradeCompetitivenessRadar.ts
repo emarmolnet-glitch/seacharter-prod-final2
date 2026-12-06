@@ -59,28 +59,35 @@ function getRadarStatus(freight: number, margin: number): RadarStatus {
   return 'red';
 }
 
+function tr(text: string): string {
+  if (typeof window !== 'undefined' && typeof (window as any).tr === 'function') {
+    return (window as any).tr(text);
+  }
+  return text;
+}
+
 function getStatusCopy(status: RadarStatus): { title: string; detail: string } {
   if (status === 'green') return {
-    title: 'Ventaja competitiva',
-    detail: 'El flete SeaCharter utiliza hasta el 80% del margen logístico observado.',
+    title: tr('Ventaja competitiva'),
+    detail: tr('El flete SeaCharter utiliza hasta el 80% del margen logístico observado.'),
   };
   if (status === 'yellow') return {
-    title: 'Margen ajustado',
-    detail: 'El flete se mantiene dentro del margen, con poca holgura de negociación.',
+    title: tr('Margen ajustado'),
+    detail: tr('El flete se mantiene dentro del margen, con poca holgura de negociación.'),
   };
   if (status === 'red') return {
-    title: 'Presión comercial',
-    detail: 'El flete supera el margen logístico estimado por UN Comtrade.',
+    title: tr('Presión comercial'),
+    detail: tr('El flete supera el margen logístico estimado por UN Comtrade.'),
   };
   return {
-    title: 'Pendiente de datos',
-    detail: 'Consulta Comtrade para activar la comparación comercial.',
+    title: tr('Pendiente de datos'),
+    detail: tr('Consulta Comtrade para activar la comparación comercial.'),
   };
 }
 
 function setText(root: HTMLElement, selector: string, value: string): void {
   const element = root.querySelector<HTMLElement>(selector);
-  if (element) element.textContent = value;
+  if (element) element.textContent = tr(value);
 }
 
 function readSelectedCargoTypeId(routeWindow: RouteAwareWindow): string {
@@ -96,8 +103,8 @@ function replaceHsCodeOptions(select: HTMLSelectElement, cargoTypeId: string): b
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = cargoTypeId === '100'
-      ? 'Sin códigos SA para “Otros”'
-      : 'Selecciona una especificación de carga';
+      ? tr('Sin códigos SA para “Otros”')
+      : tr('Selecciona una especificación de carga');
     fragment.appendChild(placeholder);
     select.replaceChildren(fragment);
     select.value = '';
@@ -181,38 +188,38 @@ export function ComtradeCompetitivenessRadar(root: HTMLElement): () => void {
               <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-cyan-700">
                 <i class="fa-solid fa-compass" aria-hidden="true"></i>
               </span>
-              Radar de Competitividad <span class="text-slate-400">UN Comtrade</span>
+              ${tr('Radar de Competitividad')} <span class="text-slate-400">UN Comtrade</span>
             </h3>
-            <p class="max-w-2xl text-sm leading-6 text-slate-500">Contrasta el flete de venta por tonelada con la brecha CIF–FOB del mercado importador.</p>
+            <p class="max-w-2xl text-sm leading-6 text-slate-500">${tr('Contrasta el flete de venta por tonelada con la brecha CIF–FOB del mercado importador.')}</p>
           </div>
-          <div class="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-500" title="Los resultados se guardan localmente durante siete días.">
+          <div class="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-500" title="${tr('Los resultados se guardan localmente durante siete días.')}">
             <i class="fa-solid fa-database text-cyan-600" aria-hidden="true"></i>
-            Caché 7 días
+            ${tr('Caché 7 días')}
           </div>
         </div>
       </header>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <div class="relative">
-          <label class="block text-xs font-medium text-slate-500 mb-1" for="comtrade-reporter-country">Mercado importador</label>
+          <label class="block text-xs font-medium text-slate-500 mb-1" for="comtrade-reporter-country">${tr('Mercado importador')}</label>
           <div class="relative">
-            <input id="comtrade-reporter-country" class="bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 pr-10 transition-colors" data-comtrade-reporter type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comtrade-reporter-options" placeholder="Buscar país o código ISO">
+            <input id="comtrade-reporter-country" class="bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 pr-10 transition-colors" data-comtrade-reporter type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comtrade-reporter-options" placeholder="${tr('Buscar país o código ISO')}">
             <i class="fa-solid fa-chevron-down pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
           </div>
           <div id="comtrade-reporter-options" class="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10" data-comtrade-reporter-options role="listbox" hidden></div>
         </div>
         <div class="relative">
-          <label class="block text-xs font-medium text-slate-500 mb-1" for="comtrade-partner-country">Socio exportador</label>
+          <label class="block text-xs font-medium text-slate-500 mb-1" for="comtrade-partner-country">${tr('Socio exportador')}</label>
           <div class="relative">
-            <input id="comtrade-partner-country" class="bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 pr-10 transition-colors" data-comtrade-partner type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comtrade-partner-options" placeholder="Buscar país o código ISO">
+            <input id="comtrade-partner-country" class="bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 pr-10 transition-colors" data-comtrade-partner type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="comtrade-partner-options" placeholder="${tr('Buscar país o código ISO')}">
             <i class="fa-solid fa-chevron-down pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
           </div>
           <div id="comtrade-partner-options" class="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10" data-comtrade-partner-options role="listbox" hidden></div>
         </div>
         <label class="block md:col-span-2">
-          <span class="block text-xs font-medium text-slate-500 mb-1">Código SA</span>
-          <select class="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 transition-colors" data-comtrade-cmd aria-label="Código del Sistema Armonizado">
-            <option value="">Selecciona una especificación de carga</option>
+          <span class="block text-xs font-medium text-slate-500 mb-1">${tr('Código SA')}</span>
+          <select class="bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 block w-full p-2.5 transition-colors" data-comtrade-cmd aria-label="${tr('Código del Sistema Armonizado')}">
+            <option value="">${tr('Selecciona una especificación de carga')}</option>
           </select>
         </label>
       </div>
@@ -220,24 +227,24 @@ export function ComtradeCompetitivenessRadar(root: HTMLElement): () => void {
       <div class="mb-5 flex justify-start">
         <button class="w-full md:w-auto bg-slate-900 text-white font-medium rounded-lg text-sm px-6 py-2.5 hover:bg-slate-800 transition-all flex items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-60" type="button" data-comtrade-load>
           <i class="fa-solid fa-satellite-dish" aria-hidden="true"></i>
-          Consultar radar
+          ${tr('Consultar radar')}
         </button>
       </div>
 
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2" aria-live="polite">
         <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-          <span class="block text-xs font-medium uppercase tracking-wide text-slate-400">Flete SeaCharter</span>
+          <span class="block text-xs font-medium uppercase tracking-wide text-slate-400">${tr('Flete SeaCharter')}</span>
           <strong class="mt-1 block font-mono text-lg font-bold text-slate-900" data-comtrade-freight>$0.00 /TM</strong>
-          <small class="mt-1 block text-xs text-slate-500">Venta calculada, solo lectura</small>
+          <small class="mt-1 block text-xs text-slate-500">${tr('Venta calculada, solo lectura')}</small>
         </div>
         <div class="rounded-lg border border-cyan-100 bg-cyan-50/60 px-4 py-3">
           <span class="relative inline-flex max-w-full items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-cyan-700 group">
-            Diferencial absorbido en destino
-            <button class="shrink-0 cursor-help text-[11px] leading-none opacity-70 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 focus-visible:ring-offset-cyan-50" type="button" aria-describedby="comtrade-destination-differential-tooltip" aria-label="Aclaración sobre el diferencial absorbido en destino">ℹ️</button>
-            <span id="comtrade-destination-differential-tooltip" class="invisible absolute right-0 bottom-full z-40 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-slate-900 px-3 py-2.5 text-left text-xs font-normal normal-case leading-5 tracking-normal text-slate-100 opacity-0 shadow-xl transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100" role="tooltip">⚠️ Este valor NO es un flete marítimo. Es el diferencial histórico (CIF-FOB) que el importador absorbió en destino para cubrir toda su logística. Tu flete debe ser inferior a este límite. El volumen mostrado en TM representa la suma total de todo el año, útil para medir tu cuota de mercado en este viaje.</span>
+            ${tr('Diferencial absorbido en destino')}
+            <button class="shrink-0 cursor-help text-[11px] leading-none opacity-70 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 focus-visible:ring-offset-2 focus-visible:ring-offset-cyan-50" type="button" aria-describedby="comtrade-destination-differential-tooltip" aria-label="${tr('Aclaración sobre el diferencial absorbido en destino')}">ℹ️</button>
+            <span id="comtrade-destination-differential-tooltip" class="invisible absolute right-0 bottom-full z-40 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-slate-900 px-3 py-2.5 text-left text-xs font-normal normal-case leading-5 tracking-normal text-slate-100 opacity-0 shadow-xl transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100" role="tooltip">${tr('⚠️ Este valor NO es un flete marítimo. Es el diferencial histórico (CIF-FOB) que el importador absorbió en destino para cubrir toda su logística. Tu flete debe ser inferior a este límite. El volumen mostrado en TM representa la suma total de todo el año, útil para medir tu cuota de mercado en este viaje.')}</span>
           </span>
           <strong class="mt-1 block font-mono text-lg font-bold text-slate-900" data-comtrade-margin>—</strong>
-          <small class="mt-1 block text-xs text-slate-500" data-comtrade-period>Brecha CIF-FOB | Volumen Anual Total</small>
+          <small class="mt-1 block text-xs text-slate-500" data-comtrade-period>${tr('Brecha CIF-FOB | Volumen Anual Total')}</small>
         </div>
         <div class="md:col-span-2">
           <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 text-slate-600 px-4 py-3 rounded-lg text-sm font-semibold w-full" data-comtrade-signal data-status="neutral">
@@ -245,18 +252,22 @@ export function ComtradeCompetitivenessRadar(root: HTMLElement): () => void {
               <i class="fa-solid fa-gauge-high"></i>
             </span>
             <div class="min-w-0">
-              <span class="block" data-comtrade-status-title>Pendiente de datos</span>
-              <p class="mt-0.5 text-xs font-normal opacity-80" data-comtrade-status-detail>Consulta Comtrade para activar la comparación comercial.</p>
+              <span class="block" data-comtrade-status-title>${tr('Pendiente de datos')}</span>
+              <p class="mt-0.5 text-xs font-normal opacity-80" data-comtrade-status-detail>${tr('Consulta Comtrade para activar la comparación comercial.')}</p>
             </div>
           </div>
         </div>
       </div>
       <p class="mt-3 flex items-center gap-2 text-xs text-slate-400" data-comtrade-message>
         <i class="fa-solid fa-circle-info text-cyan-600" aria-hidden="true"></i>
-        Busca por nombre, ISO-2, ISO-3 o código M49. La ruta activa completa ambos países automáticamente.
+        ${tr('Busca por nombre, ISO-2, ISO-3 o código M49. La ruta activa completa ambos países automáticamente.')}
       </p>
     </section>
   `;
+
+  if (typeof (window as any).applyStaticEnglishToDom === 'function') {
+    (window as any).applyStaticEnglishToDom(root);
+  }
 
   const reporterInput = root.querySelector<HTMLInputElement>('[data-comtrade-reporter]');
   const partnerInput = root.querySelector<HTMLInputElement>('[data-comtrade-partner]');
@@ -393,11 +404,22 @@ export function ComtradeCompetitivenessRadar(root: HTMLElement): () => void {
   window.addEventListener('SEA_ROUTE_DEFINED', handleRouteDefined);
   const unsubscribeRouteStore = routeWindow.SeaCharterStore?.subscribe?.(syncRouteCountries);
   syncRouteCountries(routeWindow.SeaCharterStore?.getState?.() || routeWindow.GlobalStore || {});
+  const handleLanguageChange = () => {
+    if (typeof (window as any).applyStaticEnglishToDom === 'function') {
+      (window as any).applyStaticEnglishToDom(root);
+    }
+    renderComparison(root, latestResult);
+    if (reporterInput) reporterInput.placeholder = tr('Buscar país o código ISO');
+    if (partnerInput) partnerInput.placeholder = tr('Buscar país o código ISO');
+  };
+  window.addEventListener('language:change', handleLanguageChange);
+
   const pollingId = window.setInterval(refreshFreight, 750);
   refreshFreight();
 
   return () => {
     window.clearInterval(pollingId);
+    window.removeEventListener('language:change', handleLanguageChange);
     loadButton?.removeEventListener('click', handleLoadClick);
     cmdSelect?.removeEventListener('change', resetPendingQuery);
     freightInput?.removeEventListener('input', refreshFreight);
