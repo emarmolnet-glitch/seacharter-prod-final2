@@ -13,6 +13,7 @@ const headers = {
 };
 
 export type DispatchReadiness = "PORTAL_OWNER" | "CRM_EMAIL_READY" | "CRM_OWNER_NO_EMAIL" | "UNLINKED";
+export type LoadCondition = "BALLAST" | "PARTIAL" | "LADEN" | "UNKNOWN";
 
 export interface PolInfo {
   id?: number | string;
@@ -58,6 +59,10 @@ export interface RadarVesselItem {
   current_speed_knots?: number | null;
   navigational_status?: string | null;
   is_anchored?: boolean;
+  readiness_label?: string | null;
+  current_draught_m?: number | null;
+  load_ratio?: number | null;
+  load_condition?: LoadCondition;
 }
 
 function cleanString(val: unknown): string | null {
@@ -112,6 +117,8 @@ export async function queryPolRadar(params: {
   maxDraft?: number | null;
   vesselType?: string | null;
   limit?: number;
+  onlyBallast?: boolean;
+  onlyAnchored?: boolean;
   poolOverride?: any;
 }) {
   const pool = params.poolOverride || getPool();
@@ -220,6 +227,14 @@ export async function queryPolRadar(params: {
   sqlParams.push(limit);
   const limitParamIndex = sqlParams.length;
 
+  let filterExtra = "";
+  if (params.onlyBallast) {
+    filterExtra += " AND cv.load_condition = 'BALLAST'";
+  }
+  if (params.onlyAnchored) {
+    filterExtra += " AND cv.is_anchored = true";
+  }
+
   const radarQuery = `
     WITH ais_by_imo AS (
       SELECT DISTINCT ON (imo_number::text)
@@ -230,6 +245,12 @@ export async function queryPolRadar(params: {
         navigational_status,
         COALESCE(speed, service_speed_knots) AS ais_speed,
         destination,
+        draught,
+        CASE
+          WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
+          THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
+          ELSE NULL
+        END AS ais_draught_m,
         last_seen_at,
         updated_at
       FROM ais_vessels
@@ -245,6 +266,12 @@ export async function queryPolRadar(params: {
         navigational_status,
         COALESCE(speed, service_speed_knots) AS ais_speed,
         destination,
+        draught,
+        CASE
+          WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
+          THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
+          ELSE NULL
+        END AS ais_draught_m,
         last_seen_at,
         updated_at
       FROM ais_vessels
@@ -327,7 +354,26 @@ export async function queryPolRadar(params: {
         mc.whatsapp_phone,
         mc.contact_person,
         pp.portal_position_id,
-        pp.portal_org_name
+        pp.portal_org_name,
+        COALESCE(avi.ais_draught_m, avm.ais_draught_m) AS raw_ais_draught_m,
+        CASE
+          WHEN (
+            COALESCE(avi.ais_draught_m, avm.ais_draught_m) IS NOT NULL
+            AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) > 0.5
+            AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) <= 35
+            AND vm.draft_meters IS NOT NULL
+            AND vm.draft_meters > 1.0
+          )
+          THEN (
+            CASE
+              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 0.70 THEN 'BALLAST'
+              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) < 0.85 THEN 'PARTIAL'
+              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 1.25 THEN 'LADEN'
+              ELSE 'UNKNOWN'
+            END
+          )
+          ELSE 'UNKNOWN'
+        END AS load_condition
       FROM vessels_master vm
       LEFT JOIN ais_by_imo avi ON (
         vm.imo_number IS NOT NULL
@@ -366,6 +412,7 @@ export async function queryPolRadar(params: {
         AND (eff_latitude <> 0 OR eff_longitude <> 0)
         AND eff_latitude BETWEEN $4 AND $5
         AND eff_longitude BETWEEN $6 AND $7
+        ${filterExtra}
     )
     SELECT *
     FROM filtered_coords
@@ -380,6 +427,8 @@ export async function queryPolRadar(params: {
   let crmEmailReadyCount = 0;
   let crmOwnerNoEmailCount = 0;
   let unlinkedCount = 0;
+  let ballastCount = 0;
+  let anchoredCount = 0;
 
   const vessels: RadarVesselItem[] = queryResult.rows.map((row: any) => {
     const readiness = classifyReadiness(row);
@@ -417,6 +466,38 @@ export async function queryPolRadar(params: {
 
     const posUpdate = row.position_updated_at || null;
 
+    // Load condition & AIS draught parsing
+    let currentDraughtM: number | null = null;
+    if (row.raw_ais_draught_m != null) {
+      const d = Number(row.raw_ais_draught_m);
+      if (!isNaN(d) && d > 0.5 && d <= 35) {
+        currentDraughtM = Number(d.toFixed(1));
+      }
+    }
+
+    const maxDraft = row.draft_meters != null ? Number(row.draft_meters) : null;
+    let loadRatio: number | null = null;
+    let loadCondition: LoadCondition = (row.load_condition as LoadCondition) || "UNKNOWN";
+
+    if (currentDraughtM != null && maxDraft != null && maxDraft > 1.0) {
+      const ratio = currentDraughtM / maxDraft;
+      loadRatio = Number(ratio.toFixed(2));
+      if (ratio <= 0.70) {
+        loadCondition = "BALLAST";
+      } else if (ratio > 0.70 && ratio < 0.85) {
+        loadCondition = "PARTIAL";
+      } else if (ratio >= 0.85 && ratio <= 1.25) {
+        loadCondition = "LADEN";
+      } else {
+        loadCondition = "UNKNOWN";
+      }
+    } else {
+      loadCondition = "UNKNOWN";
+    }
+
+    if (loadCondition === "BALLAST") ballastCount++;
+    if (Boolean(row.is_anchored)) anchoredCount++;
+
     return {
       id: row.id,
       imo_number: imo,
@@ -451,6 +532,9 @@ export async function queryPolRadar(params: {
       contact_person: cleanString(row.contact_person),
       position_updated_at: posUpdate ? new Date(posUpdate).toISOString() : null,
       source_bucket: row.source_bucket === "ais_vessels" ? "ais_vessels" : "vessels_master",
+      current_draught_m: currentDraughtM,
+      load_ratio: loadRatio,
+      load_condition: loadCondition,
     };
   });
 
@@ -464,11 +548,15 @@ export async function queryPolRadar(params: {
       crmEmailReadyCount,
       crmOwnerNoEmailCount,
       unlinkedCount,
+      ballastCount,
+      anchoredCount,
       total_candidates: vessels.length,
       portal_owner_count: portalOwnerCount,
       crm_email_ready_count: crmEmailReadyCount,
       crm_owner_no_email_count: crmOwnerNoEmailCount,
       unlinked_count: unlinkedCount,
+      ballast_count: ballastCount,
+      anchored_count: anchoredCount,
     },
     vessels,
   };
@@ -575,10 +663,15 @@ export default async (req: Request) => {
 
     // Mode: Radar proximity to POL (Fail-closed role enforcement)
     const role = String(session.role || "").toUpperCase();
+    const requestedBlind =
+      url.searchParams.get("blind") === "1" ||
+      url.searchParams.get("blind") === "true" ||
+      url.searchParams.get("view") === "charterer";
+
     let isBlindMode = false;
 
     if (role === "SUPER_ADMIN" || role === "ADMIN") {
-      isBlindMode = false;
+      isBlindMode = requestedBlind;
     } else if (role === "CHARTERER") {
       const orgRes = await pool.query(
         `SELECT subscription_status, trial_ends_at FROM organizations WHERE id::text = $1 LIMIT 1`,
@@ -631,6 +724,8 @@ export default async (req: Request) => {
     const maxDraftParam = url.searchParams.get("maxDraft");
     const vesselTypeParam = url.searchParams.get("vesselType");
     const limitParam = url.searchParams.get("limit");
+    const onlyBallastParam = url.searchParams.get("onlyBallast") === "1" || url.searchParams.get("onlyBallast") === "true";
+    const onlyAnchoredParam = url.searchParams.get("onlyAnchored") === "1" || url.searchParams.get("onlyAnchored") === "true";
 
     const result = await queryPolRadar({
       pol: polParam,
@@ -642,9 +737,17 @@ export default async (req: Request) => {
       maxDraft: maxDraftParam != null ? parseFloat(maxDraftParam) : null,
       vesselType: vesselTypeParam,
       limit: limitParam != null ? parseInt(limitParam, 10) : 60,
+      onlyBallast: onlyBallastParam,
+      onlyAnchored: onlyAnchoredParam,
     });
 
     if (result.success && isBlindMode && Array.isArray(result.vessels)) {
+      const getReadinessLabel = (readiness: DispatchReadiness): string => {
+        if (readiness === "PORTAL_OWNER") return "Armador en Portal";
+        if (readiness === "CRM_EMAIL_READY") return "Red Directa SeaCharter";
+        return "Mercado AIS";
+      };
+
       const blindedVessels = result.vessels.map((v: RadarVesselItem, idx: number) => ({
         ...v,
         vessel_name: `Buque Verificado #${idx + 1}`,
@@ -661,6 +764,14 @@ export default async (req: Request) => {
         phone: null,
         whatsapp_phone: null,
         contact_person: null,
+        flag: null,
+        current_destination: null,
+        position_updated_at: null,
+        current_draught_m: null,
+        load_ratio: null,
+        latitude: v.latitude != null ? Math.round(Number(v.latitude) * 20) / 20 : null,
+        longitude: v.longitude != null ? Math.round(Number(v.longitude) * 20) / 20 : null,
+        readiness_label: getReadinessLabel(v.dispatch_readiness),
       }));
 
       return new Response(

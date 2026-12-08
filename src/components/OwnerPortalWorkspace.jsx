@@ -267,6 +267,8 @@ export function OwnerPortalWorkspace() {
   const [radarMinDwt, setRadarMinDwt] = useState('');
   const [radarMaxDwt, setRadarMaxDwt] = useState('');
   const [radarMaxDraft, setRadarMaxDraft] = useState('');
+  const [radarOnlyAnchored, setRadarOnlyAnchored] = useState(false);
+  const [radarOnlyBallast, setRadarOnlyBallast] = useState(false);
   const [radarVessels, setRadarVessels] = useState([]);
   const [radarSummary, setRadarSummary] = useState(null);
   const [isRadarLoading, setIsRadarLoading] = useState(false);
@@ -569,7 +571,9 @@ export function OwnerPortalWorkspace() {
     radius = radarRadius,
     minDwt = radarMinDwt,
     maxDwt = radarMaxDwt,
-    maxDraft = radarMaxDraft
+    maxDraft = radarMaxDraft,
+    onlyAnchored = radarOnlyAnchored,
+    onlyBallast = radarOnlyBallast
   ) => {
     if (!targetPol || !targetPol.lat || !targetPol.lon) return;
     setIsRadarLoading(true);
@@ -592,6 +596,8 @@ export function OwnerPortalWorkspace() {
       if (minDwt) params.set('minDwt', String(minDwt));
       if (maxDwt) params.set('maxDwt', String(maxDwt));
       if (maxDraft) params.set('maxDraft', String(maxDraft));
+      if (onlyAnchored) params.set('onlyAnchored', '1');
+      if (onlyBallast) params.set('onlyBallast', '1');
 
       const res = await fetchJsonSafe(`/api/v1/owner/pol-radar?${params.toString()}`);
       if (res?.success) {
@@ -640,7 +646,7 @@ export function OwnerPortalWorkspace() {
     } finally {
       setIsRadarLoading(false);
     }
-  }, [selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, controlMode]);
+  }, [selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, radarOnlyBallast, controlMode]);
 
   const handlePolQueryChange = async (val) => {
     setPolQuery(val);
@@ -2708,10 +2714,46 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </div>
                     </div>
 
+                    {/* Operational Toggles: Anchored & Ballast */}
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !radarOnlyAnchored;
+                          setRadarOnlyAnchored(next);
+                          loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, next, radarOnlyBallast);
+                        }}
+                        className={`flex-1 py-1 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1 cursor-pointer ${
+                          radarOnlyAnchored
+                            ? 'bg-purple-50 text-purple-700 border-purple-300 font-bold shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>⚓</span>
+                        <span>Solo fondeados</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !radarOnlyBallast;
+                          setRadarOnlyBallast(next);
+                          loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, next);
+                        }}
+                        className={`flex-1 py-1 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1 cursor-pointer ${
+                          radarOnlyBallast
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold shadow-2xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>📦</span>
+                        <span>Solo en lastre</span>
+                      </button>
+                    </div>
+
                     {/* Filter Trigger Button */}
                     <button
                       type="button"
-                      onClick={() => loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft)}
+                      onClick={() => loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, radarOnlyBallast)}
                       disabled={isRadarLoading}
                       className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
                     >
@@ -2747,6 +2789,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200" title="Sin armador vinculado">
                         ○ Sin Vincular: {radarSummary?.unlinked_count ?? 0}
                       </span>
+                      {(radarSummary?.ballast_count != null || radarSummary?.ballastCount != null) && (
+                        <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-bold border border-teal-200" title="En lastre estimado AIS">
+                          📦 Lastre: {radarSummary?.ballast_count ?? radarSummary?.ballastCount ?? 0}
+                        </span>
+                      )}
+                      {(radarSummary?.anchored_count != null || radarSummary?.anchoredCount != null) && (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200" title="Fondeados">
+                          ⚓ Fondeados: {radarSummary?.anchored_count ?? radarSummary?.anchoredCount ?? 0}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -2839,7 +2891,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               <div>
                                 <span className="text-[10px] font-bold text-slate-500 uppercase block">Calado Actual</span>
                                 <span className="font-mono text-slate-700 font-semibold">
-                                  {v.draft_meters ? `${v.draft_meters} m` : 'N/D'}
+                                  {v.current_draught_m != null
+                                    ? `AIS ${v.current_draught_m} m / Máx ${v.draft_meters || 'N/D'} m`
+                                    : (v.draft_meters ? `${v.draft_meters} m` : 'N/D')}
                                 </span>
                               </div>
                               <div>
@@ -2851,23 +2905,38 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </div>
 
                             {/* Destination / Last seen info */}
-                            {v.current_destination && (
-                              <div className="text-[11px] text-slate-500 flex items-center justify-between pb-2">
-                                <span className="flex items-center gap-1.5 flex-wrap">
+                            <div className="text-[11px] text-slate-500 flex items-center justify-between pb-2 flex-wrap gap-1">
+                              <span className="flex items-center gap-1.5 flex-wrap">
+                                {v.current_destination && (
                                   <span><strong>Destino AIS:</strong> {v.current_destination}</span>
-                                  {Boolean(v.is_anchored) && (
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                                      ⚓ Fondeado
-                                    </span>
-                                  )}
-                                </span>
-                                {v.status && (
-                                  <span className="font-mono text-[10px] text-slate-400">
-                                    Estado: {v.status}
+                                )}
+                                {Boolean(v.is_anchored) && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                    ⚓ Fondeado
                                   </span>
                                 )}
-                              </div>
-                            )}
+                                {v.load_condition === 'BALLAST' && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    📦 En lastre (est. AIS)
+                                  </span>
+                                )}
+                                {v.load_condition === 'PARTIAL' && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                    ⚖ Carga parcial (est.)
+                                  </span>
+                                )}
+                                {v.load_condition === 'LADEN' && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                    🚢 Cargado (est. AIS){Boolean(v.is_anchored) ? ' · En rada (posible descarga)' : ''}
+                                  </span>
+                                )}
+                              </span>
+                              {v.status && (
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  Estado: {v.status}
+                                </span>
+                              )}
+                            </div>
 
                             {/* Action Buttons: Avisar Armador + WhatsApp + Centrar en Globo */}
                             <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
