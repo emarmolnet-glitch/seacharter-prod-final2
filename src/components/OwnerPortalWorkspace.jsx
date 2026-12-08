@@ -281,23 +281,132 @@ export function OwnerPortalWorkspace() {
 
   const handleOpenDataBridgeForVessel = useCallback((v, e) => {
     e?.stopPropagation?.();
+    if (!isInternalAdmin) return;
     if (!v?.imo_number) return;
     const cleanImo = String(v.imo_number).replace(/\D/g, '');
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(cleanImo).catch(() => {});
+    if (!cleanImo) return;
+
+    // Guarda window.__pendingDataBridgeImo antes de abrir DataBridge para evitar carreras si el panel aún no está montado
+    if (typeof window !== 'undefined') {
+      window.__pendingDataBridgeImo = cleanImo;
     }
-    setRadarNotice(`IMO ${cleanImo} (${v.vessel_name || 'Buque'}) copiado al portapapeles. Abriendo DataBridge...`);
+
+    // Copiado al portapapeles como respaldo silencioso (navigator.clipboard + fallback)
+    try {
+      if (navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(cleanImo).catch(() => {});
+      } else if (typeof document !== 'undefined') {
+        const textarea = document.createElement('textarea');
+        textarea.value = cleanImo;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+        } catch (_) {}
+        document.body.removeChild(textarea);
+      }
+    } catch (_) {}
+
+    // Aviso en pantalla actualizado
+    setRadarNotice(`Abriendo ficha del IMO ${cleanImo} en DataBridge...`);
     setTimeout(() => {
       setRadarNotice('');
     }, 4500);
 
+    if (typeof window === 'undefined') return;
+
+    // Caso B: Si abre un componente/panel interno en este mismo repo
+    try {
+      window.dispatchEvent(new CustomEvent('databridge:search-imo', { detail: { imo: cleanImo } }));
+    } catch (_) {}
+
     const sidebarBtn = typeof document !== 'undefined' ? document.getElementById('btn-toggle-databridge') : null;
-    if (sidebarBtn) {
-      sidebarBtn.click();
-    } else if (typeof window !== 'undefined') {
-      window.open(`https://calm-shortbread-55bcfc.netlify.app/?imo=${encodeURIComponent(cleanImo)}`, '_blank', 'noopener,noreferrer');
+    const iframe = typeof document !== 'undefined'
+      ? (document.getElementById('web-databridge-iframe') || document.querySelector('iframe[src*="databridge"]'))
+      : null;
+    const modal = typeof document !== 'undefined' ? document.getElementById('web-databridge-modal') : null;
+
+    // Caso A — Si #btn-toggle-databridge abre un <iframe>:
+    const opensIframe = Boolean(
+      (sidebarBtn && (sidebarBtn.dataset?.opens === 'iframe' || sidebarBtn.getAttribute('data-target') === 'iframe')) ||
+      (iframe && modal && sidebarBtn?.tagName === 'BUTTON')
+    );
+
+    if (opensIframe && iframe) {
+      // Abre el panel si está cerrado (sin cerrarlo si ya estaba visible)
+      if (modal) {
+        modal.classList.remove('opacity-0', 'pointer-events-none');
+        const container = document.getElementById('web-databridge-container');
+        if (container) {
+          container.classList.remove('scale-95');
+          container.classList.add('scale-100');
+        }
+      }
+      if (typeof window.openWebDataBridge === 'function' && modal?.classList.contains('pointer-events-none')) {
+        window.openWebDataBridge();
+      }
+
+      const currentSrc = iframe.getAttribute('src') || '';
+      const iframeOrigin = (() => {
+        try {
+          return new URL(currentSrc, window.location.href).origin;
+        } catch (_) {
+          return '*';
+        }
+      })();
+
+      const sendPostMessage = () => {
+        try {
+          iframe.contentWindow?.postMessage(
+            { type: 'DATABRIDGE_SEARCH_IMO', imo: cleanImo },
+            iframeOrigin === 'null' ? '*' : iframeOrigin
+          );
+        } catch (_) {}
+      };
+
+      if (!currentSrc || currentSrc === 'about:blank' || !currentSrc.includes('imo=')) {
+        let baseIframeUrl = currentSrc || './public/databridge.html';
+        try {
+          const u = new URL(baseIframeUrl, window.location.href);
+          u.searchParams.set('imo', cleanImo);
+          u.searchParams.set('autoSearch', '1');
+          iframe.setAttribute('src', u.toString());
+        } catch (_) {
+          const sep = baseIframeUrl.includes('?') ? '&' : '?';
+          iframe.setAttribute('src', `${baseIframeUrl}${sep}imo=${encodeURIComponent(cleanImo)}&autoSearch=1`);
+        }
+        iframe.addEventListener('load', sendPostMessage, { once: true });
+      } else {
+        sendPostMessage();
+        iframe.addEventListener('load', sendPostMessage, { once: true });
+      }
+      return;
     }
-  }, []);
+
+    // Caso C — Si abre pestaña nueva (window.open):
+    // #btn-toggle-databridge en el repositorio es un <a target="_blank" href="https://calm-shortbread-55bcfc.netlify.app/">
+    const baseHref = sidebarBtn?.getAttribute('href') || 'https://calm-shortbread-55bcfc.netlify.app/';
+    let targetUrl;
+    try {
+      const urlObj = new URL(baseHref, window.location.origin);
+      urlObj.searchParams.set('imo', cleanImo);
+      urlObj.searchParams.set('autoSearch', '1');
+      targetUrl = urlObj.toString();
+    } catch (_) {
+      const sep = baseHref.includes('?') ? '&' : '?';
+      targetUrl = `${baseHref}${sep}imo=${encodeURIComponent(cleanImo)}&autoSearch=1`;
+    }
+
+    if (sidebarBtn) {
+      try {
+        sidebarBtn.setAttribute('href', targetUrl);
+      } catch (_) {}
+    }
+
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  }, [isInternalAdmin]);
 
   // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
   const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
