@@ -96,6 +96,7 @@ export default function ShipperPortalWorkspace() {
   const [isRadarLoading, setIsRadarLoading] = useState(false);
   const [radarError, setRadarError] = useState('');
   const [radarSubscriptionRequired, setRadarSubscriptionRequired] = useState(false);
+  const [activeBlindSpecVessel, setActiveBlindSpecVessel] = useState(null);
   const hasTriggeredInitialRadar = useRef(false);
 
   // New Cargo Form
@@ -2492,7 +2493,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                   <div>
                                     <h4 className="text-base font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
                                       <span>🚢</span>
-                                      <span>{v.vessel_name || (lang === 'en' ? `Verified Vessel #${idx + 1}` : `Buque Verificado #${idx + 1}`)}</span>
+                                      <span>{tPortal(v.vessel_name || `Buque Verificado #${idx + 1}`, lang)}</span>
                                     </h4>
                                     <span className="text-xs sm:text-sm text-slate-500 font-medium">
                                       {v.vessel_type || 'General Cargo / Bulk'}
@@ -2565,14 +2566,24 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                 </div>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => handleRequestQuoteFromVessel(v)}
-                                className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-xs transition flex items-center justify-center gap-2 cursor-pointer mt-2"
-                              >
-                                <span>✉️</span>
-                                <span>{tPortal('Solicitar Cotización', lang)}</span>
-                              </button>
+                              <div className="grid grid-cols-2 gap-2 mt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveBlindSpecVessel({ vessel: v, idx })}
+                                  className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200"
+                                >
+                                  <span>📋</span>
+                                  <span>{tPortal('Ver Ficha Técnica', lang)}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestQuoteFromVessel(v)}
+                                  className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <span>✉️</span>
+                                  <span>{tPortal('Solicitar Cotización', lang)}</span>
+                                </button>
+                              </div>
                             </div>
                           );
                         })}
@@ -3106,6 +3117,299 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
               >
                 <span>🚀</span>
                 <span>Mejorar mi plan</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ------------------------------------------------------------------- */}
+      {/* MODAL CIEGO DE FICHA TÉCNICA DEL BUQUE (ANTI-BYPASS)                */}
+      {/* ------------------------------------------------------------------- */}
+      {activeBlindSpecVessel && typeof document !== 'undefined' && createPortal(
+        <div
+          data-allow-charterer-60="true"
+          className="fixed inset-0 z-[99990] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+        >
+          <div
+            data-allow-charterer-60="true"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden text-sm sm:text-base text-slate-800"
+          >
+            {/* Cabecera */}
+            <div className="px-6 py-4 border-b border-slate-100 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base sm:text-lg font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                    <span>🚢</span>
+                    <span>
+                      {tPortal(
+                        activeBlindSpecVessel.vessel?.vessel_name ||
+                          `Buque Verificado #${(activeBlindSpecVessel.idx ?? 0) + 1}`,
+                        lang
+                      )}
+                    </span>
+                  </h3>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                      activeBlindSpecVessel.vessel?.dispatch_readiness === 'PORTAL_OWNER'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : activeBlindSpecVessel.vessel?.dispatch_readiness === 'CRM_EMAIL_READY'
+                        ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    {tPortal(
+                      activeBlindSpecVessel.vessel?.readiness_label ||
+                        (activeBlindSpecVessel.vessel?.dispatch_readiness === 'PORTAL_OWNER'
+                          ? 'Armador en Portal'
+                          : activeBlindSpecVessel.vessel?.dispatch_readiness === 'CRM_EMAIL_READY'
+                          ? 'Red Directa SeaCharter'
+                          : 'Mercado AIS'),
+                      lang
+                    )}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                    🔒 {tPortal('MODO CIEGO PROTEGIDO (ANTI-BYPASS)', lang)}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-500 font-medium">
+                  {activeBlindSpecVessel.vessel?.vessel_type || 'General Cargo / Bulk'}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                onClick={() => setActiveBlindSpecVessel(null)}
+                className="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Contenido con scroll */}
+            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+              {/* BLOQUE 1 - Posición y Estado Operativo */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+                  <span>📍</span>
+                  <span>{tPortal('Posición y Estado Operativo', lang)}</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Distancia POL', lang)}</span>
+                    <span className="font-mono font-bold text-blue-700">
+                      {activeBlindSpecVessel.vessel?.distance_nm != null
+                        ? `${activeBlindSpecVessel.vessel.distance_nm} NM`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Lastre Estimado', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.ballast_days != null
+                        ? `~${activeBlindSpecVessel.vessel.ballast_days} ${tPortal('días', lang)}`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Estado', lang)}</span>
+                    <span className="font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.load_condition === 'BALLAST'
+                        ? tPortal('📦 En lastre (est. AIS)', lang)
+                        : activeBlindSpecVessel.vessel?.load_condition === 'PARTIAL'
+                        ? tPortal('⚖ Carga parcial (est.)', lang)
+                        : activeBlindSpecVessel.vessel?.load_condition === 'LADEN'
+                        ? tPortal('🚢 Cargado (est. AIS)', lang)
+                        : tPortal('Operativo', lang)}
+                      {activeBlindSpecVessel.vessel?.is_anchored ? ` · ${tPortal('⚓ Fondeado', lang)}` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Calado actual AIS / Máx', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.current_draught_m != null
+                        ? `${activeBlindSpecVessel.vessel.blind_specs.current_draught_m} m`
+                        : tPortal('No reportado', lang)}{' '}
+                      /{' '}
+                      {activeBlindSpecVessel.vessel?.blind_specs?.draft_max_m != null
+                        ? `${activeBlindSpecVessel.vessel.blind_specs.draft_max_m} m`
+                        : activeBlindSpecVessel.vessel?.draft_meters != null
+                        ? `${activeBlindSpecVessel.vessel.draft_meters} m`
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOQUE 2 - Dimensiones de Muelle (aprox.) */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+                  <span>📐</span>
+                  <span>{tPortal('Dimensiones de Muelle (aprox.)', lang)}</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <span className="text-xs text-slate-500 block">DWT</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.dwt
+                        ? `${Number(activeBlindSpecVessel.vessel.dwt).toLocaleString()} MT`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Calado Máx', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.draft_max_m != null
+                        ? `${activeBlindSpecVessel.vessel.blind_specs.draft_max_m} m`
+                        : activeBlindSpecVessel.vessel?.draft_meters != null
+                        ? `${activeBlindSpecVessel.vessel.draft_meters} m`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Eslora aprox. (LOA)', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.loa_approx_m != null
+                        ? `~${activeBlindSpecVessel.vessel.blind_specs.loa_approx_m} m`
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Manga aprox. (Beam)', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.beam_approx_m != null
+                        ? `~${activeBlindSpecVessel.vessel.blind_specs.beam_approx_m} m`
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOQUE 3 - Equipo y Capacidad de Carga */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+                  <span>🏗️</span>
+                  <span>{tPortal('Equipo y Capacidad de Carga', lang)}</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Grúas / Gear', lang)}</span>
+                    <span className="font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.gear_summary
+                        ? tPortal(activeBlindSpecVessel.vessel.blind_specs.gear_summary, lang)
+                        : activeBlindSpecVessel.vessel?.blind_specs?.geared === false
+                        ? tPortal('Gearless', lang)
+                        : activeBlindSpecVessel.vessel?.blind_specs?.geared === true
+                        ? tPortal('Geared', lang)
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Bodegas / Escotillas', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.holds_count != null ||
+                      activeBlindSpecVessel.vessel?.blind_specs?.hatches_count != null
+                        ? `${activeBlindSpecVessel.vessel?.blind_specs?.holds_count ?? '—'} / ${activeBlindSpecVessel.vessel?.blind_specs?.hatches_count ?? '—'}`
+                        : activeBlindSpecVessel.vessel?.blind_specs?.box_shaped
+                        ? tPortal('Bodega Box / Abierta', lang)
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Capacidad Grain aprox.', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.grain_cbm_approx != null
+                        ? `~${Number(activeBlindSpecVessel.vessel.blind_specs.grain_cbm_approx).toLocaleString()} m³`
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Capacidad Bale aprox.', lang)}</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.bale_cbm_approx != null
+                        ? `~${Number(activeBlindSpecVessel.vessel.blind_specs.bale_cbm_approx).toLocaleString()} m³`
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOQUE 4 - Perfil de Seguro y Vetting */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+                  <span>🛡️</span>
+                  <span>{tPortal('Perfil de Seguro y Vetting', lang)}</span>
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Tramo de Edad', lang)}</span>
+                    <span className="font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.age_bracket
+                        ? tPortal(
+                            activeBlindSpecVessel.vessel.blind_specs.age_bracket === '< 10'
+                              ? '< 10 años'
+                              : activeBlindSpecVessel.vessel.blind_specs.age_bracket === '10-15'
+                              ? '10–15 años'
+                              : activeBlindSpecVessel.vessel.blind_specs.age_bracket === '15-20'
+                              ? '15–20 años'
+                              : '> 20 años',
+                            lang
+                          )
+                        : tPortal('Consultar en oferta', lang)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-slate-500 block">{tPortal('Clasificación', lang)}</span>
+                    <span className="font-bold text-slate-800">
+                      {activeBlindSpecVessel.vessel?.blind_specs?.iacs_classed === true
+                        ? tPortal('IACS Verificada', lang)
+                        : activeBlindSpecVessel.vessel?.blind_specs?.iacs_classed === false
+                        ? tPortal('No IACS / En revisión', lang)
+                        : tPortal('Por confirmar', lang)}
+                    </span>
+                  </div>
+                  {activeBlindSpecVessel.vessel?.blind_specs?.box_shaped && (
+                    <div>
+                      <span className="text-xs text-slate-500 block">{tPortal('Diseño de Bodega', lang)}</span>
+                      <span className="font-bold text-slate-800">{tPortal('Bodega Box-Shaped', lang)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* AVISO DE CONFIDENCIALIDAD */}
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+                <span className="text-lg">🔒</span>
+                <p className="text-xs sm:text-sm text-amber-900 leading-relaxed">
+                  {tPortal(
+                    'El nombre del buque, matrícula oficial, pabellón y datos de contacto del armador permanecen protegidos y se revelan únicamente tras la aceptación mutua de la cotización (Double Opt-In).',
+                    lang
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* PIE DEL MODAL */}
+            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveBlindSpecVessel(null)}
+                className="py-2.5 px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm transition cursor-pointer"
+              >
+                {tPortal('Cerrar', lang)}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetVessel = activeBlindSpecVessel.vessel;
+                  setActiveBlindSpecVessel(null);
+                  handleRequestQuoteFromVessel(targetVessel);
+                }}
+                className="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-xs transition flex items-center gap-2 cursor-pointer"
+              >
+                <span>✉️</span>
+                <span>{tPortal('Solicitar Cotización para este Buque', lang)}</span>
               </button>
             </div>
           </div>

@@ -15,6 +15,22 @@ const headers = {
 export type DispatchReadiness = "PORTAL_OWNER" | "CRM_EMAIL_READY" | "CRM_OWNER_NO_EMAIL" | "UNLINKED";
 export type LoadCondition = "BALLAST" | "PARTIAL" | "LADEN" | "UNKNOWN";
 
+export interface BlindSpecs {
+  loa_approx_m: number | null;
+  beam_approx_m: number | null;
+  draft_max_m: number | null;
+  current_draught_m: number | null;
+  geared: boolean | null;
+  gear_summary: string | null;
+  holds_count: number | null;
+  hatches_count: number | null;
+  grain_cbm_approx: number | null;
+  bale_cbm_approx: number | null;
+  age_bracket: "< 10" | "10-15" | "15-20" | "> 20" | null;
+  iacs_classed: boolean | null;
+  box_shaped: boolean | null;
+}
+
 export interface PolInfo {
   id?: number | string;
   port_name: string;
@@ -63,12 +79,116 @@ export interface RadarVesselItem {
   current_draught_m?: number | null;
   load_ratio?: number | null;
   load_condition?: LoadCondition;
+  blind_specs?: BlindSpecs | null;
 }
 
 function cleanString(val: unknown): string | null {
   if (val == null) return null;
   const s = String(val).trim();
   return s === "" ? null : s;
+}
+
+export function computeAgeBracket(yearBuilt: number | string | null | undefined, referenceYear = new Date().getFullYear()): "< 10" | "10-15" | "15-20" | "> 20" | null {
+  if (yearBuilt == null) return null;
+  const y = Number(yearBuilt);
+  if (!Number.isFinite(y) || y < 1850 || y > referenceYear + 2) return null;
+  const age = referenceYear - y;
+  if (age < 10) return "< 10";
+  if (age <= 15) return "10-15";
+  if (age <= 20) return "15-20";
+  return "> 20";
+}
+
+export function isIacsClassed(classSociety: string | null | undefined): boolean | null {
+  if (classSociety == null) return null;
+  const raw = String(classSociety).trim();
+  if (!raw || raw === "-" || /^(n\/?a|unknown|ninguna|desconocida|sin dato)$/i.test(raw)) return null;
+
+  const upper = raw.toUpperCase();
+  const acronyms = ["DNV", "DNV-GL", "DNVGL", "GL", "LR", "ABS", "BV", "CLASSNK", "NK", "NKK", "CCS", "KR", "RINA", "IRS", "PRS", "CRS", "RMRS"];
+  const tokens = upper.replace(/[^A-Z0-9-]/g, " ").split(/\s+/).filter(Boolean);
+  if (tokens.some((t) => acronyms.includes(t))) {
+    return true;
+  }
+
+  const iacsNamePattern = /\b(DET\s+NORSKE\s+VERITAS|LLOYD'?S?(?:\s+REGISTER)?|AMERICAN\s+BUREAU\s+OF\s+SHIPPING|BUREAU\s+VERITAS|NIPPON\s+KAIJI\s+KYOKAI|CHINA\s+CLASSIFICATION\s+SOCIETY|KOREAN\s+REGISTER(?:\s+OF\s+SHIPPING)?|REGISTRO\s+ITALIANO\s+NAVALE|INDIAN\s+REGISTER\s+OF\s+SHIPPING|POLISH\s+REGISTER\s+OF\s+SHIPPING|CROATIAN\s+REGISTER\s+OF\s+SHIPPING|RUSSIAN\s+MARITIME\s+REGISTER(?:\s+OF\s+SHIPPING)?)\b/i;
+  if (iacsNamePattern.test(raw)) {
+    return true;
+  }
+
+  return false;
+}
+
+export function buildGearSpecs(hasGearsVal: any, gearDetailsVal: any): { geared: boolean | null; gear_summary: string | null } {
+  let geared: boolean | null = null;
+  if (typeof hasGearsVal === "boolean") {
+    geared = hasGearsVal;
+  } else if (hasGearsVal != null && hasGearsVal !== "") {
+    const s = String(hasGearsVal).trim().toLowerCase();
+    if (["true", "t", "1", "yes", "si", "geared"].includes(s)) geared = true;
+    else if (["false", "f", "0", "no", "gearless"].includes(s)) geared = false;
+  }
+
+  const rawDetails = gearDetailsVal != null ? String(gearDetailsVal).trim() : "";
+
+  if (geared === null && rawDetails) {
+    if (/gearless/i.test(rawDetails)) {
+      geared = false;
+    } else if (/crane|derrick|gear|swl/i.test(rawDetails)) {
+      geared = true;
+    }
+  }
+
+  if (geared === false) {
+    return { geared: false, gear_summary: "Gearless" };
+  }
+
+  if (geared === true) {
+    const match = rawDetails.match(/(\d+)\s*[xX*]\s*(\d+(?:[.,]\d+)?)\s*(?:mt|t|tons?|tonnes?)?(?:\s*swl)?/i);
+    if (match) {
+      const count = match[1];
+      const swl = match[2].replace(",", ".");
+      return { geared: true, gear_summary: `Geared (${count} x ${swl}t SWL)` };
+    }
+    const singleSwlMatch = rawDetails.match(/(\d+(?:[.,]\d+)?)\s*(?:mt|t|tons?|tonnes?)\s*swl/i);
+    if (singleSwlMatch) {
+      const swl = singleSwlMatch[1].replace(",", ".");
+      return { geared: true, gear_summary: `Geared (${swl}t SWL)` };
+    }
+    return { geared: true, gear_summary: "Geared" };
+  }
+
+  return { geared: null, gear_summary: null };
+}
+
+const vesselsMasterColumnsCache = new WeakMap<object, { cols: Set<string>; cachedAt: number }>();
+let fallbackColumnsCache: { cols: Set<string>; cachedAt: number } | null = null;
+
+export async function getVesselsMasterColumns(pool: any): Promise<Set<string>> {
+  const now = Date.now();
+  if (pool && typeof pool === "object") {
+    const cached = vesselsMasterColumnsCache.get(pool);
+    if (cached && now - cached.cachedAt < 60_000) {
+      return cached.cols;
+    }
+  } else if (fallbackColumnsCache && now - fallbackColumnsCache.cachedAt < 60_000) {
+    return fallbackColumnsCache.cols;
+  }
+
+  try {
+    const res = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE LOWER(table_name) = 'vessels_master'`
+    );
+    const cols = new Set<string>(res.rows.map((r: any) => String(r.column_name).toLowerCase()));
+    if (pool && typeof pool === "object") {
+      vesselsMasterColumnsCache.set(pool, { cols, cachedAt: now });
+    } else {
+      fallbackColumnsCache = { cols, cachedAt: now };
+    }
+    return cols;
+  } catch (err) {
+    return new Set<string>();
+  }
 }
 
 export function classifyReadiness(row: {
@@ -235,6 +355,47 @@ export async function queryPolRadar(params: {
     filterExtra += " AND cv.is_anchored = true";
   }
 
+  const cols = await getVesselsMasterColumns(pool);
+
+  const pickCol = (candidates: string[], alias: string) => {
+    for (const c of candidates) {
+      if (cols.has(c.toLowerCase())) {
+        return `vm."${c}" AS "${alias}"`;
+      }
+    }
+    return `NULL AS "${alias}"`;
+  };
+
+  const sqlLoa = pickCol(["loa_meters", "loa", "length_overall"], "spec_loa");
+  const sqlBeam = pickCol(["beam_meters", "beam", "breadth"], "spec_beam");
+  const sqlYearBuilt = pickCol(["year_built", "built_year"], "spec_year_built");
+  const sqlHasGears = pickCol(["has_gears", "geared"], "spec_has_gears");
+  const sqlGearDetails = pickCol(["gear_details", "cranes_swl", "cranes", "deck_cranes"], "spec_gear_details");
+  const sqlHolds = pickCol(["holds_count", "holds"], "spec_holds");
+  const sqlHatches = pickCol(["hatches_count", "hatches"], "spec_hatches");
+  const sqlGrain = pickCol(["grain_capacity", "grain_cbm"], "spec_grain");
+  const sqlBale = pickCol(["bale_capacity", "bale_cbm"], "spec_bale");
+  const sqlClass = pickCol(["classification_society", "class_society", "class"], "spec_class");
+  const sqlBoxShaped = pickCol(["box_shaped"], "spec_box_shaped");
+  const sqlSourcePayload = pickCol(["source_payload"], "spec_source_payload");
+  const sqlOwnerCompanyId = cols.has("owner_company_id") ? `vm.owner_company_id` : `NULL::integer AS owner_company_id`;
+  const sqlSpeed = cols.has("service_speed_knots") ? `vm.service_speed_knots` : `NULL::numeric AS service_speed_knots`;
+  const sqlDest = cols.has("current_destination") ? `vm.current_destination AS vm_current_destination` : `NULL::text AS vm_current_destination`;
+  const sqlDestRef = cols.has("current_destination") ? "vm.current_destination" : "NULL";
+  const sqlOwnerManager = cols.has("owner_manager") ? `vm.owner_manager` : `NULL::text AS owner_manager`;
+  const sqlMcJoin = cols.has("owner_company_id") ? `LEFT JOIN maritime_companies mc ON mc.id = vm.owner_company_id` : `LEFT JOIN maritime_companies mc ON false`;
+
+  const posUpdatedCols = [
+    "avi.updated_at",
+    "avi.last_seen_at",
+    "avm.updated_at",
+    "avm.last_seen_at",
+    cols.has("fecha_ultima_actualizacion") ? "vm.fecha_ultima_actualizacion" : null,
+    cols.has("updated_at") ? "vm.updated_at" : null,
+    cols.has("detected_at") ? "vm.detected_at" : null,
+  ].filter(Boolean);
+  const sqlPosUpdated = `COALESCE(${posUpdatedCols.join(", ")}) AS position_updated_at`;
+
   const radarQuery = `
     WITH ais_by_imo AS (
       SELECT DISTINCT ON (imo_number::text)
@@ -306,7 +467,7 @@ export async function queryPolRadar(params: {
         vm.vessel_type,
         vm.dwt,
         vm.draft_meters,
-        vm.service_speed_knots,
+        ${sqlSpeed},
         COALESCE(avi.live_speed, avm.live_speed) AS current_speed_knots,
         COALESCE(avi.navigational_status, avm.navigational_status) AS navigational_status,
         (
@@ -315,17 +476,29 @@ export async function queryPolRadar(params: {
           OR (
             COALESCE(avi.live_speed, avm.live_speed) IS NOT NULL
             AND COALESCE(avi.live_speed, avm.live_speed) <= 0.5
-            AND COALESCE(avi.destination, avm.destination, vm.current_destination, '') ~* '(ANCH|FONDEAD|ROAD)'
+            AND COALESCE(avi.destination, avm.destination, ${sqlDestRef}, '') ~* '(ANCH|FONDEAD|ROAD)'
           )
         ) AS is_anchored,
         COALESCE(avi.ais_speed, avm.ais_speed) AS ais_speed_knots,
         vm.flag,
-        vm.owner_manager,
-        vm.owner_company_id,
+        ${sqlOwnerManager},
+        ${sqlOwnerCompanyId},
         vm.status,
-        vm.current_destination AS vm_current_destination,
+        ${sqlDest},
+        ${sqlLoa},
+        ${sqlBeam},
+        ${sqlYearBuilt},
+        ${sqlHasGears},
+        ${sqlGearDetails},
+        ${sqlHolds},
+        ${sqlHatches},
+        ${sqlGrain},
+        ${sqlBale},
+        ${sqlClass},
+        ${sqlBoxShaped},
+        ${sqlSourcePayload},
         COALESCE(avi.destination, avm.destination) AS ais_destination,
-        COALESCE(avi.updated_at, avi.last_seen_at, avm.updated_at, avm.last_seen_at, vm.fecha_ultima_actualizacion, vm.updated_at, vm.detected_at) AS position_updated_at,
+        ${sqlPosUpdated},
         CASE
           WHEN (
             avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
@@ -409,7 +582,7 @@ export async function queryPolRadar(params: {
         AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
         AND avm.mmsi_key = vm.mmsi::text
       )
-      LEFT JOIN maritime_companies mc ON mc.id = vm.owner_company_id
+      ${sqlMcJoin}
       LEFT JOIN portal_positions pp ON (
         vm.imo_number IS NOT NULL
         AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
@@ -522,6 +695,54 @@ export async function queryPolRadar(params: {
     if (loadCondition === "BALLAST") ballastCount++;
     if (Boolean(row.is_anchored)) anchoredCount++;
 
+    let payloadObj: any = null;
+    if (row.spec_source_payload) {
+      if (typeof row.spec_source_payload === "object") {
+        payloadObj = row.spec_source_payload;
+      } else if (typeof row.spec_source_payload === "string") {
+        try {
+          payloadObj = JSON.parse(row.spec_source_payload);
+        } catch (_) {}
+      }
+    }
+    const h15 = payloadObj?.h15_technical_sheet || {};
+
+    const rawLoa = row.spec_loa ?? payloadObj?.loa_meters ?? payloadObj?.loa ?? payloadObj?.length_overall ?? h15.loa_meters ?? h15.loa ?? h15.length_overall;
+    const rawBeam = row.spec_beam ?? payloadObj?.beam_meters ?? payloadObj?.beam ?? payloadObj?.breadth ?? h15.beam_meters ?? h15.beam ?? h15.breadth;
+    const rawYearBuilt = row.spec_year_built ?? payloadObj?.year_built ?? payloadObj?.built_year ?? h15.year_built ?? h15.built_year;
+    const rawHasGears = row.spec_has_gears ?? payloadObj?.has_gears ?? payloadObj?.geared ?? h15.has_gears ?? h15.geared;
+    const rawGearDetails = row.spec_gear_details ?? payloadObj?.gear_details ?? payloadObj?.cranes_swl ?? payloadObj?.cranes ?? payloadObj?.deck_cranes ?? h15.gear_details ?? h15.cranes_swl ?? h15.cranes ?? h15.deck_cranes;
+    const rawHolds = row.spec_holds ?? payloadObj?.holds_count ?? payloadObj?.holds ?? h15.holds_count ?? h15.holds;
+    const rawHatches = row.spec_hatches ?? payloadObj?.hatches_count ?? payloadObj?.hatches ?? h15.hatches_count ?? h15.hatches;
+    const rawGrain = row.spec_grain ?? payloadObj?.grain_capacity ?? payloadObj?.grain_cbm ?? h15.grain_capacity ?? h15.grain_cbm;
+    const rawBale = row.spec_bale ?? payloadObj?.bale_capacity ?? payloadObj?.bale_cbm ?? h15.bale_capacity ?? h15.bale_cbm;
+    const rawClassSociety = row.spec_class ?? payloadObj?.classification_society ?? payloadObj?.class_society ?? payloadObj?.class ?? h15.classification_society ?? h15.class_society ?? h15.class;
+    const rawBoxShaped = row.spec_box_shaped ?? payloadObj?.box_shaped ?? h15.box_shaped;
+
+    const gearSpecs = buildGearSpecs(rawHasGears, rawGearDetails);
+
+    const blindSpecs: BlindSpecs = {
+      loa_approx_m: rawLoa != null && !isNaN(Number(rawLoa)) && Number(rawLoa) > 0 ? Math.round(Number(rawLoa)) : null,
+      beam_approx_m: rawBeam != null && !isNaN(Number(rawBeam)) && Number(rawBeam) > 0 ? Math.round(Number(rawBeam)) : null,
+      draft_max_m: maxDraft != null && !isNaN(Number(maxDraft)) && Number(maxDraft) > 0 ? Number(Number(maxDraft).toFixed(1)) : null,
+      current_draught_m: currentDraughtM != null ? Number(Number(currentDraughtM).toFixed(1)) : null,
+      geared: gearSpecs.geared,
+      gear_summary: gearSpecs.gear_summary,
+      holds_count: rawHolds != null && !isNaN(Number(rawHolds)) && Number(rawHolds) > 0 ? Math.trunc(Number(rawHolds)) : null,
+      hatches_count: rawHatches != null && !isNaN(Number(rawHatches)) && Number(rawHatches) > 0 ? Math.trunc(Number(rawHatches)) : null,
+      grain_cbm_approx: rawGrain != null && !isNaN(Number(rawGrain)) && Number(rawGrain) > 0 ? Math.round(Number(rawGrain) / 100) * 100 : null,
+      bale_cbm_approx: rawBale != null && !isNaN(Number(rawBale)) && Number(rawBale) > 0 ? Math.round(Number(rawBale) / 100) * 100 : null,
+      age_bracket: computeAgeBracket(rawYearBuilt),
+      iacs_classed: isIacsClassed(rawClassSociety),
+      box_shaped: typeof rawBoxShaped === "boolean"
+        ? rawBoxShaped
+        : (rawBoxShaped != null && /^(true|1|yes|si)$/i.test(String(rawBoxShaped))
+            ? true
+            : (rawBoxShaped != null && /^(false|0|no)$/i.test(String(rawBoxShaped))
+                ? false
+                : (/box/i.test(String(row.vessel_type || "")) ? true : null))),
+    };
+
     return {
       id: row.id,
       imo_number: imo,
@@ -559,6 +780,7 @@ export async function queryPolRadar(params: {
       current_draught_m: currentDraughtM,
       load_ratio: loadRatio,
       load_condition: loadCondition,
+      blind_specs: blindSpecs,
     };
   });
 
@@ -772,31 +994,49 @@ export default async (req: Request) => {
         return "Mercado AIS";
       };
 
-      const blindedVessels = result.vessels.map((v: RadarVesselItem, idx: number) => ({
-        ...v,
-        vessel_name: `Buque Verificado #${idx + 1}`,
-        imo_number: null,
-        mmsi: null,
-        owner_manager: null,
-        owner_name: null,
-        owner_company_name: null,
-        owner_company_id: null,
-        contact_email: null,
-        contact_phone: null,
-        desk_email: null,
-        fallback_email: null,
-        phone: null,
-        whatsapp_phone: null,
-        contact_person: null,
-        flag: null,
-        current_destination: null,
-        position_updated_at: null,
-        current_draught_m: null,
-        load_ratio: null,
-        latitude: v.latitude != null ? Math.round(Number(v.latitude) * 20) / 20 : null,
-        longitude: v.longitude != null ? Math.round(Number(v.longitude) * 20) / 20 : null,
-        readiness_label: getReadinessLabel(v.dispatch_readiness),
-      }));
+      const blindedVessels = result.vessels.map((v: RadarVesselItem, idx: number) => {
+        const item: any = {
+          id: v.id,
+          vessel_name: `Buque Verificado #${idx + 1}`,
+          vessel_type: v.vessel_type,
+          dwt: v.dwt,
+          draft_meters: v.draft_meters,
+          service_speed_knots: v.service_speed_knots,
+          speed_knots: v.speed_knots,
+          status: v.status,
+          current_destination: null,
+          current_speed_knots: v.current_speed_knots,
+          navigational_status: v.navigational_status,
+          is_anchored: v.is_anchored,
+          flag: null,
+          latitude: v.latitude != null ? Math.round(Number(v.latitude) * 20) / 20 : null,
+          longitude: v.longitude != null ? Math.round(Number(v.longitude) * 20) / 20 : null,
+          distance_nm: v.distance_nm,
+          ballast_days: v.ballast_days,
+          dispatch_readiness: v.dispatch_readiness,
+          owner_manager: null,
+          owner_name: null,
+          owner_company_name: null,
+          owner_company_id: null,
+          contact_email: null,
+          contact_phone: null,
+          desk_email: null,
+          fallback_email: null,
+          phone: null,
+          whatsapp_phone: null,
+          contact_person: null,
+          position_updated_at: null,
+          source_bucket: v.source_bucket,
+          current_draught_m: null,
+          load_ratio: null,
+          load_condition: v.load_condition,
+          readiness_label: getReadinessLabel(v.dispatch_readiness),
+          imo_number: null,
+          mmsi: null,
+          blind_specs: v.blind_specs || null,
+        };
+        return item;
+      });
 
       return new Response(
         JSON.stringify({
