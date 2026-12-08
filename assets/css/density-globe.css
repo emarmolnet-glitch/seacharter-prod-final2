@@ -535,7 +535,8 @@
 .globe-vessel-marker:hover .globe-radar-tooltip,
 .globe-vessel-marker:focus .globe-radar-tooltip,
 .globe-vessel-marker:focus-visible .globe-radar-tooltip,
-.globe-vessel-anchor:hover .globe-radar-tooltip {
+.globe-vessel-anchor:hover .globe-radar-tooltip,
+.globe-vessel-anchor.is-focused-vessel .globe-radar-tooltip {
   opacity: 1;
   transform: translate(-50%, 0);
   pointer-events: auto;

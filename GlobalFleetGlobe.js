@@ -10,8 +10,10 @@
     const INITIAL_VIEW = Object.freeze({ lat: 24, lng: -24, altitude: 2.5 });
     const FOCUS_ALTITUDE = 2.0;
     const CAMERA_TRANSITION_MS = 700;
-    const ACTIVE_VESSEL_FOCUS_ALTITUDE = 0.72;
-    const ACTIVE_VESSEL_TRANSITION_MS = 1200;
+    const VESSEL_FOCUS_ALTITUDE = 0.04;
+    const VESSEL_FOCUS_DURATION_MS = 700;
+    const ACTIVE_VESSEL_FOCUS_ALTITUDE = 0.04;
+    const ACTIVE_VESSEL_TRANSITION_MS = 700;
     const TRACKING_VESSEL_FOCUS_ALTITUDE = 0.42;
     const TRACKING_VESSEL_TRANSITION_MS = 1100;
     const PORT_DETAIL_ENTER_ALTITUDE = 0.58;
@@ -523,6 +525,9 @@
             anchor.style.border = 'none';
             anchor.style.boxShadow = 'none';
             anchor.style.padding = '0';
+            if (isSelected) {
+                anchor.style.zIndex = '99999';
+            }
         }
 
         const elevatedParents = [];
@@ -611,6 +616,10 @@
             || window.GlobalStore?.activeVessel?.destination || '';
 
         const safeName = escapeTooltipText(name);
+        if (cleanImo && anchor.dataset) anchor.dataset.vesselImo = cleanImo;
+        const vesselMmsi = vessel.mmsi || vessel.mmsiNumber || vessel.vesselMmsi;
+        if (vesselMmsi && anchor.dataset) anchor.dataset.vesselMmsi = String(vesselMmsi).replace(/\D/g, '');
+        if (safeName && anchor.dataset) anchor.dataset.vesselName = safeName.toLowerCase();
         const safeDwt = escapeTooltipText(dwt);
         const safeType = escapeTooltipText(readableType);
         const safeCoords = escapeTooltipText(coords);
@@ -683,7 +692,50 @@
                 if (currentView) handleVesselClick(currentView, vessel);
             }
         });
+        if (isSelected) {
+            const tooltip = anchor.querySelector('.globe-radar-tooltip');
+            if (tooltip) {
+                tooltip.style.opacity = '1';
+                tooltip.style.pointerEvents = 'auto';
+                tooltip.style.transform = 'translate(-50%, 0)';
+            }
+        }
         return anchor;
+    }
+
+    function updateSelectedMarkerUI(view, selectedVessel) {
+        if (!view?.container || typeof view.container.querySelectorAll !== 'function') return;
+        const cleanImo = normalizeVesselIdentifier(selectedVessel?.imo || selectedVessel?.imoNumber || selectedVessel?.imo_number || selectedVessel?.cleanImo, 7);
+        const cleanMmsi = String(selectedVessel?.mmsi || selectedVessel?.mmsiNumber || selectedVessel?.vesselMmsi || '').replace(/\D/g, '');
+        const rawName = selectedVessel?.vesselName || selectedVessel?.name || selectedVessel?.vessel_name || '';
+        const cleanName = String(rawName).trim().toLowerCase();
+
+        const anchors = view.container.querySelectorAll('.globe-vessel-anchor');
+        anchors.forEach((a) => {
+            const matchImo = Boolean(cleanImo && a.dataset?.vesselImo === cleanImo);
+            const matchMmsi = Boolean(cleanMmsi && a.dataset?.vesselMmsi === cleanMmsi);
+            const matchName = Boolean(cleanName && a.dataset?.vesselName === cleanName);
+            const isMatch = Boolean(selectedVessel && (matchImo || matchMmsi || matchName));
+
+            const tooltip = a.querySelector?.('.globe-radar-tooltip');
+            if (isMatch) {
+                a.classList?.add?.('is-focused-vessel');
+                if (a.style) a.style.zIndex = '99999';
+                if (tooltip?.style) {
+                    tooltip.style.opacity = '1';
+                    tooltip.style.pointerEvents = 'auto';
+                    tooltip.style.transform = 'translate(-50%, 0)';
+                }
+            } else {
+                a.classList?.remove?.('is-focused-vessel');
+                if (a.style && a.style.zIndex === '99999') a.style.zIndex = '';
+                if (tooltip?.style) {
+                    tooltip.style.opacity = '';
+                    tooltip.style.pointerEvents = '';
+                    tooltip.style.transform = '';
+                }
+            }
+        });
     }
 
     function resolvePolCoordinates(view) {
@@ -870,7 +922,7 @@
         const lat = Number(vessel.originalLatitude ?? vessel.baseLat ?? vessel.lat);
         const lng = Number(vessel.originalLongitude ?? vessel.baseLng ?? vessel.lng);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            focusCoordinates(lat, lng, view.key, 0.45, 1200);
+            focusCoordinates(lat, lng, view.key, VESSEL_FOCUS_ALTITUDE, VESSEL_FOCUS_DURATION_MS, { isVesselFocus: true });
         }
         if (typeof window.dispatchEvent === 'function') {
             window.dispatchEvent(new CustomEvent('owner-vessel:selected', { detail: { vessel } }));
@@ -1150,11 +1202,68 @@
         applyRoutes(view);
     }
 
-    function focusCoordinates(lat, lng, key = 'density', altitude = FOCUS_ALTITUDE, duration = CAMERA_TRANSITION_MS) {
+    function resolve2dMap(view, key) {
+        if (view?.leafletMap) return view.leafletMap;
+        if (view?.map && typeof view.map.getZoom === 'function') return view.map;
+        if (view?.leaflet && typeof view.leaflet.getZoom === 'function') return view.leaflet;
+        if (view?.adapter && view.adapter.seaCharterEngine?.includes('leaflet')) return view.adapter;
+        if (key === 'density' && typeof window !== 'undefined') {
+            const candidate = window.mapaAIS || window.mapAIS || window.aisMap || window.map;
+            if (candidate && typeof candidate.getZoom === 'function' && typeof (candidate.flyTo || candidate.setView) === 'function') {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    function focusCoordinates(lat, lng, key = 'density', altitude = FOCUS_ALTITUDE, duration = CAMERA_TRANSITION_MS, options = {}) {
         const view = getView(key) || getView(DEFAULT_KEY);
         const normalized = normalizeRoutePoint({ lat, lng });
-        if (!view || !normalized) return false;
-        view.globe.pointOfView({ ...normalized, altitude }, duration);
+        if (!normalized) return false;
+
+        const targetLat = normalized.lat;
+        const targetLng = normalized.lng;
+
+        // Modo mapa 2D (Leaflet / tiles OSM)
+        const map2d = resolve2dMap(view, key);
+        if (map2d && (!view?.globe || view?.isFallback)) {
+            let maxSafeZoom = 17;
+            if (typeof map2d.getMaxZoom === 'function') {
+                const mapMax = map2d.getMaxZoom();
+                if (Number.isFinite(mapMax)) maxSafeZoom = Math.min(mapMax, 17);
+            }
+            if (typeof map2d.eachLayer === 'function') {
+                try {
+                    map2d.eachLayer((layer) => {
+                        if (layer?.options?.maxNativeZoom && Number.isFinite(layer.options.maxNativeZoom)) {
+                            maxSafeZoom = Math.min(maxSafeZoom, layer.options.maxNativeZoom);
+                        }
+                    });
+                } catch (_) {}
+            }
+            const currentZoom = typeof map2d.getZoom === 'function' ? (map2d.getZoom() || 0) : 0;
+            const isVesselZoom = Boolean(options?.isVesselFocus || (altitude <= 0.1));
+            const targetZoom = isVesselZoom ? Math.max(currentZoom, maxSafeZoom) : (options?.zoom ?? altitudeToZoom(altitude));
+            const animDuration = (duration || CAMERA_TRANSITION_MS) / 1000;
+            if (typeof map2d.flyTo === 'function') {
+                map2d.flyTo([targetLat, targetLng], targetZoom, { duration: animDuration, animate: true });
+            } else if (typeof map2d.setView === 'function') {
+                map2d.setView([targetLat, targetLng], targetZoom, { animate: true });
+            }
+            return true;
+        }
+
+        if (!view || !view.globe) return false;
+
+        // Modo Globo 3D:
+        const currentAltitude = getCameraAltitude(view);
+        let targetAltitude = altitude;
+        if (options?.isVesselFocus || altitude <= 0.1) {
+            const safeCurrentAltitude = (Number.isFinite(currentAltitude) && currentAltitude > 0.005) ? currentAltitude : FOCUS_ALTITUDE;
+            targetAltitude = Math.min(safeCurrentAltitude, VESSEL_FOCUS_ALTITUDE);
+        }
+        const animDuration = duration ?? (options?.isVesselFocus ? VESSEL_FOCUS_DURATION_MS : CAMERA_TRANSITION_MS);
+        view.globe.pointOfView({ ...normalized, altitude: targetAltitude }, animDuration);
         return true;
     }
 
@@ -1184,14 +1293,16 @@
     function setSelectedVessel(view, vessel) {
         view.selectedVessel = vessel || null;
         view.selectedVesselIdentity = getVesselIdentity(vessel);
+        updateSelectedMarkerUI(view, vessel);
     }
 
     function selectVessel(vessel, key = 'density') {
         const normalized = normalizeVessel(vessel);
         const view = getView(key) || getView(DEFAULT_KEY);
         if (!normalized || !view) return false;
-        view.selectedVessel = findMatchingVessel(view.vessels, normalized);
+        view.selectedVessel = findMatchingVessel(view.vessels, normalized) || normalized;
         view.selectedVesselIdentity = getVesselIdentity(normalized);
+        updateSelectedMarkerUI(view, view.selectedVessel);
         applyTacticalLabels(view);
         return Boolean(view.selectedVessel);
     }
@@ -1201,7 +1312,7 @@
         const view = getView(key) || getView(DEFAULT_KEY);
         if (!normalized || !view) return false;
         selectVessel(normalized, key);
-        return focusCoordinates(normalized.originalLatitude, normalized.originalLongitude, key);
+        return focusCoordinates(normalized.originalLatitude, normalized.originalLongitude, key, VESSEL_FOCUS_ALTITUDE, VESSEL_FOCUS_DURATION_MS, { isVesselFocus: true });
     }
 
     function focusActiveVessel(vessel, key = 'density') {
@@ -1218,11 +1329,14 @@
             }, TRACKING_VESSEL_TRANSITION_MS);
             return true;
         }
-        view.globe.pointOfView({
+        const currentAltitude = getCameraAltitude(view);
+        const safeCurrentAltitude = (Number.isFinite(currentAltitude) && currentAltitude > 0.005) ? currentAltitude : FOCUS_ALTITUDE;
+        const targetAltitude = Math.min(safeCurrentAltitude, VESSEL_FOCUS_ALTITUDE);
+        view.globe?.pointOfView?.({
             lat: normalized.originalLatitude,
             lng: normalized.originalLongitude,
-            altitude: 1.2
-        }, 1500);
+            altitude: targetAltitude
+        }, VESSEL_FOCUS_DURATION_MS);
         return true;
     }
 
@@ -1447,7 +1561,32 @@
     }
 
     function zoomToAltitude(zoom) {
-        return Math.max(0.35, Math.min(2.4, 3.1 - (Number(zoom) || 4) * 0.22));
+        const z = Number(zoom);
+        if (!Number.isFinite(z)) return FOCUS_ALTITUDE;
+        if (z >= 18) return 0.03;
+        if (z >= 17) return 0.05;
+        if (z >= 16) return 0.09;
+        if (z >= 14) return 0.18;
+        if (z >= 12) return 0.35;
+        if (z >= 10) return 0.65;
+        if (z >= 8) return 1.1;
+        if (z >= 6) return 1.6;
+        if (z >= 4) return 2.1;
+        return Math.max(0.03, Math.min(2.5, 3.1 - z * 0.22));
+    }
+
+    function altitudeToZoom(altitude) {
+        const alt = Number(altitude);
+        if (!Number.isFinite(alt)) return 4;
+        if (alt <= 0.04) return 18;
+        if (alt <= 0.06) return 17;
+        if (alt <= 0.12) return 16;
+        if (alt <= 0.25) return 14;
+        if (alt <= 0.45) return 12;
+        if (alt <= 0.8) return 10;
+        if (alt <= 1.3) return 8;
+        if (alt <= 1.8) return 6;
+        return 4;
     }
 
     function createAdapter(view) {
@@ -1455,14 +1594,22 @@
             seaCharterEngine: 'globe-gl-2.46.1',
             resize: () => resize(view.key),
             invalidateSize: () => resize(view.key),
-            getZoom: () => getCameraAltitude(view),
-            setView: (coordinates, zoom) => {
+            getZoom: () => altitudeToZoom(getCameraAltitude(view)),
+            getMaxZoom: () => 18,
+            setView: (coordinates, zoom, options) => {
                 const lat = Array.isArray(coordinates) ? coordinates[0] : coordinates?.lat;
                 const lng = Array.isArray(coordinates) ? coordinates[1] : (coordinates?.lng ?? coordinates?.lon);
-                focusCoordinates(lat, lng, view.key, zoomToAltitude(zoom));
+                const isVessel = Boolean(options?.isVesselFocus || (zoom >= 16));
+                focusCoordinates(lat, lng, view.key, zoomToAltitude(zoom), options?.duration ?? CAMERA_TRANSITION_MS, { isVesselFocus: isVessel, zoom });
                 return view.adapter;
             },
-            flyTo: (coordinates, zoom) => view.adapter.setView(coordinates, zoom),
+            flyTo: (coordinates, zoom, options) => {
+                const lat = Array.isArray(coordinates) ? coordinates[0] : coordinates?.lat;
+                const lng = Array.isArray(coordinates) ? coordinates[1] : (coordinates?.lng ?? coordinates?.lon);
+                const isVessel = Boolean(options?.isVesselFocus || (zoom >= 16));
+                focusCoordinates(lat, lng, view.key, zoomToAltitude(zoom), options?.duration ?? VESSEL_FOCUS_DURATION_MS, { isVesselFocus: isVessel, zoom });
+                return view.adapter;
+            },
             loaded: () => true,
             remove: () => destroy(view.key),
             removeLayer: () => view.adapter,
@@ -1568,6 +1715,7 @@
             panTo: () => view.adapter,
             setZoom: () => view.adapter,
             getZoom: () => 1,
+            getMaxZoom: () => 18,
             getCenter: () => ({ lat: 0, lng: 0 }),
             flyTo: () => view.adapter,
             loaded: () => false,
@@ -1987,6 +2135,7 @@
         normalizeVessels: prepareVessels,
         getInstance: (key = DEFAULT_KEY) => getView(key)?.adapter || null,
         getVessels: (key = DEFAULT_KEY) => getView(key)?.vessels || [],
+        getCameraAltitude: (key = DEFAULT_KEY) => getCameraAltitude(getView(key) || getView(DEFAULT_KEY)),
         tacticalProps: Object.freeze({
             commercialColor: COMMERCIAL_VESSEL_COLOR,
             tankerColor: TANKER_VESSEL_COLOR,
