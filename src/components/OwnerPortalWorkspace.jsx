@@ -243,6 +243,30 @@ export function OwnerPortalWorkspace() {
   const [actionInProgressId, setActionInProgressId] = useState(null);
   const [copiedChartererId, setCopiedChartererId] = useState(null);
 
+  // Radar Real de Proximidad al POL state
+  const [controlMode, setControlMode] = useState('RADAR_POL'); // 'RADAR_POL' | 'MY_FLEET'
+  const [hasSetInitialMode, setHasSetInitialMode] = useState(false);
+  const [polQuery, setPolQuery] = useState('');
+  const [polSuggestions, setPolSuggestions] = useState([]);
+  const [isSearchingPorts, setIsSearchingPorts] = useState(false);
+  const [selectedPol, setSelectedPol] = useState({
+    name: 'Algeciras',
+    unlocode: 'ESALG',
+    lat: 36.13,
+    lon: -5.44,
+    country_code: 'ES',
+    berth_draft_m: 14.5
+  });
+  const [radarRadius, setRadarRadius] = useState(350); // 150 | 350 | 600 | 1000 NM
+  const [radarMinDwt, setRadarMinDwt] = useState('');
+  const [radarMaxDwt, setRadarMaxDwt] = useState('');
+  const [radarMaxDraft, setRadarMaxDraft] = useState('');
+  const [radarVessels, setRadarVessels] = useState([]);
+  const [radarSummary, setRadarSummary] = useState(null);
+  const [isRadarLoading, setIsRadarLoading] = useState(false);
+  const [activeContactVessel, setActiveContactVessel] = useState(null);
+  const [contactCopied, setContactCopied] = useState(false);
+
   // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
   const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
   const [blockedShippers, setBlockedShippers] = useState(() => {
@@ -524,6 +548,110 @@ export function OwnerPortalWorkspace() {
     return data;
   };
 
+  // Real POL Radar Loader
+  const loadPolRadar = useCallback(async (
+    targetPol = selectedPol,
+    radius = radarRadius,
+    minDwt = radarMinDwt,
+    maxDwt = radarMaxDwt,
+    maxDraft = radarMaxDraft
+  ) => {
+    if (!targetPol || !targetPol.lat || !targetPol.lon) return;
+    setIsRadarLoading(true);
+    try {
+      const params = new URLSearchParams({
+        lat: String(targetPol.lat),
+        lon: String(targetPol.lon),
+        polLat: String(targetPol.lat),
+        polLon: String(targetPol.lon),
+        radiusNm: String(radius || 350),
+        _ts: String(Date.now())
+      });
+      if (targetPol.unlocode) {
+        params.set('pol', targetPol.unlocode);
+        params.set('polUnlocode', targetPol.unlocode);
+      } else if (targetPol.name) {
+        params.set('pol', targetPol.name);
+        params.set('polName', targetPol.name);
+      }
+      if (minDwt) params.set('minDwt', String(minDwt));
+      if (maxDwt) params.set('maxDwt', String(maxDwt));
+      if (maxDraft) params.set('maxDraft', String(maxDraft));
+
+      const res = await fetchJsonSafe(`/api/v1/owner/pol-radar?${params.toString()}`);
+      if (res?.success) {
+        const mapped = (res.vessels || []).map((v) => {
+          let pinColor = '#94a3b8'; // UNLINKED (gray)
+          if (v.dispatch_readiness === 'PORTAL_OWNER' || v.dispatch_readiness === 'CRM_EMAIL_READY') {
+            pinColor = '#10b981'; // green / emerald
+          } else if (v.dispatch_readiness === 'CRM_OWNER_NO_EMAIL') {
+            pinColor = '#f59e0b'; // amber
+          }
+          return {
+            ...v,
+            lat: Number(v.latitude),
+            lng: Number(v.longitude),
+            latitude: Number(v.latitude),
+            longitude: Number(v.longitude),
+            vesselName: v.vessel_name,
+            imoNumber: v.imo_number,
+            markerColor: pinColor,
+            pinColor,
+            statusCategory: (v.dispatch_readiness === 'PORTAL_OWNER' || v.dispatch_readiness === 'CRM_EMAIL_READY') ? 'OPEN' : 'EN_OPERATIVA'
+          };
+        });
+        setRadarVessels(mapped);
+        setRadarSummary(res.summary || null);
+
+        // Update globe if currently in RADAR_POL mode
+        if (controlMode === 'RADAR_POL' && window.GlobalFleetGlobe?.updateVessels) {
+          window.GlobalFleetGlobe.updateVessels(mapped, OWNER_GLOBE_KEY);
+          if (targetPol.lat && targetPol.lon) {
+            window.GlobalFleetGlobe.focusCoordinates?.(Number(targetPol.lat), Number(targetPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[OwnerPortal] Error al cargar Radar POL:', err);
+    } finally {
+      setIsRadarLoading(false);
+    }
+  }, [selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, controlMode]);
+
+  const handlePolQueryChange = async (val) => {
+    setPolQuery(val);
+    if (!val || val.trim().length < 2) {
+      setPolSuggestions([]);
+      return;
+    }
+    setIsSearchingPorts(true);
+    try {
+      const res = await fetchJsonSafe(`/api/v1/owner/pol-radar?portsQuery=${encodeURIComponent(val.trim())}&_ts=${Date.now()}`);
+      if (res?.success && Array.isArray(res.ports)) {
+        setPolSuggestions(res.ports);
+      }
+    } catch (err) {
+      console.warn('Error fetching port suggestions:', err);
+    } finally {
+      setIsSearchingPorts(false);
+    }
+  };
+
+  const handleSelectPort = (port) => {
+    const nextPol = {
+      name: port.name || port.port_name,
+      unlocode: port.unlocode,
+      lat: Number(port.lat),
+      lon: Number(port.lon),
+      country_code: port.country_code,
+      berth_draft_m: port.berth_draft_m
+    };
+    setSelectedPol(nextPol);
+    setPolQuery('');
+    setPolSuggestions([]);
+    loadPolRadar(nextPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft);
+  };
+
   // Fetch session & initial / manual refresh data
   const loadPortalData = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) {
@@ -544,10 +672,20 @@ export function OwnerPortalWorkspace() {
 
       // 2. Fetch fleet & voyages
       const fleetData = await fetchJsonSafe(`/api/v1/owner/fleet?${antiCacheParam}`, { cache: 'no-store' });
+      const currentFleet = fleetData?.success ? (fleetData.fleet || []) : [];
       if (fleetData?.success) {
-        setFleet(fleetData.fleet || []);
+        setFleet(currentFleet);
         setVoyages(fleetData.voyages || []);
       }
+
+      // Determine initial mode: SuperAdmin or empty fleet defaults to RADAR_POL
+      if (!hasSetInitialMode) {
+        const isSuperAdmin = (authData?.role || authData?.user?.role || authData?.session?.role) === 'SUPER_ADMIN' || authData?.isSuperAdmin;
+        const defaultMode = (isSuperAdmin || currentFleet.length === 0) ? 'RADAR_POL' : 'MY_FLEET';
+        setControlMode(defaultMode);
+        setHasSetInitialMode(true);
+      }
+      loadPolRadar();
 
       // 3. Fetch inquiries & vetting
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?${antiCacheParam}`, { cache: 'no-store' });
@@ -713,8 +851,19 @@ export function OwnerPortalWorkspace() {
             });
           }
 
-          // Update solely with authenticated shipowner vessels
-          if (fleet && fleet.length > 0) {
+          // Update with radar vessels or shipowner fleet depending on control mode
+          if (controlMode === 'RADAR_POL' && radarVessels.length > 0) {
+            globeApi.updateVessels?.(radarVessels, OWNER_GLOBE_KEY);
+            if (selectedPol?.lat && selectedPol?.lon) {
+              globeApi.focusCoordinates?.(
+                Number(selectedPol.lat),
+                Number(selectedPol.lon),
+                OWNER_GLOBE_KEY,
+                1.6,
+                1200
+              );
+            }
+          } else if (fleet && fleet.length > 0) {
             globeApi.updateVessels?.(fleet, OWNER_GLOBE_KEY);
 
             // Focus on first vessel or center camera
@@ -747,13 +896,15 @@ export function OwnerPortalWorkspace() {
     const handleGlobeVesselSelected = (e) => {
       const selectedVessel = e?.detail?.vessel;
       if (selectedVessel) {
-        const imo = selectedVessel.imoNumber || selectedVessel.imo;
+        const imo = selectedVessel.imoNumber || selectedVessel.imo || selectedVessel.imo_number;
         setFocusedImo(imo);
-        const match = fleet.find((f) => String(f.imoNumber || f.imo) === String(imo));
+        const match = (controlMode === 'RADAR_POL' ? radarVessels : fleet).find(
+          (f) => String(f.imoNumber || f.imo || f.imo_number) === String(imo)
+        );
         if (match) {
           window.GlobalFleetGlobe?.focusCoordinates?.(
-            Number(match.latitude),
-            Number(match.longitude),
+            Number(match.latitude || match.lat),
+            Number(match.longitude || match.lng),
             OWNER_GLOBE_KEY,
             0.45,
             1200
@@ -781,6 +932,23 @@ export function OwnerPortalWorkspace() {
       destroyGlobalFleetGlobe(OWNER_GLOBE_KEY);
     };
   }, [activeTab, fleet, isLoading]);
+
+  // Dynamic Globe Synchronization between Radar POL and My Fleet
+  useEffect(() => {
+    if (activeTab !== 'control' || typeof window === 'undefined' || !window.GlobalFleetGlobe?.updateVessels) return;
+    if (controlMode === 'RADAR_POL') {
+      window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
+      if (selectedPol?.lat && selectedPol?.lon) {
+        window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
+      }
+    } else {
+      window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
+      const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+      if (firstValid) {
+        window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+      }
+    }
+  }, [controlMode, radarVessels, fleet, activeTab, selectedPol]);
 
   // Focus a specific vessel camera on globe down to berth level
   const handleFocusVessel = (v) => {
@@ -1094,7 +1262,7 @@ export function OwnerPortalWorkspace() {
       return `[SeaCharter Core PRO] FIXTURE RECAP / FIXTURE CONFIRMATION
 --------------------------------------------------
 Vessel: ${vessel} (IMO: ${inq.vessel?.imoNumber || 'N/A'})
-Owner: ${session?.organization?.name || 'Naviera Atlántico Sur SL'}
+Owner: ${session?.organization?.name || 'Armador pendiente de asignar'}
 Charterer / Shipper: ${chartSnap.companyName || inq.chartererName}
 Charterer Contact: ${chartSnap.contactName || 'N/A'} | ${chartSnap.email || 'N/A'} | ${chartSnap.phone || 'N/A'}
 Cargo: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
@@ -1110,7 +1278,7 @@ Issue Date: ${new Date().toISOString().slice(0, 10)}
     return `[SeaCharter Core PRO] FIXTURE RECAP / CONFIRMACIÓN DE OPERACIÓN
 --------------------------------------------------
 Buque: ${vessel} (IMO: ${inq.vessel?.imoNumber || 'N/D'})
-Armador: ${session?.organization?.name || 'Naviera Atlántico Sur SL'}
+Armador: ${session?.organization?.name || 'Armador pendiente de asignar'}
 Cargador / Fletador: ${chartSnap.companyName || inq.chartererName}
 Contacto Fletador: ${chartSnap.contactName || 'N/D'} | ${chartSnap.email || 'N/D'} | ${chartSnap.phone || 'N/D'}
 Mercancía: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
@@ -2266,22 +2434,47 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
             {/* 3D Globe Stage (Left Column) */}
             <div className="flex-1 h-full relative bg-slate-950 border-r border-slate-200 flex flex-col">
-              {/* Radar GIS Armador floating pill */}
-              <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
-                <span className="text-xs font-bold text-slate-700">Radar GIS Armador:</span>
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  Open ({fleet.filter((v) => v.statusCategory === 'OPEN').length})
-                </span>
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                  En Operativa ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
-                </span>
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#7c3aed]"></span>
-                  Fondeado ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
-                </span>
-              </div>
+              {/* Radar Floating Pill: GIS Armador vs Radar POL */}
+              {controlMode === 'RADAR_POL' ? (
+                <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                    Radar POL: {selectedPol?.name || 'Algeciras'} ({radarRadius} NM)
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title="Armadores con cuenta activa en Portal del Armador">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    Portal ({radarSummary?.portal_owner_count ?? 0})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200" title="Contactos en CRM con email corporativo verificado">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                    CRM Email ({radarSummary?.crm_email_ready_count ?? 0})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="Empresas en CRM sin email registrado">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    Sin Email ({radarSummary?.crm_owner_no_email_count ?? 0})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title="Buques sin empresa armadora asociada en base de datos">
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                    Sin Vincular ({radarSummary?.unlinked_count ?? 0})
+                  </span>
+                </div>
+              ) : (
+                <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
+                  <span className="text-xs font-bold text-slate-700">Radar GIS Armador:</span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    Open ({fleet.filter((v) => v.statusCategory === 'OPEN').length})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                    En Operativa ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#7c3aed]"></span>
+                    Fondeado ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
+                  </span>
+                </div>
+              )}
 
               {/* Native SeaCharter 3D Globe Canvas Container */}
               <div
@@ -2292,51 +2485,454 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
             {/* Fleet Cards & Management (Right Column) */}
             <div className="w-full lg:w-[460px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
-              {/* Fleet Toolbar */}
-              <div className="p-4 border-b border-slate-200 bg-white sticky top-0 z-10 flex items-center justify-between">
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
+              {/* Mode Switcher: Radar POL vs Mi Flota */}
+              <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
+                <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-white shadow-xs w-full gap-1">
                   <button
                     type="button"
-                    onClick={() => setFilterCategory('ALL')}
-                    style={filterCategory === 'ALL' ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
-                    className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                      filterCategory === 'ALL' ? '!bg-blue-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => {
+                      setControlMode('RADAR_POL');
+                      if (radarVessels.length > 0 && window.GlobalFleetGlobe?.updateVessels) {
+                        window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
+                        if (selectedPol?.lat && selectedPol?.lon) {
+                          window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
+                        }
+                      } else {
+                        loadPolRadar();
+                      }
+                    }}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      controlMode === 'RADAR_POL'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
-                    Todos ({fleet.length})
+                    <span>📡</span>
+                    <span>Radar POL · Armadores</span>
+                    {radarSummary?.total_candidates !== undefined && (
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                        controlMode === 'RADAR_POL' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {radarSummary.total_candidates}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setFilterCategory('OPEN')}
-                    style={filterCategory === 'OPEN' ? { backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' } : {}}
-                    className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                      filterCategory === 'OPEN' ? '!bg-emerald-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    onClick={() => {
+                      setControlMode('MY_FLEET');
+                      if (window.GlobalFleetGlobe?.updateVessels) {
+                        window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
+                        const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+                        if (firstValid) {
+                          window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+                        }
+                      }
+                    }}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      controlMode === 'MY_FLEET'
+                        ? 'bg-blue-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
-                    Open
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterCategory('EN_OPERATIVA')}
-                    style={filterCategory === 'EN_OPERATIVA' ? { backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' } : {}}
-                    className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                      filterCategory === 'EN_OPERATIVA' ? '!bg-amber-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Operativa
+                    <span>🚢</span>
+                    <span>Mi Flota ({fleet.length})</span>
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAddVesselModal(true)}
-                  style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <span>+</span>
-                  <span>Alta Buque (IMO)</span>
-                </button>
               </div>
+
+              {controlMode === 'RADAR_POL' ? (
+                <>
+                  {/* Radar POL Controls & Filters */}
+                  <div className="p-4 border-b border-slate-200 bg-slate-50/50 space-y-3">
+                    {/* Search Port Input */}
+                    <div className="relative">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                        Puerto de Carga (POL) Objetivo
+                      </label>
+                      <div className="relative">
+                        <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                          🔍
+                        </span>
+                        <input
+                          type="text"
+                          value={polQuery}
+                          onChange={(e) => handlePolQueryChange(e.target.value)}
+                          placeholder={selectedPol ? `${selectedPol.name} (${selectedPol.country_code || selectedPol.unlocode || ''}) - Buscar otro puerto...` : 'Buscar puerto POL (ej: Algeciras, Rotterdam)...'}
+                          className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 font-semibold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                        />
+                        {isSearchingPorts && (
+                          <span className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs text-blue-600 animate-spin">
+                            ⏳
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Autocomplete Suggestions Dropdown */}
+                      {polSuggestions.length > 0 && (
+                        <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {polSuggestions.map((p) => (
+                            <button
+                              key={`${p.unlocode}-${p.id}`}
+                              type="button"
+                              onClick={() => handleSelectPort(p)}
+                              className="w-full text-left px-3 py-2 hover:bg-blue-50/80 transition flex items-center justify-between text-xs cursor-pointer"
+                            >
+                              <div>
+                                <span className="font-bold text-slate-900">{p.port_name || p.name}</span>
+                                <span className="ml-1.5 text-[10px] font-mono text-slate-500">[{p.unlocode}]</span>
+                                {p.country_code && (
+                                  <span className="ml-1 text-[10px] text-slate-400">· {p.country_code}</span>
+                                )}
+                              </div>
+                              {p.berth_draft_m && (
+                                <span className="text-[10px] font-mono text-emerald-600 font-semibold">
+                                  Calado: {p.berth_draft_m}m
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Selected POL Active Tag */}
+                    {selectedPol && (
+                      <div className="flex items-center justify-between px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs">
+                        <div className="flex items-center gap-1.5 text-blue-900 font-semibold truncate">
+                          <span>⚓</span>
+                          <span className="font-bold">{selectedPol.name}</span>
+                          <span className="text-[10px] font-mono text-blue-700">[{selectedPol.unlocode || 'N/A'}]</span>
+                          <span className="text-[10px] text-blue-600">
+                            ({Number(selectedPol.lat).toFixed(2)}°, {Number(selectedPol.lon).toFixed(2)}°)
+                          </span>
+                        </div>
+                        {selectedPol.berth_draft_m && (
+                          <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold shrink-0">
+                            Max: {selectedPol.berth_draft_m}m
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Radius Filter Pills */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-[10px] font-bold text-slate-500 uppercase">Radio de Proximidad</span>
+                        <span className="text-[10px] font-mono text-blue-600 font-bold">{radarRadius} NM</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[150, 350, 600, 1000].map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => {
+                              setRadarRadius(r);
+                              loadPolRadar(selectedPol, r, radarMinDwt, radarMaxDwt, radarMaxDraft);
+                            }}
+                            className={`py-1 rounded-md text-xs font-bold transition cursor-pointer text-center ${
+                              radarRadius === r
+                                ? 'bg-blue-600 text-white shadow-2xs'
+                                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            {r} NM
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Optional Filters: DWT & Draft */}
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Min DWT</label>
+                        <input
+                          type="number"
+                          placeholder="Ej: 20000"
+                          value={radarMinDwt}
+                          onChange={(e) => setRadarMinDwt(e.target.value)}
+                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Max DWT</label>
+                        <input
+                          type="number"
+                          placeholder="Ej: 80000"
+                          value={radarMaxDwt}
+                          onChange={(e) => setRadarMaxDwt(e.target.value)}
+                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Calado Máx (m)</label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          placeholder="Ej: 13.5"
+                          value={radarMaxDraft}
+                          onChange={(e) => setRadarMaxDraft(e.target.value)}
+                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Filter Trigger Button */}
+                    <button
+                      type="button"
+                      onClick={() => loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft)}
+                      disabled={isRadarLoading}
+                      className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isRadarLoading ? (
+                        <>
+                          <span className="animate-spin text-xs">⏳</span>
+                          <span>Explorando AIS & Armadores...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>🎯</span>
+                          <span>Actualizar Radar POL</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Radar Summary Counters */}
+                  <div className="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span className="font-bold text-slate-700">
+                      {radarVessels.length} buques candidatos
+                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200" title="Armador con cuenta activa en Portal">
+                        ● Portal: {radarSummary?.portal_owner_count ?? 0}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200" title="Armador con email verificado en CRM">
+                        ● CRM Email: {radarSummary?.crm_email_ready_count ?? 0}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200" title="Armador en CRM sin email">
+                        ▲ Sin Email: {radarSummary?.crm_owner_no_email_count ?? 0}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200" title="Sin armador vinculado">
+                        ○ Sin Vincular: {radarSummary?.unlinked_count ?? 0}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Candidates Vessel Cards List */}
+                  <div className="p-4 space-y-3 flex-1">
+                    {isRadarLoading && radarVessels.length === 0 ? (
+                      <div className="p-8 text-center text-slate-400 space-y-2">
+                        <div className="animate-spin text-2xl">📡</div>
+                        <p className="text-xs font-semibold">Calculando distancias y lastres al POL...</p>
+                      </div>
+                    ) : radarVessels.length === 0 ? (
+                      <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-400 space-y-1">
+                        <p className="text-sm font-semibold text-slate-600">No se detectaron buques en {radarRadius} NM</p>
+                        <p className="text-xs text-slate-400">Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.</p>
+                      </div>
+                    ) : (
+                      radarVessels.map((v) => {
+                        const isFocused = focusedImo && String(focusedImo) === String(v.imo_number);
+                        const isPortalOwner = v.dispatch_readiness === 'PORTAL_OWNER';
+                        const isCrmReady = v.dispatch_readiness === 'CRM_EMAIL_READY';
+                        const isCrmNoEmail = v.dispatch_readiness === 'CRM_OWNER_NO_EMAIL';
+                        const isUnlinked = v.dispatch_readiness === 'UNLINKED';
+
+                        return (
+                          <div
+                            key={v.id || v.imo_number}
+                            onClick={() => handleFocusVessel(v)}
+                            className={`p-4 rounded-xl border transition-all cursor-pointer ${
+                              isFocused
+                                ? 'border-blue-500 bg-blue-50/40 shadow-md ring-2 ring-blue-300'
+                                : 'border-slate-200 bg-white hover:border-slate-300 shadow-sm'
+                            }`}
+                          >
+                            {/* Header: Vessel Name, IMO, Flag */}
+                            <div className="flex items-start justify-between gap-3 mb-2">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <h3 className="text-sm font-extrabold text-slate-900 uppercase">
+                                    {v.vessel_name}
+                                  </h3>
+                                  <span className="text-[10px] font-mono text-slate-500 font-semibold">
+                                    {v.imo_number ? `IMO ${v.imo_number}` : `MMSI ${v.mmsi || 'N/D'}`}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  {v.vessel_type} · {v.dwt ? `${Number(v.dwt).toLocaleString('es-ES')} DWT` : 'DWT N/D'}
+                                  {v.flag ? ` · Pabellón ${v.flag}` : ''}
+                                </p>
+                              </div>
+
+                              {/* Readiness Badge */}
+                              <div className="shrink-0">
+                                {isPortalOwner && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
+                                    ● ARMADOR EN PORTAL
+                                  </span>
+                                )}
+                                {isCrmReady && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-300">
+                                    ● CRM CON EMAIL
+                                  </span>
+                                )}
+                                {isCrmNoEmail && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
+                                    ▲ CRM SIN EMAIL
+                                  </span>
+                                )}
+                                {isUnlinked && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-300">
+                                    ○ SIN VINCULAR
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Metrics Grid */}
+                            <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100 bg-slate-50/60 rounded-lg px-2.5 my-2">
+                              <div>
+                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Distancia POL</span>
+                                <span className="font-mono font-bold text-blue-700 text-sm">
+                                  {v.distance_nm} NM
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Lastre Estimado</span>
+                                <span className="font-mono font-bold text-slate-800 text-sm">
+                                  ~{v.ballast_days} días <span className="text-[10px] font-normal text-slate-500">({v.speed_knots || 11.5} kn)</span>
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Calado Actual</span>
+                                <span className="font-mono text-slate-700 font-semibold">
+                                  {v.draft_meters ? `${v.draft_meters} m` : 'N/D'}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Armador / Gestor</span>
+                                <span className="font-semibold text-slate-800 truncate block" title={v.owner_name || v.owner_company_name || v.owner_manager || ''}>
+                                  {v.owner_name || v.owner_company_name || v.owner_manager || 'Sin registrar'}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Destination / Last seen info */}
+                            {v.current_destination && (
+                              <div className="text-[11px] text-slate-500 flex items-center justify-between pb-2">
+                                <span><strong>Destino AIS:</strong> {v.current_destination}</span>
+                                {v.status && (
+                                  <span className="font-mono text-[10px] text-slate-400">
+                                    Estado: {v.status}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Action Buttons: Avisar Armador + WhatsApp + Centrar en Globo */}
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleFocusVessel(v);
+                                }}
+                                className="text-slate-600 hover:text-blue-600 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                title="Centrar buque en el Globo 3D"
+                              >
+                                <span>🌍</span>
+                                <span>Ver en Globo</span>
+                              </button>
+
+                              <div className="flex items-center gap-1.5">
+                                {/* WhatsApp button if phone exists */}
+                                {(v.contact_phone || v.whatsapp_phone) && (
+                                  <a
+                                    href={`https://wa.me/${String(v.whatsapp_phone || v.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${v.vessel_name}${v.imo_number ? ` (IMO ${v.imo_number})` : (v.mmsi ? ` (MMSI ${v.mmsi})` : '')} a ${v.distance_nm} NM de ${selectedPol.name}.`)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 shadow-2xs"
+                                    title="Enviar mensaje de WhatsApp"
+                                  >
+                                    <span>💬</span>
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+
+                                {/* Avisar Armador main button */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveContactVessel(v);
+                                  }}
+                                  className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+                                    isPortalOwner || isCrmReady
+                                      ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  <span>📨</span>
+                                  <span>{isPortalOwner ? 'Avisar Armador (Portal)' : isCrmReady ? 'Avisar Armador (Email)' : 'Datos de Contacto'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Fleet Toolbar */}
+                  <div className="p-4 border-b border-slate-200 bg-white sticky top-0 z-10 flex items-center justify-between">
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory('ALL')}
+                        style={filterCategory === 'ALL' ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
+                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
+                          filterCategory === 'ALL' ? '!bg-blue-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Todos ({fleet.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory('OPEN')}
+                        style={filterCategory === 'OPEN' ? { backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' } : {}}
+                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
+                          filterCategory === 'OPEN' ? '!bg-emerald-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory('EN_OPERATIVA')}
+                        style={filterCategory === 'EN_OPERATIVA' ? { backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' } : {}}
+                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
+                          filterCategory === 'EN_OPERATIVA' ? '!bg-amber-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Operativa
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAddVesselModal(true)}
+                      style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <span>+</span>
+                      <span>Alta Buque (IMO)</span>
+                    </button>
+                  </div>
 
               {/* Fleet List */}
               <div className="p-4 space-y-3 flex-1">
@@ -2579,9 +3175,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   })
                 )}
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </div>
+      </div>
+    )}
 
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 2: CONSULTAS & VETTING (MADRE)                                  */}
@@ -3909,7 +4507,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             >
               {/* Dynamic Watermark Grid Overlay */}
               {(() => {
-                const ownerOrgName = session?.organization?.name || (lang === 'en' ? 'Verified Shipowner' : 'Naviera Atlántico Sur SL');
+                const ownerOrgName = session?.organization?.name || (lang === 'en' ? 'Verified Shipowner' : 'Armador Verificado');
                 const nowWatermark = new Date().toISOString().slice(0, 16).replace('T', ' ');
                 const watermarkText = lang === 'en'
                   ? `VERIFICATION ONLY · SEACHARTER CORE PRO · ${ownerOrgName} · ${nowWatermark}`
@@ -3992,6 +4590,170 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 >
                   <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Cerrar', lang)}</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: AVISO A ARMADOR · RADAR PROXIMIDAD AL POL                          */}
+      {/* ========================================================================= */}
+      {activeContactVessel && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
+                  <span>📡 Aviso de Carga / Disponibilidad a Armador</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Proximidad al POL: <strong>{selectedPol?.name}</strong> ({activeContactVessel.distance_nm} NM · ~{activeContactVessel.ballast_days} d)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveContactVessel(null);
+                  setContactCopied(false);
+                }}
+                className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Vessel Specs Card */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="font-extrabold text-slate-900 uppercase text-sm">
+                    {activeContactVessel.vessel_name}
+                  </span>
+                  <span className="ml-2 font-mono text-[11px] text-slate-500">
+                    {activeContactVessel.imo_number ? `IMO ${activeContactVessel.imo_number}` : `MMSI ${activeContactVessel.mmsi || 'N/D'}`}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {activeContactVessel.vessel_type || 'Bulk Carrier'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
+                <div><strong>DWT:</strong> {activeContactVessel.dwt ? `${Number(activeContactVessel.dwt).toLocaleString()} MT` : 'N/D'}</div>
+                <div><strong>Calado:</strong> {activeContactVessel.draft_meters ? `${activeContactVessel.draft_meters} m` : 'N/D'}</div>
+                <div><strong>Velocidad:</strong> {activeContactVessel.speed_knots || 11.5} kn</div>
+              </div>
+            </div>
+
+            {/* Detected Owner & CRM Readiness */}
+            <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold text-blue-900 uppercase">Armador / Gestor Registrado</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  activeContactVessel.dispatch_readiness === 'PORTAL_OWNER'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : activeContactVessel.dispatch_readiness === 'CRM_EMAIL_READY'
+                    ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                    : activeContactVessel.dispatch_readiness === 'CRM_OWNER_NO_EMAIL'
+                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                    : 'bg-slate-100 text-slate-600 border border-slate-300'
+                }`}>
+                  {activeContactVessel.dispatch_readiness === 'PORTAL_OWNER' && '● ARMADOR CON PORTAL'}
+                  {activeContactVessel.dispatch_readiness === 'CRM_EMAIL_READY' && '● CRM CON EMAIL DIRECTO'}
+                  {activeContactVessel.dispatch_readiness === 'CRM_OWNER_NO_EMAIL' && '▲ CRM SIN EMAIL'}
+                  {activeContactVessel.dispatch_readiness === 'UNLINKED' && '○ SIN VINCULAR'}
+                </span>
+              </div>
+              <p className="font-bold text-slate-900 text-sm">
+                {activeContactVessel.owner_name || activeContactVessel.owner_company_name || activeContactVessel.owner_manager || 'Sin armador registrado'}
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
+                <div>
+                  <strong>Email:</strong> {(activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email) ? (
+                    <span className="font-mono text-blue-700 font-semibold">{activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email}</span>
+                  ) : (
+                    <span className="text-amber-700 italic">No registrado</span>
+                  )}
+                </div>
+                <div>
+                  <strong>Teléfono / WA:</strong> {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone || activeContactVessel.phone) ? (
+                    <span className="font-mono">{activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone || activeContactVessel.phone}</span>
+                  ) : (
+                    <span className="text-slate-400">No registrado</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Pre-formatted Message Brief */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">
+                  Plantilla de Consulta Rápida
+                </label>
+                {contactCopied && (
+                  <span className="text-[10px] font-bold text-emerald-600">
+                    ✓ Copiado al portapapeles
+                  </span>
+                )}
+              </div>
+              <textarea
+                readOnly
+                rows={5}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 select-all"
+                value={`Asunto: [SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - Puerto ${selectedPol?.name}\n\nEstimados señores de ${activeContactVessel.owner_name || activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`}
+              />
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = `Asunto: [SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - Puerto ${selectedPol?.name}\n\nEstimados señores de ${activeContactVessel.owner_name || activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`;
+                  navigator?.clipboard?.writeText?.(text);
+                  setContactCopied(true);
+                  setTimeout(() => setContactCopied(false), 2500);
+                }}
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              >
+                <span>📋</span>
+                <span>Copiar Plantilla</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone) && (
+                  <a
+                    href={`https://wa.me/${String(activeContactVessel.whatsapp_phone || activeContactVessel.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} a ${activeContactVessel.distance_nm} NM de ${selectedPol.name}.`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span>💬</span>
+                    <span>Enviar WhatsApp</span>
+                  </a>
+                )}
+
+                {activeContactVessel.contact_email ? (
+                  <a
+                    href={`mailto:${activeContactVessel.contact_email}?subject=${encodeURIComponent(`[SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - ${selectedPol?.name}`)}&body=${encodeURIComponent(`Estimados señores de ${activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`)}`}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span>📧</span>
+                    <span>Abrir en Cliente de Correo</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveContactVessel(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -6,18 +6,43 @@ import * as schema from "./schema.js";
 let pool: PgPool | null = null;
 let applicationSchemaReady: Promise<void> | null = null;
 
+function isMutationQuery(text: string): boolean {
+  return /^(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE)\b/i.test(text.trim());
+}
+
+function isTestEnvironment(): boolean {
+  return Boolean(
+    process.env.NODE_TEST_CONTEXT ||
+    process.env.NODE_ENV === "test" ||
+    (typeof process !== "undefined" && process.argv?.some(a => a.includes("--test") || a.includes(".test.")))
+  );
+}
+
+export function setTestPool(customPool: PgPool | null) {
+  pool = customPool;
+}
+
 export function getPool() {
   if (pool) return pool;
 
   const connectionString = requireDatabaseConnectionString();
+  const isRemote = !connectionString.includes("localhost") && !connectionString.includes("127.0.0.1");
 
-  pool = new Pool({
+  const rawPool = new Pool({
     connectionString,
-    ssl: connectionString.includes("localhost") || connectionString.includes("127.0.0.1")
-      ? false
-      : { rejectUnauthorized: false },
+    ssl: isRemote ? { rejectUnauthorized: false } : false,
   });
 
+  const originalQuery = rawPool.query.bind(rawPool);
+  rawPool.query = function (queryTextOrConfig: any, values?: any, callback?: any) {
+    const text = typeof queryTextOrConfig === "string" ? queryTextOrConfig : queryTextOrConfig?.text || "";
+    if (isRemote && isTestEnvironment() && process.env.ALLOW_LIVE_DB_TESTS !== "true" && isMutationQuery(text)) {
+      throw new Error(`[SAFETY_GUARD] Remote database write blocked in test environment (${text.slice(0, 60)}...). Set ALLOW_LIVE_DB_TESTS=true to allow writes.`);
+    }
+    return (originalQuery as any)(queryTextOrConfig, values, callback);
+  } as any;
+
+  pool = rawPool;
   return pool;
 }
 

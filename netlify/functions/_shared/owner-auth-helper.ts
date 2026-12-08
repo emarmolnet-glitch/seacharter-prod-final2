@@ -30,8 +30,9 @@ let seedCompleted = false;
  * Ensures default organizations, users, and initial operational records
  * exist for both SUPER_ADMIN (Rodahmar) and OWNER (Naviera Atlántico Sur).
  */
-export async function ensureSeedData(pool: Pool): Promise<void> {
-  if (seedCompleted) return;
+export async function ensureSeedData(pool: Pool): Promise<boolean> {
+  if (process.env.ENABLE_DEMO_SEED !== 'true') return false;
+  if (seedCompleted) return false;
 
   try {
     // 0. Ensure KYC columns on organizations table exist
@@ -243,7 +244,9 @@ export async function ensureSeedData(pool: Pool): Promise<void> {
  */
 export async function extractOwnerSession(request: Request): Promise<OwnerSessionContext | null> {
   const pool = getPool();
-  await ensureSeedData(pool);
+  if (process.env.ENABLE_DEMO_SEED === 'true') {
+    await ensureSeedData(pool);
+  }
 
   // Extract from Authorization header (Bearer token)
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
@@ -311,17 +314,29 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   }
 
   // If candidate ID not resolved or not provided, match by role or fallback
+  const allowDemoFallback = process.env.ENABLE_DEMO_SEED === 'true';
+
   if (rows.length === 0) {
     if (candidateRole === 'OWNER') {
-      const res = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.is_active = true LIMIT 1;`);
-      rows = res.rows;
+      const resReal = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.organization_id <> $1 AND u.is_active = true LIMIT 1;`, [DEMO_OWNER_ORG_ID]);
+      if (resReal.rows.length > 0) {
+        rows = resReal.rows;
+      } else if (allowDemoFallback) {
+        const resDemo = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.is_active = true LIMIT 1;`);
+        rows = resDemo.rows;
+      }
     } else if (candidateRole === 'SUPER_ADMIN') {
       const res = await pool.query(`${query} WHERE u.role = 'SUPER_ADMIN' AND u.is_active = true LIMIT 1;`);
       rows = res.rows;
     } else if (candidateRole === 'CHARTERER') {
-      const res = await pool.query(`${query} WHERE u.role = 'CHARTERER' AND u.is_active = true LIMIT 1;`);
-      rows = res.rows;
-      if (rows.length === 0) {
+      const resReal = await pool.query(`${query} WHERE u.role = 'CHARTERER' AND u.organization_id <> $1 AND u.is_active = true LIMIT 1;`, [DEMO_CHARTERER_ORG_ID]);
+      if (resReal.rows.length > 0) {
+        rows = resReal.rows;
+      } else if (allowDemoFallback) {
+        const resDemo = await pool.query(`${query} WHERE u.role = 'CHARTERER' AND u.is_active = true LIMIT 1;`);
+        rows = resDemo.rows;
+      }
+      if (rows.length === 0 && allowDemoFallback) {
         return {
           userId: candidateId || '00000000-0000-0000-0000-000000000000',
           organizationId: xOrgId || '00000000-0000-0000-0000-000000000000',
@@ -339,11 +354,25 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
       const res = await pool.query(`${query} WHERE u.organization_id = $1 AND u.is_active = true LIMIT 1;`, [xOrgId]);
       rows = res.rows;
     } else {
-      // Default fallback: OWNER for /owner endpoints if role not specified, or SUPER_ADMIN
+      // Default fallback: check for real SUPER_ADMIN / ADMIN or OWNER accounts
       const isOwnerEndpoint = url.pathname.includes('/owner/');
-      const preferredRole = isOwnerEndpoint ? 'OWNER' : 'SUPER_ADMIN';
-      const res = await pool.query(`${query} WHERE u.role = $1 AND u.is_active = true LIMIT 1;`, [preferredRole]);
-      rows = res.rows;
+      const preferredRoles = isOwnerEndpoint ? ['OWNER', 'SUPER_ADMIN', 'ADMIN'] : ['SUPER_ADMIN', 'ADMIN', 'OWNER'];
+      const resReal = await pool.query(`
+        ${query} 
+        WHERE u.role = ANY($1::text[]) 
+          AND u.organization_id <> $2 
+          AND u.is_active = true 
+        ORDER BY (CASE WHEN u.role = 'SUPER_ADMIN' THEN 1 WHEN u.role = 'ADMIN' THEN 2 ELSE 3 END), u.id ASC
+        LIMIT 1;
+      `, [preferredRoles, DEMO_OWNER_ORG_ID]);
+
+      if (resReal.rows.length > 0) {
+        rows = resReal.rows;
+      } else if (allowDemoFallback) {
+        const preferredRole = isOwnerEndpoint ? 'OWNER' : 'SUPER_ADMIN';
+        const resDemo = await pool.query(`${query} WHERE u.role = $1 AND u.is_active = true LIMIT 1;`, [preferredRole]);
+        rows = resDemo.rows;
+      }
     }
   }
 

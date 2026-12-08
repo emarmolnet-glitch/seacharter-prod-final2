@@ -40,7 +40,11 @@ const i18nSource = readFileSync(new URL('../src/i18n/commercialPortalI18n.mjs', 
 // ---------------------------------------------------------------------------
 // 1. Strict Server-Side Privacy: Owner contact NEVER exposed in non-UNLOCKED states
 // ---------------------------------------------------------------------------
-test('1. Strict server-side privacy: Owner contact details NEVER exposed before CONTACT_UNLOCKED', async () => {
+test('1. Strict server-side privacy: Owner contact details NEVER exposed before CONTACT_UNLOCKED', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Step 1: Charterer creates inquiry
   const postReq = new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -124,7 +128,11 @@ test('1. Strict server-side privacy: Owner contact details NEVER exposed before 
 // ---------------------------------------------------------------------------
 // 2. Full Commercial Lifecycle: Counter-Offer, Requote, Accept, Double Opt-in Unlock
 // ---------------------------------------------------------------------------
-test('2. Full commercial cycle: QUOTED -> COUNTER_OFFER -> QUOTED -> ACCEPTED_PENDING_OWNER -> CONTACT_UNLOCKED', async () => {
+test('2. Full commercial cycle: QUOTED -> COUNTER_OFFER -> QUOTED -> ACCEPTED_PENDING_OWNER -> CONTACT_UNLOCKED', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // 1. Post inquiry
   const postRes = await chartererHandler(
     new Request('http://localhost/api/v1/charterer/inquiries', {
@@ -335,7 +343,11 @@ test('2. Full commercial cycle: QUOTED -> COUNTER_OFFER -> QUOTED -> ACCEPTED_PE
 // ---------------------------------------------------------------------------
 // 3. Security Boundary: Charterer cannot bypass owner to force CONTACT_UNLOCKED
 // ---------------------------------------------------------------------------
-test('3. Security boundary: Charterer is forbidden from forcing CONTACT_UNLOCKED (HTTP 403)', async () => {
+test('3. Security boundary: Charterer is forbidden from forcing CONTACT_UNLOCKED (HTTP 403)', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Post inquiry
   const postRes = await chartererHandler(
     new Request('http://localhost/api/v1/charterer/inquiries', {
@@ -387,7 +399,11 @@ test('3. Security boundary: Charterer is forbidden from forcing CONTACT_UNLOCKED
 // ---------------------------------------------------------------------------
 // 4. Charterer Decline and Owner Reject flows
 // ---------------------------------------------------------------------------
-test('4. Charterer decline_quote and Owner reject_after_response work cleanly', async () => {
+test('4. Charterer decline_quote and Owner reject_after_response work cleanly', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // 1. Decline quote by charterer
   const postRes1 = await chartererHandler(
     new Request('http://localhost/api/v1/charterer/inquiries', {

@@ -156,7 +156,11 @@ test('3. charterer-kyc-onboarding validates mandatory fields and file sizes', as
   assert.equal(res4.status, 413);
 });
 
-test('4. charterer-kyc-onboarding handles real DataBridge responses, strict PENDING_REVIEW and 502 failures', async () => {
+test('4. charterer-kyc-onboarding handles real DataBridge responses, strict PENDING_REVIEW and 502 failures', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const pool = dbIndex.getPool();
   await authHelper.ensureSeedData(pool);
   const originalFetch = globalThis.fetch;
@@ -267,7 +271,11 @@ test('4. charterer-kyc-onboarding handles real DataBridge responses, strict PEND
   }
 });
 
-test('5. GET /api/v1/owner/inquiries returns enriched KYC columns from organizations', async () => {
+test('5. GET /api/v1/owner/inquiries returns enriched KYC columns from organizations', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const req = new Request('http://localhost:8889/api/v1/owner/inquiries', {
     headers: { 'x-role': 'OWNER' },
   });
@@ -287,7 +295,11 @@ test('5. GET /api/v1/owner/inquiries returns enriched KYC columns from organizat
   assert.ok('taxIdVat' in inq);
 });
 
-test('6. GET /api/v1/owner/inquiries/:id/trust handles 404 (synced: false) and valid OwnerTrustView synchronization', async () => {
+test('6. GET /api/v1/owner/inquiries/:id/trust handles 404 (synced: false) and valid OwnerTrustView synchronization', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const pool = dbIndex.getPool();
   await authHelper.ensureSeedData(pool);
   const originalFetch = globalThis.fetch;
@@ -377,7 +389,11 @@ test('6. GET /api/v1/owner/inquiries/:id/trust handles 404 (synced: false) and v
   }
 });
 
-test('7. _mockUpstreamData in payload is completely ignored and cannot bypass fetch to DataBridge', async () => {
+test('7. _mockUpstreamData in payload is completely ignored and cannot bypass fetch to DataBridge', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const originalFetch = globalThis.fetch;
   let fetchCalled = false;
 

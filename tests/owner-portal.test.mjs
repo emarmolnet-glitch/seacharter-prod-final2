@@ -116,7 +116,11 @@ test('4. resolveEffectiveOrgId never accepts arbitrary organization_id in query 
 // ---------------------------------------------------------------------------
 // 3. API Endpoints E2E Integration Tests
 // ---------------------------------------------------------------------------
-test('5. GET /api/v1/owner/fleet returns vessels and voyages filtered by armador organization', async () => {
+test('5. GET /api/v1/owner/fleet returns vessels and voyages filtered by armador organization', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const req = new Request('http://localhost/api/v1/owner/fleet', {
     headers: { 'x-role': 'OWNER' },
   });
@@ -136,7 +140,11 @@ test('5. GET /api/v1/owner/fleet returns vessels and voyages filtered by armador
   assert.ok(vessel.vesselName);
 });
 
-test('6. POST /api/v1/owner/positions validates fields and adds new vessel position by IMO', async () => {
+test('6. POST /api/v1/owner/positions validates fields and adds new vessel position by IMO', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const invalidReq = new Request('http://localhost/api/v1/owner/positions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-role': 'OWNER' },
@@ -144,6 +152,11 @@ test('6. POST /api/v1/owner/positions validates fields and adds new vessel posit
   });
   const invalidRes = await positionsHandler(invalidReq, {});
   assert.equal(invalidRes.status, 400);
+
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 6 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
 
   const validReq = new Request('http://localhost/api/v1/owner/positions', {
     method: 'POST',
@@ -164,7 +177,11 @@ test('6. POST /api/v1/owner/positions validates fields and adds new vessel posit
   assert.equal(data.position.open_port, 'Tarragona');
 });
 
-test('7. PATCH /api/v1/owner/positions/:id updates position and enforces 403 on cross-tenant attempts', async () => {
+test('7. PATCH /api/v1/owner/positions/:id updates position and enforces 403 on cross-tenant attempts', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const fleetReq = new Request('http://localhost/api/v1/owner/fleet', {
     headers: { 'x-role': 'OWNER' },
   });
@@ -200,7 +217,11 @@ test('7. PATCH /api/v1/owner/positions/:id updates position and enforces 403 on 
   assert.equal(crossRes.status, 403);
 });
 
-test('8. GET /api/v1/owner/inquiries returns inquiries with vetting_snapshot_json', async () => {
+test('8. GET /api/v1/owner/inquiries returns inquiries with vetting_snapshot_json', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const inqReq = new Request('http://localhost/api/v1/owner/inquiries', {
     headers: { 'x-role': 'OWNER' },
   });
@@ -219,7 +240,11 @@ test('8. GET /api/v1/owner/inquiries returns inquiries with vetting_snapshot_jso
   assert.ok(inquiry.vettingSnapshot);
 });
 
-test('9. POST /api/v1/owner/inquiries/:id/decision accepts QUOTED or REJECTED and enforces 403 on cross-tenant access', async () => {
+test('9. POST /api/v1/owner/inquiries/:id/decision accepts QUOTED or REJECTED and enforces 403 on cross-tenant access', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const inqReq = new Request('http://localhost/api/v1/owner/inquiries', {
     headers: { 'x-role': 'OWNER' },
   });

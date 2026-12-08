@@ -67,7 +67,11 @@ test('1. Plan CARGO_PUBLISHER_60 restricts access strictly to SHIPPER and blocks
 // ---------------------------------------------------------------------------
 // 2. Multi-Tenant Isolation
 // ---------------------------------------------------------------------------
-test('2. Multi-Tenant isolation: 403 Forbidden if CHARTERER user attempts access to another organization', async () => {
+test('2. Multi-Tenant isolation: 403 Forbidden if CHARTERER user attempts access to another organization', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Query with alien organization_id in search params
   const alienReq = new Request(`http://localhost/api/v1/charterer/inquiries?organization_id=${authHelper.DEMO_OWNER_ORG_ID}`, {
     headers: {
@@ -104,7 +108,11 @@ test('2. Multi-Tenant isolation: 403 Forbidden if CHARTERER user attempts access
 // ---------------------------------------------------------------------------
 // 3. Quick Publish (POST /api/v1/charterer/inquiries) & Zero-Fake KYC Inheritance
 // ---------------------------------------------------------------------------
-test('3. POST /api/v1/charterer/inquiries validates fields, creates inquiry and inherits real KYC state', async () => {
+test('3. POST /api/v1/charterer/inquiries validates fields, creates inquiry and inherits real KYC state', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Field validation
   const invalidReq = new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -122,6 +130,11 @@ test('3. POST /api/v1/charterer/inquiries validates fields, creates inquiry and 
   });
   const invalidRes = await chartererHandler(invalidReq, {});
   assert.equal(invalidRes.status, 400);
+
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 3 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
 
   // Valid publish
   const validReq = new Request('http://localhost/api/v1/charterer/inquiries', {
@@ -164,7 +177,11 @@ test('3. POST /api/v1/charterer/inquiries validates fields, creates inquiry and 
 // ---------------------------------------------------------------------------
 // 4. Strict Sanitization Armador -> Cargador (Zero-Leak)
 // ---------------------------------------------------------------------------
-test('4. GET /api/v1/charterer/inquiries returns sanitized owner responses without leaking emails, user IDs or internal costs', async () => {
+test('4. GET /api/v1/charterer/inquiries returns sanitized owner responses without leaking emails, user IDs or internal costs', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // First, get inquiries for the demo charterer
   const inqReq = new Request('http://localhost/api/v1/charterer/inquiries', {
     headers: {
@@ -228,7 +245,11 @@ test('4. GET /api/v1/charterer/inquiries returns sanitized owner responses witho
 // ---------------------------------------------------------------------------
 // 5. Live KYC Sync against DataBridge (Zero-Fake)
 // ---------------------------------------------------------------------------
-test('5. GET /api/v1/charterer/profile?refreshKyc=1 handles DataBridge sync safely without fake data', async () => {
+test('5. GET /api/v1/charterer/profile?refreshKyc=1 handles DataBridge sync safely without fake data', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const originalFetch = globalThis.fetch;
   try {
     // 5A: Upstream returns 404 Not Found -> synced: false, preserves DB
@@ -320,7 +341,11 @@ test('7. index.html configures view-shipper, tab button, entry script and Access
 // ---------------------------------------------------------------------------
 // 8. Operational Parameters Validation (Rates, Laytime & Freight Terms)
 // ---------------------------------------------------------------------------
-test('8. POST /api/v1/charterer/inquiries validates load/discharge rates and laytime/freight terms whitelist', async () => {
+test('8. POST /api/v1/charterer/inquiries validates load/discharge rates and laytime/freight terms whitelist', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const basePayload = {
     cargo_product: 'Sulfato Amónico Granulado',
     cargo_qty_mt: 4200,
@@ -368,6 +393,11 @@ test('8. POST /api/v1/charterer/inquiries validates load/discharge rates and lay
   const badFreightData = await badFreightRes.json();
   assert.match(badFreightData.error, /freight_terms|flete/i);
 
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 8 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
+
   // Valid with custom terms (WWD SHEX, FHEX UU, FILO) -> 201
   const validCustomRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -393,7 +423,11 @@ test('8. POST /api/v1/charterer/inquiries validates load/discharge rates and lay
 // ---------------------------------------------------------------------------
 // 9. Operational Parameters Exposure in GET charterer and GET owner inquiries
 // ---------------------------------------------------------------------------
-test('9. GET /api/v1/charterer/inquiries and GET /api/v1/owner/inquiries return the 5 operational fields', async () => {
+test('9. GET /api/v1/charterer/inquiries and GET /api/v1/owner/inquiries return the 5 operational fields', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Charterer inquiries
   const charRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     headers: { 'x-role': 'CHARTERER', 'x-user-id': '33333333-3333-3333-3333-333333333333' },
@@ -533,6 +567,10 @@ test('11. ShipperPortalWorkspace and OwnerPortalWorkspace enforce Active Cargo, 
 // 12. Backend Persistence & Zero-Leak Isolation for Active Cargo & Mandate Proof
 // ---------------------------------------------------------------------------
 test('12. Backend persists active cargo, role, verification status and protects confidential proof from owner', async () => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 12 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // A. Publicar con prueba documental -> PROOF_ATTACHED
   const verifiedPostRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -627,7 +665,11 @@ test('12. Backend persists active cargo, role, verification status and protects 
 // ---------------------------------------------------------------------------
 // 13. Auto-Sync and Anti-Cache Verification for Owner & Shipper Portals
 // ---------------------------------------------------------------------------
-test('13. Endpoints return Cache-Control: no-store and components sync via seacharter:inquiries-updated', async () => {
+test('13. Endpoints return Cache-Control: no-store and components sync via seacharter:inquiries-updated', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const currentOwnerSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
   const currentShipperSource = readFileSync(new URL('../src/components/ShipperPortalWorkspace.jsx', import.meta.url), 'utf8');
   const currentKycModalSource = readFileSync(new URL('../src/components/ShipperKycOnboardingModal.jsx', import.meta.url), 'utf8');
