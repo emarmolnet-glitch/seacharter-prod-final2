@@ -123,6 +123,90 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "⏱️ Expedientes de Viajes & Seguimiento de Plancha": "⏱️ Voyage Dossiers & Laytime Tracking",
   "➕ Abrir Estimador TCE": "➕ Open TCE Estimator",
 
+  // Radar POL & Armadores (Owner Portal)
+  "Radar POL · Armadores": "POL Radar · Owners",
+  "Radar POL - Armadores": "POL Radar - Owners",
+  "Mi Flota": "My Fleet",
+  "Radar POL:": "POL Radar:",
+  "Radar POL: ": "POL Radar: ",
+  "Radar GIS Armador:": "Owner GIS Radar:",
+  "Portal": "Portal",
+  "CRM Email": "CRM Email",
+  "Sin Email": "No Email",
+  "Sin Vincular": "Unlinked",
+  "Lastre": "Ballast",
+  "Fondeados": "Anchored",
+  "Fondeado": "Anchored",
+  "buques candidatos": "candidate vessels",
+  "Puerto de Carga (POL) Objetivo": "Target Load Port (POL)",
+  "Radio de Proximidad": "Proximity Radius",
+  "Calado Máx (m)": "Max Draft (m)",
+  "Solo fondeados": "Anchored only",
+  "Solo en lastre": "Ballast only",
+  "Actualizar Radar POL": "Refresh POL Radar",
+  "Explorando AIS & Armadores...": "Scanning AIS & Owners...",
+  "Calculando distancias y lastres al POL...": "Calculating distances and ballast to POL...",
+  "No se detectaron buques en": "No vessels detected within",
+  "Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.": "Try increasing radius to 600 or 1000 NM, or adjusting DWT filters.",
+  "Buscar puerto POL (ej: Algeciras, Rotterdam)...": "Search POL port (e.g. Algeciras, Rotterdam)...",
+  "Buscar otro puerto...": "Search another port...",
+  "DISTANCIA POL": "DISTANCE TO POL",
+  "Distancia POL": "Distance to POL",
+  "LASTRE ESTIMADO": "EST. BALLAST",
+  "Lastre Estimado": "Est. Ballast",
+  "días": "days",
+  "CALADO ACTUAL": "CURRENT DRAFT",
+  "Calado Actual": "Current Draft",
+  "Máx": "Max",
+  "ARMADOR / GESTOR": "OWNER / MANAGER",
+  "Armador / Gestor": "Owner / Manager",
+  "Sin registrar": "Unregistered",
+  "Pabellón": "Flag",
+  "Destino AIS": "AIS Destination",
+  "Destino AIS:": "AIS Destination:",
+  "Estado": "Status",
+  "Estado:": "Status:",
+  "ARMADOR EN PORTAL": "PORTAL OWNER",
+  "● ARMADOR EN PORTAL": "● PORTAL OWNER",
+  "● ARMADOR CON PORTAL": "● PORTAL OWNER",
+  "CRM CON EMAIL": "CRM EMAIL READY",
+  "● CRM CON EMAIL": "● CRM EMAIL READY",
+  "● CRM CON EMAIL DIRECTO": "● CRM EMAIL DIRECT",
+  "CRM SIN EMAIL": "CRM NO EMAIL",
+  "▲ CRM SIN EMAIL": "▲ CRM NO EMAIL",
+  "SIN VINCULAR": "UNLINKED",
+  "○ SIN VINCULAR": "○ UNLINKED",
+  "⚓ Fondeado": "⚓ Anchored",
+  "📦 En lastre (est. AIS)": "📦 In Ballast (AIS est.)",
+  "⚖ Carga parcial (est.)": "⚖ Partial Load (est.)",
+  "🚢 Cargado (est. AIS)": "🚢 Laden (AIS est.)",
+  "En rada (posible descarga)": "At anchorage (discharging)",
+  "· En rada (posible descarga)": "· At anchorage (discharging)",
+  "· En rada": "· At anchorage",
+  "Ver en Globo": "Focus on Globe",
+  "Avisar Armador (Email)": "Email Owner",
+  "Avisar Armador (Portal)": "Notify Owner (Portal)",
+  "Datos de Contacto": "Contact Details",
+  "AVISO DE CARGA / DISPONIBILIDAD A ARMADOR": "CARGO / AVAILABILITY INQUIRY TO OWNER",
+  "Aviso de Carga / Disponibilidad a Armador": "Cargo / Availability Inquiry to Owner",
+  "Proximidad al POL": "Proximity to POL",
+  "Proximidad al POL:": "Proximity to POL:",
+  "Calado": "Draft",
+  "Calado:": "Draft:",
+  "Velocidad": "Speed",
+  "Velocidad:": "Speed:",
+  "ARMADOR / GESTOR REGISTRADO": "REGISTERED OWNER / MANAGER",
+  "Armador / Gestor Registrado": "Registered Owner / Manager",
+  "Sin armador registrado": "Unregistered owner",
+  "No registrado": "Not registered",
+  "PLANTILLA DE CONSULTA RÁPIDA": "QUICK INQUIRY TEMPLATE",
+  "Plantilla de Consulta Rápida": "Quick Inquiry Template",
+  "Copiar Plantilla": "Copy Template",
+  "✓ Copiado al portapapeles": "✓ Copied to clipboard",
+  "Enviar WhatsApp": "Send WhatsApp",
+  "Abrir en Cliente de Correo": "Open Email Client",
+  "Cerrar": "Close",
+
   // =========================================================================
   // 2. SHIPPER PORTAL WORKSPACE (ShipperPortalWorkspace.jsx)
   // =========================================================================
@@ -235,6 +319,45 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Expediente KYC": "KYC Dossier",
   "Bancarización": "Banking verification",
   "Auditado": "Audited",
+
+  // Tonnage Radar & Blind Mode (ShipperPortalWorkspace.jsx)
+  "📡 Radar de Tonelaje (POL)": "📡 Tonnage Radar (POL)",
+  "Radar de Tonelaje (POL)": "Tonnage Radar (POL)",
+  "Radar de Tonelaje (POL) en Tiempo Real": "Real-Time Tonnage Radar (POL)",
+  "Radar de Tonelaje POL (Tiempo Real)": "Tonnage Radar POL (Real Time)",
+  "El Radar de Tonelaje en tiempo real requiere una suscripción activa o un periodo de prueba vigente en SeaCharter. Localiza de forma anónima y sin intermediarios la disponibilidad de flota verificada en torno a tu puerto de embarque.": "Real-time Tonnage Radar requires an active subscription or active trial in SeaCharter. Locate verified fleet availability around your load port anonymously and without intermediaries.",
+  "ACCESO RESTRINGIDO · SUSCRIPCIÓN REQUERIDA": "RESTRICTED ACCESS · SUBSCRIPTION REQUIRED",
+  "Buques disponibles cerca del POL": "Vessels available near POL",
+  "Visualiza candidatos en tiempo real en un radio de hasta 1.000 NM de tu puerto de carga.": "View real-time candidates within a radius of up to 1,000 NM from your loading port.",
+  "Días de lastre estimados": "Estimated ballast days",
+  "Calcula el tiempo de aproximación al muelle según la velocidad operativa de cada candidato.": "Calculate approach time to berth according to each candidate's operating speed.",
+  "Compatibilidad de calado": "Draft compatibility",
+  "Filtra y verifica qué buques cumplen con las restricciones de calado del atraque.": "Filter and verify which vessels comply with berth draft restrictions.",
+  "Solicitud directa sin intermediarios bajo Double Opt-In": "Direct inquiry without intermediaries under Double Opt-In",
+  "Solicita cotizaciones instantáneas y conecta con armadores verificados sin intermediarios ni fugas de información mercantil.": "Request instant quotes and connect with verified shipowners without intermediaries or trade leakages.",
+  "Activar Suscripción / Ver Planes": "Activate Subscription / View Plans",
+  "Radar Ciego de Tonelaje (POL)": "Blind Tonnage Radar (POL)",
+  "Consulta buques verificados disponibles en torno al puerto de carga sin exposición de datos privados.": "Query verified vessels available around the loading port without exposing private data.",
+  "MODO CIEGO PROTEGIDO (ANTI-BYPASS)": "PROTECTED BLIND MODE (ANTI-BYPASS)",
+  "Puerto de Carga (POL) *": "Target Load Port (POL) *",
+  "Radio de Búsqueda": "Search Radius",
+  "Calado (m)": "Draft (m)",
+  "Calado Máx": "Max Draft",
+  "Distancia POL": "Distance to POL",
+  "Lastre Estimado": "Est. Ballast",
+  "Actualizar Radar": "Refresh Radar",
+  "Buscando...": "Searching...",
+  "Candidatos Detectados": "Detected Candidates",
+  "Listos en Red SeaCharter": "Ready in SeaCharter Network",
+  "En Lastre (est. AIS)": "In Ballast (AIS est.)",
+  "Fondeados en Zona": "Anchored in Area",
+  "Mostrando buques ordenados por proximidad al POL": "Showing vessels sorted by proximity to POL",
+  "No se encontraron buques en el radio seleccionado.": "No vessels found within the selected radius.",
+  "Prueba aumentando el radio de búsqueda o relajando los filtros de DWT y calado.": "Try expanding search radius or loosening DWT and draft filters.",
+  "Armador en Portal": "Portal Owner",
+  "Red Directa SeaCharter": "SeaCharter Direct Network",
+  "Mercado AIS": "AIS Market",
+  "Solicitar Cotización": "Request Quote",
 
   // =========================================================================
   // 3. SHIPPER KYC ONBOARDING MODAL (ShipperKycOnboardingModal.jsx)
@@ -471,6 +594,83 @@ const DYNAMIC_PATTERNS = [
     pattern: /^Active charter parties of (.*?)\. Demurrage calculation, laytime settlement and route status\.$/i,
     translateEn: (m) => `Active charter parties of ${m[1]}. Demurrage calculation, laytime settlement and route status.`,
     translateEs: (m) => `Contratos de fletamento activos de ${m[1]}. Cálculo de demoras, liquidación de laytime y estado de ruta.`
+  },
+  // Buque Verificado #N <-> Verified Vessel #N
+  {
+    pattern: /^Buque Verificado\s*#(\d+)$/i,
+    translateEn: (m) => `Verified Vessel #${m[1]}`,
+    translateEs: (m) => `Buque Verificado #${m[1]}`
+  },
+  {
+    pattern: /^Verified Vessel\s*#(\d+)$/i,
+    translateEn: (m) => `Verified Vessel #${m[1]}`,
+    translateEs: (m) => `Buque Verificado #${m[1]}`
+  },
+  // Mi Flota (N) <-> My Fleet (N)
+  {
+    pattern: /^Mi Flota\s*\((\d+)\)$/i,
+    translateEn: (m) => `My Fleet (${m[1]})`,
+    translateEs: (m) => `Mi Flota (${m[1]})`
+  },
+  {
+    pattern: /^My Fleet\s*\((\d+)\)$/i,
+    translateEn: (m) => `My Fleet (${m[1]})`,
+    translateEs: (m) => `Mi Flota (${m[1]})`
+  },
+  // N buques candidatos <-> N candidate vessels
+  {
+    pattern: /^(\d+)\s+buques candidatos$/i,
+    translateEn: (m) => `${m[1]} candidate vessels`,
+    translateEs: (m) => `${m[1]} buques candidatos`
+  },
+  {
+    pattern: /^(\d+)\s+candidate vessels$/i,
+    translateEn: (m) => `${m[1]} candidate vessels`,
+    translateEs: (m) => `${m[1]} buques candidatos`
+  },
+  // Mostrando buques ordenados por proximidad al POL (N)
+  {
+    pattern: /^Mostrando buques ordenados por proximidad al POL\s*\((\d+)\)$/i,
+    translateEn: (m) => `Showing vessels sorted by proximity to POL (${m[1]})`,
+    translateEs: (m) => `Mostrando buques ordenados por proximidad al POL (${m[1]})`
+  },
+  {
+    pattern: /^Showing vessels sorted by proximity to POL\s*\((\d+)\)$/i,
+    translateEn: (m) => `Showing vessels sorted by proximity to POL (${m[1]})`,
+    translateEs: (m) => `Mostrando buques ordenados por proximidad al POL (${m[1]})`
+  },
+  // No se detectaron buques en N NM <-> No vessels detected within N NM
+  {
+    pattern: /^No se detectaron buques en\s+(\d+)\s*NM$/i,
+    translateEn: (m) => `No vessels detected within ${m[1]} NM`,
+    translateEs: (m) => `No se detectaron buques en ${m[1]} NM`
+  },
+  {
+    pattern: /^No vessels detected within\s+(\d+)\s*NM$/i,
+    translateEn: (m) => `No vessels detected within ${m[1]} NM`,
+    translateEs: (m) => `No se detectaron buques en ${m[1]} NM`
+  },
+  // ~N días <-> ~N days
+  {
+    pattern: /^~(\d+(?:\.\d+)?)\s+días$/i,
+    translateEn: (m) => `~${m[1]} days`,
+    translateEs: (m) => `~${m[1]} días`
+  },
+  {
+    pattern: /^~(\d+(?:\.\d+)?)\s+days$/i,
+    translateEn: (m) => `~${m[1]} days`,
+    translateEs: (m) => `~${m[1]} días`
+  },
+  // N días <-> N days
+  {
+    pattern: /^(\d+(?:\.\d+)?)\s+días$/i,
+    translateEn: (m) => `${m[1]} days`,
+    translateEs: (m) => `${m[1]} días`
+  },
+  {
+    pattern: /^(\d+(?:\.\d+)?)\s+days$/i,
+    translateEn: (m) => `${m[1]} days`,
+    translateEs: (m) => `${m[1]} días`
   }
 ];
 

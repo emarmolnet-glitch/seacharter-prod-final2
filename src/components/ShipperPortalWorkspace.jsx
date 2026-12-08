@@ -516,8 +516,13 @@ export default function ShipperPortalWorkspace() {
     const polLabel = radarResults?.pol?.unlocode || radarResults?.pol?.port_name || selectedPol?.unlocode || selectedPol?.port_name || polSearchQuery || '';
     const dwtLabel = vessel.dwt ? `${vessel.dwt}` : '';
     const distLabel = vessel.distance_nm != null ? `${vessel.distance_nm}` : '';
-    const ballastLabel = vessel.load_condition === 'BALLAST' ? 'en lastre est.' : 'disponible';
-    const candidateRef = `Interés en tonelaje verificado ~${dwtLabel} DWT (${ballastLabel}) a ${distLabel} NM de ${polLabel}`;
+    const isEn = lang === 'en';
+    const ballastLabel = isEn
+      ? (vessel.load_condition === 'BALLAST' ? 'in ballast est.' : 'available')
+      : (vessel.load_condition === 'BALLAST' ? 'en lastre est.' : 'disponible');
+    const candidateRef = isEn
+      ? `Interest in verified tonnage ~${dwtLabel} DWT (${ballastLabel}) at ${distLabel} NM from ${polLabel}`
+      : `Interés en tonelaje verificado ~${dwtLabel} DWT (${ballastLabel}) a ${distLabel} NM de ${polLabel}`;
 
     setNewCargoForm((prev) => ({
       ...prev,
@@ -2468,13 +2473,14 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {radarResults.vessels.map((v, idx) => {
                           const isAnchored = Boolean(v.is_anchored);
-                          const readinessLabel = v.readiness_label || (
+                          const rawReadiness = v.readiness_label || (
                             v.dispatch_readiness === 'PORTAL_OWNER'
                               ? 'Armador en Portal'
                               : v.dispatch_readiness === 'CRM_EMAIL_READY'
                               ? 'Red Directa SeaCharter'
                               : 'Mercado AIS'
                           );
+                          const readinessLabel = tPortal(rawReadiness, lang);
 
                           return (
                             <div
@@ -2486,7 +2492,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                   <div>
                                     <h4 className="text-base font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
                                       <span>🚢</span>
-                                      <span>{v.vessel_name || `Buque Verificado #${idx + 1}`}</span>
+                                      <span>{v.vessel_name || (lang === 'en' ? `Verified Vessel #${idx + 1}` : `Buque Verificado #${idx + 1}`)}</span>
                                     </h4>
                                     <span className="text-xs sm:text-sm text-slate-500 font-medium">
                                       {v.vessel_type || 'General Cargo / Bulk'}
@@ -2507,22 +2513,22 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     </span>
                                     {isAnchored && (
                                       <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                        ⚓ Fondeado
+                                        {tPortal('⚓ Fondeado', lang)}
                                       </span>
                                     )}
                                     {v.load_condition === 'BALLAST' && (
                                       <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                        📦 En lastre (est. AIS)
+                                        {tPortal('📦 En lastre (est. AIS)', lang)}
                                       </span>
                                     )}
                                     {v.load_condition === 'PARTIAL' && (
                                       <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                                        ⚖ Carga parcial (est.)
+                                        {tPortal('⚖ Carga parcial (est.)', lang)}
                                       </span>
                                     )}
                                     {v.load_condition === 'LADEN' && (
                                       <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                        🚢 Cargado (est. AIS){isAnchored ? ' · En rada' : ''}
+                                        {tPortal('🚢 Cargado (est. AIS)', lang)}{isAnchored ? ` · ${lang === 'en' ? 'At anchorage' : 'En rada'}` : ''}
                                       </span>
                                     )}
                                   </div>
@@ -2537,23 +2543,23 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                   </div>
 
                                   <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                                    <span className="text-xs font-bold uppercase text-slate-400 block">Calado Máx</span>
+                                    <span className="text-xs font-bold uppercase text-slate-400 block">{tPortal('Calado Máx', lang)}</span>
                                     <span className="font-mono font-bold text-slate-800 text-sm sm:text-base">
                                       {v.draft_meters != null ? `${v.draft_meters} m` : '—'}
                                     </span>
                                   </div>
 
                                   <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                                    <span className="text-xs font-bold uppercase text-slate-400 block">Distancia POL</span>
+                                    <span className="text-xs font-bold uppercase text-slate-400 block">{tPortal('Distancia POL', lang)}</span>
                                     <span className="font-mono font-bold text-blue-700 text-sm sm:text-base">
                                       {v.distance_nm != null ? `${v.distance_nm} NM` : '—'}
                                     </span>
                                   </div>
 
                                   <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                                    <span className="text-xs font-bold uppercase text-slate-400 block">Lastre Estimado</span>
+                                    <span className="text-xs font-bold uppercase text-slate-400 block">{tPortal('Lastre Estimado', lang)}</span>
                                     <span className="font-mono font-bold text-slate-800 text-sm sm:text-base">
-                                      {v.ballast_days != null ? `~${v.ballast_days} días` : '—'}
+                                      {v.ballast_days != null ? `~${v.ballast_days} ${tPortal('días', lang)}` : '—'}
                                     </span>
                                   </div>
                                 </div>

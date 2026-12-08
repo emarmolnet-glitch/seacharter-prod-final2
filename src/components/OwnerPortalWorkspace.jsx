@@ -273,11 +273,52 @@ export function OwnerPortalWorkspace() {
   const [radarSummary, setRadarSummary] = useState(null);
   const [isRadarLoading, setIsRadarLoading] = useState(false);
   const [activeContactVessel, setActiveContactVessel] = useState(null);
+  const [contactTemplateLang, setContactTemplateLang] = useState('en');
+  const [contactMessageBody, setContactMessageBody] = useState('');
+  const [contactSubject, setContactSubject] = useState('');
   const [contactCopied, setContactCopied] = useState(false);
   const [radarNotice, setRadarNotice] = useState('');
   const prevPolRef = useRef(null);
   const prevControlModeRef = useRef(null);
   const focusedImoRef = useRef(null);
+
+  const generateContactTemplate = useCallback((vessel, pol, templateLang = 'en') => {
+    if (!vessel) return { subject: '', body: '', whatsapp: '' };
+    const polName = pol?.name || 'POL';
+    const imoStr = vessel.imo_number ? ` (IMO ${vessel.imo_number})` : (vessel.mmsi ? ` (MMSI ${vessel.mmsi})` : '');
+    const ownerName = vessel.owner_company_name || vessel.owner_name || vessel.owner_manager || '';
+    const dist = vessel.distance_nm ?? 'N/A';
+    const days = vessel.ballast_days ?? 'N/A';
+    const speed = vessel.speed_knots || 11.5;
+
+    if (templateLang === 'en') {
+      const subject = `[SeaCharter] Availability Inquiry - M/V ${vessel.vessel_name}${imoStr} - ${polName}`;
+      const body = `Dear Chartering Desk (${ownerName || 'Owners'}),\n\nWe have identified M/V ${vessel.vessel_name} via SeaCharter AIS Radar positioned approximately ${dist} NM off ${polName} (~${days} days ballast steaming at ${speed} knots).\n\nCould you please advise her prompt open position, earliest laycan, and freight ideas for loading at ${polName}?\n\nLooking forward to your reply.\n\nBest regards,\nChartering & Operations Desk`;
+      const whatsapp = `Hello, contacting from SeaCharter regarding availability of M/V ${vessel.vessel_name}${imoStr} currently ~${dist} NM from ${polName}. Could you please advise her prompt open status?`;
+      return { subject, body, whatsapp };
+    } else {
+      const subject = `[SeaCharter] Consulta Disponibilidad M/V ${vessel.vessel_name}${imoStr} - Puerto ${polName}`;
+      const body = `Estimados señores de ${ownerName || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${vessel.vessel_name} navegando a aproximadamente ${dist} NM del puerto de ${polName} (~${days} días de navegación estimada a ${speed} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${polName} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`;
+      const whatsapp = `Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${vessel.vessel_name}${imoStr} a ${dist} NM de ${polName}.`;
+      return { subject, body, whatsapp };
+    }
+  }, []);
+
+  const handleOpenContactModal = useCallback((vessel) => {
+    setActiveContactVessel(vessel);
+    setContactTemplateLang('en');
+    setContactCopied(false);
+    const tmpl = generateContactTemplate(vessel, selectedPol, 'en');
+    setContactSubject(tmpl.subject);
+    setContactMessageBody(tmpl.body);
+  }, [generateContactTemplate, selectedPol]);
+
+  const handleTemplateLangChange = useCallback((newLang) => {
+    setContactTemplateLang(newLang);
+    const tmpl = generateContactTemplate(activeContactVessel, selectedPol, newLang);
+    setContactSubject(tmpl.subject);
+    setContactMessageBody(tmpl.body);
+  }, [activeContactVessel, selectedPol, generateContactTemplate]);
 
   const handleOpenDataBridgeForVessel = useCallback((v, e) => {
     e?.stopPropagation?.();
@@ -2622,39 +2663,39 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-                    Radar POL: {selectedPol?.name || 'Algeciras'} ({radarRadius} NM)
+                    {tPortal('Radar POL:', lang)} {selectedPol?.name || 'Algeciras'} ({radarRadius} NM)
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title="Armadores con cuenta activa en Portal del Armador">
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title={lang === 'en' ? "Shipowners with active account in Shipowner Portal" : "Armadores con cuenta activa en Portal del Armador"}>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    Portal ({radarSummary?.portal_owner_count ?? 0})
+                    {tPortal('Portal', lang)} ({radarSummary?.portal_owner_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200" title="Contactos en CRM con email corporativo verificado">
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200" title={lang === 'en' ? "Contacts in CRM with verified corporate email" : "Contactos en CRM con email corporativo verificado"}>
                     <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                    CRM Email ({radarSummary?.crm_email_ready_count ?? 0})
+                    {tPortal('CRM Email', lang)} ({radarSummary?.crm_email_ready_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title="Empresas en CRM sin email registrado">
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title={lang === 'en' ? "Companies in CRM without registered email" : "Empresas en CRM sin email registrado"}>
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                    Sin Email ({radarSummary?.crm_owner_no_email_count ?? 0})
+                    {tPortal('Sin Email', lang)} ({radarSummary?.crm_owner_no_email_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title="Buques sin empresa armadora asociada en base de datos">
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title={lang === 'en' ? "Vessels without associated shipowner in database" : "Buques sin empresa armadora asociada en base de datos"}>
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-                    Sin Vincular ({radarSummary?.unlinked_count ?? 0})
+                    {tPortal('Sin Vincular', lang)} ({radarSummary?.unlinked_count ?? 0})
                   </span>
                 </div>
               ) : (
                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
-                  <span className="text-xs font-bold text-slate-700">Radar GIS Armador:</span>
+                  <span className="text-xs font-bold text-slate-700">{tPortal('Radar GIS Armador:', lang)}</span>
                   <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                     Open ({fleet.filter((v) => v.statusCategory === 'OPEN').length})
                   </span>
                   <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                    En Operativa ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
+                    {tPortal('En Operativa', lang)} ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
                   </span>
                   <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#7c3aed]"></span>
-                    Fondeado ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
+                    {tPortal('Fondeado', lang)} ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
                   </span>
                 </div>
               )}
@@ -2693,7 +2734,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       }`}
                     >
                       <span>📡</span>
-                      <span>Radar POL · Armadores</span>
+                      <span>{tPortal('Radar POL · Armadores', lang)}</span>
                       {radarSummary?.total_candidates !== undefined && (
                         <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                           controlMode === 'RADAR_POL' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-700'
@@ -2722,7 +2763,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       }`}
                     >
                       <span>🚢</span>
-                      <span>Mi Flota ({fleet.length})</span>
+                      <span>{tPortal('Mi Flota', lang)} ({fleet.length})</span>
                     </button>
                   </div>
                 </div>
@@ -2735,7 +2776,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     {/* Search Port Input */}
                     <div className="relative">
                       <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                        Puerto de Carga (POL) Objetivo
+                        {tPortal('Puerto de Carga (POL) Objetivo', lang)}
                       </label>
                       <div className="relative">
                         <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
@@ -2745,7 +2786,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           type="text"
                           value={polQuery}
                           onChange={(e) => handlePolQueryChange(e.target.value)}
-                          placeholder={selectedPol ? `${selectedPol.name} (${selectedPol.country_code || selectedPol.unlocode || ''}) - Buscar otro puerto...` : 'Buscar puerto POL (ej: Algeciras, Rotterdam)...'}
+                          placeholder={selectedPol ? `${selectedPol.name} (${selectedPol.country_code || selectedPol.unlocode || ''}) - ${tPortal('Buscar otro puerto...', lang)}` : tPortal('Buscar puerto POL (ej: Algeciras, Rotterdam)...', lang)}
                           className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 font-semibold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
                         />
                         {isSearchingPorts && (
@@ -2774,7 +2815,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               </div>
                               {p.berth_draft_m && (
                                 <span className="text-xs font-mono text-emerald-600 font-semibold">
-                                  Calado: {p.berth_draft_m}m
+                                  {tPortal('Calado', lang)}: {p.berth_draft_m}m
                                 </span>
                               )}
                             </button>
@@ -2796,7 +2837,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         </div>
                         {selectedPol.berth_draft_m && (
                           <span className="text-xs font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold shrink-0">
-                            Max: {selectedPol.berth_draft_m}m
+                            {tPortal('Máx', lang)}: {selectedPol.berth_draft_m}m
                           </span>
                         )}
                       </div>
@@ -2805,7 +2846,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     {/* Radius Filter Pills */}
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-xs font-bold text-slate-500 uppercase">Radio de Proximidad</span>
+                        <span className="text-xs font-bold text-slate-500 uppercase">{tPortal('Radio de Proximidad', lang)}</span>
                         <span className="text-xs sm:text-sm font-mono text-blue-600 font-bold">{radarRadius} NM</span>
                       </div>
                       <div className="grid grid-cols-4 gap-2">
@@ -2852,7 +2893,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-500 uppercase">Calado Máx (m)</label>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Calado Máx (m)', lang)}</label>
                         <input
                           type="number"
                           step="0.1"
@@ -2880,7 +2921,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         }`}
                       >
                         <span>⚓</span>
-                        <span>Solo fondeados</span>
+                        <span>{tPortal('Solo fondeados', lang)}</span>
                       </button>
                       <button
                         type="button"
@@ -2896,7 +2937,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         }`}
                       >
                         <span>📦</span>
-                        <span>Solo en lastre</span>
+                        <span>{tPortal('Solo en lastre', lang)}</span>
                       </button>
                     </div>
 
@@ -2910,12 +2951,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       {isRadarLoading ? (
                         <>
                           <span className="animate-spin text-xs">⏳</span>
-                          <span>Explorando AIS & Armadores...</span>
+                          <span>{tPortal('Explorando AIS & Armadores...', lang)}</span>
                         </>
                       ) : (
                         <>
                           <span>🎯</span>
-                          <span>Actualizar Radar POL</span>
+                          <span>{tPortal('Actualizar Radar POL', lang)}</span>
                         </>
                       )}
                     </button>
@@ -2924,29 +2965,29 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   {/* Radar Summary Counters */}
                   <div className="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5 text-xs">
                     <span className="font-bold text-slate-700">
-                      {radarVessels.length} buques candidatos
+                      {radarVessels.length} {tPortal('buques candidatos', lang)}
                     </span>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 text-xs" title="Armador con cuenta activa en Portal">
-                        ● Portal: {radarSummary?.portal_owner_count ?? 0}
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 text-xs" title={lang === 'en' ? "Shipowner with active account in Portal" : "Armador con cuenta activa en Portal"}>
+                        ● {tPortal('Portal', lang)}: {radarSummary?.portal_owner_count ?? 0}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200 text-xs" title="Armador con email verificado en CRM">
-                        ● CRM Email: {radarSummary?.crm_email_ready_count ?? 0}
+                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200 text-xs" title={lang === 'en' ? "Shipowner with verified email in CRM" : "Armador con email verificado en CRM"}>
+                        ● {tPortal('CRM Email', lang)}: {radarSummary?.crm_email_ready_count ?? 0}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs" title="Armador en CRM sin email">
-                        ▲ Sin Email: {radarSummary?.crm_owner_no_email_count ?? 0}
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs" title={lang === 'en' ? "Shipowner in CRM without email" : "Armador en CRM sin email"}>
+                        ▲ {tPortal('Sin Email', lang)}: {radarSummary?.crm_owner_no_email_count ?? 0}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200 text-xs" title="Sin armador vinculado">
-                        ○ Sin Vincular: {radarSummary?.unlinked_count ?? 0}
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200 text-xs" title={lang === 'en' ? "Vessel without linked owner" : "Sin armador vinculado"}>
+                        ○ {tPortal('Sin Vincular', lang)}: {radarSummary?.unlinked_count ?? 0}
                       </span>
                       {(radarSummary?.ballast_count != null || radarSummary?.ballastCount != null) && (
-                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-bold border border-teal-200 text-xs" title="En lastre estimado AIS">
-                          📦 Lastre: {radarSummary?.ballast_count ?? radarSummary?.ballastCount ?? 0}
+                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-bold border border-teal-200 text-xs" title={lang === 'en' ? "Estimated in ballast via AIS" : "En lastre estimado AIS"}>
+                          📦 {tPortal('Lastre', lang)}: {radarSummary?.ballast_count ?? radarSummary?.ballastCount ?? 0}
                         </span>
                       )}
                       {(radarSummary?.anchored_count != null || radarSummary?.anchoredCount != null) && (
-                        <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200 text-xs" title="Fondeados">
-                          ⚓ Fondeados: {radarSummary?.anchored_count ?? radarSummary?.anchoredCount ?? 0}
+                        <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200 text-xs" title={lang === 'en' ? "Anchored vessels" : "Fondeados"}>
+                          ⚓ {tPortal('Fondeados', lang)}: {radarSummary?.anchored_count ?? radarSummary?.anchoredCount ?? 0}
                         </span>
                       )}
                     </div>
@@ -2967,12 +3008,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     {isRadarLoading && radarVessels.length === 0 ? (
                       <div className="p-8 text-center text-slate-400 space-y-2">
                         <div className="animate-spin text-2xl">📡</div>
-                        <p className="text-xs font-semibold">Calculando distancias y lastres al POL...</p>
+                        <p className="text-xs font-semibold">{tPortal('Calculando distancias y lastres al POL...', lang)}</p>
                       </div>
                     ) : radarVessels.length === 0 ? (
                       <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-400 space-y-1">
-                        <p className="text-sm font-semibold text-slate-600">No se detectaron buques en {radarRadius} NM</p>
-                        <p className="text-xs text-slate-400">Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.</p>
+                        <p className="text-sm font-semibold text-slate-600">{lang === 'en' ? `No vessels detected within ${radarRadius} NM` : `No se detectaron buques en ${radarRadius} NM`}</p>
+                        <p className="text-xs text-slate-400">{tPortal('Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.', lang)}</p>
                       </div>
                     ) : (
                       radarVessels.map((v) => {
@@ -3005,7 +3046,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </div>
                                 <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                                   {v.vessel_type} · {v.dwt ? `${Number(v.dwt).toLocaleString('es-ES')} DWT` : 'DWT N/D'}
-                                  {v.flag ? ` · Pabellón ${v.flag}` : ''}
+                                  {v.flag ? ` · ${tPortal('Pabellón', lang)} ${v.flag}` : ''}
                                 </p>
                               </div>
 
@@ -3013,22 +3054,22 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               <div className="shrink-0">
                                 {isPortalOwner && (
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
-                                    ● ARMADOR EN PORTAL
+                                    ● {tPortal('ARMADOR EN PORTAL', lang)}
                                   </span>
                                 )}
                                 {isCrmReady && (
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-300">
-                                    ● CRM CON EMAIL
+                                    ● {tPortal('CRM CON EMAIL', lang)}
                                   </span>
                                 )}
                                 {isCrmNoEmail && (
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-300">
-                                    ▲ CRM SIN EMAIL
+                                    ▲ {tPortal('CRM SIN EMAIL', lang)}
                                   </span>
                                 )}
                                 {isUnlinked && (
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-300">
-                                    ○ SIN VINCULAR
+                                    ○ {tPortal('SIN VINCULAR', lang)}
                                   </span>
                                 )}
                               </div>
@@ -3037,29 +3078,29 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             {/* Metrics Grid */}
                             <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100 bg-slate-50/60 rounded-lg px-2.5 my-2">
                               <div>
-                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Distancia POL</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">{tPortal('DISTANCIA POL', lang)}</span>
                                 <span className="font-mono font-bold text-blue-700 text-sm">
                                   {v.distance_nm} NM
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Lastre Estimado</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">{tPortal('LASTRE ESTIMADO', lang)}</span>
                                 <span className="font-mono font-bold text-slate-800 text-sm">
-                                  ~{v.ballast_days} días <span className="text-xs font-normal text-slate-500">({v.speed_knots || 11.5} kn)</span>
+                                  ~{v.ballast_days} {tPortal('días', lang)} <span className="text-xs font-normal text-slate-500">({v.speed_knots || 11.5} kn)</span>
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Calado Actual</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">{tPortal('CALADO ACTUAL', lang)}</span>
                                 <span className="font-mono text-slate-800 font-bold text-sm">
                                   {v.current_draught_m != null
-                                    ? `AIS ${v.current_draught_m} m / Máx ${v.draft_meters || 'N/D'} m`
-                                    : (v.draft_meters ? `${v.draft_meters} m` : 'N/D')}
+                                    ? `AIS ${v.current_draught_m} m / ${tPortal('Máx', lang)} ${v.draft_meters || (lang === 'en' ? 'N/A' : 'N/D')} m`
+                                    : (v.draft_meters ? `${v.draft_meters} m` : (lang === 'en' ? 'N/A' : 'N/D'))}
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Armador / Gestor</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">{tPortal('ARMADOR / GESTOR', lang)}</span>
                                 <span className="font-bold text-slate-800 text-sm truncate block" title={v.owner_name || v.owner_company_name || v.owner_manager || ''}>
-                                  {v.owner_name || v.owner_company_name || v.owner_manager || 'Sin registrar'}
+                                  {v.owner_name || v.owner_company_name || v.owner_manager || tPortal('Sin registrar', lang)}
                                 </span>
                               </div>
                             </div>
@@ -3068,32 +3109,32 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             <div className="text-xs sm:text-sm text-slate-600 flex items-center justify-between pb-2 flex-wrap gap-1.5">
                               <span className="flex items-center gap-1.5 flex-wrap">
                                 {v.current_destination && (
-                                  <span><strong>Destino AIS:</strong> {v.current_destination}</span>
+                                  <span><strong>{tPortal('Destino AIS', lang)}:</strong> {v.current_destination}</span>
                                 )}
                                 {Boolean(v.is_anchored) && (
                                   <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                                    ⚓ Fondeado
+                                    {tPortal('⚓ Fondeado', lang)}
                                   </span>
                                 )}
                                 {v.load_condition === 'BALLAST' && (
                                   <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    📦 En lastre (est. AIS)
+                                    {tPortal('📦 En lastre (est. AIS)', lang)}
                                   </span>
                                 )}
                                 {v.load_condition === 'PARTIAL' && (
                                   <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                    ⚖ Carga parcial (est.)
+                                    {tPortal('⚖ Carga parcial (est.)', lang)}
                                   </span>
                                 )}
                                 {v.load_condition === 'LADEN' && (
                                   <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                    🚢 Cargado (est. AIS){Boolean(v.is_anchored) ? ' · En rada (posible descarga)' : ''}
+                                    {tPortal('🚢 Cargado (est. AIS)', lang)}{Boolean(v.is_anchored) ? ` · ${tPortal('En rada (posible descarga)', lang)}` : ''}
                                   </span>
                                 )}
                               </span>
                               {v.status && (
                                 <span className="font-mono text-xs text-slate-400">
-                                  Estado: {v.status}
+                                  {tPortal('Estado', lang)}: {v.status}
                                 </span>
                               )}
                             </div>
@@ -3107,10 +3148,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   handleFocusVessel(v);
                                 }}
                                 className="py-2 px-3 text-xs sm:text-sm font-bold text-slate-700 hover:text-blue-600 rounded-lg border border-slate-200 hover:bg-slate-50 transition flex items-center gap-1 cursor-pointer"
-                                title="Centrar buque en el Globo 3D"
+                                title={lang === 'en' ? "Focus vessel on 3D Globe" : "Centrar buque en el Globo 3D"}
                               >
                                 <span>🌍</span>
-                                <span>Ver en Globo</span>
+                                <span>{tPortal('Ver en Globo', lang)}</span>
                               </button>
 
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -3128,12 +3169,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 {/* WhatsApp button if phone exists */}
                                 {(v.contact_phone || v.whatsapp_phone) && (
                                   <a
-                                    href={`https://wa.me/${String(v.whatsapp_phone || v.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${v.vessel_name}${v.imo_number ? ` (IMO ${v.imo_number})` : (v.mmsi ? ` (MMSI ${v.mmsi})` : '')} a ${v.distance_nm} NM de ${selectedPol.name}.`)}`}
+                                    href={`https://wa.me/${String(v.whatsapp_phone || v.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(generateContactTemplate(v, selectedPol, contactTemplateLang).whatsapp)}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
                                     className="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 shadow-2xs"
-                                    title="Enviar mensaje de WhatsApp"
+                                    title={lang === 'en' ? 'Send WhatsApp message' : 'Enviar mensaje de WhatsApp'}
                                   >
                                     <span>💬</span>
                                     <span>WhatsApp</span>
@@ -3145,7 +3186,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setActiveContactVessel(v);
+                                    handleOpenContactModal(v);
                                   }}
                                   className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
                                     isPortalOwner || isCrmReady
@@ -3154,7 +3195,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   }`}
                                 >
                                   <span>📨</span>
-                                  <span>{isPortalOwner ? 'Avisar Armador (Portal)' : isCrmReady ? 'Avisar Armador (Email)' : 'Datos de Contacto'}</span>
+                                  <span>{isPortalOwner ? tPortal('Avisar Armador (Portal)', lang) : isCrmReady ? tPortal('Avisar Armador (Email)', lang) : tPortal('Datos de Contacto', lang)}</span>
                                 </button>
                               </div>
                             </div>
@@ -4884,10 +4925,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-black text-slate-900 uppercase flex items-center gap-2">
-                  <span>📡 Aviso de Carga / Disponibilidad a Armador</span>
+                  <span>📡 {tPortal('AVISO DE CARGA / DISPONIBILIDAD A ARMADOR', lang)}</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                  Proximidad al POL: <strong>{selectedPol?.name}</strong> ({activeContactVessel.distance_nm} NM · ~{activeContactVessel.ballast_days} d)
+                  {tPortal('Proximidad al POL', lang)}: <strong>{selectedPol?.name}</strong> ({activeContactVessel.distance_nm} NM · ~{activeContactVessel.ballast_days} {tPortal('días', lang)})
                 </p>
               </div>
               <button
@@ -4918,16 +4959,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-xs sm:text-sm text-slate-600 pt-2 border-t border-slate-200/60">
-                <div><strong>DWT:</strong> {activeContactVessel.dwt ? `${Number(activeContactVessel.dwt).toLocaleString()} MT` : 'N/D'}</div>
-                <div><strong>Calado:</strong> {activeContactVessel.draft_meters ? `${activeContactVessel.draft_meters} m` : 'N/D'}</div>
-                <div><strong>Velocidad:</strong> {activeContactVessel.speed_knots || 11.5} kn</div>
+                <div><strong>DWT:</strong> {activeContactVessel.dwt ? `${Number(activeContactVessel.dwt).toLocaleString()} MT` : (lang === 'en' ? 'N/A' : 'N/D')}</div>
+                <div><strong>{tPortal('Calado', lang)}:</strong> {activeContactVessel.draft_meters ? `${activeContactVessel.draft_meters} m` : (lang === 'en' ? 'N/A' : 'N/D')}</div>
+                <div><strong>{tPortal('Velocidad', lang)}:</strong> {activeContactVessel.speed_knots || 11.5} kn</div>
               </div>
             </div>
 
             {/* Detected Owner & CRM Readiness */}
             <div className="p-4 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-blue-900 uppercase">Armador / Gestor Registrado</span>
+                <span className="text-xs font-bold text-blue-900 uppercase">{tPortal('ARMADOR / GESTOR REGISTRADO', lang)}</span>
                 <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                   activeContactVessel.dispatch_readiness === 'PORTAL_OWNER'
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -4937,28 +4978,28 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     ? 'bg-amber-100 text-amber-800 border border-amber-300'
                     : 'bg-slate-100 text-slate-600 border border-slate-300'
                 }`}>
-                  {activeContactVessel.dispatch_readiness === 'PORTAL_OWNER' && '● ARMADOR CON PORTAL'}
-                  {activeContactVessel.dispatch_readiness === 'CRM_EMAIL_READY' && '● CRM CON EMAIL DIRECTO'}
-                  {activeContactVessel.dispatch_readiness === 'CRM_OWNER_NO_EMAIL' && '▲ CRM SIN EMAIL'}
-                  {activeContactVessel.dispatch_readiness === 'UNLINKED' && '○ SIN VINCULAR'}
+                  {activeContactVessel.dispatch_readiness === 'PORTAL_OWNER' && `● ${tPortal('ARMADOR EN PORTAL', lang)}`}
+                  {activeContactVessel.dispatch_readiness === 'CRM_EMAIL_READY' && `● ${tPortal('CRM CON EMAIL', lang)}`}
+                  {activeContactVessel.dispatch_readiness === 'CRM_OWNER_NO_EMAIL' && `▲ ${tPortal('CRM SIN EMAIL', lang)}`}
+                  {activeContactVessel.dispatch_readiness === 'UNLINKED' && `○ ${tPortal('SIN VINCULAR', lang)}`}
                 </span>
               </div>
               <p className="font-bold text-slate-900 text-base">
-                {activeContactVessel.owner_name || activeContactVessel.owner_company_name || activeContactVessel.owner_manager || 'Sin armador registrado'}
+                {activeContactVessel.owner_name || activeContactVessel.owner_company_name || activeContactVessel.owner_manager || tPortal('Sin armador registrado', lang)}
               </p>
               <div className="grid grid-cols-2 gap-2 text-sm text-slate-700">
                 <div>
                   <strong>Email:</strong> {(activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email) ? (
                     <span className="font-mono text-blue-700 font-semibold">{activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email}</span>
                   ) : (
-                    <span className="text-amber-700 italic">No registrado</span>
+                    <span className="text-amber-700 italic">{tPortal('No registrado', lang)}</span>
                   )}
                 </div>
                 <div>
-                  <strong>Teléfono / WA:</strong> {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone || activeContactVessel.phone) ? (
+                  <strong>{lang === 'en' ? 'Phone / WA:' : 'Teléfono / WA:'}</strong> {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone || activeContactVessel.phone) ? (
                     <span className="font-mono">{activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone || activeContactVessel.phone}</span>
                   ) : (
-                    <span className="text-slate-400">No registrado</span>
+                    <span className="text-slate-400">{tPortal('No registrado', lang)}</span>
                   )}
                 </div>
               </div>
@@ -4967,20 +5008,50 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* Pre-formatted Message Brief */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-500 uppercase">
-                  Plantilla de Consulta Rápida
-                </label>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">
+                    {tPortal('PLANTILLA DE CONSULTA RÁPIDA', lang)}
+                  </label>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateLangChange('en')}
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                        contactTemplateLang === 'en'
+                          ? 'bg-blue-600 text-white shadow-2xs font-bold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateLangChange('es')}
+                      className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                        contactTemplateLang === 'es'
+                          ? 'bg-blue-600 text-white shadow-2xs font-bold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ES
+                    </button>
+                  </div>
+                </div>
                 {contactCopied && (
                   <span className="text-xs font-bold text-emerald-600">
-                    ✓ Copiado al portapapeles
+                    {tPortal('✓ Copiado al portapapeles', lang)}
                   </span>
                 )}
               </div>
+              <div className="text-xs font-mono bg-slate-100 p-2.5 rounded-xl border border-slate-200 text-slate-700 flex items-center gap-2">
+                <span className="font-bold text-slate-500">{contactTemplateLang === 'en' ? 'Subject:' : 'Asunto:'}</span>
+                <span className="font-semibold text-slate-900 select-all truncate">{contactSubject}</span>
+              </div>
               <textarea
-                readOnly
-                rows={9}
-                className="w-full min-h-[220px] p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm leading-relaxed font-mono text-slate-800 select-all"
-                value={`Asunto: [SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - Puerto ${selectedPol?.name}\n\nEstimados señores de ${activeContactVessel.owner_name || activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`}
+                rows={8}
+                className="w-full min-h-[200px] p-3.5 bg-white border border-slate-200 rounded-xl text-sm leading-relaxed font-mono text-slate-800 select-all focus:outline-none focus:ring-2 focus:ring-blue-500"
+                value={contactMessageBody}
+                onChange={(e) => setContactMessageBody(e.target.value)}
               />
             </div>
 
@@ -4989,7 +5060,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <button
                 type="button"
                 onClick={() => {
-                  const text = `Asunto: [SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - Puerto ${selectedPol?.name}\n\nEstimados señores de ${activeContactVessel.owner_name || activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`;
+                  const text = `${contactTemplateLang === 'en' ? 'Subject:' : 'Asunto:'} ${contactSubject}\n\n${contactMessageBody}`;
                   navigator?.clipboard?.writeText?.(text);
                   setContactCopied(true);
                   setTimeout(() => setContactCopied(false), 2500);
@@ -4997,29 +5068,29 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 className="py-2.5 px-5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs"
               >
                 <span>📋</span>
-                <span>Copiar Plantilla</span>
+                <span>{tPortal('Copiar Plantilla', lang)}</span>
               </button>
 
               <div className="flex items-center gap-2.5 flex-wrap">
                 {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone) && (
                   <a
-                    href={`https://wa.me/${String(activeContactVessel.whatsapp_phone || activeContactVessel.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} a ${activeContactVessel.distance_nm} NM de ${selectedPol.name}.`)}`}
+                    href={`https://wa.me/${String(activeContactVessel.whatsapp_phone || activeContactVessel.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(generateContactTemplate(activeContactVessel, selectedPol, contactTemplateLang).whatsapp)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition flex items-center gap-2 shadow-2xs"
                   >
                     <span>💬</span>
-                    <span>Enviar WhatsApp</span>
+                    <span>{tPortal('Enviar WhatsApp', lang)}</span>
                   </a>
                 )}
 
                 {activeContactVessel.contact_email ? (
                   <a
-                    href={`mailto:${activeContactVessel.contact_email}?subject=${encodeURIComponent(`[SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - ${selectedPol?.name}`)}&body=${encodeURIComponent(`Estimados señores de ${activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`)}`}
+                    href={`mailto:${activeContactVessel.contact_email}?subject=${encodeURIComponent(contactSubject)}&body=${encodeURIComponent(contactMessageBody)}`}
                     className="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition flex items-center gap-2 shadow-2xs"
                   >
                     <span>📧</span>
-                    <span>Abrir en Cliente de Correo</span>
+                    <span>{tPortal('Abrir en Cliente de Correo', lang)}</span>
                   </a>
                 ) : (
                   <button
@@ -5029,7 +5100,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     }}
                     className="py-2.5 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition cursor-pointer"
                   >
-                    Cerrar
+                    {tPortal('Cerrar', lang)}
                   </button>
                 )}
               </div>
