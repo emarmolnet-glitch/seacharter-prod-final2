@@ -484,11 +484,14 @@
   position: absolute;
   left: 50%;
   bottom: calc(100% + 9px);
-  display: grid;
-  width: 210px;
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+  max-width: 380px;
+  width: max-content;
   gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid rgba(103, 232, 249, 0.28);
+  padding: 16px;
+  border: 1px solid rgba(103, 232, 249, 0.4);
   border-radius: 8px;
   background: rgba(3, 16, 31, 0.96);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
@@ -503,29 +506,30 @@
 .globe-radar-tooltip strong {
   overflow: hidden;
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.globe-radar-tooltip span {
-  display: grid;
-  grid-template-columns: 52px 1fr;
+.globe-radar-tooltip span,
+.globe-radar-tooltip .globe-tooltip-row {
+  display: flex;
+  align-items: center;
   gap: 6px;
   color: #a9c4d8;
-  font-size: 9px;
-  line-height: 1.25;
+  font-size: 13.5px;
+  line-height: 1.5;
 }
 
 .globe-radar-tooltip b {
   color: #67e8f9;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .globe-radar-tooltip code {
   color: #f8fafc;
-  font-size: 9px;
+  font-size: 13px;
 }
 
 .globe-vessel-marker:hover .globe-radar-tooltip,

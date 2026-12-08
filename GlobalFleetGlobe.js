@@ -618,10 +618,24 @@
         const speedText = speed !== null ? `${speed.toFixed(1)} kn${hasValidHeading ? ` · ${headingDegrees}°` : ''}` : (hasValidHeading ? `${headingDegrees}°` : '');
 
         const statusBadge = isAnchored
-            ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#f5f3ff;color:#6d28d9;font-size:10px;font-weight:700;border:1px solid #ddd6fe;">FONDEADO</span>'
+            ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#f5f3ff;color:#6d28d9;font-size:12px;font-weight:700;border:1px solid #ddd6fe;">FONDEADO</span>'
             : (isOpen
-                ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:10px;font-weight:700;border:1px solid #a7f3d0;">OPEN</span>'
-                : (isOperating ? '<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fffbeb;color:#b45309;font-size:10px;font-weight:700;border:1px solid #fde68a;">EN OPERATIVA</span>' : ''));
+                ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:12px;font-weight:700;border:1px solid #a7f3d0;">OPEN</span>'
+                : (isOperating ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#fffbeb;color:#b45309;font-size:12px;font-weight:700;border:1px solid #fde68a;">EN OPERATIVA</span>' : ''));
+
+        const currentDraught = vessel.current_draught_m ?? vessel.currentDraughtM ?? vessel.currentDraught;
+        const maxDraught = vessel.draft_meters ?? vessel.draftMeters ?? vessel.draft;
+        const isBallast = vessel.load_condition === 'BALLAST' || vessel.is_ballast || vessel.loadCondition === 'BALLAST';
+        const ballastBadge = isBallast
+            ? '<span style="display:inline-block;padding:2px 8px;border-radius:4px;background:#ecfdf5;color:#047857;font-size:12px;font-weight:700;border:1px solid #a7f3d0;">En lastre (est. AIS)</span>'
+            : '';
+
+        let draughtText = '';
+        if (currentDraught != null && currentDraught !== '') {
+            draughtText = `AIS ${currentDraught} m / Máx ${maxDraught || 'N/D'} m`;
+        } else if (maxDraught != null && maxDraught !== '') {
+            draughtText = `Máx ${maxDraught} m`;
+        }
 
         const markerGraphicSvg = `<g style="transform: rotate(${headingDegrees}deg); transform-origin: 16px 19px; transition: transform 200ms ease-out;">
              <path class="globe-vessel-marker-hull" d="M16 6 C17.8 10 22 17 22 24.5 C22 27.5 19.5 28.5 16 28.5 C12.5 28.5 10 27.5 10 24.5 C10 17 14.2 10 16 6 Z"
@@ -637,18 +651,23 @@
                         ${markerGraphicSvg}
                     </svg>
                 </span>
-                <span class="globe-radar-tooltip" role="tooltip">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px;">
-                        <strong>${safeName}</strong>
+                <span class="globe-radar-tooltip" role="tooltip" style="min-width:320px;max-width:380px;padding:16px;box-sizing:border-box;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+                        <strong style="font-size:16px;font-weight:700;color:#ffffff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeName}</strong>
                         ${statusBadge}
                     </div>
-                    <span><b>IMO:</b> ${imo} · <b>DWT:</b> ${safeDwt}</span>
-                    <span><b>Tipo:</b> ${safeType}</span>
-                    ${speedText ? `<span><b>Velocidad:</b> ${speedText}</span>` : ''}
-                    <span><b>Destino:</b> ${safeDestination || 'N/D'}</span>
-                    ${openPort ? `<span><b>Puerto Open:</b> ${openPort} (${openDate || 'Disponible'})</span>` : ''}
-                    ${voyage ? `<span><b>Viaje:</b> ${voyage.contractRef || 'Activo'} (${voyage.polName || ''} ➔ ${voyage.podName || ''})</span>` : ''}
-                    <span><b>Posición:</b> <code>${safeCoords}</code></span>
+                    <div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">IMO:</b> <span>${imo}</span> · <b style="color:#67e8f9;font-weight:700;">DWT:</b> <span>${safeDwt}</span></div>
+                    <div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Tipo:</b> <span>${safeType}</span></div>
+                    ${(draughtText || ballastBadge) ? `
+                    <div class="globe-tooltip-row" style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;">
+                        <span><b style="color:#67e8f9;font-weight:700;">Calado:</b> ${draughtText || 'N/D'}</span>
+                        ${ballastBadge}
+                    </div>` : ''}
+                    ${speedText ? `<div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Velocidad:</b> <span>${speedText}</span></div>` : ''}
+                    <div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Destino:</b> <span>${safeDestination || 'N/D'}</span></div>
+                    ${openPort ? `<div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Puerto Open:</b> <span>${openPort} (${openDate || 'Disponible'})</span></div>` : ''}
+                    ${voyage ? `<div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Viaje:</b> <span>${voyage.contractRef || 'Activo'} (${voyage.polName || ''} ➔ ${voyage.podName || ''})</span></div>` : ''}
+                    <div class="globe-tooltip-row" style="display:flex;align-items:center;gap:6px;font-size:13.5px;line-height:1.5;color:#a9c4d8;"><b style="color:#67e8f9;font-weight:700;">Posición:</b> <code style="color:#f8fafc;font-size:13px;">${safeCoords}</code></div>
                 </span>
             </div>`;
         anchor.addEventListener('click', (event) => {
