@@ -2444,7 +2444,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                 {/* Listado de Tarjetas Anónimas */}
                 {radarResults?.vessels && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs text-slate-200 font-semibold px-1">
+                    <div className="flex items-center justify-between text-xs text-white font-semibold px-1">
                       <span>
                         {tPortal('Mostrando buques ordenados por proximidad al POL', lang)} ({radarResults.vessels.length})
                       </span>
