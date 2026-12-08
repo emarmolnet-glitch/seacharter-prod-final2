@@ -274,6 +274,27 @@ export function OwnerPortalWorkspace() {
   const [isRadarLoading, setIsRadarLoading] = useState(false);
   const [activeContactVessel, setActiveContactVessel] = useState(null);
   const [contactCopied, setContactCopied] = useState(false);
+  const [radarNotice, setRadarNotice] = useState('');
+
+  const handleOpenDataBridgeForVessel = useCallback((v, e) => {
+    e?.stopPropagation?.();
+    if (!v?.imo_number) return;
+    const cleanImo = String(v.imo_number).replace(/\D/g, '');
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(cleanImo).catch(() => {});
+    }
+    setRadarNotice(`IMO ${cleanImo} (${v.vessel_name || 'Buque'}) copiado al portapapeles. Abriendo DataBridge...`);
+    setTimeout(() => {
+      setRadarNotice('');
+    }, 4500);
+
+    const sidebarBtn = typeof document !== 'undefined' ? document.getElementById('btn-toggle-databridge') : null;
+    if (sidebarBtn) {
+      sidebarBtn.click();
+    } else if (typeof window !== 'undefined') {
+      window.open(`https://calm-shortbread-55bcfc.netlify.app/?imo=${encodeURIComponent(cleanImo)}`, '_blank', 'noopener,noreferrer');
+    }
+  }, []);
 
   // Blocked shippers management (persisted in localStorage under seacharter_owner_blocked_shippers)
   const BLOCKED_SHIPPERS_STORAGE_KEY = 'seacharter_owner_blocked_shippers';
@@ -2519,7 +2540,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </div>
 
             {/* Fleet Cards & Management (Right Column) */}
-            <div className="w-full lg:w-[460px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
+            <div className="w-full lg:w-[540px] xl:w-[580px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
               {/* Mode Switcher: Radar POL vs Mi Flota */}
               {isInternalAdmin && (
                 <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
@@ -2584,7 +2605,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   <div className="p-4 border-b border-slate-200 bg-slate-50/50 space-y-3">
                     {/* Search Port Input */}
                     <div className="relative">
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
                         Puerto de Carga (POL) Objetivo
                       </label>
                       <div className="relative">
@@ -2617,13 +2638,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             >
                               <div>
                                 <span className="font-bold text-slate-900">{p.port_name || p.name}</span>
-                                <span className="ml-1.5 text-[10px] font-mono text-slate-500">[{p.unlocode}]</span>
+                                <span className="ml-1.5 text-xs font-mono text-slate-500">[{p.unlocode}]</span>
                                 {p.country_code && (
-                                  <span className="ml-1 text-[10px] text-slate-400">· {p.country_code}</span>
+                                  <span className="ml-1 text-xs text-slate-400">· {p.country_code}</span>
                                 )}
                               </div>
                               {p.berth_draft_m && (
-                                <span className="text-[10px] font-mono text-emerald-600 font-semibold">
+                                <span className="text-xs font-mono text-emerald-600 font-semibold">
                                   Calado: {p.berth_draft_m}m
                                 </span>
                               )}
@@ -2635,17 +2656,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                     {/* Selected POL Active Tag */}
                     {selectedPol && (
-                      <div className="flex items-center justify-between px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs">
+                      <div className="flex items-center justify-between px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-xs sm:text-sm">
                         <div className="flex items-center gap-1.5 text-blue-900 font-semibold truncate">
                           <span>⚓</span>
                           <span className="font-bold">{selectedPol.name}</span>
-                          <span className="text-[10px] font-mono text-blue-700">[{selectedPol.unlocode || 'N/A'}]</span>
-                          <span className="text-[10px] text-blue-600">
+                          <span className="text-xs font-mono text-blue-700">[{selectedPol.unlocode || 'N/A'}]</span>
+                          <span className="text-xs text-blue-600">
                             ({Number(selectedPol.lat).toFixed(2)}°, {Number(selectedPol.lon).toFixed(2)}°)
                           </span>
                         </div>
                         {selectedPol.berth_draft_m && (
-                          <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold shrink-0">
+                          <span className="text-xs font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold shrink-0">
                             Max: {selectedPol.berth_draft_m}m
                           </span>
                         )}
@@ -2654,11 +2675,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                     {/* Radius Filter Pills */}
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-bold text-slate-500 uppercase">Radio de Proximidad</span>
-                        <span className="text-[10px] font-mono text-blue-600 font-bold">{radarRadius} NM</span>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-bold text-slate-500 uppercase">Radio de Proximidad</span>
+                        <span className="text-xs sm:text-sm font-mono text-blue-600 font-bold">{radarRadius} NM</span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-4 gap-2">
                         {[150, 350, 600, 1000].map((r) => (
                           <button
                             key={r}
@@ -2667,7 +2688,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               setRadarRadius(r);
                               loadPolRadar(selectedPol, r, radarMinDwt, radarMaxDwt, radarMaxDraft);
                             }}
-                            className={`py-1 rounded-md text-xs font-bold transition cursor-pointer text-center ${
+                            className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer text-center ${
                               radarRadius === r
                                 ? 'bg-blue-600 text-white shadow-2xs'
                                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -2682,34 +2703,34 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     {/* Optional Filters: DWT & Draft */}
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
-                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Min DWT</label>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase">Min DWT</label>
                         <input
                           type="number"
                           placeholder="Ej: 20000"
                           value={radarMinDwt}
                           onChange={(e) => setRadarMinDwt(e.target.value)}
-                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                          className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Max DWT</label>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase">Max DWT</label>
                         <input
                           type="number"
                           placeholder="Ej: 80000"
                           value={radarMaxDwt}
                           onChange={(e) => setRadarMaxDwt(e.target.value)}
-                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                          className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
                         />
                       </div>
                       <div>
-                        <label className="block text-[9px] font-bold text-slate-500 uppercase">Calado Máx (m)</label>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase">Calado Máx (m)</label>
                         <input
                           type="number"
                           step="0.1"
                           placeholder="Ej: 13.5"
                           value={radarMaxDraft}
                           onChange={(e) => setRadarMaxDraft(e.target.value)}
-                          className="w-full mt-0.5 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
+                          className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
                         />
                       </div>
                     </div>
@@ -2723,9 +2744,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           setRadarOnlyAnchored(next);
                           loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, next, radarOnlyBallast);
                         }}
-                        className={`flex-1 py-1 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1 cursor-pointer ${
+                        className={`flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                           radarOnlyAnchored
-                            ? 'bg-purple-50 text-purple-700 border-purple-300 font-bold shadow-2xs'
+                            ? 'bg-purple-50 text-purple-700 border-purple-300 shadow-2xs'
                             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
@@ -2739,9 +2760,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           setRadarOnlyBallast(next);
                           loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, next);
                         }}
-                        className={`flex-1 py-1 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1 cursor-pointer ${
+                        className={`flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                           radarOnlyBallast
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold shadow-2xs'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-2xs'
                             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                         }`}
                       >
@@ -2755,7 +2776,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       type="button"
                       onClick={() => loadPolRadar(selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, radarOnlyBallast)}
                       disabled={isRadarLoading}
-                      className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                      className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
                     >
                       {isRadarLoading ? (
                         <>
@@ -2772,35 +2793,45 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   </div>
 
                   {/* Radar Summary Counters */}
-                  <div className="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                  <div className="p-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5 text-xs">
                     <span className="font-bold text-slate-700">
                       {radarVessels.length} buques candidatos
                     </span>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200" title="Armador con cuenta activa en Portal">
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 text-xs" title="Armador con cuenta activa en Portal">
                         ● Portal: {radarSummary?.portal_owner_count ?? 0}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200" title="Armador con email verificado en CRM">
+                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold border border-blue-200 text-xs" title="Armador con email verificado en CRM">
                         ● CRM Email: {radarSummary?.crm_email_ready_count ?? 0}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200" title="Armador en CRM sin email">
+                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200 text-xs" title="Armador en CRM sin email">
                         ▲ Sin Email: {radarSummary?.crm_owner_no_email_count ?? 0}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200" title="Sin armador vinculado">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold border border-slate-200 text-xs" title="Sin armador vinculado">
                         ○ Sin Vincular: {radarSummary?.unlinked_count ?? 0}
                       </span>
                       {(radarSummary?.ballast_count != null || radarSummary?.ballastCount != null) && (
-                        <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 font-bold border border-teal-200" title="En lastre estimado AIS">
+                        <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-700 font-bold border border-teal-200 text-xs" title="En lastre estimado AIS">
                           📦 Lastre: {radarSummary?.ballast_count ?? radarSummary?.ballastCount ?? 0}
                         </span>
                       )}
                       {(radarSummary?.anchored_count != null || radarSummary?.anchoredCount != null) && (
-                        <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200" title="Fondeados">
+                        <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold border border-purple-200 text-xs" title="Fondeados">
                           ⚓ Fondeados: {radarSummary?.anchored_count ?? radarSummary?.anchoredCount ?? 0}
                         </span>
                       )}
                     </div>
                   </div>
+
+                  {radarNotice && (
+                    <div className="mx-4 mt-3 p-3 bg-sky-50 border border-sky-200 text-sky-800 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <span>ℹ️</span>
+                        <span>{radarNotice}</span>
+                      </span>
+                      <button type="button" onClick={() => setRadarNotice('')} className="text-sky-500 hover:text-sky-700 font-bold ml-2 cursor-pointer">✕</button>
+                    </div>
+                  )}
 
                   {/* Candidates Vessel Cards List */}
                   <div className="p-4 space-y-3 flex-1">
@@ -2836,14 +2867,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             <div className="flex items-start justify-between gap-3 mb-2">
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <h3 className="text-sm font-extrabold text-slate-900 uppercase">
+                                  <h3 className="text-base font-extrabold text-slate-900 uppercase">
                                     {v.vessel_name}
                                   </h3>
-                                  <span className="text-[10px] font-mono text-slate-500 font-semibold">
+                                  <span className="text-xs sm:text-sm font-mono text-slate-500 font-semibold">
                                     {v.imo_number ? `IMO ${v.imo_number}` : `MMSI ${v.mmsi || 'N/D'}`}
                                   </span>
                                 </div>
-                                <p className="text-xs text-slate-500 mt-0.5">
+                                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                                   {v.vessel_type} · {v.dwt ? `${Number(v.dwt).toLocaleString('es-ES')} DWT` : 'DWT N/D'}
                                   {v.flag ? ` · Pabellón ${v.flag}` : ''}
                                 </p>
@@ -2852,22 +2883,22 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               {/* Readiness Badge */}
                               <div className="shrink-0">
                                 {isPortalOwner && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
+                                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
                                     ● ARMADOR EN PORTAL
                                   </span>
                                 )}
                                 {isCrmReady && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-300">
+                                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-300">
                                     ● CRM CON EMAIL
                                   </span>
                                 )}
                                 {isCrmNoEmail && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300">
+                                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-300">
                                     ▲ CRM SIN EMAIL
                                   </span>
                                 )}
                                 {isUnlinked && (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-300">
+                                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-300">
                                     ○ SIN VINCULAR
                                   </span>
                                 )}
@@ -2877,83 +2908,94 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             {/* Metrics Grid */}
                             <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100 bg-slate-50/60 rounded-lg px-2.5 my-2">
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Distancia POL</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Distancia POL</span>
                                 <span className="font-mono font-bold text-blue-700 text-sm">
                                   {v.distance_nm} NM
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Lastre Estimado</span>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Lastre Estimado</span>
                                 <span className="font-mono font-bold text-slate-800 text-sm">
-                                  ~{v.ballast_days} días <span className="text-[10px] font-normal text-slate-500">({v.speed_knots || 11.5} kn)</span>
+                                  ~{v.ballast_days} días <span className="text-xs font-normal text-slate-500">({v.speed_knots || 11.5} kn)</span>
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Calado Actual</span>
-                                <span className="font-mono text-slate-700 font-semibold">
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Calado Actual</span>
+                                <span className="font-mono text-slate-800 font-bold text-sm">
                                   {v.current_draught_m != null
                                     ? `AIS ${v.current_draught_m} m / Máx ${v.draft_meters || 'N/D'} m`
                                     : (v.draft_meters ? `${v.draft_meters} m` : 'N/D')}
                                 </span>
                               </div>
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase block">Armador / Gestor</span>
-                                <span className="font-semibold text-slate-800 truncate block" title={v.owner_name || v.owner_company_name || v.owner_manager || ''}>
+                                <span className="text-[11px] font-bold text-slate-500 uppercase block tracking-wider">Armador / Gestor</span>
+                                <span className="font-bold text-slate-800 text-sm truncate block" title={v.owner_name || v.owner_company_name || v.owner_manager || ''}>
                                   {v.owner_name || v.owner_company_name || v.owner_manager || 'Sin registrar'}
                                 </span>
                               </div>
                             </div>
 
                             {/* Destination / Last seen info */}
-                            <div className="text-[11px] text-slate-500 flex items-center justify-between pb-2 flex-wrap gap-1">
+                            <div className="text-xs sm:text-sm text-slate-600 flex items-center justify-between pb-2 flex-wrap gap-1.5">
                               <span className="flex items-center gap-1.5 flex-wrap">
                                 {v.current_destination && (
                                   <span><strong>Destino AIS:</strong> {v.current_destination}</span>
                                 )}
                                 {Boolean(v.is_anchored) && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
                                     ⚓ Fondeado
                                   </span>
                                 )}
                                 {v.load_condition === 'BALLAST' && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                     📦 En lastre (est. AIS)
                                   </span>
                                 )}
                                 {v.load_condition === 'PARTIAL' && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                     ⚖ Carga parcial (est.)
                                   </span>
                                 )}
                                 {v.load_condition === 'LADEN' && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
                                     🚢 Cargado (est. AIS){Boolean(v.is_anchored) ? ' · En rada (posible descarga)' : ''}
                                   </span>
                                 )}
                               </span>
                               {v.status && (
-                                <span className="font-mono text-[10px] text-slate-400">
+                                <span className="font-mono text-xs text-slate-400">
                                   Estado: {v.status}
                                 </span>
                               )}
                             </div>
 
-                            {/* Action Buttons: Avisar Armador + WhatsApp + Centrar en Globo */}
-                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                            {/* Action Buttons: Ver en Globo + DataBridge + WhatsApp + Avisar Armador */}
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 flex-wrap">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleFocusVessel(v);
                                 }}
-                                className="text-slate-600 hover:text-blue-600 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                className="py-2 px-3 text-xs sm:text-sm font-bold text-slate-700 hover:text-blue-600 rounded-lg border border-slate-200 hover:bg-slate-50 transition flex items-center gap-1 cursor-pointer"
                                 title="Centrar buque en el Globo 3D"
                               >
                                 <span>🌍</span>
                                 <span>Ver en Globo</span>
                               </button>
 
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {isInternalAdmin && v.imo_number && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenDataBridgeForVessel(v, e)}
+                                    className="py-2 px-3 text-xs sm:text-sm font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 rounded-lg transition flex items-center gap-1 shadow-2xs cursor-pointer"
+                                    title={`Abrir DataBridge para IMO ${v.imo_number}`}
+                                  >
+                                    <span>📊 DataBridge</span>
+                                  </button>
+                                )}
+
                                 {/* WhatsApp button if phone exists */}
                                 {(v.contact_phone || v.whatsapp_phone) && (
                                   <a
@@ -2961,7 +3003,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 shadow-2xs"
+                                    className="py-2 px-3 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition flex items-center gap-1 shadow-2xs"
                                     title="Enviar mensaje de WhatsApp"
                                   >
                                     <span>💬</span>
@@ -2976,7 +3018,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     e.stopPropagation();
                                     setActiveContactVessel(v);
                                   }}
-                                  className={`px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
+                                  className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer ${
                                     isPortalOwner || isCrmReady
                                       ? 'bg-blue-600 hover:bg-blue-700 text-white'
                                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -4709,13 +4751,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {activeContactVessel && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
+                <h3 className="text-lg font-black text-slate-900 uppercase flex items-center gap-2">
                   <span>📡 Aviso de Carga / Disponibilidad a Armador</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                   Proximidad al POL: <strong>{selectedPol?.name}</strong> ({activeContactVessel.distance_nm} NM · ~{activeContactVessel.ballast_days} d)
                 </p>
               </div>
@@ -4725,28 +4767,28 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   setActiveContactVessel(null);
                   setContactCopied(false);
                 }}
-                className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
+                className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer text-lg"
               >
                 ✕
               </button>
             </div>
 
             {/* Vessel Specs Card */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-sm">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="font-extrabold text-slate-900 uppercase text-sm">
+                  <span className="font-extrabold text-slate-900 uppercase text-base">
                     {activeContactVessel.vessel_name}
                   </span>
-                  <span className="ml-2 font-mono text-[11px] text-slate-500">
+                  <span className="ml-2 font-mono text-xs sm:text-sm text-slate-500">
                     {activeContactVessel.imo_number ? `IMO ${activeContactVessel.imo_number}` : `MMSI ${activeContactVessel.mmsi || 'N/D'}`}
                   </span>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-600">
+                <span className="text-xs sm:text-sm font-semibold text-slate-600">
                   {activeContactVessel.vessel_type || 'Bulk Carrier'}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
+              <div className="grid grid-cols-3 gap-2 text-xs sm:text-sm text-slate-600 pt-2 border-t border-slate-200/60">
                 <div><strong>DWT:</strong> {activeContactVessel.dwt ? `${Number(activeContactVessel.dwt).toLocaleString()} MT` : 'N/D'}</div>
                 <div><strong>Calado:</strong> {activeContactVessel.draft_meters ? `${activeContactVessel.draft_meters} m` : 'N/D'}</div>
                 <div><strong>Velocidad:</strong> {activeContactVessel.speed_knots || 11.5} kn</div>
@@ -4754,10 +4796,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </div>
 
             {/* Detected Owner & CRM Readiness */}
-            <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2 text-xs">
+            <div className="p-4 bg-blue-50/60 border border-blue-200 rounded-xl space-y-2 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold text-blue-900 uppercase">Armador / Gestor Registrado</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                <span className="text-xs font-bold text-blue-900 uppercase">Armador / Gestor Registrado</span>
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
                   activeContactVessel.dispatch_readiness === 'PORTAL_OWNER'
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                     : activeContactVessel.dispatch_readiness === 'CRM_EMAIL_READY'
@@ -4772,10 +4814,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   {activeContactVessel.dispatch_readiness === 'UNLINKED' && '○ SIN VINCULAR'}
                 </span>
               </div>
-              <p className="font-bold text-slate-900 text-sm">
+              <p className="font-bold text-slate-900 text-base">
                 {activeContactVessel.owner_name || activeContactVessel.owner_company_name || activeContactVessel.owner_manager || 'Sin armador registrado'}
               </p>
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
+              <div className="grid grid-cols-2 gap-2 text-sm text-slate-700">
                 <div>
                   <strong>Email:</strong> {(activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email) ? (
                     <span className="font-mono text-blue-700 font-semibold">{activeContactVessel.contact_email || activeContactVessel.desk_email || activeContactVessel.fallback_email}</span>
@@ -4796,25 +4838,25 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* Pre-formatted Message Brief */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-[10px] font-bold text-slate-500 uppercase">
+                <label className="text-xs font-bold text-slate-500 uppercase">
                   Plantilla de Consulta Rápida
                 </label>
                 {contactCopied && (
-                  <span className="text-[10px] font-bold text-emerald-600">
+                  <span className="text-xs font-bold text-emerald-600">
                     ✓ Copiado al portapapeles
                   </span>
                 )}
               </div>
               <textarea
                 readOnly
-                rows={5}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-800 select-all"
+                rows={9}
+                className="w-full min-h-[220px] p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm leading-relaxed font-mono text-slate-800 select-all"
                 value={`Asunto: [SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - Puerto ${selectedPol?.name}\n\nEstimados señores de ${activeContactVessel.owner_name || activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`}
               />
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between pt-3 border-t border-slate-100 flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -4823,19 +4865,19 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   setContactCopied(true);
                   setTimeout(() => setContactCopied(false), 2500);
                 }}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                className="py-2.5 px-5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs"
               >
                 <span>📋</span>
                 <span>Copiar Plantilla</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 {(activeContactVessel.contact_phone || activeContactVessel.whatsapp_phone) && (
                   <a
                     href={`https://wa.me/${String(activeContactVessel.whatsapp_phone || activeContactVessel.contact_phone).replace(/\D/g, '')}?text=${encodeURIComponent(`Hola, nos ponemos en contacto de SeaCharter para consultar disponibilidad de su buque ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} a ${activeContactVessel.distance_nm} NM de ${selectedPol.name}.`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                    className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition flex items-center gap-2 shadow-2xs"
                   >
                     <span>💬</span>
                     <span>Enviar WhatsApp</span>
@@ -4845,7 +4887,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 {activeContactVessel.contact_email ? (
                   <a
                     href={`mailto:${activeContactVessel.contact_email}?subject=${encodeURIComponent(`[SeaCharter] Consulta Disponibilidad M/V ${activeContactVessel.vessel_name}${activeContactVessel.imo_number ? ` (IMO ${activeContactVessel.imo_number})` : (activeContactVessel.mmsi ? ` (MMSI ${activeContactVessel.mmsi})` : '')} - ${selectedPol?.name}`)}&body=${encodeURIComponent(`Estimados señores de ${activeContactVessel.owner_company_name || 'Armadores'},\n\nHemos detectado a través del Radar AIS de SeaCharter a su buque ${activeContactVessel.vessel_name} navegando a aproximadamente ${activeContactVessel.distance_nm} NM del puerto de ${selectedPol?.name} (~${activeContactVessel.ballast_days} días de navegación estimada a ${activeContactVessel.speed_knots || 11.5} nudos).\n\nLes escribimos para consultar disponibilidad para embarque de carga en ${selectedPol?.name} en las próximas fechas.\n\nQuedamos a la espera de su confirmación o cotización de flete.\n\nAtentamente,\nEquipo de Operaciones & Fletamentos SeaCharter`)}`}
-                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-2xs"
+                    className="py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition flex items-center gap-2 shadow-2xs"
                   >
                     <span>📧</span>
                     <span>Abrir en Cliente de Correo</span>
@@ -4856,7 +4898,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     onClick={() => {
                       setActiveContactVessel(null);
                     }}
-                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                    className="py-2.5 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition cursor-pointer"
                   >
                     Cerrar
                   </button>
