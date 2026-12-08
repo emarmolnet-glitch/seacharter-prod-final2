@@ -502,11 +502,11 @@ test('3. Safe draught parsing, empty/ballast detection, and onlyBallast/onlyAnch
     VALUES ('11111111-1111-1111-1111-111111111111', 'org-admin', 'admin@seacharter.com', 'SUPER_ADMIN', true);
 
     -- Vessels: Master
-    -- 1. BALLAST candidate (draught "6.8 m" / draft_meters 10.0 = 0.68 <= 0.70)
+    -- 1. BALLAST candidate (draught "6.5 m" / draft_meters 10.0 = 0.65 <= 0.73)
     INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status, audit_status)
     VALUES (101, 9100001, 'BALLAST VESSEL', 'Bulk Carrier', 35000, 10.0, 36.15, -5.42, 'ACTIVE', 'VERIFIED');
 
-    -- 2. PARTIAL candidate (draught "7,5" / draft_meters 10.0 = 0.75 -> PARTIAL)
+    -- 2. PARTIAL candidate (draught "7,8" / draft_meters 10.0 = 0.78 -> PARTIAL)
     INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status, audit_status)
     VALUES (102, 9100002, 'PARTIAL VESSEL', 'General Cargo', 25000, 10.0, 36.16, -5.43, 'ACTIVE', 'VERIFIED');
 
@@ -529,8 +529,8 @@ test('3. Safe draught parsing, empty/ballast detection, and onlyBallast/onlyAnch
     -- Corresponding AIS records
     INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, draught, speed, navigational_status)
     VALUES
-      ('9100001', 'BALLAST VESSEL', 36.15, -5.42, '6.8 m', 12.0, 'under way using engine'),
-      ('9100002', 'PARTIAL VESSEL', 36.16, -5.43, '7,5', 11.5, 'under way using engine'),
+      ('9100001', 'BALLAST VESSEL', 36.15, -5.42, '6.5 m', 12.0, 'under way using engine'),
+      ('9100002', 'PARTIAL VESSEL', 36.16, -5.43, '7,8', 11.5, 'under way using engine'),
       ('9100003', 'LADEN ANCHORED', 36.17, -5.44, '9.5', 0.1, 'at anchor'),
       ('9100004', 'DIRTY NA VESSEL', 36.18, -5.45, 'N/A', 10.0, 'under way'),
       ('9100005', 'LOW DRAUGHT VESSEL', 36.19, -5.46, '0.2', 10.0, 'under way'),
@@ -552,14 +552,14 @@ test('3. Safe draught parsing, empty/ballast detection, and onlyBallast/onlyAnch
 
     const vBallast = dataAll.vessels.find((v) => String(v.imo_number) === '9100001');
     assert.ok(vBallast);
-    assert.equal(vBallast.current_draught_m, 6.8);
-    assert.equal(vBallast.load_ratio, 0.68);
+    assert.equal(vBallast.current_draught_m, 6.5);
+    assert.equal(vBallast.load_ratio, 0.65);
     assert.equal(vBallast.load_condition, 'BALLAST');
 
     const vPartial = dataAll.vessels.find((v) => String(v.imo_number) === '9100002');
     assert.ok(vPartial);
-    assert.equal(vPartial.current_draught_m, 7.5);
-    assert.equal(vPartial.load_ratio, 0.75);
+    assert.equal(vPartial.current_draught_m, 7.8);
+    assert.equal(vPartial.load_ratio, 0.78);
     assert.equal(vPartial.load_condition, 'PARTIAL');
 
     const vLaden = dataAll.vessels.find((v) => String(v.imo_number) === '9100003');
@@ -627,6 +627,181 @@ test('3. Safe draught parsing, empty/ballast detection, and onlyBallast/onlyAnch
     assert.ok(blindBallast, 'Must have at least one BALLAST vessel in blind mode');
     assert.strictEqual(blindBallast.current_draught_m, null);
     assert.strictEqual(blindBallast.load_ratio, null);
+  } finally {
+    setTestPool(null);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. Live AIS Priority (7-day window) & "At anchor" Recognition
+// ---------------------------------------------------------------------------
+test('4. Prioritizes live AIS coordinate within 7 days, ignores stale AIS >7d, and recognizes AT ANCHOR', async () => {
+  const pglite = new PGlite();
+
+  await pglite.exec(`
+    CREATE TABLE ports_master (
+      id serial PRIMARY KEY,
+      unlocode text,
+      port_name text,
+      country_code text,
+      lat numeric,
+      lon numeric,
+      berth_draft_m numeric
+    );
+
+    CREATE TABLE organizations (
+      id text PRIMARY KEY,
+      name text,
+      legal_name text,
+      org_type text,
+      subscription_status text,
+      trial_ends_at timestamptz,
+      vetting_status text
+    );
+
+    CREATE TABLE users (
+      id text PRIMARY KEY,
+      organization_id text,
+      email text,
+      full_name text,
+      role text,
+      is_active boolean
+    );
+
+    CREATE TABLE maritime_companies (
+      id serial PRIMARY KEY,
+      company_name text,
+      desk_email text,
+      fallback_email text,
+      phone text,
+      whatsapp_phone text,
+      contact_person text,
+      country_code text,
+      company_role text,
+      status text
+    );
+
+    CREATE TABLE owner_vessel_positions (
+      id text PRIMARY KEY,
+      imo_number text,
+      open_port text,
+      commercial_status text,
+      organization_id text,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE vessels_master (
+      id serial PRIMARY KEY,
+      imo_number bigint,
+      mmsi bigint,
+      vessel_name text,
+      vessel_type text,
+      dwt numeric,
+      draft_meters numeric,
+      has_gears boolean,
+      flag text,
+      service_speed_knots numeric,
+      latitude numeric,
+      longitude numeric,
+      last_port text,
+      current_destination text,
+      owner_manager text,
+      owner_company_id integer,
+      status text,
+      audit_status text,
+      fecha_ultima_actualizacion timestamptz DEFAULT now(),
+      detected_at timestamptz DEFAULT now(),
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE ais_vessels (
+      mmsi text,
+      imo_number text,
+      vessel_name text,
+      latitude numeric,
+      longitude numeric,
+      speed numeric,
+      service_speed_knots numeric,
+      destination text,
+      draught text,
+      navigational_status text,
+      last_seen_at timestamptz,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    INSERT INTO ports_master (unlocode, port_name, country_code, lat, lon)
+    VALUES ('ESALG', 'Algeciras', 'ES', 36.1408, -5.4562);
+
+    INSERT INTO organizations (id, name, org_type, subscription_status)
+    VALUES ('org-admin', 'Admin Org', 'SUPER_ADMIN', 'ACTIVE');
+
+    INSERT INTO users (id, organization_id, email, role, is_active)
+    VALUES ('11111111-1111-1111-1111-111111111111', 'org-admin', 'admin@seacharter.com', 'SUPER_ADMIN', true);
+
+    -- Vessel 1: In vessels_master has old coordinates in Algeciras (36.14, -5.45),
+    -- but live AIS shows it is currently in Rotterdam (51.92, 4.47) seen 2 days ago.
+    -- It should NOT appear in Algeciras radar (distance > 350 NM).
+    INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status)
+    VALUES (201, 9200001, 'ROTTERDAM LIVE VESSEL', 'Bulk Carrier', 35000, 10.0, 36.14, -5.45, 'ACTIVE');
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, navigational_status, last_seen_at)
+    VALUES ('9200001', 'ROTTERDAM LIVE VESSEL', 51.92, 4.47, 12.0, 'Under way using engine', now() - interval '2 days');
+
+    -- Vessel 2: In vessels_master has coordinates in Algeciras (36.14, -5.45),
+    -- has ancient AIS in Rotterdam from 20 days ago (> 7 days).
+    -- Should fall back to vessels_master coordinates and appear in Algeciras.
+    INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status)
+    VALUES (202, 9200002, 'STALE AIS VESSEL', 'General Cargo', 15000, 7.0, 36.15, -5.44, 'ACTIVE');
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, navigational_status, last_seen_at)
+    VALUES ('9200002', 'STALE AIS VESSEL', 51.92, 4.47, 12.0, 'Under way using engine', now() - interval '20 days');
+
+    -- Vessel 3: Anchored with navigational_status 'At anchor' and 'AT ANCHOR'
+    INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status)
+    VALUES (203, 9200003, 'ANCHORED MIXED CASE VESSEL', 'Tanker', 50000, 12.0, 36.16, -5.43, 'ACTIVE');
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, navigational_status, last_seen_at)
+    VALUES ('9200003', 'ANCHORED MIXED CASE VESSEL', 36.16, -5.43, 0.2, 'At anchor', now() - interval '1 hour');
+
+    -- Vessel 4: Ballast threshold test exactly at 0.73 (7.3 / 10.0 = 0.73 -> BALLAST)
+    INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, latitude, longitude, status)
+    VALUES (204, 9200004, 'EXACT 73 BALLAST VESSEL', 'Bulk Carrier', 40000, 10.0, 36.17, -5.42, 'ACTIVE');
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, draught, navigational_status, last_seen_at)
+    VALUES ('9200004', 'EXACT 73 BALLAST VESSEL', 36.17, -5.42, 11.0, '7.3 m', 'AT ANCHOR', now());
+  `);
+
+  setTestPool(pglite);
+
+  try {
+    const req = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '11111111-1111-1111-1111-111111111111' }
+    });
+    const res = await radarHandler(req);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.success, true);
+
+    // Vessel 201 (Rotterdam live) MUST NOT be present because live AIS placed it in Rotterdam (>350 NM)
+    const vLive = data.vessels.find((v) => String(v.imo_number) === '9200001');
+    assert.strictEqual(vLive, undefined, 'Vessel with live AIS in another port must not saturate Algeciras radar');
+
+    // Vessel 202 (Stale AIS 20 days ago) falls back to vessels_master (Algeciras) and is included
+    const vStale = data.vessels.find((v) => String(v.imo_number) === '9200002');
+    assert.ok(vStale, 'Vessel with stale AIS >7d must fall back to vessels_master');
+    assert.equal(vStale.source_bucket, 'vessels_master');
+
+    // Vessel 203 (navigational_status 'At anchor') is recognized as is_anchored = true
+    const vAnchor = data.vessels.find((v) => String(v.imo_number) === '9200003');
+    assert.ok(vAnchor);
+    assert.equal(vAnchor.is_anchored, true, 'At anchor must be recognized as anchored');
+
+    // Vessel 204 (ratio 7.3/10.0 = 0.73) is classified as BALLAST and AT ANCHOR as is_anchored = true
+    const v73 = data.vessels.find((v) => String(v.imo_number) === '9200004');
+    assert.ok(v73);
+    assert.equal(v73.load_ratio, 0.73);
+    assert.equal(v73.load_condition, 'BALLAST', 'Ratio 0.73 must be classified as BALLAST');
+    assert.equal(v73.is_anchored, true, 'AT ANCHOR must be recognized as anchored');
   } finally {
     setTestPool(null);
   }

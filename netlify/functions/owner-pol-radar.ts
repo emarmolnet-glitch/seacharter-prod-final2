@@ -311,7 +311,7 @@ export async function queryPolRadar(params: {
         COALESCE(avi.navigational_status, avm.navigational_status) AS navigational_status,
         (
           COALESCE(avi.navigational_status, avm.navigational_status) = '1'
-          OR COALESCE(avi.navigational_status, avm.navigational_status) ~* '(ANCHOR|FONDEAD)'
+          OR COALESCE(avi.navigational_status, avm.navigational_status) ~* '(ANCHOR|FONDEAD|AT ANCHOR)'
           OR (
             COALESCE(avi.live_speed, avm.live_speed) IS NOT NULL
             AND COALESCE(avi.live_speed, avm.live_speed) <= 0.5
@@ -327,23 +327,47 @@ export async function queryPolRadar(params: {
         COALESCE(avi.destination, avm.destination) AS ais_destination,
         COALESCE(avi.updated_at, avi.last_seen_at, avm.updated_at, avm.last_seen_at, vm.fecha_ultima_actualizacion, vm.updated_at, vm.detected_at) AS position_updated_at,
         CASE
-          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          WHEN (
+            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+            AND avi.latitude <> 0 AND avi.longitude <> 0
+            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN avi.latitude
-          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          WHEN (
+            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+            AND avm.latitude <> 0 AND avm.longitude <> 0
+            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN avm.latitude
           ELSE vm.latitude
         END AS eff_latitude,
         CASE
-          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          WHEN (
+            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+            AND avi.latitude <> 0 AND avi.longitude <> 0
+            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN avi.longitude
-          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          WHEN (
+            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+            AND avm.latitude <> 0 AND avm.longitude <> 0
+            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN avm.longitude
           ELSE vm.longitude
         END AS eff_longitude,
         CASE
-          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          WHEN (
+            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+            AND avi.latitude <> 0 AND avi.longitude <> 0
+            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN 'ais_vessels'
-          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          WHEN (
+            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+            AND avm.latitude <> 0 AND avm.longitude <> 0
+            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+          )
           THEN 'ais_vessels'
           ELSE 'vessels_master'
         END AS source_bucket,
@@ -366,7 +390,7 @@ export async function queryPolRadar(params: {
           )
           THEN (
             CASE
-              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 0.70 THEN 'BALLAST'
+              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 0.73 THEN 'BALLAST'
               WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) < 0.85 THEN 'PARTIAL'
               WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 1.25 THEN 'LADEN'
               ELSE 'UNKNOWN'
@@ -482,9 +506,9 @@ export async function queryPolRadar(params: {
     if (currentDraughtM != null && maxDraft != null && maxDraft > 1.0) {
       const ratio = currentDraughtM / maxDraft;
       loadRatio = Number(ratio.toFixed(2));
-      if (ratio <= 0.70) {
+      if (ratio <= 0.73) {
         loadCondition = "BALLAST";
-      } else if (ratio > 0.70 && ratio < 0.85) {
+      } else if (ratio > 0.73 && ratio < 0.85) {
         loadCondition = "PARTIAL";
       } else if (ratio >= 0.85 && ratio <= 1.25) {
         loadCondition = "LADEN";
