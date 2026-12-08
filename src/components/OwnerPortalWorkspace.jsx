@@ -232,6 +232,12 @@ export function OwnerPortalWorkspace() {
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
   const [session, setSession] = useState(null);
+  const sessionRef = useRef(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  const isInternalAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(session?.role || session?.user?.role || session?.session?.role || '').toUpperCase()) || Boolean(session?.isSuperAdmin);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -376,12 +382,13 @@ export function OwnerPortalWorkspace() {
     try {
       const apiHeaders = typeof getMaritimeApiHeaders === 'function' ? getMaritimeApiHeaders() : {};
       const res = await fetch(`/api/v1/owner/inquiries/${inq.id}/proof?_ts=${Date.now()}`, {
+        credentials: 'include',
         cache: 'no-store',
         headers: {
           ...apiHeaders,
-          ...(session?.userId ? { 'x-user-id': session.userId } : {}),
-          ...(session?.organizationId ? { 'x-organization-id': session.organizationId } : {}),
-          ...(session?.user?.role ? { 'x-role': session.user.role } : { 'x-role': 'OWNER' }),
+          ...(session?.userId || session?.user?.id ? { 'x-user-id': session?.userId || session?.user?.id } : {}),
+          ...(session?.organizationId || session?.organization?.id ? { 'x-organization-id': session?.organizationId || session?.organization?.id } : {}),
+          ...(session?.user?.role || session?.role ? { 'x-role': session?.user?.role || session?.role } : { 'x-role': 'OWNER' }),
         },
       });
 
@@ -516,11 +523,19 @@ export function OwnerPortalWorkspace() {
   const fetchJsonSafe = async (url, options = {}) => {
     const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
     const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
+    const activeSession = sessionRef.current || session;
+    const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+    const authHeaders = (!isCrossOrigin && activeUserId) ? {
+      'x-user-id': activeUserId,
+      'Authorization': `Bearer ${activeUserId}`,
+    } : {};
     const res = await fetch(url, {
+      credentials: options.credentials || 'include',
       ...options,
       headers: {
         Accept: 'application/json',
         ...apiHeaders,
+        ...authHeaders,
         ...(options.headers || {}),
       },
     });
@@ -582,11 +597,19 @@ export function OwnerPortalWorkspace() {
       if (res?.success) {
         const mapped = (res.vessels || []).map((v) => {
           let pinColor = '#94a3b8'; // UNLINKED (gray)
-          if (v.dispatch_readiness === 'PORTAL_OWNER' || v.dispatch_readiness === 'CRM_EMAIL_READY') {
-            pinColor = '#10b981'; // green / emerald
+          if (v.dispatch_readiness === 'PORTAL_OWNER') {
+            pinColor = '#10b981'; // emerald
+          } else if (v.dispatch_readiness === 'CRM_EMAIL_READY') {
+            pinColor = '#2563eb'; // blue
           } else if (v.dispatch_readiness === 'CRM_OWNER_NO_EMAIL') {
             pinColor = '#f59e0b'; // amber
           }
+
+          const isAnchored = Boolean(
+            v.is_anchored ||
+            (Number(v.current_speed_knots) === 0 && /ANCH|FONDEAD/i.test(String(v.current_destination || '')))
+          );
+
           return {
             ...v,
             lat: Number(v.latitude),
@@ -597,7 +620,8 @@ export function OwnerPortalWorkspace() {
             imoNumber: v.imo_number,
             markerColor: pinColor,
             pinColor,
-            statusCategory: (v.dispatch_readiness === 'PORTAL_OWNER' || v.dispatch_readiness === 'CRM_EMAIL_READY') ? 'OPEN' : 'EN_OPERATIVA'
+            portAnchored: isAnchored,
+            statusCategory: isAnchored ? 'FONDEADO' : 'OPEN'
           };
         });
         setRadarVessels(mapped);
@@ -667,6 +691,7 @@ export function OwnerPortalWorkspace() {
       // 1. Fetch current session / auth
       const authData = await fetchJsonSafe(`/api/v1/owner/auth/me?${antiCacheParam}`, { cache: 'no-store' });
       if (authData?.success) {
+        sessionRef.current = authData;
         setSession(authData);
       }
 
@@ -678,14 +703,18 @@ export function OwnerPortalWorkspace() {
         setVoyages(fleetData.voyages || []);
       }
 
-      // Determine initial mode: SuperAdmin or empty fleet defaults to RADAR_POL
-      if (!hasSetInitialMode) {
-        const isSuperAdmin = (authData?.role || authData?.user?.role || authData?.session?.role) === 'SUPER_ADMIN' || authData?.isSuperAdmin;
-        const defaultMode = (isSuperAdmin || currentFleet.length === 0) ? 'RADAR_POL' : 'MY_FLEET';
-        setControlMode(defaultMode);
+      // Determine initial mode: SuperAdmin or empty fleet defaults to RADAR_POL only if internal admin
+      const isAuthAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(authData?.role || authData?.user?.role || authData?.session?.role || '').toUpperCase()) || Boolean(authData?.isSuperAdmin);
+      if (!isAuthAdmin) {
+        setControlMode('MY_FLEET');
         setHasSetInitialMode(true);
+      } else {
+        if (!hasSetInitialMode) {
+          setControlMode('RADAR_POL');
+          setHasSetInitialMode(true);
+        }
+        loadPolRadar();
       }
-      loadPolRadar();
 
       // 3. Fetch inquiries & vetting
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?${antiCacheParam}`, { cache: 'no-store' });
@@ -2435,7 +2464,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* 3D Globe Stage (Left Column) */}
             <div className="flex-1 h-full relative bg-slate-950 border-r border-slate-200 flex flex-col">
               {/* Radar Floating Pill: GIS Armador vs Radar POL */}
-              {controlMode === 'RADAR_POL' ? (
+              {isInternalAdmin && controlMode === 'RADAR_POL' ? (
                 <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
@@ -2486,62 +2515,64 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* Fleet Cards & Management (Right Column) */}
             <div className="w-full lg:w-[460px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
               {/* Mode Switcher: Radar POL vs Mi Flota */}
-              <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
-                <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-white shadow-xs w-full gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setControlMode('RADAR_POL');
-                      if (radarVessels.length > 0 && window.GlobalFleetGlobe?.updateVessels) {
-                        window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
-                        if (selectedPol?.lat && selectedPol?.lon) {
-                          window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
+              {isInternalAdmin && (
+                <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
+                  <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-white shadow-xs w-full gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setControlMode('RADAR_POL');
+                        if (radarVessels.length > 0 && window.GlobalFleetGlobe?.updateVessels) {
+                          window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
+                          if (selectedPol?.lat && selectedPol?.lon) {
+                            window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
+                          }
+                        } else {
+                          loadPolRadar();
                         }
-                      } else {
-                        loadPolRadar();
-                      }
-                    }}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      controlMode === 'RADAR_POL'
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>📡</span>
-                    <span>Radar POL · Armadores</span>
-                    {radarSummary?.total_candidates !== undefined && (
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                        controlMode === 'RADAR_POL' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-700'
-                      }`}>
-                        {radarSummary.total_candidates}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setControlMode('MY_FLEET');
-                      if (window.GlobalFleetGlobe?.updateVessels) {
-                        window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
-                        const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
-                        if (firstValid) {
-                          window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+                      }}
+                      className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        controlMode === 'RADAR_POL'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>📡</span>
+                      <span>Radar POL · Armadores</span>
+                      {radarSummary?.total_candidates !== undefined && (
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                          controlMode === 'RADAR_POL' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {radarSummary.total_candidates}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setControlMode('MY_FLEET');
+                        if (window.GlobalFleetGlobe?.updateVessels) {
+                          window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
+                          const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+                          if (firstValid) {
+                            window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+                          }
                         }
-                      }
-                    }}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      controlMode === 'MY_FLEET'
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>🚢</span>
-                    <span>Mi Flota ({fleet.length})</span>
-                  </button>
+                      }}
+                      className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        controlMode === 'MY_FLEET'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span>🚢</span>
+                      <span>Mi Flota ({fleet.length})</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {controlMode === 'RADAR_POL' ? (
+              {isInternalAdmin && controlMode === 'RADAR_POL' ? (
                 <>
                   {/* Radar POL Controls & Filters */}
                   <div className="p-4 border-b border-slate-200 bg-slate-50/50 space-y-3">
@@ -2822,7 +2853,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             {/* Destination / Last seen info */}
                             {v.current_destination && (
                               <div className="text-[11px] text-slate-500 flex items-center justify-between pb-2">
-                                <span><strong>Destino AIS:</strong> {v.current_destination}</span>
+                                <span className="flex items-center gap-1.5 flex-wrap">
+                                  <span><strong>Destino AIS:</strong> {v.current_destination}</span>
+                                  {Boolean(v.is_anchored) && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                      ⚓ Fondeado
+                                    </span>
+                                  )}
+                                </span>
                                 {v.status && (
                                   <span className="font-mono text-[10px] text-slate-400">
                                     Estado: {v.status}
