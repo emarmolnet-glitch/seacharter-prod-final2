@@ -489,7 +489,9 @@
         const isAnchored = isExplicitlyAnchored || (!isOpen && !isOperating && Boolean(vessel.portAnchored));
 
         let markerColor;
-        if (isExplicitlyAnchored) {
+        if (vessel.markerColor || vessel.pinColor) {
+            markerColor = vessel.markerColor || vessel.pinColor;
+        } else if (isExplicitlyAnchored) {
             markerColor = '#7c3aed';
         } else if (isOpen) {
             markerColor = '#10b981';

@@ -529,10 +529,10 @@ export default async (request: Request, context: Context) => {
         }
 
         const ownerContactSnapshot = {
-          companyName: ownerOrgRes.rows[0]?.name || session.organizationName || 'Naviera Atlántico Sur SL',
-          contactName: ownerUserRes.rows[0]?.full_name || session.fullName || 'Cap. Fernando Morales (Armador)',
-          email: ownerUserRes.rows[0]?.email || ownerOrgRes.rows[0]?.contact_email || session.email || 'owner@atlanticosur.com',
-          phone: '+34 942 21 00 90',
+          companyName: ownerOrgRes.rows[0]?.name || session.orgName || 'Armador pendiente de asignar',
+          contactName: ownerUserRes.rows[0]?.full_name || session.fullName || 'Responsable de Flota',
+          email: ownerUserRes.rows[0]?.email || ownerOrgRes.rows[0]?.contact_email || session.email || 'Sin contacto registrado',
+          phone: ownerOrgRes.rows[0]?.contact_phone || 'Sin teléfono registrado',
           vesselName,
         };
 
@@ -541,10 +541,10 @@ export default async (request: Request, context: Context) => {
         const chartUserRes = await pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 LIMIT 1;', [existing.charterer_org_id]);
 
         const chartererContactSnapshot = {
-          companyName: chartOrgRes.rows[0]?.name || 'Glencore Agriculture B.V.',
-          contactName: chartUserRes.rows[0]?.full_name || 'Sarah Jenkins (Fletador)',
-          email: chartUserRes.rows[0]?.email || chartOrgRes.rows[0]?.contact_email || 'charterer@glencore.com',
-          phone: '+31 10 404 4400',
+          companyName: chartOrgRes.rows[0]?.name || 'Fletador verificado',
+          contactName: chartUserRes.rows[0]?.full_name || 'Departamento de Fletamento',
+          email: chartUserRes.rows[0]?.email || chartOrgRes.rows[0]?.contact_email || 'Sin contacto registrado',
+          phone: chartOrgRes.rows[0]?.contact_phone || 'Sin teléfono registrado',
         };
 
         let currentSnapshot = existing.vetting_snapshot_json || {};

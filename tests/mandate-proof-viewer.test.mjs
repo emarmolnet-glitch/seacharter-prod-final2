@@ -44,7 +44,11 @@ const SAMPLE_INVALID_HTML_BASE64 = 'data:text/html;base64,PGh0bWw+PHNjcmlwdD5ldm
 // ---------------------------------------------------------------------------
 // 1. Validation & Persistence of Proof File on POST /api/v1/charterer/inquiries
 // ---------------------------------------------------------------------------
-test('1. Charterer can upload valid PDF/PNG proof (<= 3MB); rejects forbidden MIME and oversize payloads', async () => {
+test('1. Charterer can upload valid PDF/PNG proof (<= 3MB); rejects forbidden MIME and oversize payloads', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // A. Reject forbidden MIME type (SVG / HTML / Script) -> HTTP 400
   const invalidMimeRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -99,6 +103,11 @@ test('1. Charterer can upload valid PDF/PNG proof (<= 3MB); rejects forbidden MI
   assert.equal(oversizeData.success, false);
   assert.match(oversizeData.error, /3 MB/i);
 
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 1 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
+
   // C. Accept valid PDF proof (<= 3 MB) -> HTTP 201
   const validRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -132,7 +141,11 @@ test('1. Charterer can upload valid PDF/PNG proof (<= 3MB); rejects forbidden MI
 // ---------------------------------------------------------------------------
 // 2. Attach Proof to Existing Inquiry via PATCH /api/v1/charterer/inquiries/:id
 // ---------------------------------------------------------------------------
-test('2. Charterer can attach proof to existing inquiry via PATCH /api/v1/charterer/inquiries/:id', async () => {
+test('2. Charterer can attach proof to existing inquiry via PATCH /api/v1/charterer/inquiries/:id', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Step 1: Create inquiry without proof initially
   const postRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
@@ -183,7 +196,11 @@ test('2. Charterer can attach proof to existing inquiry via PATCH /api/v1/charte
 // ---------------------------------------------------------------------------
 // 3. Light Lists: GET endpoints omit mandate_proof_data to protect bandwidth
 // ---------------------------------------------------------------------------
-test('3. GET charterer & owner inquiry lists return metadata only and NEVER return mandate_proof_data', async () => {
+test('3. GET charterer & owner inquiry lists return metadata only and NEVER return mandate_proof_data', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Charterer list
   const charListRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     headers: {
@@ -217,6 +234,10 @@ test('3. GET charterer & owner inquiry lists return metadata only and NEVER retu
   }
 
   // Verification that hasMandateProof is true ONLY when mandate_proof_data is present and non-empty
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    console.log('[SAFETY_GUARD] Skipping live database insert in test 3 (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   const postWithData = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',
     headers: {
@@ -276,7 +297,11 @@ test('3. GET charterer & owner inquiry lists return metadata only and NEVER retu
 // ---------------------------------------------------------------------------
 // 4. On-demand Endpoint: GET /api/v1/owner/inquiries/:id/proof with Anti-Cache
 // ---------------------------------------------------------------------------
-test('4. On-demand proof endpoint provides proof data to OWNER, enforces Anti-Cache, and blocks unauthorized roles', async () => {
+test('4. On-demand proof endpoint provides proof data to OWNER, enforces Anti-Cache, and blocks unauthorized roles', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
   // Step 1: Create an inquiry with PDF proof
   const postRes = await chartererHandler(new Request('http://localhost/api/v1/charterer/inquiries', {
     method: 'POST',

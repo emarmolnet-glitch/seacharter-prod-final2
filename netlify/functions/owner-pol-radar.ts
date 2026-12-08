@@ -1,0 +1,553 @@
+import type { Config } from "@netlify/functions";
+import { getPool } from "../../db/index.js";
+
+const headers = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-role, x-user-id, x-organization-id",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+};
+
+export type DispatchReadiness = "PORTAL_OWNER" | "CRM_EMAIL_READY" | "CRM_OWNER_NO_EMAIL" | "UNLINKED";
+
+export interface PolInfo {
+  id?: number | string;
+  port_name: string;
+  unlocode: string | null;
+  country_code: string | null;
+  lat: number;
+  lon: number;
+  berth_draft_m: number | null;
+}
+
+export interface RadarVesselItem {
+  id: number | string;
+  imo_number: string | null;
+  mmsi: string | null;
+  vessel_name: string;
+  vessel_type: string | null;
+  dwt: number | null;
+  draft_meters: number | null;
+  service_speed_knots: number | null;
+  speed_knots: number;
+  flag: string | null;
+  latitude: number;
+  longitude: number;
+  distance_nm: number;
+  ballast_days: number;
+  dispatch_readiness: DispatchReadiness;
+  status: string | null;
+  current_destination: string | null;
+  owner_manager: string | null;
+  owner_name: string | null;
+  owner_company_name: string | null;
+  owner_company_id: number | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  desk_email: string | null;
+  fallback_email: string | null;
+  phone: string | null;
+  whatsapp_phone: string | null;
+  contact_person: string | null;
+  position_updated_at: string | null;
+  source_bucket: "ais_vessels" | "vessels_master";
+}
+
+function cleanString(val: unknown): string | null {
+  if (val == null) return null;
+  const s = String(val).trim();
+  return s === "" ? null : s;
+}
+
+export function classifyReadiness(row: {
+  portal_position_id?: string | null;
+  desk_email?: string | null;
+  fallback_email?: string | null;
+  whatsapp_phone?: string | null;
+  mc_company_name?: string | null;
+  owner_manager?: string | null;
+}): DispatchReadiness {
+  if (row.portal_position_id) {
+    return "PORTAL_OWNER";
+  }
+
+  const hasEmail = Boolean(cleanString(row.desk_email) || cleanString(row.fallback_email));
+  const hasWhatsapp = Boolean(cleanString(row.whatsapp_phone));
+  if (hasEmail || hasWhatsapp) {
+    return "CRM_EMAIL_READY";
+  }
+
+  const company = cleanString(row.mc_company_name);
+  const manager = cleanString(row.owner_manager);
+  const invalidManagers = ["N/A", "UNKNOWN", "NONE", "S/D", "SD", "0", "-", "?"];
+  const validManager = manager && !invalidManagers.includes(manager.toUpperCase());
+
+  if (company || validManager) {
+    return "CRM_OWNER_NO_EMAIL";
+  }
+
+  return "UNLINKED";
+}
+
+export async function queryPolRadar(params: {
+  pol?: string | null;
+  port?: string | null;
+  polUnlocode?: string | null;
+  polName?: string | null;
+  lat?: number | null;
+  polLat?: number | null;
+  lon?: number | null;
+  polLon?: number | null;
+  radiusNm?: number;
+  radius?: number;
+  minDwt?: number | null;
+  maxDwt?: number | null;
+  maxDraft?: number | null;
+  vesselType?: string | null;
+  limit?: number;
+  poolOverride?: any;
+}) {
+  const pool = params.poolOverride || getPool();
+
+  const radiusNm = Math.min(1500, Math.max(1, Number(params.radiusNm ?? params.radius) || 350));
+  const limit = Math.min(150, Math.max(1, Number(params.limit) || 60));
+
+  let pol: PolInfo | null = null;
+  const rawPol = cleanString(params.pol || params.port || params.polUnlocode || params.polName);
+
+  if (rawPol) {
+    const portRes = await pool.query(
+      `
+      SELECT id, unlocode, port_name, country_code, lat, lon, berth_draft_m
+      FROM ports_master
+      WHERE UPPER(TRIM(unlocode)) = UPPER(TRIM($1))
+         OR UPPER(TRIM(port_name)) = UPPER(TRIM($1))
+         OR port_name ILIKE $2
+      ORDER BY (CASE WHEN UPPER(TRIM(unlocode)) = UPPER(TRIM($1)) THEN 0 WHEN UPPER(TRIM(port_name)) = UPPER(TRIM($1)) THEN 1 ELSE 2 END), id ASC
+      LIMIT 1;
+      `,
+      [rawPol, `%${rawPol}%`]
+    );
+
+    if (portRes.rows.length > 0) {
+      const r = portRes.rows[0];
+      pol = {
+        id: r.id,
+        port_name: r.port_name,
+        unlocode: cleanString(r.unlocode),
+        country_code: cleanString(r.country_code),
+        lat: Number(r.lat),
+        lon: Number(r.lon),
+        berth_draft_m: r.berth_draft_m != null ? Number(r.berth_draft_m) : null,
+      };
+    }
+  }
+
+  const effectiveLat = params.lat != null ? params.lat : params.polLat;
+  const effectiveLon = params.lon != null ? params.lon : params.polLon;
+
+  if (!pol && effectiveLat != null && effectiveLon != null && !isNaN(Number(effectiveLat)) && !isNaN(Number(effectiveLon))) {
+    pol = {
+      port_name: rawPol || "Coordenadas POL",
+      unlocode: null,
+      country_code: null,
+      lat: Number(effectiveLat),
+      lon: Number(effectiveLon),
+      berth_draft_m: null,
+    };
+  }
+
+  if (!pol) {
+    return {
+      success: false,
+      status: 404,
+      error: "Puerto de origen (POL) no encontrado o coordenadas no suministradas.",
+    };
+  }
+
+  const polLat = pol.lat;
+  const polLon = pol.lon;
+
+  // Bounding box approximation (1 deg lat ~ 60 nm)
+  const deltaLat = (radiusNm / 60.0) * 1.15;
+  const cosLat = Math.max(0.01, Math.cos((polLat * Math.PI) / 180));
+  const deltaLon = Math.min(180, (radiusNm / (60.0 * cosLat)) * 1.15);
+
+  const minLat = polLat - deltaLat;
+  const maxLat = polLat + deltaLat;
+  const minLon = polLon - deltaLon;
+  const maxLon = polLon + deltaLon;
+
+  const sqlParams: any[] = [
+    polLat, // $1
+    polLon, // $2
+    radiusNm, // $3
+    minLat, // $4
+    maxLat, // $5
+    minLon, // $6
+    maxLon, // $7
+  ];
+
+  let whereExtra = "";
+
+  if (params.minDwt != null && !isNaN(Number(params.minDwt))) {
+    sqlParams.push(Number(params.minDwt));
+    whereExtra += ` AND vm.dwt >= $${sqlParams.length}`;
+  }
+
+  if (params.maxDwt != null && !isNaN(Number(params.maxDwt))) {
+    sqlParams.push(Number(params.maxDwt));
+    whereExtra += ` AND vm.dwt <= $${sqlParams.length}`;
+  }
+
+  if (params.maxDraft != null && !isNaN(Number(params.maxDraft))) {
+    sqlParams.push(Number(params.maxDraft));
+    whereExtra += ` AND vm.draft_meters <= $${sqlParams.length}`;
+  }
+
+  if (params.vesselType && cleanString(params.vesselType)) {
+    sqlParams.push(`%${cleanString(params.vesselType)}%`);
+    whereExtra += ` AND vm.vessel_type ILIKE $${sqlParams.length}`;
+  }
+
+  sqlParams.push(limit);
+  const limitParamIndex = sqlParams.length;
+
+  const radarQuery = `
+    WITH ais_by_imo AS (
+      SELECT DISTINCT ON (imo_number::text)
+        imo_number::text AS imo_key,
+        latitude,
+        longitude,
+        COALESCE(speed, service_speed_knots) AS ais_speed,
+        destination,
+        last_seen_at,
+        updated_at
+      FROM ais_vessels
+      WHERE imo_number IS NOT NULL AND NULLIF(TRIM(imo_number::text), '') IS NOT NULL
+      ORDER BY imo_number::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
+    ),
+    ais_by_mmsi AS (
+      SELECT DISTINCT ON (mmsi::text)
+        mmsi::text AS mmsi_key,
+        latitude,
+        longitude,
+        COALESCE(speed, service_speed_knots) AS ais_speed,
+        destination,
+        last_seen_at,
+        updated_at
+      FROM ais_vessels
+      WHERE mmsi IS NOT NULL AND NULLIF(TRIM(mmsi::text), '') IS NOT NULL
+      ORDER BY mmsi::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
+    ),
+    portal_positions AS (
+      SELECT DISTINCT ON (ovp.imo_number::text)
+        ovp.imo_number::text AS imo_key,
+        ovp.id AS portal_position_id,
+        org.name AS portal_org_name
+      FROM owner_vessel_positions ovp
+      LEFT JOIN organizations org ON org.id = ovp.organization_id
+      WHERE ovp.imo_number IS NOT NULL AND NULLIF(TRIM(ovp.imo_number::text), '') IS NOT NULL
+        AND ovp.organization_id::text <> '821aee12-9e1b-4f12-a123-55f04ce8e999'
+      ORDER BY ovp.imo_number::text, ovp.updated_at DESC NULLS LAST, ovp.id DESC
+    ),
+    candidate_vessels AS (
+      SELECT
+        vm.id,
+        CASE
+          WHEN vm.imo_number IS NOT NULL AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+          THEN CAST(vm.imo_number AS text)
+          ELSE NULL
+        END AS imo_number,
+        CASE
+          WHEN vm.mmsi IS NOT NULL AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
+          THEN CAST(vm.mmsi AS text)
+          ELSE NULL
+        END AS mmsi,
+        vm.vessel_name,
+        vm.vessel_type,
+        vm.dwt,
+        vm.draft_meters,
+        vm.service_speed_knots,
+        COALESCE(avi.ais_speed, avm.ais_speed) AS ais_speed_knots,
+        vm.flag,
+        vm.owner_manager,
+        vm.owner_company_id,
+        vm.status,
+        vm.current_destination AS vm_current_destination,
+        COALESCE(avi.destination, avm.destination) AS ais_destination,
+        COALESCE(avi.updated_at, avi.last_seen_at, avm.updated_at, avm.last_seen_at, vm.fecha_ultima_actualizacion, vm.updated_at, vm.detected_at) AS position_updated_at,
+        CASE
+          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          THEN avi.latitude
+          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          THEN avm.latitude
+          ELSE vm.latitude
+        END AS eff_latitude,
+        CASE
+          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          THEN avi.longitude
+          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          THEN avm.longitude
+          ELSE vm.longitude
+        END AS eff_longitude,
+        CASE
+          WHEN (avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL AND NOT (avi.latitude = 0 AND avi.longitude = 0))
+          THEN 'ais_vessels'
+          WHEN (avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL AND NOT (avm.latitude = 0 AND avm.longitude = 0))
+          THEN 'ais_vessels'
+          ELSE 'vessels_master'
+        END AS source_bucket,
+        mc.company_name AS mc_company_name,
+        mc.desk_email,
+        mc.fallback_email,
+        mc.phone,
+        mc.whatsapp_phone,
+        mc.contact_person,
+        pp.portal_position_id,
+        pp.portal_org_name
+      FROM vessels_master vm
+      LEFT JOIN ais_by_imo avi ON (
+        vm.imo_number IS NOT NULL
+        AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+        AND avi.imo_key = vm.imo_number::text
+      )
+      LEFT JOIN ais_by_mmsi avm ON (
+        vm.mmsi IS NOT NULL
+        AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
+        AND avm.mmsi_key = vm.mmsi::text
+      )
+      LEFT JOIN maritime_companies mc ON mc.id = vm.owner_company_id
+      LEFT JOIN portal_positions pp ON (
+        vm.imo_number IS NOT NULL
+        AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+        AND pp.imo_key = vm.imo_number::text
+      )
+      WHERE UPPER(TRIM(COALESCE(vm.status, ''))) NOT IN ('DISCARDED', 'REJECTED')
+        ${whereExtra}
+    ),
+    filtered_coords AS (
+      SELECT
+        cv.*,
+        (
+          6371.0 / 1.852 * 2.0 * ASIN(
+            LEAST(1.0, SQRT(
+              POWER(SIN(RADIANS(eff_latitude - $1) / 2.0), 2) +
+              COS(RADIANS($1)) * COS(RADIANS(eff_latitude)) *
+              POWER(SIN(RADIANS(eff_longitude - $2) / 2.0), 2)
+            ))
+          )
+        ) AS distance_nm
+      FROM candidate_vessels cv
+      WHERE eff_latitude IS NOT NULL
+        AND eff_longitude IS NOT NULL
+        AND (eff_latitude <> 0 OR eff_longitude <> 0)
+        AND eff_latitude BETWEEN $4 AND $5
+        AND eff_longitude BETWEEN $6 AND $7
+    )
+    SELECT *
+    FROM filtered_coords
+    WHERE distance_nm <= $3
+    ORDER BY distance_nm ASC
+    LIMIT $${limitParamIndex};
+  `;
+
+  const queryResult = await pool.query(radarQuery, sqlParams);
+
+  let portalOwnerCount = 0;
+  let crmEmailReadyCount = 0;
+  let crmOwnerNoEmailCount = 0;
+  let unlinkedCount = 0;
+
+  const vessels: RadarVesselItem[] = queryResult.rows.map((row: any) => {
+    const readiness = classifyReadiness(row);
+
+    if (readiness === "PORTAL_OWNER") portalOwnerCount++;
+    else if (readiness === "CRM_EMAIL_READY") crmEmailReadyCount++;
+    else if (readiness === "CRM_OWNER_NO_EMAIL") crmOwnerNoEmailCount++;
+    else unlinkedCount++;
+
+    const distNm = Number(Number(row.distance_nm).toFixed(1));
+    const rawSpeed = Number(row.service_speed_knots || row.ais_speed_knots);
+    const speed = rawSpeed > 1 ? rawSpeed : 11.5;
+    const ballastDays = Number((distNm / (speed * 24.0)).toFixed(2));
+
+    const ownerName =
+      cleanString(row.portal_org_name) ||
+      cleanString(row.mc_company_name) ||
+      cleanString(row.owner_manager) ||
+      null;
+
+    const deskEmail = cleanString(row.desk_email);
+    const fallbackEmail = cleanString(row.fallback_email);
+    const contactEmail = deskEmail || fallbackEmail || null;
+
+    const phone = cleanString(row.phone);
+    const whatsappPhone = cleanString(row.whatsapp_phone);
+    const contactPhone = phone || whatsappPhone || null;
+
+    const imo = row.imo_number != null && cleanString(String(row.imo_number)) ? String(row.imo_number).trim() : null;
+    const mmsi = row.mmsi != null && cleanString(String(row.mmsi)) ? String(row.mmsi).trim() : null;
+
+    const vesselName = row.vessel_name
+      ? row.vessel_name
+      : (imo ? `Buque IMO ${imo}` : (mmsi ? `Buque MMSI ${mmsi}` : `Buque ID ${row.id}`));
+
+    const posUpdate = row.position_updated_at || null;
+
+    return {
+      id: row.id,
+      imo_number: imo,
+      mmsi,
+      vessel_name: vesselName,
+      vessel_type: cleanString(row.vessel_type),
+      dwt: row.dwt != null ? Math.round(Number(row.dwt)) : null,
+      draft_meters: row.draft_meters != null ? Number(Number(row.draft_meters).toFixed(1)) : null,
+      service_speed_knots: row.service_speed_knots != null ? Number(Number(row.service_speed_knots).toFixed(1)) : null,
+      speed_knots: Number(speed.toFixed(1)),
+      status: cleanString(row.status),
+      current_destination: cleanString(row.ais_destination) || cleanString(row.vm_current_destination) || null,
+      flag: cleanString(row.flag),
+      latitude: Number(Number(row.eff_latitude).toFixed(4)),
+      longitude: Number(Number(row.eff_longitude).toFixed(4)),
+      distance_nm: distNm,
+      ballast_days: ballastDays,
+      dispatch_readiness: readiness,
+      owner_manager: cleanString(row.owner_manager),
+      owner_name: ownerName,
+      owner_company_name: ownerName,
+      owner_company_id: row.owner_company_id != null ? Number(row.owner_company_id) : null,
+      contact_email: contactEmail,
+      contact_phone: contactPhone,
+      desk_email: deskEmail,
+      fallback_email: fallbackEmail,
+      phone,
+      whatsapp_phone: whatsappPhone,
+      contact_person: cleanString(row.contact_person),
+      position_updated_at: posUpdate ? new Date(posUpdate).toISOString() : null,
+      source_bucket: row.source_bucket === "ais_vessels" ? "ais_vessels" : "vessels_master",
+    };
+  });
+
+  return {
+    success: true,
+    status: 200,
+    pol,
+    summary: {
+      totalCandidates: vessels.length,
+      portalOwnerCount,
+      crmEmailReadyCount,
+      crmOwnerNoEmailCount,
+      unlinkedCount,
+      total_candidates: vessels.length,
+      portal_owner_count: portalOwnerCount,
+      crm_email_ready_count: crmEmailReadyCount,
+      crm_owner_no_email_count: crmOwnerNoEmailCount,
+      unlinked_count: unlinkedCount,
+    },
+    vessels,
+  };
+}
+
+export default async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers });
+  }
+
+  if (req.method !== "GET") {
+    return new Response(JSON.stringify({ success: false, error: "Method not allowed" }), {
+      status: 405,
+      headers,
+    });
+  }
+
+  const url = new URL(req.url);
+  const pool = getPool();
+
+  try {
+    // Mode: Ports query / autocomplete
+    const portsQuery = url.searchParams.get("portsQuery") || url.searchParams.get("q");
+    const isPortsMode = url.searchParams.get("mode") === "ports" || url.searchParams.has("portsQuery");
+
+    if (isPortsMode) {
+      const q = cleanString(portsQuery) || "";
+      if (!q) {
+        return new Response(JSON.stringify({ success: true, ports: [] }), {
+          status: 200,
+          headers,
+        });
+      }
+
+      const portsRes = await pool.query(
+        `
+        SELECT id, unlocode, port_name, country_code, lat, lon, berth_draft_m
+        FROM ports_master
+        WHERE port_name ILIKE $1 OR unlocode ILIKE $1
+        ORDER BY (CASE WHEN UPPER(TRIM(unlocode)) = UPPER(TRIM($2)) THEN 0 WHEN port_name ILIKE $2 || '%' THEN 1 ELSE 2 END), port_name ASC
+        LIMIT 15;
+        `,
+        [`%${q}%`, q]
+      );
+
+      const ports = portsRes.rows.map((r: any) => ({
+        id: r.id,
+        unlocode: cleanString(r.unlocode),
+        port_name: r.port_name,
+        country_code: cleanString(r.country_code),
+        lat: Number(r.lat),
+        lon: Number(r.lon),
+        berth_draft_m: r.berth_draft_m != null ? Number(r.berth_draft_m) : null,
+      }));
+
+      return new Response(JSON.stringify({ success: true, ports }), {
+        status: 200,
+        headers,
+      });
+    }
+
+    // Mode: Radar proximity to POL
+    const polParam = url.searchParams.get("pol") || url.searchParams.get("port") || url.searchParams.get("polUnlocode") || url.searchParams.get("polName");
+    const latParam = url.searchParams.get("lat") || url.searchParams.get("polLat");
+    const lonParam = url.searchParams.get("lon") || url.searchParams.get("polLon");
+    const radiusNmParam = url.searchParams.get("radiusNm") || url.searchParams.get("radius");
+    const minDwtParam = url.searchParams.get("minDwt");
+    const maxDwtParam = url.searchParams.get("maxDwt");
+    const maxDraftParam = url.searchParams.get("maxDraft");
+    const vesselTypeParam = url.searchParams.get("vesselType");
+    const limitParam = url.searchParams.get("limit");
+
+    const result = await queryPolRadar({
+      pol: polParam,
+      lat: latParam != null ? parseFloat(latParam) : null,
+      lon: lonParam != null ? parseFloat(lonParam) : null,
+      radiusNm: radiusNmParam != null ? parseFloat(radiusNmParam) : 350,
+      minDwt: minDwtParam != null ? parseFloat(minDwtParam) : null,
+      maxDwt: maxDwtParam != null ? parseFloat(maxDwtParam) : null,
+      maxDraft: maxDraftParam != null ? parseFloat(maxDraftParam) : null,
+      vesselType: vesselTypeParam,
+      limit: limitParam != null ? parseInt(limitParam, 10) : 60,
+    });
+
+    return new Response(JSON.stringify(result), {
+      status: result.status || (result.success ? 200 : 400),
+      headers,
+    });
+  } catch (err: any) {
+    console.error("[owner-pol-radar] Error processing radar query:", err);
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: "Error interno al consultar el radar de proximidad al POL.",
+        details: err?.message || String(err),
+      }),
+      { status: 500, headers }
+    );
+  }
+};
+
+export const config: Config = {
+  path: ["/api/v1/owner/pol-radar", "/api/v1/owner/pol-radar/*"],
+};
