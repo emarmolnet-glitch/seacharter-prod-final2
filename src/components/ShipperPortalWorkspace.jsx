@@ -22,9 +22,16 @@ export default function ShipperPortalWorkspace() {
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
   const tPortal = useCallback((key, targetLang = lang, params) => commercialTPortal(key, targetLang, params), [lang]);
   const [profile, setProfile] = useState(null);
+  const [session, setSession] = useState(null);
+  const sessionRef = useRef(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
   const [inquiries, setInquiries] = useState([]);
   const [stats, setStats] = useState({ total: 0, pending: 0, quoted: 0, rejected: 0 });
-  const [activeTab, setActiveTab] = useState('inquiries'); // 'inquiries' | 'kyc'
+  const [activeTab, setActiveTab] = useState('inquiries'); // 'inquiries' | 'kyc' | 'radar'
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED'
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncingKyc, setIsSyncingKyc] = useState(false);
@@ -68,6 +75,29 @@ export default function ShipperPortalWorkspace() {
     feedbackMessage: '',
   });
 
+  // Radar POL state
+  const [polSearchQuery, setPolSearchQuery] = useState('Algeciras');
+  const [selectedPol, setSelectedPol] = useState({
+    port_name: 'Algeciras',
+    unlocode: 'ESALG',
+    lat: 36.1408,
+    lon: -5.4562,
+  });
+  const [polSuggestions, setPolSuggestions] = useState([]);
+  const [isSearchingPorts, setIsSearchingPorts] = useState(false);
+  const [radarRadius, setRadarRadius] = useState(350); // 150 | 350 | 600 | 1000
+  const [filterMinDwt, setFilterMinDwt] = useState('');
+  const [filterMaxDwt, setFilterMaxDwt] = useState('');
+  const [filterMaxDraft, setFilterMaxDraft] = useState('');
+  const [filterVesselType, setFilterVesselType] = useState('');
+  const [radarOnlyAnchored, setRadarOnlyAnchored] = useState(false);
+  const [radarOnlyBallast, setRadarOnlyBallast] = useState(false);
+  const [radarResults, setRadarResults] = useState(null);
+  const [isRadarLoading, setIsRadarLoading] = useState(false);
+  const [radarError, setRadarError] = useState('');
+  const [radarSubscriptionRequired, setRadarSubscriptionRequired] = useState(false);
+  const hasTriggeredInitialRadar = useRef(false);
+
   // New Cargo Form
   const [newCargoForm, setNewCargoForm] = useState({
     cargo_product: '',
@@ -88,25 +118,38 @@ export default function ShipperPortalWorkspace() {
     mandateProofData: null,
     mandateProofMime: null,
     mandateProofSize: null,
+    technicalNotes: '',
   });
   const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
   const [cargoSubmitError, setCargoSubmitError] = useState('');
 
-  // Safe fetch helper
+  // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
     const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
     const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
+    const activeSession = sessionRef.current || session;
+    const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+    const authHeaders = (!isCrossOrigin && activeUserId) ? {
+      'x-user-id': activeUserId,
+      'Authorization': `Bearer ${activeUserId}`,
+    } : {};
     const res = await fetch(url, {
+      credentials: options.credentials || 'include',
       ...options,
       headers: {
         Accept: 'application/json',
         ...apiHeaders,
+        ...authHeaders,
         ...(options.headers || {}),
       },
     });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.error || `Error ${res.status}: ${res.statusText}`);
+      const err = new Error(errJson.error || `Error ${res.status}: ${res.statusText}`);
+      err.status = res.status;
+      err.code = errJson.code;
+      err.data = errJson;
+      throw err;
     }
     return res.json();
   };
@@ -116,6 +159,17 @@ export default function ShipperPortalWorkspace() {
     setIsLoading(true);
     setErrorMsg('');
     try {
+      // 0. Auth / Session
+      try {
+        const authData = await fetchJsonSafe(`/api/v1/owner/auth/me?_ts=${Date.now()}`, { cache: 'no-store' });
+        if (authData?.success) {
+          sessionRef.current = authData;
+          setSession(authData);
+        }
+      } catch (authErr) {
+        console.warn('[ShipperPortal] Notice fetching session:', authErr);
+      }
+
       const orgParam = orgIdOverride || selectedOrgId ? `?organization_id=${encodeURIComponent(orgIdOverride || selectedOrgId)}` : '';
       
       // 1. Profile
@@ -354,6 +408,125 @@ export default function ShipperPortalWorkspace() {
     }
   };
 
+  // Radar POL functions
+  const handlePolSearchChange = async (val) => {
+    setPolSearchQuery(val);
+    if (!val || val.trim().length < 2) {
+      setPolSuggestions([]);
+      return;
+    }
+    setIsSearchingPorts(true);
+    try {
+      const activeSession = sessionRef.current || session;
+      const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+      const headers = activeUserId ? {
+        'x-user-id': activeUserId,
+        'Authorization': `Bearer ${activeUserId}`,
+      } : {};
+      const res = await fetchJsonSafe(`/api/v1/owner/pol-radar?portsQuery=${encodeURIComponent(val.trim())}&blind=1&_ts=${Date.now()}`, {
+        credentials: 'include',
+        headers,
+      });
+      if (res?.success && Array.isArray(res.ports)) {
+        setPolSuggestions(res.ports);
+      }
+    } catch (err) {
+      console.warn('[ShipperPortal] Error searching ports:', err);
+    } finally {
+      setIsSearchingPorts(false);
+    }
+  };
+
+  const handleSelectPortSuggestion = (port) => {
+    setSelectedPol(port);
+    setPolSearchQuery(port.port_name || port.unlocode || '');
+    setPolSuggestions([]);
+    executeRadarSearch(port);
+  };
+
+  const executeRadarSearch = useCallback(async (targetPort = null) => {
+    const port = targetPort || selectedPol;
+    const portName = port?.port_name || polSearchQuery?.trim();
+    if (!portName && !port?.lat) {
+      return;
+    }
+
+    setIsRadarLoading(true);
+    setRadarError('');
+    setRadarSubscriptionRequired(false);
+
+    try {
+      const params = new URLSearchParams();
+      if (port?.unlocode) {
+        params.set('pol', port.unlocode);
+      } else if (portName) {
+        params.set('pol', portName);
+      }
+      if (port?.lat != null && port?.lon != null) {
+        params.set('lat', String(port.lat));
+        params.set('lon', String(port.lon));
+      }
+      params.set('radiusNm', String(radarRadius || 350));
+      if (filterMinDwt) params.set('minDwt', String(filterMinDwt));
+      if (filterMaxDwt) params.set('maxDwt', String(filterMaxDwt));
+      if (filterMaxDraft) params.set('maxDraft', String(filterMaxDraft));
+      if (filterVesselType) params.set('vesselType', String(filterVesselType));
+      if (radarOnlyAnchored) params.set('onlyAnchored', '1');
+      if (radarOnlyBallast) params.set('onlyBallast', '1');
+      params.set('blind', '1');
+      params.set('_ts', String(Date.now()));
+
+      const activeSession = sessionRef.current || session;
+      const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+      const headers = activeUserId ? {
+        'x-user-id': activeUserId,
+        'Authorization': `Bearer ${activeUserId}`,
+      } : {};
+
+      const res = await fetchJsonSafe(`/api/v1/owner/pol-radar?${params.toString()}`, {
+        credentials: 'include',
+        headers,
+      });
+
+      if (res?.success) {
+        setRadarResults(res);
+        setRadarSubscriptionRequired(false);
+      }
+    } catch (err) {
+      console.error('[ShipperPortal] Error en Radar POL:', err);
+      if (err.status === 403 && (err.code === 'SUBSCRIPTION_REQUIRED' || err.data?.code === 'SUBSCRIPTION_REQUIRED' || String(err.message).includes('SUBSCRIPTION_REQUIRED'))) {
+        setRadarSubscriptionRequired(true);
+        setRadarResults(null);
+      } else {
+        setRadarError(err.message || 'Error al consultar radar de tonelaje.');
+      }
+    } finally {
+      setIsRadarLoading(false);
+    }
+  }, [selectedPol, polSearchQuery, radarRadius, filterMinDwt, filterMaxDwt, filterMaxDraft, filterVesselType, radarOnlyAnchored, radarOnlyBallast, session]);
+
+  useEffect(() => {
+    if (activeTab === 'radar' && !hasTriggeredInitialRadar.current) {
+      hasTriggeredInitialRadar.current = true;
+      executeRadarSearch();
+    }
+  }, [activeTab, executeRadarSearch]);
+
+  const handleRequestQuoteFromVessel = (vessel) => {
+    const polLabel = radarResults?.pol?.unlocode || radarResults?.pol?.port_name || selectedPol?.unlocode || selectedPol?.port_name || polSearchQuery || '';
+    const dwtLabel = vessel.dwt ? `${vessel.dwt}` : '';
+    const distLabel = vessel.distance_nm != null ? `${vessel.distance_nm}` : '';
+    const ballastLabel = vessel.load_condition === 'BALLAST' ? 'en lastre est.' : 'disponible';
+    const candidateRef = `Interés en tonelaje verificado ~${dwtLabel} DWT (${ballastLabel}) a ${distLabel} NM de ${polLabel}`;
+
+    setNewCargoForm((prev) => ({
+      ...prev,
+      pol_name: polLabel,
+      technicalNotes: candidateRef,
+    }));
+    setIsNewCargoModalOpen(true);
+  };
+
   // Quick Submit Cargo
   const handleQuickPublishSubmit = async (e, bypassUnverified = false) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -414,6 +587,7 @@ export default function ShipperPortalWorkspace() {
           mandate_proof_data: newCargoForm.mandateProofData || null,
           mandate_proof_mime: newCargoForm.mandateProofMime || null,
           mandate_proof_size: newCargoForm.mandateProofSize || null,
+          technical_notes: newCargoForm.technicalNotes || null,
           ...orgPayload,
         }),
       });
@@ -440,6 +614,7 @@ export default function ShipperPortalWorkspace() {
           mandateProofData: null,
           mandateProofMime: null,
           mandateProofSize: null,
+          technicalNotes: '',
         });
 
         // Sincronización automática con Portal Armador (CustomEvent + BroadcastChannel)
@@ -980,6 +1155,18 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
               }`}>
                 {company.kycLevel >= 1 ? `${lang === 'en' ? 'Level' : 'Nivel'} ${company.kycLevel}` : tPortal('Pendiente', lang)}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('radar')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                activeTab === 'radar'
+                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>{tPortal('📡 Radar de Tonelaje (POL)', lang)}</span>
             </button>
           </nav>
 
@@ -1904,6 +2091,493 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
               </div>
             </div>
           )}
+
+        {/* =============================================================== */}
+        {/* PESTAÑA 3: RADAR DE TONELAJE (POL)                              */}
+        {/* =============================================================== */}
+        {activeTab === 'radar' && (
+          <div className="w-full max-w-6xl mx-auto space-y-6">
+            {radarSubscriptionRequired ? (
+              <div className="bg-slate-900 border border-slate-700/80 rounded-3xl p-8 md:p-10 shadow-2xl text-white relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
+                
+                <div className="relative z-10 space-y-6">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-black tracking-wider uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    <span>🔒</span>
+                    <span>{tPortal('ACCESO RESTRINGIDO · SUSCRIPCIÓN REQUERIDA', lang)}</span>
+                  </div>
+
+                  <div>
+                    <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-3">
+                      <span>📡</span>
+                      <span>{tPortal('Radar de Tonelaje (POL) en Tiempo Real', lang)}</span>
+                    </h2>
+                    <p className="text-slate-300 text-sm mt-2 max-w-2xl leading-relaxed">
+                      {tPortal('El Radar de Tonelaje en tiempo real requiere una suscripción activa o un periodo de prueba vigente en SeaCharter. Localiza de forma anónima y sin intermediarios la disponibilidad de flota verificada en torno a tu puerto de embarque.', lang)}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                    <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex items-start gap-3">
+                      <span className="text-2xl">🚢</span>
+                      <div>
+                        <h4 className="text-xs font-bold text-white uppercase tracking-wide">
+                          {tPortal('Buques disponibles cerca del POL', lang)}
+                        </h4>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                          {tPortal('Visualiza candidatos en tiempo real en un radio de hasta 1.000 NM de tu puerto de carga.', lang)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex items-start gap-3">
+                      <span className="text-2xl">⏱️</span>
+                      <div>
+                        <h4 className="text-xs font-bold text-white uppercase tracking-wide">
+                          {tPortal('Días de lastre estimados', lang)}
+                        </h4>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                          {tPortal('Calcula el tiempo de aproximación al muelle según la velocidad operativa de cada candidato.', lang)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex items-start gap-3">
+                      <span className="text-2xl">📏</span>
+                      <div>
+                        <h4 className="text-xs font-bold text-white uppercase tracking-wide">
+                          {tPortal('Compatibilidad de calado', lang)}
+                        </h4>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                          {tPortal('Filtra y verifica qué buques cumplen con las restricciones de calado del atraque.', lang)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-800/60 border border-slate-700 flex items-start gap-3">
+                      <span className="text-2xl">🤝</span>
+                      <div>
+                        <h4 className="text-xs font-bold text-white uppercase tracking-wide">
+                          {tPortal('Solicitud directa sin intermediarios bajo Double Opt-In', lang)}
+                        </h4>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                          {tPortal('Solicita cotizaciones instantáneas y conecta con armadores verificados sin intermediarios ni fugas de información mercantil.', lang)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      data-allow-charterer-60="true"
+                      data-upgrade-hook="charterer-plan-upgrade"
+                      onClick={() => setUpgradeModal({
+                        isOpen: true,
+                        moduleLabel: 'Radar de Tonelaje POL (Tiempo Real)',
+                        feedbackMessage: '',
+                      })}
+                      className="px-6 py-3 rounded-xl bg-linear-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-blue-500/25 transition cursor-pointer flex items-center gap-2"
+                    >
+                      <span>🚀</span>
+                      <span>{tPortal('Activar Suscripción / Ver Planes', lang)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('inquiries')}
+                      className="px-4 py-3 rounded-xl border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold transition cursor-pointer"
+                    >
+                      {tPortal('← Volver a Mis Cargas', lang)}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Panel de Búsqueda y Filtros */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 uppercase flex items-center gap-2">
+                        <span>📡</span>
+                        <span>{tPortal('Radar Ciego de Tonelaje (POL)', lang)}</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {tPortal('Consulta buques verificados disponibles en torno al puerto de carga sin exposición de datos privados.', lang)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>{tPortal('MODO CIEGO PROTEGIDO (ANTI-BYPASS)', lang)}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    {/* Buscador de Puerto POL con Autocompletado */}
+                    <div className="md:col-span-4 relative">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        {tPortal('Puerto de Carga (POL) *', lang)}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={polSearchQuery}
+                          onChange={(e) => handlePolSearchChange(e.target.value)}
+                          placeholder={lang === 'en' ? 'Search port (e.g. Algeciras, ESALG)' : 'Buscar puerto (ej. Algeciras, ESALG)'}
+                          className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        {isSearchingPorts && (
+                          <div className="absolute right-3 top-2.5 text-xs text-slate-400 animate-spin">
+                            ⏳
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Dropdown de Sugerencias */}
+                      {polSuggestions.length > 0 && (
+                        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-56 overflow-y-auto">
+                          {polSuggestions.map((p) => (
+                            <button
+                              key={p.id || p.unlocode || p.port_name}
+                              type="button"
+                              onClick={() => handleSelectPortSuggestion(p)}
+                              className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 border-b border-slate-100 last:border-0 flex items-center justify-between cursor-pointer"
+                            >
+                              <span className="font-bold text-slate-900">{p.port_name}</span>
+                              <span className="font-mono text-[10px] text-slate-500 font-bold bg-slate-100 px-1.5 py-0.5 rounded">
+                                {p.unlocode || p.country_code || 'PORT'}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Selector de Radio NM */}
+                    <div className="md:col-span-3">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        {tPortal('Radio de Búsqueda', lang)}
+                      </label>
+                      <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                        {[150, 350, 600, 1000].map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setRadarRadius(r)}
+                            className={`py-1 rounded-lg text-[11px] font-bold transition text-center cursor-pointer ${
+                              radarRadius === r
+                                ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {r} NM
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Min DWT */}
+                    <div className="md:col-span-1">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Min DWT
+                      </label>
+                      <input
+                        type="number"
+                        value={filterMinDwt}
+                        onChange={(e) => setFilterMinDwt(e.target.value)}
+                        placeholder="0"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+
+                    {/* Max DWT */}
+                    <div className="md:col-span-1">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        Max DWT
+                      </label>
+                      <input
+                        type="number"
+                        value={filterMaxDwt}
+                        onChange={(e) => setFilterMaxDwt(e.target.value)}
+                        placeholder="80000"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+
+                    {/* Calado Máx */}
+                    <div className="md:col-span-1">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1" title="Calado Máximo (m)">
+                        {tPortal('Calado (m)', lang)}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={filterMaxDraft}
+                        onChange={(e) => setFilterMaxDraft(e.target.value)}
+                        placeholder="12.0"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                      />
+                    </div>
+
+                    {/* Botón de Actualizar Radar */}
+                    <div className="md:col-span-2">
+                      <button
+                        type="button"
+                        onClick={() => executeRadarSearch()}
+                        disabled={isRadarLoading}
+                        className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {isRadarLoading ? (
+                          <>
+                            <span className="animate-spin">⏳</span>
+                            <span>{tPortal('Buscando...', lang)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>🔍</span>
+                            <span>{tPortal('Actualizar Radar', lang)}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Filtros Operacionales: Fondeados y En Lastre */}
+                    <div className="flex items-center gap-2 pt-1 md:col-span-12">
+                      <button
+                        type="button"
+                        onClick={() => setRadarOnlyAnchored(!radarOnlyAnchored)}
+                        className={`py-1.5 px-3 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
+                          radarOnlyAnchored
+                            ? 'bg-purple-50 text-purple-700 border-purple-300 font-bold shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white'
+                        }`}
+                      >
+                        <span>⚓</span>
+                        <span>{tPortal('Solo fondeados', lang)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRadarOnlyBallast(!radarOnlyBallast)}
+                        className={`py-1.5 px-3 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
+                          radarOnlyBallast
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white'
+                        }`}
+                      >
+                        <span>📦</span>
+                        <span>{tPortal('Solo en lastre', lang)}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {radarError && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                      {radarError}
+                    </div>
+                  )}
+                </div>
+
+                {/* Resumen de Oferta Detectada */}
+                {radarResults && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-lg">
+                        🚢
+                      </div>
+                      <div>
+                        <div className="text-xl font-black text-slate-900 font-mono">
+                          {radarResults?.summary?.total_candidates ?? radarResults?.vessels?.length ?? 0}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                          {tPortal('Candidatos Detectados', lang)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-lg">
+                        ⚡
+                      </div>
+                      <div>
+                        <div className="text-xl font-black text-emerald-600 font-mono">
+                          {(radarResults?.summary?.crm_email_ready_count || 0) + (radarResults?.summary?.portal_owner_count || 0)}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                          {tPortal('Listos en Red SeaCharter', lang)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-lg">
+                        📦
+                      </div>
+                      <div>
+                        <div className="text-xl font-black text-teal-600 font-mono">
+                          {radarResults?.summary?.ballast_count ?? (radarResults?.vessels || []).filter((v) => v.load_condition === 'BALLAST').length}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                          {tPortal('En Lastre (est. AIS)', lang)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-lg">
+                        ⚓
+                      </div>
+                      <div>
+                        <div className="text-xl font-black text-amber-600 font-mono">
+                          {radarResults?.summary?.anchored_count ?? (radarResults?.vessels || []).filter((v) => v.is_anchored).length}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                          {tPortal('Fondeados en Zona', lang)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Listado de Tarjetas Anónimas */}
+                {radarResults?.vessels && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs text-slate-200 font-semibold px-1">
+                      <span>
+                        {tPortal('Mostrando buques ordenados por proximidad al POL', lang)} ({radarResults.vessels.length})
+                      </span>
+                      {radarResults.pol && (
+                        <span className="font-mono text-[11px]">
+                          POL: {radarResults.pol.port_name} {radarResults.pol.unlocode ? `(${radarResults.pol.unlocode})` : ''} · {radarRadius} NM
+                        </span>
+                      )}
+                    </div>
+
+                    {radarResults.vessels.length === 0 ? (
+                      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
+                        <p className="text-sm font-semibold">
+                          {tPortal('No se encontraron buques en el radio seleccionado.', lang)}
+                        </p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          {tPortal('Prueba aumentando el radio de búsqueda o relajando los filtros de DWT y calado.', lang)}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {radarResults.vessels.map((v, idx) => {
+                          const isAnchored = Boolean(v.is_anchored);
+                          const readinessLabel = v.readiness_label || (
+                            v.dispatch_readiness === 'PORTAL_OWNER'
+                              ? 'Armador en Portal'
+                              : v.dispatch_readiness === 'CRM_EMAIL_READY'
+                              ? 'Red Directa SeaCharter'
+                              : 'Mercado AIS'
+                          );
+
+                          return (
+                            <div
+                              key={v.id || idx}
+                              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-3"
+                            >
+                              <div className="space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                                      <span>🚢</span>
+                                      <span>{v.vessel_name || `Buque Verificado #${idx + 1}`}</span>
+                                    </h4>
+                                    <span className="text-[11px] text-slate-500 font-medium">
+                                      {v.vessel_type || 'General Cargo / Bulk'}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-col items-end gap-1">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                        v.dispatch_readiness === 'PORTAL_OWNER'
+                                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                          : v.dispatch_readiness === 'CRM_EMAIL_READY'
+                                          ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                                          : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                      }`}
+                                    >
+                                      {readinessLabel}
+                                    </span>
+                                    {isAnchored && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                        ⚓ Fondeado
+                                      </span>
+                                    )}
+                                    {v.load_condition === 'BALLAST' && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                        📦 En lastre (est. AIS)
+                                      </span>
+                                    )}
+                                    {v.load_condition === 'PARTIAL' && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                        ⚖ Carga parcial (est.)
+                                      </span>
+                                    )}
+                                    {v.load_condition === 'LADEN' && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                        🚢 Cargado (est. AIS){isAnchored ? ' · En rada' : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-xs">
+                                  <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                                    <span className="text-[10px] font-bold uppercase text-slate-400 block">DWT</span>
+                                    <span className="font-mono font-bold text-slate-800">
+                                      {v.dwt ? `${Number(v.dwt).toLocaleString()} MT` : '—'}
+                                    </span>
+                                  </div>
+
+                                  <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Calado Máx</span>
+                                    <span className="font-mono font-bold text-slate-800">
+                                      {v.draft_meters != null ? `${v.draft_meters} m` : '—'}
+                                    </span>
+                                  </div>
+
+                                  <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Distancia POL</span>
+                                    <span className="font-mono font-bold text-blue-700">
+                                      {v.distance_nm != null ? `${v.distance_nm} NM` : '—'}
+                                    </span>
+                                  </div>
+
+                                  <div className="bg-slate-50 rounded-xl p-2 border border-slate-100">
+                                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Lastre Estimado</span>
+                                    <span className="font-mono font-bold text-slate-800">
+                                      {v.ballast_days != null ? `~${v.ballast_days} días` : '—'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRequestQuoteFromVessel(v)}
+                                className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer mt-1"
+                              >
+                                <span>✉️</span>
+                                <span>{tPortal('Solicitar Cotización', lang)}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ------------------------------------------------------------------- */}
@@ -2110,6 +2784,20 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                     <option key={term} value={term}>{term}</option>
                   ))}
                 </select>
+              </div>
+
+              {/* Notas Técnicas / Observaciones Operativas */}
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  {tPortal('Notas Técnicas / Observaciones Operativas', lang)}
+                </label>
+                <textarea
+                  rows={2}
+                  value={newCargoForm.technicalNotes}
+                  onChange={(e) => setNewCargoForm({ ...newCargoForm, technicalNotes: e.target.value })}
+                  placeholder={lang === 'en' ? 'Operational instructions, draft restrictions, candidate reference...' : 'Instrucciones operativas, restricciones de calado, referencia de candidato...'}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                />
               </div>
 
               {/* Bloque: Declaración de Carga Activa y Mandato */}

@@ -204,6 +204,7 @@ test('6. Real POL Radar queries PGlite in-memory, calculates distances, and cate
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -418,6 +419,7 @@ test('7. Multiple rows in ais_vessels do not duplicate candidates (CTE DISTINCT 
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -528,6 +530,7 @@ test('8. Vessel with imo_number = NULL and valid mmsi returns imo_number: null a
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -636,6 +639,7 @@ test('9. Candidates return contact_email, owner_company_name, and speed_knots fi
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -747,6 +751,7 @@ test('10. queryPolRadar accepts both lat/lon and polLat/polLon aliases interchan
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -860,6 +865,7 @@ test('11. Anchored vessel with speed = 0 and destination = BEJAIA ANCH is identi
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
@@ -991,6 +997,7 @@ test('12. Role-based access control and blind mode confidentiality on GET /api/v
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      draught text,
       navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
