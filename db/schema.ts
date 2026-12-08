@@ -581,3 +581,31 @@ export const cargoInquiries = pgTable('cargo_inquiries', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const maritimeCompanies = pgTable(
+  "maritime_companies",
+  {
+    id: serial("id").primaryKey(),
+    companyName: text("company_name"),
+    deskEmail: text("desk_email"),
+    fallbackEmail: text("fallback_email"),
+    phone: text("phone"),
+    whatsappPhone: text("whatsapp_phone"),
+    contactPerson: text("contact_person"),
+    countryCode: text("country_code"),
+    companyRole: text("company_role"),
+    status: text("status"),
+    cargoSegments: text("cargo_segments").array().default(sql`'{}'::text[]`),
+    fleetCount: integer("fleet_count").default(0),
+    websiteUrl: text("website_url"),
+    enrichmentStatus: text("enrichment_status").default("PENDING"),
+    enrichmentAttempts: integer("enrichment_attempts").default(0),
+    lastEnrichedAt: timestamp("last_enriched_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
+  },
+  (table) => [
+    index("maritime_companies_enrichment_idx").on(table.enrichmentStatus, table.lastEnrichedAt),
+  ],
+);
+
+
