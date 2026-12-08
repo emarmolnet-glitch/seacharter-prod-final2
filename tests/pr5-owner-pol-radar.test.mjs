@@ -8,31 +8,40 @@ import esbuild from 'esbuild';
 const require = createRequire(import.meta.url);
 const { PGlite } = require('@electric-sql/pglite');
 
+const moduleCache = new Map();
+
 function loadTs(relPath) {
-  const fullPath = path.resolve(relPath);
+  let fullPath = path.resolve(relPath);
+  if (path.extname(fullPath) === '') {
+    fullPath += '.ts';
+  } else if (fullPath.endsWith('.js')) {
+    fullPath = fullPath.replace(/\.js$/, '.ts');
+  }
+  if (moduleCache.has(fullPath)) {
+    return moduleCache.get(fullPath);
+  }
   const code = readFileSync(fullPath, 'utf8');
   const compiled = esbuild.transformSync(code, { loader: 'ts', format: 'cjs' }).code;
   const mod = { exports: {} };
+  moduleCache.set(fullPath, mod.exports);
   const customRequire = (p) => {
     if (p.startsWith('.')) {
       const resolved = path.resolve(path.dirname(fullPath), p);
-      if (path.extname(resolved) === '') {
-        const withTs = resolved + '.ts';
-        return loadTs(withTs);
-      }
-      const withTs = resolved.replace(/\.js$/, '.ts');
-      return loadTs(withTs);
+      return loadTs(resolved);
     }
     return require(p);
   };
   const fn = new Function('module', 'exports', 'require', compiled);
   fn(mod, mod.exports, customRequire);
+  moduleCache.set(fullPath, mod.exports);
   return mod.exports;
 }
 
+const dbModule = loadTs('./db/index.ts');
+const { setTestPool } = dbModule;
 const authHelper = loadTs('./netlify/functions/_shared/owner-auth-helper.ts');
 const polRadarModule = loadTs('./netlify/functions/owner-pol-radar.ts');
-const { queryPolRadar, classifyReadiness } = polRadarModule;
+const { queryPolRadar, classifyReadiness, default: radarHandler } = polRadarModule;
 
 // ---------------------------------------------------------------------------
 // 1. Inactivation of Demo Seeds & Neutral Fallbacks
@@ -195,6 +204,7 @@ test('6. Real POL Radar queries PGlite in-memory, calculates distances, and cate
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
     );
@@ -408,6 +418,7 @@ test('7. Multiple rows in ais_vessels do not duplicate candidates (CTE DISTINCT 
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
     );
@@ -517,6 +528,7 @@ test('8. Vessel with imo_number = NULL and valid mmsi returns imo_number: null a
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
     );
@@ -624,6 +636,7 @@ test('9. Candidates return contact_email, owner_company_name, and speed_knots fi
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
     );
@@ -734,6 +747,7 @@ test('10. queryPolRadar accepts both lat/lon and polLat/polLon aliases interchan
       speed numeric,
       service_speed_knots numeric,
       destination text,
+      navigational_status text,
       last_seen_at timestamptz,
       updated_at timestamptz DEFAULT now()
     );
@@ -781,4 +795,367 @@ test('10. queryPolRadar accepts both lat/lon and polLat/polLon aliases interchan
   assert.equal(res2.vessels.length, 1);
   assert.equal(res1.vessels[0].id, res2.vessels[0].id);
   assert.equal(res1.vessels[0].distance_nm, res2.vessels[0].distance_nm);
+});
+
+// ---------------------------------------------------------------------------
+// 11. Anchored Vessel Detection (Speed = 0 and Destination = 'BEJAIA ANCH')
+// ---------------------------------------------------------------------------
+test('11. Anchored vessel with speed = 0 and destination = BEJAIA ANCH is identified as is_anchored: true', async () => {
+  const pglite = new PGlite();
+
+  await pglite.exec(`
+    CREATE TABLE ports_master (
+      id serial PRIMARY KEY,
+      unlocode text,
+      port_name text,
+      country_code text,
+      lat numeric,
+      lon numeric,
+      berth_draft_m numeric
+    );
+
+    CREATE TABLE maritime_companies (
+      id serial PRIMARY KEY,
+      company_name text,
+      desk_email text,
+      fallback_email text,
+      phone text,
+      whatsapp_phone text,
+      contact_person text,
+      country_code text,
+      company_role text,
+      status text
+    );
+
+    CREATE TABLE vessels_master (
+      id serial PRIMARY KEY,
+      imo_number bigint,
+      mmsi bigint,
+      vessel_name text,
+      vessel_type text,
+      dwt numeric,
+      draft_meters numeric,
+      has_gears boolean,
+      flag text,
+      service_speed_knots numeric,
+      latitude numeric,
+      longitude numeric,
+      last_port text,
+      current_destination text,
+      owner_manager text,
+      owner_company_id integer,
+      status text,
+      audit_status text,
+      fecha_ultima_actualizacion timestamptz DEFAULT now(),
+      detected_at timestamptz DEFAULT now(),
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE ais_vessels (
+      mmsi text,
+      imo_number text,
+      vessel_name text,
+      latitude numeric,
+      longitude numeric,
+      speed numeric,
+      service_speed_knots numeric,
+      destination text,
+      navigational_status text,
+      last_seen_at timestamptz,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE organizations (
+      id text PRIMARY KEY,
+      name text,
+      legal_name text,
+      org_type text
+    );
+
+    CREATE TABLE owner_vessel_positions (
+      id text PRIMARY KEY,
+      imo_number text,
+      open_port text,
+      open_date date,
+      commercial_status text,
+      organization_id text,
+      updated_at timestamptz DEFAULT now()
+    );
+  `);
+
+  await pglite.exec(`
+    INSERT INTO vessels_master (id, imo_number, vessel_name, vessel_type, dwt, draft_meters, service_speed_knots, latitude, longitude, status)
+    VALUES (101, 9991112, 'BEJAIA STAR', 'Bulk Carrier', 35000, 10.0, 12.0, 36.75, 5.08, 'ACTIVE');
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, destination, navigational_status, last_seen_at)
+    VALUES ('9991112', 'BEJAIA STAR', 36.75, 5.08, 0, 'BEJAIA ANCH', '0', now());
+  `);
+
+  const res = await queryPolRadar({
+    lat: 36.75,
+    lon: 5.08,
+    radiusNm: 50,
+    poolOverride: pglite
+  });
+
+  assert.equal(res.success, true);
+  assert.equal(res.vessels.length, 1);
+  const vessel = res.vessels[0];
+  assert.equal(vessel.imo_number, '9991112');
+  assert.equal(vessel.current_speed_knots, 0);
+  assert.equal(vessel.current_destination, 'BEJAIA ANCH');
+  assert.equal(vessel.is_anchored, true, 'Vessel with speed = 0 and destination = BEJAIA ANCH must be is_anchored: true');
+});
+
+// ---------------------------------------------------------------------------
+// 12. Role & Subscription Access Control Tests (GET /api/v1/owner/pol-radar)
+// ---------------------------------------------------------------------------
+test('12. Role-based access control and blind mode confidentiality on GET /api/v1/owner/pol-radar', async () => {
+  const pglite = new PGlite();
+
+  // Create isolated in-memory schema matching production
+  await pglite.exec(`
+    CREATE TABLE organizations (
+      id text PRIMARY KEY,
+      name text,
+      legal_name text,
+      org_type text,
+      subscription_status text,
+      trial_ends_at timestamptz,
+      vetting_status text
+    );
+
+    CREATE TABLE users (
+      id text PRIMARY KEY,
+      organization_id text,
+      email text,
+      password_hash text,
+      full_name text,
+      role text,
+      is_active boolean DEFAULT true
+    );
+
+    CREATE TABLE ports_master (
+      id serial PRIMARY KEY,
+      unlocode text,
+      port_name text,
+      country_code text,
+      lat numeric,
+      lon numeric,
+      berth_draft_m numeric
+    );
+
+    CREATE TABLE maritime_companies (
+      id serial PRIMARY KEY,
+      company_name text,
+      desk_email text,
+      fallback_email text,
+      phone text,
+      whatsapp_phone text,
+      contact_person text,
+      country_code text,
+      company_role text,
+      status text
+    );
+
+    CREATE TABLE vessels_master (
+      id serial PRIMARY KEY,
+      imo_number bigint,
+      mmsi bigint,
+      vessel_name text,
+      vessel_type text,
+      dwt numeric,
+      draft_meters numeric,
+      has_gears boolean,
+      flag text,
+      service_speed_knots numeric,
+      latitude numeric,
+      longitude numeric,
+      last_port text,
+      current_destination text,
+      owner_manager text,
+      owner_company_id integer,
+      status text,
+      audit_status text,
+      fecha_ultima_actualizacion timestamptz DEFAULT now(),
+      detected_at timestamptz DEFAULT now(),
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE ais_vessels (
+      mmsi text,
+      imo_number text,
+      vessel_name text,
+      latitude numeric,
+      longitude numeric,
+      speed numeric,
+      service_speed_knots numeric,
+      destination text,
+      navigational_status text,
+      last_seen_at timestamptz,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE owner_vessel_positions (
+      id text PRIMARY KEY,
+      imo_number text,
+      open_port text,
+      open_date date,
+      commercial_status text,
+      organization_id text,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    -- Port
+    INSERT INTO ports_master (unlocode, port_name, country_code, lat, lon)
+    VALUES ('ESALG', 'Algeciras', 'ES', 36.14, -5.45);
+
+    -- Orgs
+    INSERT INTO organizations (id, name, org_type, subscription_status)
+    VALUES 
+      ('710ffd09-8d0f-4a04-9c61-68f04ce8e868', 'Rodahmar Maritime Ops SL', 'SUPER_ADMIN', 'ACTIVE'),
+      ('${authHelper.DEMO_OWNER_ORG_ID}', 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE'),
+      ('${authHelper.DEMO_CHARTERER_ORG_ID}', 'Charterer Active Ltd', 'CHARTERER', 'ACTIVE'),
+      ('org-charterer-exp', 'Charterer Expired Ltd', 'CHARTERER', 'EXPIRED'),
+      ('org-broker', 'Brokerage Corp', 'BROKER', 'ACTIVE');
+
+    -- Users
+    INSERT INTO users (id, organization_id, email, full_name, role, is_active)
+    VALUES
+      ('11111111-1111-1111-1111-111111111111', '710ffd09-8d0f-4a04-9c61-68f04ce8e868', 'admin@rodahmar.com', 'Rodahmar Admin', 'SUPER_ADMIN', true),
+      ('22222222-2222-2222-2222-222222222222', '${authHelper.DEMO_OWNER_ORG_ID}', 'owner@atlanticosur.com', 'Owner User', 'OWNER', true),
+      ('33333333-3333-3333-3333-333333333333', '${authHelper.DEMO_CHARTERER_ORG_ID}', 'charterer@active.com', 'Charterer Active', 'CHARTERER', true),
+      ('44444444-4444-4444-4444-444444444444', 'org-charterer-exp', 'charterer@expired.com', 'Charterer Expired', 'CHARTERER', true),
+      ('55555555-5555-5555-5555-555555555555', 'org-broker', 'broker@brokerage.com', 'Commercial Broker', 'BROKER', true);
+
+    -- Maritime Company & Vessel
+    INSERT INTO maritime_companies (id, company_name, desk_email, phone)
+    VALUES (10, 'Iberian Shipping', 'ops@iberian.es', '+34600000000');
+
+    INSERT INTO vessels_master (id, imo_number, mmsi, vessel_name, vessel_type, dwt, draft_meters, owner_company_id, owner_manager, status, audit_status, latitude, longitude)
+    VALUES (1, 9876543, 224000111, 'MED BULKER', 'Bulk Carrier', 35000, 9.8, 10, 'Iberian Shipping', 'ACTIVE', 'VERIFIED', 36.20, -5.30);
+  `);
+
+  setTestPool(pglite);
+
+  try {
+    // Test A: Unauthenticated request without valid session credentials returns 401
+    const reqUnauth = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG');
+    const resUnauth = await radarHandler(reqUnauth);
+    assert.equal(resUnauth.status, 401);
+    const dataUnauth = await resUnauth.json();
+    assert.equal(dataUnauth.success, false);
+    assert.equal(dataUnauth.error, 'Autenticación requerida.');
+
+    const reqUnauthWithInvalidId = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '00000000-0000-0000-0000-000000000000' }
+    });
+    const resUnauthWithInvalidId = await radarHandler(reqUnauthWithInvalidId);
+    assert.equal(resUnauthWithInvalidId.status, 401);
+
+    // Test B: OWNER role receives 403 OWNER_FORBIDDEN
+    const reqOwner = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '22222222-2222-2222-2222-222222222222' }
+    });
+    const resOwner = await radarHandler(reqOwner);
+    assert.equal(resOwner.status, 403);
+    const dataOwner = await resOwner.json();
+    assert.equal(dataOwner.success, false);
+    assert.equal(dataOwner.code, 'OWNER_FORBIDDEN');
+    assert.equal(dataOwner.error, 'El Radar POL no está disponible para cuentas de armador.');
+
+    // Test C: CHARTERER role with expired subscription receives 403 SUBSCRIPTION_REQUIRED
+    const reqExpired = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '44444444-4444-4444-4444-444444444444' }
+    });
+    const resExpired = await radarHandler(reqExpired);
+    assert.equal(resExpired.status, 403);
+    const dataExpired = await resExpired.json();
+    assert.equal(dataExpired.success, false);
+    assert.equal(dataExpired.code, 'SUBSCRIPTION_REQUIRED');
+    assert.equal(dataExpired.error, 'Se requiere suscripción activa para consultar el Radar POL.');
+
+    // Test D: CHARTERER role with active subscription receives blindMode: true and sanitized fields
+    const reqCharterer = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '33333333-3333-3333-3333-333333333333' }
+    });
+    const resCharterer = await radarHandler(reqCharterer);
+    assert.equal(resCharterer.status, 200);
+    const dataCharterer = await resCharterer.json();
+    assert.equal(dataCharterer.success, true);
+    assert.equal(dataCharterer.blindMode, true);
+    assert.ok(Array.isArray(dataCharterer.vessels));
+    assert.ok(dataCharterer.vessels.length > 0);
+
+    const blindedFirst = dataCharterer.vessels[0];
+    assert.equal(blindedFirst.vessel_name, 'Buque Verificado #1');
+    assert.strictEqual(blindedFirst.imo_number, null);
+    assert.strictEqual(blindedFirst.mmsi, null);
+    assert.strictEqual(blindedFirst.owner_manager, null);
+    assert.strictEqual(blindedFirst.owner_name, null);
+    assert.strictEqual(blindedFirst.owner_company_name, null);
+    assert.strictEqual(blindedFirst.owner_company_id, null);
+    assert.strictEqual(blindedFirst.contact_email, null);
+    assert.strictEqual(blindedFirst.contact_phone, null);
+    assert.strictEqual(blindedFirst.desk_email, null);
+    assert.strictEqual(blindedFirst.fallback_email, null);
+    assert.strictEqual(blindedFirst.phone, null);
+    assert.strictEqual(blindedFirst.whatsapp_phone, null);
+    assert.strictEqual(blindedFirst.contact_person, null);
+
+    // Intact operational metrics
+    assert.ok(blindedFirst.dwt !== undefined);
+    assert.ok(blindedFirst.distance_nm !== undefined);
+    assert.ok(blindedFirst.ballast_days !== undefined);
+    assert.ok(blindedFirst.dispatch_readiness !== undefined);
+    assert.ok(blindedFirst.latitude !== undefined);
+    assert.ok(blindedFirst.longitude !== undefined);
+    assert.ok(dataCharterer.summary !== undefined);
+
+    // Test E: SUPER_ADMIN role receives unblinded real data (blindMode: false)
+    const reqAdmin = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '11111111-1111-1111-1111-111111111111' }
+    });
+    const resAdmin = await radarHandler(reqAdmin);
+    assert.equal(resAdmin.status, 200);
+    const dataAdmin = await resAdmin.json();
+    assert.equal(dataAdmin.success, true);
+    assert.equal(dataAdmin.blindMode, false);
+    assert.ok(Array.isArray(dataAdmin.vessels));
+    assert.ok(dataAdmin.vessels.length > 0);
+    assert.notEqual(dataAdmin.vessels[0].vessel_name, 'Buque Verificado #1');
+
+    // Test F: Ports autocomplete mode is also protected against unauthenticated requests
+    const reqPortsUnauth = new Request('https://test.local/api/v1/owner/pol-radar?portsQuery=Algeciras');
+    const resPortsUnauth = await radarHandler(reqPortsUnauth);
+    assert.equal(resPortsUnauth.status, 401);
+
+    // Test G: Bearer token and cookie authentication methods
+    const reqBearer = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'authorization': 'Bearer 33333333-3333-3333-3333-333333333333' }
+    });
+    const resBearer = await radarHandler(reqBearer);
+    assert.equal(resBearer.status, 200);
+    const dataBearer = await resBearer.json();
+    assert.equal(dataBearer.blindMode, true);
+
+    const reqCookie = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'cookie': 'seacharter_user_id=11111111-1111-1111-1111-111111111111' }
+    });
+    const resCookie = await radarHandler(reqCookie);
+    assert.equal(resCookie.status, 200);
+    const dataCookie = await resCookie.json();
+    assert.equal(dataCookie.blindMode, false);
+
+    // Test H: Fail-closed for other/unauthorized roles (e.g. BROKER) -> 403 FORBIDDEN
+    const reqBroker = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
+      headers: { 'x-user-id': '55555555-5555-5555-5555-555555555555' }
+    });
+    const resBroker = await radarHandler(reqBroker);
+    assert.equal(resBroker.status, 403);
+    const dataBroker = await resBroker.json();
+    assert.equal(dataBroker.code, 'FORBIDDEN');
+  } finally {
+    setTestPool(null);
+  }
 });

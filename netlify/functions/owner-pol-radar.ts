@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { getPool } from "../../db/index.js";
+import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
 
 const headers = {
   "Content-Type": "application/json; charset=utf-8",
@@ -54,6 +55,9 @@ export interface RadarVesselItem {
   contact_person: string | null;
   position_updated_at: string | null;
   source_bucket: "ais_vessels" | "vessels_master";
+  current_speed_knots?: number | null;
+  navigational_status?: string | null;
+  is_anchored?: boolean;
 }
 
 function cleanString(val: unknown): string | null {
@@ -222,6 +226,8 @@ export async function queryPolRadar(params: {
         imo_number::text AS imo_key,
         latitude,
         longitude,
+        speed AS live_speed,
+        navigational_status,
         COALESCE(speed, service_speed_knots) AS ais_speed,
         destination,
         last_seen_at,
@@ -235,6 +241,8 @@ export async function queryPolRadar(params: {
         mmsi::text AS mmsi_key,
         latitude,
         longitude,
+        speed AS live_speed,
+        navigational_status,
         COALESCE(speed, service_speed_knots) AS ais_speed,
         destination,
         last_seen_at,
@@ -272,6 +280,17 @@ export async function queryPolRadar(params: {
         vm.dwt,
         vm.draft_meters,
         vm.service_speed_knots,
+        COALESCE(avi.live_speed, avm.live_speed) AS current_speed_knots,
+        COALESCE(avi.navigational_status, avm.navigational_status) AS navigational_status,
+        (
+          COALESCE(avi.navigational_status, avm.navigational_status) = '1'
+          OR COALESCE(avi.navigational_status, avm.navigational_status) ~* '(ANCHOR|FONDEAD)'
+          OR (
+            COALESCE(avi.live_speed, avm.live_speed) IS NOT NULL
+            AND COALESCE(avi.live_speed, avm.live_speed) <= 0.5
+            AND COALESCE(avi.destination, avm.destination, vm.current_destination, '') ~* '(ANCH|FONDEAD|ROAD)'
+          )
+        ) AS is_anchored,
         COALESCE(avi.ais_speed, avm.ais_speed) AS ais_speed_knots,
         vm.flag,
         vm.owner_manager,
@@ -410,6 +429,9 @@ export async function queryPolRadar(params: {
       speed_knots: Number(speed.toFixed(1)),
       status: cleanString(row.status),
       current_destination: cleanString(row.ais_destination) || cleanString(row.vm_current_destination) || null,
+      current_speed_knots: row.current_speed_knots != null ? Number(Number(row.current_speed_knots).toFixed(1)) : null,
+      navigational_status: cleanString(row.navigational_status),
+      is_anchored: Boolean(row.is_anchored),
       flag: cleanString(row.flag),
       latitude: Number(Number(row.eff_latitude).toFixed(4)),
       longitude: Number(Number(row.eff_longitude).toFixed(4)),
@@ -468,6 +490,49 @@ export default async (req: Request) => {
   const pool = getPool();
 
   try {
+    // Explicit credential validation: Bearer token, session cookie, or x-user-id
+    const authHeader = req.headers.get("authorization") || req.headers.get("Authorization") || "";
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const xUserId = req.headers.get("x-user-id")?.trim() || "";
+
+    const cookieHeader = req.headers.get("cookie") || "";
+    let cookieUserId = "";
+    if (cookieHeader) {
+      const match = cookieHeader.match(/(?:^|;\s*)(?:seacharter_user_id|owner_user_id)=([^;]+)/i);
+      if (match) {
+        cookieUserId = decodeURIComponent(match[1].trim());
+      }
+    }
+
+    const explicitCredential = bearerToken || xUserId || cookieUserId;
+    if (!explicitCredential) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Autenticación requerida." }),
+        { status: 401, headers }
+      );
+    }
+
+    const session = await extractOwnerSession(req);
+    if (!session) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Autenticación requerida." }),
+        { status: 401, headers }
+      );
+    }
+
+    // Prevent inheriting SUPER_ADMIN or other roles via fallback if credential did not match a real active user
+    const matchesCredential =
+      (bearerToken && (session.userId === bearerToken || (session.email || "").toLowerCase() === bearerToken.toLowerCase())) ||
+      (xUserId && session.userId === xUserId) ||
+      (cookieUserId && session.userId === cookieUserId);
+
+    if (!matchesCredential) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Autenticación requerida." }),
+        { status: 401, headers }
+      );
+    }
+
     // Mode: Ports query / autocomplete
     const portsQuery = url.searchParams.get("portsQuery") || url.searchParams.get("q");
     const isPortsMode = url.searchParams.get("mode") === "ports" || url.searchParams.has("portsQuery");
@@ -508,7 +573,55 @@ export default async (req: Request) => {
       });
     }
 
-    // Mode: Radar proximity to POL
+    // Mode: Radar proximity to POL (Fail-closed role enforcement)
+    const role = String(session.role || "").toUpperCase();
+    let isBlindMode = false;
+
+    if (role === "SUPER_ADMIN" || role === "ADMIN") {
+      isBlindMode = false;
+    } else if (role === "CHARTERER") {
+      const orgRes = await pool.query(
+        `SELECT subscription_status, trial_ends_at FROM organizations WHERE id::text = $1 LIMIT 1`,
+        [session.organizationId]
+      );
+      const orgRow = orgRes.rows[0];
+      const subStatus = String(orgRow?.subscription_status || session.subscriptionStatus || "").toUpperCase();
+      const trialEnds = orgRow?.trial_ends_at || session.trialEndsAt;
+      const isTrialValid = subStatus === "TRIAL" && trialEnds && new Date(trialEnds) > new Date();
+      const hasValidSub = subStatus === "ACTIVE" || isTrialValid;
+
+      if (!hasValidSub) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            code: "SUBSCRIPTION_REQUIRED",
+            error: "Se requiere suscripción activa para consultar el Radar POL.",
+          }),
+          { status: 403, headers }
+        );
+      }
+
+      isBlindMode = true;
+    } else if (role === "OWNER") {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: "OWNER_FORBIDDEN",
+          error: "El Radar POL no está disponible para cuentas de armador.",
+        }),
+        { status: 403, headers }
+      );
+    } else {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          code: "FORBIDDEN",
+          error: "Acceso no autorizado para este rol.",
+        }),
+        { status: 403, headers }
+      );
+    }
+
     const polParam = url.searchParams.get("pol") || url.searchParams.get("port") || url.searchParams.get("polUnlocode") || url.searchParams.get("polName");
     const latParam = url.searchParams.get("lat") || url.searchParams.get("polLat");
     const lonParam = url.searchParams.get("lon") || url.searchParams.get("polLon");
@@ -531,10 +644,48 @@ export default async (req: Request) => {
       limit: limitParam != null ? parseInt(limitParam, 10) : 60,
     });
 
-    return new Response(JSON.stringify(result), {
-      status: result.status || (result.success ? 200 : 400),
-      headers,
-    });
+    if (result.success && isBlindMode && Array.isArray(result.vessels)) {
+      const blindedVessels = result.vessels.map((v: RadarVesselItem, idx: number) => ({
+        ...v,
+        vessel_name: `Buque Verificado #${idx + 1}`,
+        imo_number: null,
+        mmsi: null,
+        owner_manager: null,
+        owner_name: null,
+        owner_company_name: null,
+        owner_company_id: null,
+        contact_email: null,
+        contact_phone: null,
+        desk_email: null,
+        fallback_email: null,
+        phone: null,
+        whatsapp_phone: null,
+        contact_person: null,
+      }));
+
+      return new Response(
+        JSON.stringify({
+          ...result,
+          blindMode: true,
+          vessels: blindedVessels,
+        }),
+        {
+          status: result.status || 200,
+          headers,
+        }
+      );
+    }
+
+    return new Response(
+      JSON.stringify({
+        ...result,
+        blindMode: false,
+      }),
+      {
+        status: result.status || (result.success ? 200 : 400),
+        headers,
+      }
+    );
   } catch (err: any) {
     console.error("[owner-pol-radar] Error processing radar query:", err);
     return new Response(
