@@ -275,6 +275,9 @@ export function OwnerPortalWorkspace() {
   const [activeContactVessel, setActiveContactVessel] = useState(null);
   const [contactCopied, setContactCopied] = useState(false);
   const [radarNotice, setRadarNotice] = useState('');
+  const prevPolRef = useRef(null);
+  const prevControlModeRef = useRef(null);
+  const focusedImoRef = useRef(null);
 
   const handleOpenDataBridgeForVessel = useCallback((v, e) => {
     e?.stopPropagation?.();
@@ -657,7 +660,7 @@ export function OwnerPortalWorkspace() {
         // Update globe if currently in RADAR_POL mode
         if (controlMode === 'RADAR_POL' && window.GlobalFleetGlobe?.updateVessels) {
           window.GlobalFleetGlobe.updateVessels(mapped, OWNER_GLOBE_KEY);
-          if (targetPol.lat && targetPol.lon) {
+          if (targetPol.lat && targetPol.lon && !focusedImoRef.current) {
             window.GlobalFleetGlobe.focusCoordinates?.(Number(targetPol.lat), Number(targetPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
           }
         }
@@ -697,6 +700,8 @@ export function OwnerPortalWorkspace() {
       country_code: port.country_code,
       berth_draft_m: port.berth_draft_m
     };
+    setFocusedImo(null);
+    focusedImoRef.current = null;
     setSelectedPol(nextPol);
     setPolQuery('');
     setPolSuggestions([]);
@@ -954,18 +959,7 @@ export function OwnerPortalWorkspace() {
       if (selectedVessel) {
         const imo = selectedVessel.imoNumber || selectedVessel.imo || selectedVessel.imo_number;
         setFocusedImo(imo);
-        const match = (controlMode === 'RADAR_POL' ? radarVessels : fleet).find(
-          (f) => String(f.imoNumber || f.imo || f.imo_number) === String(imo)
-        );
-        if (match) {
-          window.GlobalFleetGlobe?.focusCoordinates?.(
-            Number(match.latitude || match.lat),
-            Number(match.longitude || match.lng),
-            OWNER_GLOBE_KEY,
-            0.45,
-            1200
-          );
-        }
+        focusedImoRef.current = imo;
       }
     };
     window.addEventListener('owner-vessel:selected', handleGlobeVesselSelected);
@@ -992,16 +986,27 @@ export function OwnerPortalWorkspace() {
   // Dynamic Globe Synchronization between Radar POL and My Fleet
   useEffect(() => {
     if (activeTab !== 'control' || typeof window === 'undefined' || !window.GlobalFleetGlobe?.updateVessels) return;
+
+    const polKey = `${selectedPol?.unlocode || ''}_${selectedPol?.lat || ''}_${selectedPol?.lon || ''}`;
+    const polChanged = prevPolRef.current !== null && prevPolRef.current !== polKey;
+    const modeChanged = prevControlModeRef.current !== null && prevControlModeRef.current !== controlMode;
+    const isFirstRun = prevPolRef.current === null && prevControlModeRef.current === null;
+
+    prevPolRef.current = polKey;
+    prevControlModeRef.current = controlMode;
+
     if (controlMode === 'RADAR_POL') {
       window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
-      if (selectedPol?.lat && selectedPol?.lon) {
+      if (selectedPol?.lat && selectedPol?.lon && (polChanged || (isFirstRun && !focusedImoRef.current))) {
         window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
       }
     } else {
       window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
-      const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
-      if (firstValid) {
-        window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+      if (modeChanged || (isFirstRun && !focusedImoRef.current)) {
+        const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+        if (firstValid && !focusedImoRef.current) {
+          window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
+        }
       }
     }
   }, [controlMode, radarVessels, fleet, activeTab, selectedPol]);
@@ -1010,14 +1015,27 @@ export function OwnerPortalWorkspace() {
   const handleFocusVessel = (v) => {
     const lat = Number(v.latitude ?? v.lat);
     const lon = Number(v.longitude ?? v.lng);
-    setFocusedImo(v.imoNumber || v.imo);
+    const imo = v.imoNumber || v.imo || v.imo_number;
+    setFocusedImo(imo);
+    focusedImoRef.current = imo;
     if (!isNaN(lat) && !isNaN(lon)) {
       if (activeTab !== 'control') {
         setActiveTab('control');
       }
-      setTimeout(() => {
-        window.GlobalFleetGlobe?.focusCoordinates?.(lat, lon, OWNER_GLOBE_KEY, 0.42, 1200);
-      }, 80);
+
+      const performFocus = () => {
+        const globeApi = window.GlobalFleetGlobe;
+        if (globeApi) {
+          globeApi.selectVessel?.(v, OWNER_GLOBE_KEY);
+          globeApi.focusCoordinates?.(lat, lon, OWNER_GLOBE_KEY, 0.04, 700, { isVesselFocus: true });
+        }
+      };
+
+      if (activeTab !== 'control') {
+        setTimeout(performFocus, 100);
+      } else {
+        performFocus();
+      }
     }
   };
 
@@ -2549,6 +2567,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       type="button"
                       onClick={() => {
                         setControlMode('RADAR_POL');
+                        setFocusedImo(null);
                         if (radarVessels.length > 0 && window.GlobalFleetGlobe?.updateVessels) {
                           window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
                           if (selectedPol?.lat && selectedPol?.lon) {
@@ -2578,6 +2597,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       type="button"
                       onClick={() => {
                         setControlMode('MY_FLEET');
+                        setFocusedImo(null);
                         if (window.GlobalFleetGlobe?.updateVessels) {
                           window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
                           const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
