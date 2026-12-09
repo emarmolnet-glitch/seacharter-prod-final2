@@ -1060,16 +1060,17 @@ test('12. Role-based access control and blind mode confidentiality on GET /api/v
     const resUnauthWithInvalidId = await radarHandler(reqUnauthWithInvalidId);
     assert.equal(resUnauthWithInvalidId.status, 401);
 
-    // Test B: OWNER role receives 403 OWNER_FORBIDDEN
+    // Test B: OWNER role receives 200 OK with unblinded access and ring expansion metadata
     const reqOwner = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
       headers: { 'x-user-id': '22222222-2222-2222-2222-222222222222' }
     });
     const resOwner = await radarHandler(reqOwner);
-    assert.equal(resOwner.status, 403);
+    assert.equal(resOwner.status, 200);
     const dataOwner = await resOwner.json();
-    assert.equal(dataOwner.success, false);
-    assert.equal(dataOwner.code, 'OWNER_FORBIDDEN');
-    assert.equal(dataOwner.error, 'El Radar POL no está disponible para cuentas de armador.');
+    assert.equal(dataOwner.success, true);
+    assert.equal(dataOwner.blindMode, false);
+    assert.ok(dataOwner.search_ring !== undefined);
+    assert.ok(dataOwner.effective_radius_nm !== undefined);
 
     // Test C: CHARTERER role with expired subscription receives 403 SUBSCRIPTION_REQUIRED
     const reqExpired = new Request('https://test.local/api/v1/owner/pol-radar?pol=ESALG', {
