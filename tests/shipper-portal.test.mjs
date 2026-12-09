@@ -297,6 +297,40 @@ test('5. GET /api/v1/charterer/profile?refreshKyc=1 handles DataBridge sync safe
 });
 
 // ---------------------------------------------------------------------------
+// 5b. GET /api/v1/charterer/profile for SUPER_ADMIN with org_type = 'ADMIN'
+// ---------------------------------------------------------------------------
+test('5b. GET /api/v1/charterer/profile returns 200 OK for SUPER_ADMIN with org_type = ADMIN without console errors', async (t) => {
+  if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
+    t.skip('Skipping live Neon DB test (ALLOW_LIVE_DB_TESTS !== "true")');
+    return;
+  }
+  const originalConsoleError = console.error;
+  const errorLogs = [];
+  console.error = (...args) => {
+    errorLogs.push(args.join(' '));
+    originalConsoleError(...args);
+  };
+
+  try {
+    const adminReq = new Request('http://localhost/api/v1/charterer/profile', {
+      headers: {
+        'x-role': 'SUPER_ADMIN',
+        'x-user-id': '11111111-1111-1111-1111-111111111111',
+      },
+    });
+    const res = await chartererHandler(adminReq, {});
+    assert.equal(res.status, 200, 'SUPER_ADMIN with org_type=ADMIN must receive 200 OK');
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.equal(data.company.orgType, 'ADMIN');
+    assert.equal(data.company.id, authHelper.RDM_ADMIN_ORG_ID);
+    assert.equal(errorLogs.length, 0, 'No console.error should be triggered');
+  } finally {
+    console.error = originalConsoleError;
+  }
+});
+
+// ---------------------------------------------------------------------------
 // 6. Frontend Components & index.html Integration Verification
 // ---------------------------------------------------------------------------
 test('6. ShipperPortalWorkspace.jsx and shipper-portal-entry.jsx define tabs, modals and upgrade hook', () => {

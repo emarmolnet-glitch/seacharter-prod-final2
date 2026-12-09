@@ -151,17 +151,28 @@ export default async (request: Request, _context: Context) => {
     }
   }
 
+  const isAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
+  const isSuperOrOwner = isAdmin || session.role === 'OWNER';
+
   // Resolve target charterer org ID
   let targetChartererOrgId = session.organizationId;
-  const isSuperOrOwner = session.role === 'SUPER_ADMIN' || session.role === 'OWNER';
 
-  if (isSuperOrOwner) {
+  if (isAdmin) {
+    if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
+      targetChartererOrgId = queryOrg;
+    } else if (headerOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(headerOrg)) {
+      targetChartererOrgId = headerOrg;
+    } else {
+      // Admin defaults to their own organization as valid profile
+      targetChartererOrgId = session.organizationId;
+    }
+  } else if (session.role === 'OWNER') {
     if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
       targetChartererOrgId = queryOrg;
     } else if (headerOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(headerOrg)) {
       targetChartererOrgId = headerOrg;
     } else if (session.orgType !== 'CHARTERER') {
-      // Default fallback for admin/owner browsing charterer portal: demo charterer or most recent charterer
+      // Default fallback for owner browsing charterer portal: demo charterer or most recent charterer
       const latestChartRes = await pool.query(`
         SELECT id FROM organizations
         WHERE org_type = 'CHARTERER'
@@ -198,6 +209,11 @@ export default async (request: Request, _context: Context) => {
       }
 
       const org = orgRes.rows[0];
+
+      // Strict restriction: for non-admin users, org_type MUST be 'CHARTERER'
+      if (!isAdmin && org.org_type !== 'CHARTERER') {
+        return Response.json({ success: false, error: t('Organización cargadora no encontrada.') }, { status: 404 });
+      }
       let isSynced = false;
 
       // Optional live sync against DataBridge
@@ -286,6 +302,11 @@ export default async (request: Request, _context: Context) => {
           kycValidUntil: org.kyc_valid_until,
           vettingStatus: org.vetting_status,
           subscriptionStatus: org.subscription_status,
+        },
+        organization: {
+          id: org.id,
+          name: org.name,
+          orgType: org.org_type,
         },
         capabilities,
         synced: isSynced,
