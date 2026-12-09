@@ -6678,21 +6678,24 @@
         }
 
         #view-auditor > .bg-slate-900 h2,
-        #view-auditor > .bg-slate-900 p,
+        #view-auditor > .bg-slate-900 p {
+            color: #FFFFFF !important;
+        }
+
         #view-auditor #audit-active-vessel-panel .audit-vessel-header h3,
         #view-auditor #audit-active-vessel-panel #audit-vessel-name-heading,
         #view-auditor #audit-active-vessel-panel .audit-vessel-title {
-            color: #FFFFFF !important;
+            color: #0f172a !important;
         }
 
         #view-auditor #audit-active-vessel-panel .audit-vessel-header p,
         #view-auditor #audit-active-vessel-panel #audit-vessel-subheading,
         #view-auditor #audit-active-vessel-panel .audit-vessel-subtitle {
-            color: #BAE6FD !important;
+            color: #0284c7 !important;
         }
 
         #view-auditor #audit-active-vessel-panel .audit-vessel-origin {
-            color: #E2E8F0 !important;
+            color: #475569 !important;
         }
 
         /* Contraste perfecto para cabeceras y elementos de Módulo 6 (Informe de Auditoría IA) */
@@ -6724,7 +6727,12 @@
             color: #0d9488 !important;
         }
 
-        #view-auditor .audit-vessel-header,
+        #view-auditor .audit-vessel-header {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+        }
+
         #view-auditor [class*="bg-slate-900"] h2,
         #view-auditor [class*="bg-slate-900"] h3,
         #view-auditor [class*="bg-slate-900"] i,
@@ -7940,21 +7948,24 @@
 
         #view-auditor > .bg-slate-900 h2,
         #view-auditor > .bg-slate-900 h2 i,
-        #view-auditor > .bg-slate-900 p,
+        #view-auditor > .bg-slate-900 p {
+            color: #FFFFFF !important;
+        }
+
         #view-auditor #audit-active-vessel-panel .audit-vessel-header h3,
         #view-auditor #audit-active-vessel-panel #audit-vessel-name-heading,
         #view-auditor #audit-active-vessel-panel .audit-vessel-title {
-            color: #FFFFFF !important;
+            color: #0f172a !important;
         }
 
         #view-auditor #audit-active-vessel-panel .audit-vessel-header p,
         #view-auditor #audit-active-vessel-panel #audit-vessel-subheading,
         #view-auditor #audit-active-vessel-panel .audit-vessel-subtitle {
-            color: #BAE6FD !important;
+            color: #0284c7 !important;
         }
 
         #view-auditor #audit-active-vessel-panel .audit-vessel-origin {
-            color: #E2E8F0 !important;
+            color: #475569 !important;
         }
 
         /* Contraste perfecto para cabeceras y elementos de Módulo 6 (Informe de Auditoría IA) */
@@ -7986,7 +7997,12 @@
             color: #0d9488 !important;
         }
 
-        #view-auditor .audit-vessel-header,
+        #view-auditor .audit-vessel-header {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+        }
+
         #view-auditor [class*="bg-slate-900"] h2,
         #view-auditor [class*="bg-slate-900"] h3,
         #view-auditor [class*="bg-slate-900"] i,
@@ -8069,13 +8085,22 @@
         #btn-list-vessels,
         #btn-comparison,
         #btn-viability-ai,
-        #analyzeBtn,
-        #view-auditor button.bg-blue-600,
         #view-estimator .btn-action-primary {
             background: var(--primary) !important;
             border-color: var(--primary) !important;
             color: #FFFFFF !important;
             box-shadow: var(--panel-shadow) !important;
+            transition: all 0.2s ease-in-out !important;
+            cursor: pointer !important;
+        }
+
+        #view-auditor #analyzeBtn,
+        #view-auditor button.bg-blue-600 {
+            background: #2563eb !important;
+            background-image: linear-gradient(to right, #2563eb, #1d4ed8) !important;
+            border: 1px solid #1d4ed8 !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2) !important;
             transition: all 0.2s ease-in-out !important;
             cursor: pointer !important;
         }
@@ -8088,13 +8113,68 @@
             color: var(--primary) !important;
         }
 
-        #view-auditor #uploadBtn,
-        #view-auditor button[onclick="loadFromAsbatankvoy()"],
-        #view-auditor button.text-indigo-600 {
-            background: var(--accent) !important;
-            border-color: var(--accent) !important;
-            color: #FFFFFF !important;
-            box-shadow: var(--panel-shadow) !important;
+        #view-auditor #uploadBtn {
+            background: #f8fafc !important;
+            border: 1px solid #cbd5e1 !important;
+            color: #334155 !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+        }
+
+        /* Auditoría — Botones de Due Diligence del Buque (Estilo Claro y Azul Corporativo) */
+        #view-auditor #audit-active-vessel-panel #btn-copy-audit-imo,
+        #view-auditor #audit-active-vessel-panel #btn-verificar-equasis,
+        #audit-active-vessel-panel #btn-copy-audit-imo,
+        #audit-active-vessel-panel #btn-verificar-equasis {
+            background: #f8fafc !important;
+            background-color: #f8fafc !important;
+            color: #334155 !important;
+            border: 1px solid #cbd5e1 !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+        }
+
+        #view-auditor #audit-active-vessel-panel #btn-copy-audit-imo:hover,
+        #view-auditor #audit-active-vessel-panel #btn-verificar-equasis:hover,
+        #audit-active-vessel-panel #btn-copy-audit-imo:hover,
+        #audit-active-vessel-panel #btn-verificar-equasis:hover {
+            background: #f1f5f9 !important;
+            background-color: #f1f5f9 !important;
+            color: #0f172a !important;
+            border-color: #94a3b8 !important;
+        }
+
+        #view-auditor #audit-active-vessel-panel #btn-abrir-databridge,
+        #audit-active-vessel-panel #btn-abrir-databridge {
+            background: #2563eb !important;
+            background-color: #2563eb !important;
+            background-image: linear-gradient(to right, #2563eb, #1d4ed8) !important;
+            color: #ffffff !important;
+            border: 1px solid #1d4ed8 !important;
+            box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2) !important;
+        }
+
+        #view-auditor #audit-active-vessel-panel #btn-abrir-databridge:hover,
+        #audit-active-vessel-panel #btn-abrir-databridge:hover {
+            background: #1d4ed8 !important;
+            background-color: #1d4ed8 !important;
+            background-image: linear-gradient(to right, #1d4ed8, #1e40af) !important;
+            border-color: #1e40af !important;
+            color: #ffffff !important;
+            box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3) !important;
+        }
+
+        #view-auditor button.text-indigo-600,
+        #view-auditor button[onclick="loadFromGencon()"] {
+            background: #eef2ff !important;
+            border: 1px solid #c7d2fe !important;
+            color: #4338ca !important;
+            box-shadow: 0 1px 2px rgba(99, 102, 241, 0.05) !important;
+        }
+
+        #view-auditor button[onclick="loadFromAsbatankvoy()"] {
+            background: #fffbeb !important;
+            border: 1px solid #fde68a !important;
+            color: #b45309 !important;
+            box-shadow: 0 1px 2px rgba(245, 158, 11, 0.05) !important;
         }
 
         #btn-executive-report:hover,
@@ -8108,8 +8188,6 @@
         }
 
         #btn-viability-ai:hover,
-        #analyzeBtn:hover,
-        #view-auditor button.bg-blue-600:hover,
         #view-estimator .btn-action-primary:hover {
             background: #003f52 !important;
             border-color: #003f52 !important;
@@ -8118,12 +8196,33 @@
             transform: translateY(-2px) !important;
         }
 
-        #view-auditor #uploadBtn:hover,
-        #view-auditor button[onclick="loadFromAsbatankvoy()"]:hover,
-        #view-auditor button.text-indigo-600:hover {
-            background: #1f8f7f !important;
-            border-color: #1f8f7f !important;
+        #view-auditor #analyzeBtn:hover,
+        #view-auditor button.bg-blue-600:hover {
+            background: #1d4ed8 !important;
+            background-image: linear-gradient(to right, #1d4ed8, #1e40af) !important;
+            border-color: #1e40af !important;
             color: #FFFFFF !important;
+            box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        #view-auditor #uploadBtn:hover {
+            background: #f1f5f9 !important;
+            border-color: #94a3b8 !important;
+            color: #0f172a !important;
+        }
+
+        #view-auditor button.text-indigo-600:hover,
+        #view-auditor button[onclick="loadFromGencon()"]:hover {
+            background: #e0e7ff !important;
+            border-color: #a5b4fc !important;
+            color: #3730a3 !important;
+        }
+
+        #view-auditor button[onclick="loadFromAsbatankvoy()"]:hover {
+            background: #fef3c7 !important;
+            border-color: #fcd34d !important;
+            color: #92400e !important;
         }
 
         #view-auditor #errorBox,
@@ -15992,30 +16091,51 @@
                 <!-- Active Inherited Vessel Dossier & Due Diligence Panel -->
                 <div id="audit-active-vessel-panel" class="hidden space-y-4 w-full max-w-none mx-auto pb-4 animate-fadeIn">
                     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                        <div class="audit-vessel-header bg-slate-900 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div class="audit-vessel-header bg-white border-b border-slate-200 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                             <div>
                                 <div class="flex items-center gap-2">
-                                    <span class="audit-vessel-badge px-2.5 py-0.5 text-[10px] font-black uppercase bg-emerald-400 text-slate-950 rounded-md tracking-wider inline-flex items-center shadow-xs">
-                                        <i class="fa-solid fa-shield-halved mr-1"></i> Due Diligence Activa
+                                    <span class="audit-vessel-badge px-2.5 py-0.5 text-[10px] font-black uppercase bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md tracking-wider inline-flex items-center shadow-2xs">
+                                        <i class="fa-solid fa-shield-halved mr-1 text-emerald-600"></i> Due Diligence Activa
                                     </span>
-                                    <span class="audit-vessel-origin text-xs font-semibold text-slate-200 tracking-wide">Buque Heredado desde Compatibilidad</span>
+                                    <span class="audit-vessel-origin text-xs font-semibold text-slate-500 tracking-wide">Buque Heredado desde Compatibilidad</span>
                                 </div>
-                                <h3 id="audit-vessel-name-heading" class="audit-vessel-title text-xl md:text-2xl font-black text-white tracking-tight mt-1.5">—</h3>
-                                <p id="audit-vessel-subheading" class="audit-vessel-subtitle text-xs font-mono font-medium text-sky-200 mt-0.5">—</p>
+                                <h3 id="audit-vessel-name-heading" class="audit-vessel-title text-xl md:text-2xl font-black text-slate-900 tracking-tight mt-1.5">—</h3>
+                                <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                                    <p id="audit-vessel-subheading" class="audit-vessel-subtitle text-xs font-mono font-medium text-sky-700">—</p>
+                                    <button type="button" 
+                                            id="btn-copy-audit-imo" 
+                                            onclick="window.copyAuditVesselImo()" 
+                                            class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded border border-slate-200 transition cursor-pointer" 
+                                            title="Copiar número IMO al portapapeles">
+                                        <i class="fa-regular fa-copy text-[10px]"></i>
+                                        <span class="hidden sm:inline">Copiar IMO</span>
+                                    </button>
+                                </div>
                             </div>
-                            <div class="flex items-center gap-2 shrink-0">
+                            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                                <!-- Botón principal (azul corporativo de la app) -->
                                 <button type="button" 
-                                        id="btn-consultar-datos-barco" 
-                                        onclick="window.openEquasisLookup()" 
-                                        class="bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-sm flex items-center gap-2 transition whitespace-nowrap border border-sky-400/40"
-                                        title="Consultar datos técnicos y registros de seguridad en Equasis">
-                                    <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                                    <span>Consultar Datos Barco</span>
+                                        id="btn-abrir-databridge" 
+                                        onclick="window.openDataBridgeLookup()" 
+                                        class="bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow-sm flex items-center gap-2 transition whitespace-nowrap border border-blue-500 cursor-pointer"
+                                        title="Abrir ficha maestra del buque en DataBridge con IMO pre-cargado">
+                                    <i class="fa-solid fa-database"></i>
+                                    <span>Abrir en DataBridge</span>
                                 </button>
+                                <!-- Botón secundario (estilo outline/claro y discreto) -->
+                                <button type="button" 
+                                        id="btn-verificar-equasis" 
+                                        onclick="window.openEquasisLookup()" 
+                                        class="bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 hover:text-slate-900 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 shadow-2xs flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
+                                        title="Abrir Equasis en nueva pestaña y copiar IMO al portapapeles automáticamente">
+                                    <span>Verificar en Equasis</span>
+                                    <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-slate-400"></i>
+                                </button>
+                                <button type="button" id="btn-consultar-datos-barco" class="hidden" style="display:none !important;" aria-hidden="true"></button>
                             </div>
                         </div>
 
-                        <div class="p-5 bg-slate-50/50 border-b border-slate-200">
+                        <div class="p-5 bg-slate-50/50 border-b border-slate-200 space-y-4">
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                                 <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                                     <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Propietario / Armador</span>
@@ -16035,7 +16155,7 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 text-xs">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                                 <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                                     <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Tipo & Dimensiones</span>
                                     <span id="audit-vessel-type-dim" class="font-semibold text-slate-700 text-xs mt-0.5 block">—</span>
@@ -16047,6 +16167,67 @@
                                 <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
                                     <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Score Compatibilidad</span>
                                     <span id="audit-vessel-compat-score" class="font-black text-emerald-600 text-xs mt-0.5 block">—</span>
+                                </div>
+                            </div>
+
+                            <!-- Bloque 2: Dossier Rápido DataBridge Embebido (0 clics) -->
+                            <div id="audit-databridge-dossier-card" class="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+                                <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-sky-50 text-sky-800 border border-sky-200">
+                                            <i class="fa-solid fa-database mr-1.5 text-sky-600"></i> Dossier DataBridge · vessels_master + maritime_companies
+                                        </span>
+                                        <span class="text-[11px] text-slate-400 font-medium hidden sm:inline">Sincronización en tiempo real (0 clics)</span>
+                                    </div>
+                                    <span id="audit-databridge-sync-status" class="text-[11px] font-bold text-slate-500 flex items-center gap-1">
+                                        <i class="fa-solid fa-circle-check text-emerald-500"></i> Sincronizado
+                                    </span>
+                                </div>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                                    <!-- 1. Armador / Manager -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Armador / Manager</span>
+                                        <span id="databridge-dossier-owner" class="font-bold text-slate-800 text-xs mt-0.5 block truncate" title="Armador / Manager">—</span>
+                                    </div>
+
+                                    <!-- 2. País -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">País</span>
+                                        <span id="databridge-dossier-country" class="font-bold text-slate-800 text-xs mt-0.5 block truncate" title="País de la compañía o bandera">—</span>
+                                    </div>
+
+                                    <!-- 3. Correo de fletamento -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Correo de Fletamento</span>
+                                        <span id="databridge-dossier-email" class="font-mono font-semibold text-blue-700 text-xs mt-0.5 block truncate select-all" title="desk_email / fallback_email">—</span>
+                                    </div>
+
+                                    <!-- 4. Web oficial -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Web Oficial</span>
+                                        <span id="databridge-dossier-website" class="font-semibold text-slate-700 text-xs mt-0.5 block truncate" title="Web Oficial">—</span>
+                                    </div>
+
+                                    <!-- 5. Clase / IACS -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Clase / IACS</span>
+                                        <span id="databridge-dossier-class" class="font-semibold text-slate-800 text-xs mt-0.5 block truncate" title="Sociedad de Clasificación IACS">—</span>
+                                    </div>
+
+                                    <!-- 6. Año / Edad -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Año / Edad</span>
+                                        <span id="databridge-dossier-year-age" class="font-bold text-slate-800 text-xs mt-0.5 block" title="Año de construcción y edad">—</span>
+                                    </div>
+
+                                    <!-- 7. Estado de Vetting -->
+                                    <div class="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200 sm:col-span-2 lg:col-span-2">
+                                        <span class="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Estado de Vetting</span>
+                                        <div id="databridge-dossier-vetting" class="mt-0.5 flex items-center gap-1.5 flex-wrap">
+                                            <span class="text-xs font-semibold text-slate-700">—</span>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
@@ -58823,13 +59004,83 @@ function scheduleReactiveEngine() {
         let datosSOF_ParaExcel = [];
         let detallesSOF_Metadatos = {};
 
+        function copyTextToClipboard(text) {
+            if (!text) return Promise.resolve(false);
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                return navigator.clipboard.writeText(String(text)).then(() => true).catch(() => false);
+            }
+            try {
+                const textarea = document.createElement('textarea');
+                textarea.value = String(text);
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                textarea.style.pointerEvents = 'none';
+                document.body.appendChild(textarea);
+                textarea.select();
+                const success = document.execCommand('copy');
+                document.body.removeChild(textarea);
+                return Promise.resolve(success);
+            } catch {
+                return Promise.resolve(false);
+            }
+        }
+
+        function showAuditToast(message) {
+            if (!message) return;
+            if (typeof window.showToast === 'function') {
+                window.showToast(message);
+                return;
+            }
+            let toast = document.getElementById('audit-custom-toast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'audit-custom-toast';
+                toast.className = 'fixed bottom-5 right-5 z-[9999] bg-slate-800 text-white text-xs px-4 py-2.5 rounded-lg shadow-lg border border-slate-700 transition-all duration-300 opacity-0 pointer-events-none flex items-center gap-2 font-medium';
+                document.body.appendChild(toast);
+            }
+            toast.innerHTML = `<i class="fa-solid fa-clipboard-check text-emerald-400"></i> <span>${escapeHtml(message)}</span>`;
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            toast.classList.add('opacity-100');
+            clearTimeout(toast._timeout);
+            toast._timeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, 4200);
+        }
+
+        function openDataBridgeLookup(imo) {
+            const currentVessel = window.activeAuditVessel || window.activeVessel || window.GlobalStore?.activeVessel || window.SeaCharterStore?.getState?.()?.auditVessel;
+            const targetImo = imo || currentVessel?.imo || currentVessel?.imoNumber || currentVessel?.imo_number || '';
+            const cleanImo = String(targetImo).replace(/\D/g, '');
+            const baseUrl = (typeof DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DATA_BRIDGE_FRONTEND_URL && !DATA_BRIDGE_FRONTEND_URL.includes('databridge.html'))
+                ? DATA_BRIDGE_FRONTEND_URL
+                : (typeof DEFAULT_DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DEFAULT_DATA_BRIDGE_FRONTEND_URL)
+                    ? DEFAULT_DATA_BRIDGE_FRONTEND_URL
+                    : 'https://calm-shortbread-55bcfc.netlify.app/';
+            const url = cleanImo 
+                ? `${baseUrl.replace(/\/+$/, '')}/?imo=${encodeURIComponent(cleanImo)}&autoSearch=1` 
+                : baseUrl;
+
+            if (typeof window !== 'undefined' && typeof window.open === 'function') {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            }
+            return url;
+        }
+        window.openDataBridgeLookup = openDataBridgeLookup;
+
         function openEquasisLookup(imo) {
             const currentVessel = window.activeAuditVessel || window.activeVessel || window.GlobalStore?.activeVessel || window.SeaCharterStore?.getState?.()?.auditVessel;
-            const targetImo = imo || currentVessel?.imo || currentVessel?.imoNumber || '';
+            const targetImo = imo || currentVessel?.imo || currentVessel?.imoNumber || currentVessel?.imo_number || '';
             const cleanImo = String(targetImo).replace(/\D/g, '');
             const url = cleanImo 
                 ? `https://www.equasis.org/EquasisWeb/public/HomePage?fs=CompanyInfo&P_IMO=${encodeURIComponent(cleanImo)}` 
                 : 'https://www.equasis.org/EquasisWeb/public/HomePage?fs=CompanyInfo';
+            
+            if (cleanImo) {
+                copyTextToClipboard(cleanImo);
+                showAuditToast(`IMO ${cleanImo} copiado al portapapeles para buscar tras iniciar sesión en Equasis`);
+            }
+
             if (typeof window !== 'undefined' && typeof window.open === 'function') {
                 window.open(url, '_blank', 'noopener,noreferrer');
             }
@@ -58837,14 +59088,243 @@ function scheduleReactiveEngine() {
         }
         window.openEquasisLookup = openEquasisLookup;
 
+        function copyAuditVesselImo(imo) {
+            const currentVessel = window.activeAuditVessel || window.activeVessel || window.GlobalStore?.activeVessel || window.SeaCharterStore?.getState?.()?.auditVessel;
+            const targetImo = imo || currentVessel?.imo || currentVessel?.imoNumber || currentVessel?.imo_number || '';
+            const cleanImo = String(targetImo).replace(/\D/g, '');
+            if (!cleanImo) return;
+            copyTextToClipboard(cleanImo);
+            showAuditToast(`IMO ${cleanImo} copiado al portapapeles`);
+        }
+        window.copyAuditVesselImo = copyAuditVesselImo;
+
+        function isCleanDossierVal(val) {
+            return val && val !== '—' && val !== 'Sin dato en DataBridge' && val !== 'null' && val !== 'undefined';
+        }
+
+        function applyDataBridgeDossierToUi(dossier, fallbackVessel = {}) {
+            const ownerEl = document.getElementById('databridge-dossier-owner');
+            const countryEl = document.getElementById('databridge-dossier-country');
+            const emailEl = document.getElementById('databridge-dossier-email');
+            const webEl = document.getElementById('databridge-dossier-website');
+            const classEl = document.getElementById('databridge-dossier-class');
+            const yearAgeEl = document.getElementById('databridge-dossier-year-age');
+            const vettingEl = document.getElementById('databridge-dossier-vetting');
+
+            const currentYear = new Date().getFullYear();
+            const rawYear = (isCleanDossierVal(dossier?.year_built) ? dossier.year_built : null) || fallbackVessel?.yearBuilt || fallbackVessel?.year_built;
+            const yearNum = Number(rawYear) > 1800 && Number(rawYear) <= 2100 ? Number(rawYear) : null;
+            const ageCalc = yearNum ? Math.max(0, currentYear - yearNum) : null;
+
+            const armador = (isCleanDossierVal(dossier?.armador_manager) ? dossier.armador_manager : null) ||
+                (isCleanDossierVal(dossier?.owner_manager) ? dossier.owner_manager : null) ||
+                (isCleanDossierVal(dossier?.mc_company_name) ? dossier.mc_company_name : null) ||
+                fallbackVessel?.owner || fallbackVessel?.ownerManager || fallbackVessel?.armador || null;
+
+            const pais = (isCleanDossierVal(dossier?.pais) ? dossier.pais : null) ||
+                (isCleanDossierVal(dossier?.country_code) ? dossier.country_code : null) ||
+                (isCleanDossierVal(dossier?.mc_country_code) ? dossier.mc_country_code : null) ||
+                (isCleanDossierVal(dossier?.flag) ? dossier.flag : null) ||
+                fallbackVessel?.flag || fallbackVessel?.pais || null;
+
+            const email = (isCleanDossierVal(dossier?.correo_fletamento) ? dossier.correo_fletamento : null) ||
+                (isCleanDossierVal(dossier?.desk_email) ? dossier.desk_email : null) ||
+                (isCleanDossierVal(dossier?.fallback_email) ? dossier.fallback_email : null) ||
+                (isCleanDossierVal(dossier?.mc_desk_email) ? dossier.mc_desk_email : null) ||
+                fallbackVessel?.desk_email || fallbackVessel?.email || null;
+
+            const web = (isCleanDossierVal(dossier?.web_oficial) ? dossier.web_oficial : null) ||
+                (isCleanDossierVal(dossier?.website_url) ? dossier.website_url : null) ||
+                (isCleanDossierVal(dossier?.website) ? dossier.website : null) ||
+                (isCleanDossierVal(dossier?.domain) ? dossier.domain : null) ||
+                fallbackVessel?.website || null;
+
+            const iacs = (isCleanDossierVal(dossier?.clase_iacs) ? dossier.clase_iacs : null) ||
+                (isCleanDossierVal(dossier?.verifier_name) ? dossier.verifier_name : null) ||
+                (isCleanDossierVal(dossier?.classification_society) ? dossier.classification_society : null) ||
+                fallbackVessel?.classification_society || fallbackVessel?.clase || fallbackVessel?.iacs || null;
+
+            const anoEdad = (isCleanDossierVal(dossier?.ano_edad) ? dossier.ano_edad : null) ||
+                (yearNum ? `${yearNum} (${ageCalc} años)` : null);
+
+            const vetting = (isCleanDossierVal(dossier?.estado_vetting) ? dossier.estado_vetting : null) ||
+                (isCleanDossierVal(dossier?.audit_status) ? dossier.audit_status : null) ||
+                (isCleanDossierVal(dossier?.validation_status) ? dossier.validation_status : null) ||
+                fallbackVessel?.vettingStatus || fallbackVessel?.audit_status || fallbackVessel?.vetting || null;
+
+            if (ownerEl) {
+                ownerEl.textContent = armador && armador !== '—' ? armador : 'Sin dato en DataBridge';
+            }
+            if (countryEl) {
+                countryEl.textContent = pais && pais !== '—' ? pais : 'Sin dato en DataBridge';
+            }
+            if (emailEl) {
+                if (email && email !== '—' && email !== 'Sin dato en DataBridge') {
+                    emailEl.innerHTML = `<a href="mailto:${escapeHtml(email)}" class="text-blue-700 hover:text-blue-800 hover:underline flex items-center gap-1"><i class="fa-solid fa-envelope text-[10px] text-blue-500"></i> ${escapeHtml(email)}</a>`;
+                } else {
+                    emailEl.textContent = 'Sin dato en DataBridge';
+                }
+            }
+            if (webEl) {
+                if (web && web !== '—' && web !== 'Sin dato en DataBridge') {
+                    const fullUrl = /^https?:\/\//i.test(web) ? web : `https://${web}`;
+                    const displayUrl = web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+                    webEl.innerHTML = `<a href="${escapeHtml(fullUrl)}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:text-blue-800 hover:underline inline-flex items-center gap-1 font-semibold">${escapeHtml(displayUrl)} <i class="fa-solid fa-arrow-up-right-from-square text-[9px] text-slate-400"></i></a>`;
+                } else {
+                    webEl.textContent = 'Sin dato en DataBridge';
+                }
+            }
+            if (classEl) {
+                classEl.textContent = iacs && iacs !== '—' ? iacs : 'Sin dato en DataBridge';
+            }
+            if (yearAgeEl) {
+                yearAgeEl.textContent = anoEdad && anoEdad !== '—' ? anoEdad : 'Sin dato en DataBridge';
+            }
+            if (vettingEl) {
+                if (vetting && vetting !== '—' && vetting !== 'Sin dato en DataBridge') {
+                    const normVetting = String(vetting).toUpperCase();
+                    let badgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                    let iconClass = 'fa-solid fa-circle-check text-emerald-600';
+                    if (/PEND|REVI/i.test(normVetting)) {
+                        badgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
+                        iconClass = 'fa-solid fa-clock text-amber-600';
+                    } else if (/REJ|DISC|BLOCK/i.test(normVetting)) {
+                        badgeClass = 'bg-red-100 text-red-800 border-red-300';
+                        iconClass = 'fa-solid fa-circle-xmark text-red-600';
+                    }
+                    vettingEl.innerHTML = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border ${badgeClass}"><i class="${iconClass}"></i> ${escapeHtml(normVetting)}</span>`;
+                } else {
+                    vettingEl.innerHTML = `<span class="text-xs font-semibold text-slate-500">Sin dato en DataBridge</span>`;
+                }
+            }
+        }
+
+        async function fetchDataBridgeVesselDossier(cleanImo, fallbackVessel = {}) {
+            const syncStatusEl = document.getElementById('audit-databridge-sync-status');
+            if (syncStatusEl) {
+                syncStatusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-blue-500"></i> Consultando DataBridge...';
+            }
+
+            try {
+                const vesselName = fallbackVessel.name || fallbackVessel.vesselName || fallbackVessel.vessel_name || '';
+                const params = new URLSearchParams();
+                if (cleanImo) params.set('imo', cleanImo);
+                if (vesselName) params.set('name', vesselName);
+                if (fallbackVessel.owner || fallbackVessel.ownerManager || fallbackVessel.armador) {
+                    params.set('fallback_owner', fallbackVessel.owner || fallbackVessel.ownerManager || fallbackVessel.armador);
+                }
+                if (fallbackVessel.flag || fallbackVessel.pais) {
+                    params.set('fallback_flag', fallbackVessel.flag || fallbackVessel.pais);
+                }
+                if (fallbackVessel.yearBuilt || fallbackVessel.year_built) {
+                    params.set('fallback_year', String(fallbackVessel.yearBuilt || fallbackVessel.year_built));
+                }
+                if (fallbackVessel.dwt) {
+                    params.set('fallback_dwt', String(fallbackVessel.dwt));
+                }
+                if (fallbackVessel.classification_society || fallbackVessel.clase) {
+                    params.set('fallback_class', fallbackVessel.classification_society || fallbackVessel.clase);
+                }
+                if (fallbackVessel.vettingStatus || fallbackVessel.audit_status) {
+                    params.set('fallback_vetting', fallbackVessel.vettingStatus || fallbackVessel.audit_status);
+                }
+
+                const queryParam = params.toString();
+                
+                // Fetch from dedicated dossier endpoint or search endpoint
+                let response = await fetch(`/api/databridge-vessel-dossier?${queryParam}`).catch(() => null);
+                let data = null;
+                if (response && response.ok) {
+                    data = await response.json();
+                } else {
+                    const fallbackResp = await fetch(`/api/databridge-vessel-search?${queryParam}`).catch(() => null);
+                    if (fallbackResp && fallbackResp.ok) {
+                        data = await fallbackResp.json();
+                    }
+                }
+
+                const dossier = data?.dossier || data?.databridge_dossier || data?.vessel?.dossier || data?.vessel?.databridge_dossier || null;
+                applyDataBridgeDossierToUi(dossier, fallbackVessel);
+
+                // Sincronizar IMO maestro verificado en botones de acción si fue devuelto
+                const verifiedImo = String(data?.vessel?.imo_number || data?.vessel?.imo || '').replace(/\D/g, '');
+                if (verifiedImo) {
+                    const databridgeBtn = document.getElementById('btn-abrir-databridge');
+                    const baseUrl = (typeof DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DATA_BRIDGE_FRONTEND_URL && !DATA_BRIDGE_FRONTEND_URL.includes('databridge.html'))
+                        ? DATA_BRIDGE_FRONTEND_URL
+                        : (typeof DEFAULT_DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DEFAULT_DATA_BRIDGE_FRONTEND_URL)
+                            ? DEFAULT_DATA_BRIDGE_FRONTEND_URL
+                            : 'https://calm-shortbread-55bcfc.netlify.app/';
+                    const verifiedUrl = `${baseUrl.replace(/\/+$/, '')}/?imo=${encodeURIComponent(verifiedImo)}&autoSearch=1`;
+                    if (databridgeBtn) {
+                        databridgeBtn.setAttribute('data-imo', verifiedImo);
+                        databridgeBtn.setAttribute('data-url', verifiedUrl);
+                        databridgeBtn.onclick = () => window.openDataBridgeLookup(verifiedImo);
+                    }
+                    const copyImoBtn = document.getElementById('btn-copy-audit-imo');
+                    if (copyImoBtn) {
+                        copyImoBtn.setAttribute('data-imo', verifiedImo);
+                        copyImoBtn.onclick = () => window.copyAuditVesselImo(verifiedImo);
+                    }
+                    const subEl = document.getElementById('audit-vessel-subheading');
+                    if (subEl && subEl.textContent && verifiedImo !== cleanImo) {
+                        subEl.textContent = subEl.textContent.replace(/IMO\s*\d+/, `IMO ${verifiedImo}`);
+                    }
+                    if (window.activeAuditVessel) {
+                        window.activeAuditVessel.imo = verifiedImo;
+                        window.activeAuditVessel.imoNumber = verifiedImo;
+                        window.activeAuditVessel.imo_number = verifiedImo;
+                    }
+                }
+
+                if (syncStatusEl) {
+                    if (data?.found && data?.source === 'candidate_fallback') {
+                        syncStatusEl.innerHTML = '<i class="fa-solid fa-circle-check text-blue-500"></i> <span class="text-blue-700">Buque candidato (DataBridge)</span>';
+                    } else if (data?.found !== false && (dossier || data?.vessel)) {
+                        syncStatusEl.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-600"></i> <span class="text-emerald-700">DataBridge Sincronizado</span>';
+                    } else if (fallbackVessel?.name || fallbackVessel?.imo) {
+                        syncStatusEl.innerHTML = '<i class="fa-solid fa-circle-info text-blue-500"></i> <span class="text-blue-700">Datos heredados de Compatibilidad</span>';
+                    } else {
+                        syncStatusEl.innerHTML = '<span class="text-slate-400 font-medium">Sin registro previo en DataBridge</span>';
+                    }
+                }
+            } catch (err) {
+                console.warn('[Auditor] Could not fetch DataBridge vessel dossier:', err);
+                applyDataBridgeDossierToUi(null, fallbackVessel);
+                if (syncStatusEl) {
+                    syncStatusEl.innerHTML = '<span class="text-slate-400 font-medium">Sin conexión DataBridge</span>';
+                }
+            }
+        }
+
+        function searchAuditorVesselByImo(imoInput) {
+            const cleanImo = String(imoInput || '').replace(/\D/g, '');
+            if (!cleanImo) return;
+            const candidateVessel = {
+                imo: cleanImo,
+                imoNumber: cleanImo,
+                name: `MV IMO ${cleanImo}`,
+                vesselName: `MV IMO ${cleanImo}`,
+            };
+            renderAuditorVesselDossier(candidateVessel);
+        }
+        window.searchAuditorVesselByImo = searchAuditorVesselByImo;
+
         function renderAuditorVesselDossier(vessel) {
             if (!vessel || typeof vessel !== 'object') return;
             const container = document.getElementById('audit-active-vessel-panel');
             const emptyState = document.getElementById('emptyState');
             if (!container) return;
 
+            window.activeAuditVessel = vessel;
+            if (window.GlobalStore) {
+                window.GlobalStore.auditVessel = vessel;
+                window.GlobalStore.activeVessel = vessel;
+            }
+
             const name = vessel.name || vessel.vesselName || vessel.vessel_name || (vessel.imo ? `MV VESSEL ${vessel.imo}` : '—');
-            const imo = vessel.imo || vessel.imoNumber || vessel.IMO || 'N/A';
+            const imo = vessel.imo || vessel.imoNumber || vessel.imo_number || vessel.IMO || 'N/A';
+            const cleanImo = String(imo).replace(/\D/g, '');
             const mmsi = vessel.mmsi || vessel.MMSI || 'N/A';
             const owner = vessel.owner || vessel.ownerManager || vessel.propietario || vessel.dispOwner || vessel.neonDbMaster?.ownerManager || '—';
             const dwt = Number(vessel.dwt || vessel.deadweight || vessel.neonDbMaster?.dwt || 0);
@@ -58891,10 +59371,54 @@ function scheduleReactiveEngine() {
             const justEl = document.getElementById('audit-vessel-justification-text');
             if (justEl) justEl.textContent = justification;
 
-            const equasisBtn = document.getElementById('btn-consultar-datos-barco');
+            // Primary Button: Abrir en DataBridge
+            const databridgeBtn = document.getElementById('btn-abrir-databridge');
+            const baseUrl = (typeof DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DATA_BRIDGE_FRONTEND_URL && !DATA_BRIDGE_FRONTEND_URL.includes('databridge.html'))
+                ? DATA_BRIDGE_FRONTEND_URL
+                : (typeof DEFAULT_DATA_BRIDGE_FRONTEND_URL !== 'undefined' && DEFAULT_DATA_BRIDGE_FRONTEND_URL)
+                    ? DEFAULT_DATA_BRIDGE_FRONTEND_URL
+                    : 'https://calm-shortbread-55bcfc.netlify.app/';
+            const databridgeUrl = cleanImo 
+                ? `${baseUrl.replace(/\/+$/, '')}/?imo=${encodeURIComponent(cleanImo)}&autoSearch=1` 
+                : baseUrl;
+            if (databridgeBtn) {
+                databridgeBtn.setAttribute('data-imo', String(imo));
+                databridgeBtn.setAttribute('data-url', databridgeUrl);
+                databridgeBtn.onclick = () => window.openDataBridgeLookup(imo);
+            }
+
+            // Secondary Button: Verificar en Equasis
+            const equasisBtn = document.getElementById('btn-verificar-equasis');
+            const equasisUrl = cleanImo 
+                ? `https://www.equasis.org/EquasisWeb/public/HomePage?fs=CompanyInfo&P_IMO=${encodeURIComponent(cleanImo)}` 
+                : 'https://www.equasis.org/EquasisWeb/public/HomePage?fs=CompanyInfo';
             if (equasisBtn) {
                 equasisBtn.setAttribute('data-imo', String(imo));
+                equasisBtn.setAttribute('data-url', equasisUrl);
                 equasisBtn.onclick = () => window.openEquasisLookup(imo);
+            }
+
+            // Copy IMO button
+            const copyImoBtn = document.getElementById('btn-copy-audit-imo');
+            if (copyImoBtn) {
+                copyImoBtn.setAttribute('data-imo', String(imo));
+                copyImoBtn.onclick = () => window.copyAuditVesselImo(imo);
+            }
+
+            // Legacy backward-compatibility alias
+            const legacyEquasisBtn = document.getElementById('btn-consultar-datos-barco');
+            if (legacyEquasisBtn) {
+                legacyEquasisBtn.setAttribute('data-imo', String(imo));
+                legacyEquasisBtn.setAttribute('data-url', databridgeUrl);
+                legacyEquasisBtn.onclick = () => window.openDataBridgeLookup(imo);
+            }
+
+            // Initial / fallback dossier state (0 clics)
+            applyDataBridgeDossierToUi(vessel.databridge_dossier || vessel.dossier, vessel);
+
+            // Fetch live real DataBridge dossier from database (vessels_master + maritime_companies)
+            if (cleanImo) {
+                fetchDataBridgeVesselDossier(cleanImo, vessel);
             }
 
             if (emptyState) emptyState.classList.add('hidden');

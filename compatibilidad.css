@@ -352,38 +352,141 @@
 }
 
 /* =============================================================================
-   Auditoría — Encabezado de Tarjeta de Buque Activo (Alto Contraste)
+   Auditoría — Encabezado de Tarjeta de Buque Activo (Diseño Luminoso Unificado)
    ============================================================================= */
 
 #audit-active-vessel-panel .audit-vessel-header {
-    background: linear-gradient(135deg, #0f172a 0%, #032050 50%, #0f172a 100%) !important;
-    color: #ffffff !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-bottom: 1px solid #e2e8f0 !important;
 }
 
 #audit-active-vessel-panel .audit-vessel-title,
 #audit-active-vessel-panel #audit-vessel-name-heading,
 #view-auditor #audit-active-vessel-panel h3#audit-vessel-name-heading {
-    color: #ffffff !important;
-    font-weight: 900 !important;
+    color: #0f172a !important;
+    font-weight: 800 !important;
     letter-spacing: -0.02em;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    text-shadow: none !important;
 }
 
 #audit-active-vessel-panel .audit-vessel-subtitle,
 #audit-active-vessel-panel #audit-vessel-subheading,
 #view-auditor #audit-active-vessel-panel #audit-vessel-subheading {
-    color: #bae6fd !important;
+    color: #0284c7 !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 #audit-active-vessel-panel .audit-vessel-origin {
-    color: #e2e8f0 !important;
+    color: #475569 !important;
 }
 
 #audit-active-vessel-panel .audit-vessel-badge {
-    background: #34d399 !important;
-    color: #022c22 !important;
-    font-weight: 900 !important;
+    background: #ecfdf5 !important;
+    color: #065f46 !important;
+    border: 1px solid #a7f3d0 !important;
+    font-weight: 800 !important;
+}
+
+/* Auditoría — Suavizado de botones en panel izquierdo (Confort Visual / Paleta Clara) */
+#view-auditor #uploadBtn {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #334155 !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+}
+
+#view-auditor #uploadBtn:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+    color: #0f172a !important;
+}
+
+/* Auditoría — Botones de Due Diligence del Buque (Estilo Claro y Azul Corporativo) */
+#view-auditor #audit-active-vessel-panel #btn-copy-audit-imo,
+#view-auditor #audit-active-vessel-panel #btn-verificar-equasis,
+#audit-active-vessel-panel #btn-copy-audit-imo,
+#audit-active-vessel-panel #btn-verificar-equasis {
+    background: #f8fafc !important;
+    background-color: #f8fafc !important;
+    color: #334155 !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+}
+
+#view-auditor #audit-active-vessel-panel #btn-copy-audit-imo:hover,
+#view-auditor #audit-active-vessel-panel #btn-verificar-equasis:hover,
+#audit-active-vessel-panel #btn-copy-audit-imo:hover,
+#audit-active-vessel-panel #btn-verificar-equasis:hover {
+    background: #f1f5f9 !important;
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
+}
+
+#view-auditor #audit-active-vessel-panel #btn-abrir-databridge,
+#audit-active-vessel-panel #btn-abrir-databridge {
+    background: #2563eb !important;
+    background-color: #2563eb !important;
+    background-image: linear-gradient(to right, #2563eb, #1d4ed8) !important;
+    color: #ffffff !important;
+    border: 1px solid #1d4ed8 !important;
+    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2) !important;
+}
+
+#view-auditor #audit-active-vessel-panel #btn-abrir-databridge:hover,
+#audit-active-vessel-panel #btn-abrir-databridge:hover {
+    background: #1d4ed8 !important;
+    background-color: #1d4ed8 !important;
+    background-image: linear-gradient(to right, #1d4ed8, #1e40af) !important;
+    border-color: #1e40af !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3) !important;
+}
+
+#view-auditor button.text-indigo-600,
+#view-auditor button[onclick="loadFromGencon()"] {
+    background: #eef2ff !important;
+    border: 1px solid #c7d2fe !important;
+    color: #4338ca !important;
+    box-shadow: 0 1px 2px rgba(99, 102, 241, 0.05) !important;
+}
+
+#view-auditor button.text-indigo-600:hover,
+#view-auditor button[onclick="loadFromGencon()"]:hover {
+    background: #e0e7ff !important;
+    border-color: #a5b4fc !important;
+    color: #3730a3 !important;
+}
+
+#view-auditor button[onclick="loadFromAsbatankvoy()"] {
+    background: #fffbeb !important;
+    border: 1px solid #fde68a !important;
+    color: #b45309 !important;
+    box-shadow: 0 1px 2px rgba(245, 158, 11, 0.05) !important;
+}
+
+#view-auditor button[onclick="loadFromAsbatankvoy()"]:hover {
+    background: #fef3c7 !important;
+    border-color: #fcd34d !important;
+    color: #92400e !important;
+}
+
+#view-auditor #analyzeBtn {
+    background: #2563eb !important;
+    background-image: linear-gradient(to right, #2563eb, #1d4ed8) !important;
+    border: 1px solid #1d4ed8 !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2) !important;
+    font-weight: 700 !important;
+}
+
+#view-auditor #analyzeBtn:hover {
+    background: #1d4ed8 !important;
+    background-image: linear-gradient(to right, #1d4ed8, #1e40af) !important;
+    border-color: #1e40af !important;
+    box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.3) !important;
+    transform: translateY(-1px) !important;
 }
 
 /* =============================================================================
