@@ -23,6 +23,8 @@ type VesselMasterRow = QueryResultRow & {
   beam_meters?: number | null;
   service_speed_knots?: number | string | null;
   owner_manager?: string | null;
+  owner_company_id?: number | null;
+  verifier_name?: string | null;
   has_gears?: boolean | null;
   process_status?: string | null;
   status?: string | null;
@@ -190,6 +192,8 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
           beam_meters,
           service_speed_knots,
           owner_manager,
+          owner_company_id,
+          verifier_name,
           has_gears,
           process_status,
           status,
@@ -234,6 +238,80 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
     const metadata = asRecord(sourcePayload.MetaData || sourcePayload.metadata);
     const hasScrubber = nullableBoolean(sourcePayload.has_scrubber ?? sourcePayload.hasScrubber ?? sourcePayload.scrubber ?? metadata.HasScrubber);
 
+    let companyRow: Record<string, unknown> | null = null;
+    try {
+      if (row.owner_company_id) {
+        const mcRes = await pool.query('SELECT * FROM maritime_companies WHERE id = $1 LIMIT 1', [row.owner_company_id]);
+        companyRow = (mcRes.rows?.[0] as Record<string, unknown>) || null;
+      } else if (row.owner_manager) {
+        const mcRes = await pool.query('SELECT * FROM maritime_companies WHERE LOWER(TRIM(company_name)) = LOWER(TRIM($1)) LIMIT 1', [row.owner_manager]);
+        companyRow = (mcRes.rows?.[0] as Record<string, unknown>) || null;
+      }
+    } catch (_) {}
+
+    const currentYear = new Date().getFullYear();
+    const rawYear = row.year_built || sourcePayload.built_year || metadata.Year_Built;
+    const yearBuiltNum = Number(rawYear) > 1800 && Number(rawYear) <= 2100 ? Number(rawYear) : null;
+    const age = yearBuiltNum ? Math.max(0, currentYear - yearBuiltNum) : null;
+    const anoEdad = yearBuiltNum ? `${yearBuiltNum} (${age} años)` : "Sin dato en DataBridge";
+
+    const armadorManager = cleanString(
+      companyRow?.company_name ||
+      row.owner_manager ||
+      sourcePayload.owner_manager ||
+      metadata.Owner
+    );
+
+    const pais = cleanString(
+      companyRow?.country_code ||
+      row.flag ||
+      sourcePayload.flag ||
+      metadata.Flag
+    );
+
+    const deskEmail = cleanString(companyRow?.desk_email || sourcePayload.desk_email);
+    const fallbackEmail = cleanString(companyRow?.fallback_email || sourcePayload.fallback_email);
+    const correoFletamento = deskEmail || fallbackEmail || null;
+
+    let webOficial = cleanString(
+      companyRow?.website_url ||
+      companyRow?.domain ||
+      sourcePayload.website ||
+      sourcePayload.website_url ||
+      metadata.Website
+    );
+    if (webOficial && !/^https?:\/\//i.test(webOficial)) {
+      webOficial = `https://${webOficial}`;
+    }
+
+    const claseIacs = cleanString(
+      row.verifier_name ||
+      sourcePayload.verifier_name ||
+      sourcePayload.classification_society ||
+      metadata.Classification_Society
+    );
+
+    const estadoVetting = cleanString(
+      row.audit_status ||
+      row.validation_status ||
+      row.status ||
+      sourcePayload.audit_status
+    );
+
+    const dossier = {
+      armador_manager: armadorManager || "Sin dato en DataBridge",
+      pais: pais || "Sin dato en DataBridge",
+      correo_fletamento: correoFletamento || "Sin dato en DataBridge",
+      desk_email: deskEmail || null,
+      fallback_email: fallbackEmail || null,
+      web_oficial: webOficial || "Sin dato en DataBridge",
+      clase_iacs: claseIacs || "Sin dato en DataBridge",
+      ano_edad: anoEdad,
+      year_built: yearBuiltNum,
+      age_years: age,
+      estado_vetting: estadoVetting || "Sin dato en DataBridge",
+    };
+
     const vesselData = {
       vessel_name: row.vessel_name || sourcePayload.vessel_name || metadata.ShipName || searchTerm,
       vesselName: row.vessel_name || sourcePayload.vessel_name || metadata.ShipName || searchTerm,
@@ -274,6 +352,8 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       beam: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
       vessel_class: sourcePayload.vessel_class || row.vessel_type || null,
       specialty_type: sourcePayload.specialty_type || row.vessel_type || null,
+      dossier,
+      databridge_dossier: dossier,
       data_source: 'vessels_master',
       local_first: true,
     };
@@ -283,6 +363,8 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       vessel: vesselData,
       vessels: [vesselData],
       data: [vesselData],
+      dossier,
+      databridge_dossier: dossier,
     }, { status: 200 });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
