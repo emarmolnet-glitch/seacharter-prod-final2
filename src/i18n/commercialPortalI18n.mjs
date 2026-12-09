@@ -206,6 +206,9 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Enviar WhatsApp": "Send WhatsApp",
   "Abrir en Cliente de Correo": "Open Email Client",
   "Cerrar": "Close",
+  "Prompt en POL": "Prompt at POL",
+  "Zona / Lastre": "Zone / Ballast",
+  "cerca de": "near",
 
   // =========================================================================
   // 2. SHIPPER PORTAL WORKSPACE (ShipperPortalWorkspace.jsx)

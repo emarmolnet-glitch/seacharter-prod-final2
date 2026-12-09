@@ -41,6 +41,14 @@ export interface PolInfo {
   berth_draft_m: number | null;
 }
 
+export interface NearbyPortSummary {
+  port_name: string;
+  country_code: string | null;
+  vessel_count: number;
+  min_distance_nm: number;
+  min_ballast_days: number;
+}
+
 export interface RadarVesselItem {
   id: number | string;
   imo_number: string | null;
@@ -55,7 +63,12 @@ export interface RadarVesselItem {
   latitude: number;
   longitude: number;
   distance_nm: number;
+  distance_nm_to_pol?: number;
   ballast_days: number;
+  estimated_ballast_days?: number;
+  search_ring?: 1 | 2 | 3;
+  nearest_port_name?: string | null;
+  nearest_port_country?: string | null;
   dispatch_readiness: DispatchReadiness;
   status: string | null;
   current_destination: string | null;
@@ -86,6 +99,20 @@ function cleanString(val: unknown): string | null {
   if (val == null) return null;
   const s = String(val).trim();
   return s === "" ? null : s;
+}
+
+export function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371.0 / 1.852; // nautical miles
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.asin(Math.min(1.0, Math.sqrt(a)));
+  return R * c;
 }
 
 export function computeAgeBracket(yearBuilt: number | string | null | undefined, referenceYear = new Date().getFullYear()): "< 10" | "10-15" | "15-20" | "> 20" | null {
@@ -240,6 +267,7 @@ export async function queryPolRadar(params: {
   onlyBallast?: boolean;
   onlyAnchored?: boolean;
   poolOverride?: any;
+  autoExpand?: boolean;
 }) {
   const pool = params.poolOverride || getPool();
 
@@ -302,59 +330,6 @@ export async function queryPolRadar(params: {
   const polLat = pol.lat;
   const polLon = pol.lon;
 
-  // Bounding box approximation (1 deg lat ~ 60 nm)
-  const deltaLat = (radiusNm / 60.0) * 1.15;
-  const cosLat = Math.max(0.01, Math.cos((polLat * Math.PI) / 180));
-  const deltaLon = Math.min(180, (radiusNm / (60.0 * cosLat)) * 1.15);
-
-  const minLat = polLat - deltaLat;
-  const maxLat = polLat + deltaLat;
-  const minLon = polLon - deltaLon;
-  const maxLon = polLon + deltaLon;
-
-  const sqlParams: any[] = [
-    polLat, // $1
-    polLon, // $2
-    radiusNm, // $3
-    minLat, // $4
-    maxLat, // $5
-    minLon, // $6
-    maxLon, // $7
-  ];
-
-  let whereExtra = "";
-
-  if (params.minDwt != null && !isNaN(Number(params.minDwt))) {
-    sqlParams.push(Number(params.minDwt));
-    whereExtra += ` AND vm.dwt >= $${sqlParams.length}`;
-  }
-
-  if (params.maxDwt != null && !isNaN(Number(params.maxDwt))) {
-    sqlParams.push(Number(params.maxDwt));
-    whereExtra += ` AND vm.dwt <= $${sqlParams.length}`;
-  }
-
-  if (params.maxDraft != null && !isNaN(Number(params.maxDraft))) {
-    sqlParams.push(Number(params.maxDraft));
-    whereExtra += ` AND vm.draft_meters <= $${sqlParams.length}`;
-  }
-
-  if (params.vesselType && cleanString(params.vesselType)) {
-    sqlParams.push(`%${cleanString(params.vesselType)}%`);
-    whereExtra += ` AND vm.vessel_type ILIKE $${sqlParams.length}`;
-  }
-
-  sqlParams.push(limit);
-  const limitParamIndex = sqlParams.length;
-
-  let filterExtra = "";
-  if (params.onlyBallast) {
-    filterExtra += " AND cv.load_condition = 'BALLAST'";
-  }
-  if (params.onlyAnchored) {
-    filterExtra += " AND cv.is_anchored = true";
-  }
-
   const cols = await getVesselsMasterColumns(pool);
 
   const pickCol = (candidates: string[], alias: string) => {
@@ -396,229 +371,377 @@ export async function queryPolRadar(params: {
   ].filter(Boolean);
   const sqlPosUpdated = `COALESCE(${posUpdatedCols.join(", ")}) AS position_updated_at`;
 
-  const radarQuery = `
-    WITH ais_by_imo AS (
-      SELECT DISTINCT ON (imo_number::text)
-        imo_number::text AS imo_key,
-        latitude,
-        longitude,
-        speed AS live_speed,
-        navigational_status,
-        COALESCE(speed, service_speed_knots) AS ais_speed,
-        destination,
-        draught,
-        CASE
-          WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
-          THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
-          ELSE NULL
-        END AS ais_draught_m,
-        last_seen_at,
-        updated_at
-      FROM ais_vessels
-      WHERE imo_number IS NOT NULL AND NULLIF(TRIM(imo_number::text), '') IS NOT NULL
-      ORDER BY imo_number::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
-    ),
-    ais_by_mmsi AS (
-      SELECT DISTINCT ON (mmsi::text)
-        mmsi::text AS mmsi_key,
-        latitude,
-        longitude,
-        speed AS live_speed,
-        navigational_status,
-        COALESCE(speed, service_speed_knots) AS ais_speed,
-        destination,
-        draught,
-        CASE
-          WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
-          THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
-          ELSE NULL
-        END AS ais_draught_m,
-        last_seen_at,
-        updated_at
-      FROM ais_vessels
-      WHERE mmsi IS NOT NULL AND NULLIF(TRIM(mmsi::text), '') IS NOT NULL
-      ORDER BY mmsi::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
-    ),
-    portal_positions AS (
-      SELECT DISTINCT ON (ovp.imo_number::text)
-        ovp.imo_number::text AS imo_key,
-        ovp.id AS portal_position_id,
-        org.name AS portal_org_name
-      FROM owner_vessel_positions ovp
-      LEFT JOIN organizations org ON org.id = ovp.organization_id
-      WHERE ovp.imo_number IS NOT NULL AND NULLIF(TRIM(ovp.imo_number::text), '') IS NOT NULL
-        AND ovp.organization_id::text <> '821aee12-9e1b-4f12-a123-55f04ce8e999'
-      ORDER BY ovp.imo_number::text, ovp.updated_at DESC NULLS LAST, ovp.id DESC
-    ),
-    candidate_vessels AS (
-      SELECT
-        vm.id,
-        CASE
-          WHEN vm.imo_number IS NOT NULL AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
-          THEN CAST(vm.imo_number AS text)
-          ELSE NULL
-        END AS imo_number,
-        CASE
-          WHEN vm.mmsi IS NOT NULL AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
-          THEN CAST(vm.mmsi AS text)
-          ELSE NULL
-        END AS mmsi,
-        vm.vessel_name,
-        vm.vessel_type,
-        vm.dwt,
-        vm.draft_meters,
-        ${sqlSpeed},
-        COALESCE(avi.live_speed, avm.live_speed) AS current_speed_knots,
-        COALESCE(avi.navigational_status, avm.navigational_status) AS navigational_status,
-        (
-          COALESCE(avi.navigational_status, avm.navigational_status) = '1'
-          OR COALESCE(avi.navigational_status, avm.navigational_status) ~* '(ANCHOR|FONDEAD|AT ANCHOR)'
-          OR (
-            COALESCE(avi.live_speed, avm.live_speed) IS NOT NULL
-            AND COALESCE(avi.live_speed, avm.live_speed) <= 0.5
-            AND COALESCE(avi.destination, avm.destination, ${sqlDestRef}, '') ~* '(ANCH|FONDEAD|ROAD)'
-          )
-        ) AS is_anchored,
-        COALESCE(avi.ais_speed, avm.ais_speed) AS ais_speed_knots,
-        vm.flag,
-        ${sqlOwnerManager},
-        ${sqlOwnerCompanyId},
-        vm.status,
-        ${sqlDest},
-        ${sqlLoa},
-        ${sqlBeam},
-        ${sqlYearBuilt},
-        ${sqlHasGears},
-        ${sqlGearDetails},
-        ${sqlHolds},
-        ${sqlHatches},
-        ${sqlGrain},
-        ${sqlBale},
-        ${sqlClass},
-        ${sqlBoxShaped},
-        ${sqlSourcePayload},
-        COALESCE(avi.destination, avm.destination) AS ais_destination,
-        ${sqlPosUpdated},
-        CASE
-          WHEN (
-            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
-            AND avi.latitude <> 0 AND avi.longitude <> 0
-            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN avi.latitude
-          WHEN (
-            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
-            AND avm.latitude <> 0 AND avm.longitude <> 0
-            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN avm.latitude
-          ELSE vm.latitude
-        END AS eff_latitude,
-        CASE
-          WHEN (
-            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
-            AND avi.latitude <> 0 AND avi.longitude <> 0
-            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN avi.longitude
-          WHEN (
-            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
-            AND avm.latitude <> 0 AND avm.longitude <> 0
-            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN avm.longitude
-          ELSE vm.longitude
-        END AS eff_longitude,
-        CASE
-          WHEN (
-            avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
-            AND avi.latitude <> 0 AND avi.longitude <> 0
-            AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN 'ais_vessels'
-          WHEN (
-            avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
-            AND avm.latitude <> 0 AND avm.longitude <> 0
-            AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
-          )
-          THEN 'ais_vessels'
-          ELSE 'vessels_master'
-        END AS source_bucket,
-        mc.company_name AS mc_company_name,
-        mc.desk_email,
-        mc.fallback_email,
-        mc.phone,
-        mc.whatsapp_phone,
-        mc.contact_person,
-        pp.portal_position_id,
-        pp.portal_org_name,
-        COALESCE(avi.ais_draught_m, avm.ais_draught_m) AS raw_ais_draught_m,
-        CASE
-          WHEN (
-            COALESCE(avi.ais_draught_m, avm.ais_draught_m) IS NOT NULL
-            AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) > 0.5
-            AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) <= 35
-            AND vm.draft_meters IS NOT NULL
-            AND vm.draft_meters > 1.0
-          )
-          THEN (
-            CASE
-              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 0.73 THEN 'BALLAST'
-              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) < 0.85 THEN 'PARTIAL'
-              WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 1.25 THEN 'LADEN'
-              ELSE 'UNKNOWN'
-            END
-          )
-          ELSE 'UNKNOWN'
-        END AS load_condition
-      FROM vessels_master vm
-      LEFT JOIN ais_by_imo avi ON (
-        vm.imo_number IS NOT NULL
-        AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
-        AND avi.imo_key = vm.imo_number::text
-      )
-      LEFT JOIN ais_by_mmsi avm ON (
-        vm.mmsi IS NOT NULL
-        AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
-        AND avm.mmsi_key = vm.mmsi::text
-      )
-      ${sqlMcJoin}
-      LEFT JOIN portal_positions pp ON (
-        vm.imo_number IS NOT NULL
-        AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
-        AND pp.imo_key = vm.imo_number::text
-      )
-      WHERE UPPER(TRIM(COALESCE(vm.status, ''))) NOT IN ('DISCARDED', 'REJECTED')
-        ${whereExtra}
-    ),
-    filtered_coords AS (
-      SELECT
-        cv.*,
-        (
-          6371.0 / 1.852 * 2.0 * ASIN(
-            LEAST(1.0, SQRT(
-              POWER(SIN(RADIANS(eff_latitude - $1) / 2.0), 2) +
-              COS(RADIANS($1)) * COS(RADIANS(eff_latitude)) *
-              POWER(SIN(RADIANS(eff_longitude - $2) / 2.0), 2)
-            ))
-          )
-        ) AS distance_nm
-      FROM candidate_vessels cv
-      WHERE eff_latitude IS NOT NULL
-        AND eff_longitude IS NOT NULL
-        AND (eff_latitude <> 0 OR eff_longitude <> 0)
-        AND eff_latitude BETWEEN $4 AND $5
-        AND eff_longitude BETWEEN $6 AND $7
-        ${filterExtra}
-    )
-    SELECT *
-    FROM filtered_coords
-    WHERE distance_nm <= $3
-    ORDER BY distance_nm ASC
-    LIMIT $${limitParamIndex};
-  `;
+  async function executeRadarQueryForRadius(searchRadiusNm: number): Promise<any[]> {
+    // Bounding box approximation (1 deg lat ~ 60 nm)
+    const deltaLat = (searchRadiusNm / 60.0) * 1.15;
+    const cosLat = Math.max(0.01, Math.cos((polLat * Math.PI) / 180));
+    const deltaLon = Math.min(180, (searchRadiusNm / (60.0 * cosLat)) * 1.15);
 
-  const queryResult = await pool.query(radarQuery, sqlParams);
+    const minLat = polLat - deltaLat;
+    const maxLat = polLat + deltaLat;
+    const minLon = polLon - deltaLon;
+    const maxLon = polLon + deltaLon;
+
+    const sqlParams: any[] = [
+      polLat, // $1
+      polLon, // $2
+      searchRadiusNm, // $3
+      minLat, // $4
+      maxLat, // $5
+      minLon, // $6
+      maxLon, // $7
+    ];
+
+    let whereExtra = "";
+
+    if (params.minDwt != null && !isNaN(Number(params.minDwt))) {
+      sqlParams.push(Number(params.minDwt));
+      whereExtra += ` AND vm.dwt >= $${sqlParams.length}`;
+    }
+
+    if (params.maxDwt != null && !isNaN(Number(params.maxDwt))) {
+      sqlParams.push(Number(params.maxDwt));
+      whereExtra += ` AND vm.dwt <= $${sqlParams.length}`;
+    }
+
+    if (params.maxDraft != null && !isNaN(Number(params.maxDraft))) {
+      sqlParams.push(Number(params.maxDraft));
+      whereExtra += ` AND vm.draft_meters <= $${sqlParams.length}`;
+    }
+
+    if (params.vesselType && cleanString(params.vesselType)) {
+      sqlParams.push(`%${cleanString(params.vesselType)}%`);
+      whereExtra += ` AND vm.vessel_type ILIKE $${sqlParams.length}`;
+    }
+
+    sqlParams.push(limit);
+    const limitParamIndex = sqlParams.length;
+
+    let filterExtra = "";
+    if (params.onlyBallast) {
+      filterExtra += " AND cv.load_condition = 'BALLAST'";
+    }
+    if (params.onlyAnchored) {
+      filterExtra += " AND cv.is_anchored = true";
+    }
+
+    const radarQuery = `
+      WITH ais_by_imo AS (
+        SELECT DISTINCT ON (imo_number::text)
+          imo_number::text AS imo_key,
+          latitude,
+          longitude,
+          speed AS live_speed,
+          navigational_status,
+          COALESCE(speed, service_speed_knots) AS ais_speed,
+          destination,
+          draught,
+          CASE
+            WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
+            THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
+            ELSE NULL
+          END AS ais_draught_m,
+          last_seen_at,
+          updated_at
+        FROM ais_vessels
+        WHERE imo_number IS NOT NULL AND NULLIF(TRIM(imo_number::text), '') IS NOT NULL
+        ORDER BY imo_number::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
+      ),
+      ais_by_mmsi AS (
+        SELECT DISTINCT ON (mmsi::text)
+          mmsi::text AS mmsi_key,
+          latitude,
+          longitude,
+          speed AS live_speed,
+          navigational_status,
+          COALESCE(speed, service_speed_knots) AS ais_speed,
+          destination,
+          draught,
+          CASE
+            WHEN REGEXP_REPLACE(TRIM(COALESCE(draught, '')), '\\s*m$', '', 'i') ~ '^[0-9]+([.,][0-9]+)?$'
+            THEN REPLACE(REGEXP_REPLACE(TRIM(draught), '\\s*m$', '', 'i'), ',', '.')::numeric
+            ELSE NULL
+          END AS ais_draught_m,
+          last_seen_at,
+          updated_at
+        FROM ais_vessels
+        WHERE mmsi IS NOT NULL AND NULLIF(TRIM(mmsi::text), '') IS NOT NULL
+        ORDER BY mmsi::text, last_seen_at DESC NULLS LAST, updated_at DESC NULLS LAST
+      ),
+      portal_positions AS (
+        SELECT DISTINCT ON (ovp.imo_number::text)
+          ovp.imo_number::text AS imo_key,
+          ovp.id AS portal_position_id,
+          org.name AS portal_org_name
+        FROM owner_vessel_positions ovp
+        LEFT JOIN organizations org ON org.id = ovp.organization_id
+        WHERE ovp.imo_number IS NOT NULL AND NULLIF(TRIM(ovp.imo_number::text), '') IS NOT NULL
+          AND ovp.organization_id::text <> '821aee12-9e1b-4f12-a123-55f04ce8e999'
+        ORDER BY ovp.imo_number::text, ovp.updated_at DESC NULLS LAST, ovp.id DESC
+      ),
+      candidate_vessels AS (
+        SELECT
+          vm.id,
+          CASE
+            WHEN vm.imo_number IS NOT NULL AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+            THEN CAST(vm.imo_number AS text)
+            ELSE NULL
+          END AS imo_number,
+          CASE
+            WHEN vm.mmsi IS NOT NULL AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
+            THEN CAST(vm.mmsi AS text)
+            ELSE NULL
+          END AS mmsi,
+          vm.vessel_name,
+          vm.vessel_type,
+          vm.dwt,
+          vm.draft_meters,
+          ${sqlSpeed},
+          COALESCE(avi.live_speed, avm.live_speed) AS current_speed_knots,
+          COALESCE(avi.navigational_status, avm.navigational_status) AS navigational_status,
+          (
+            COALESCE(avi.navigational_status, avm.navigational_status) = '1'
+            OR COALESCE(avi.navigational_status, avm.navigational_status) ~* '(ANCHOR|FONDEAD|AT ANCHOR)'
+            OR (
+              COALESCE(avi.live_speed, avm.live_speed) IS NOT NULL
+              AND COALESCE(avi.live_speed, avm.live_speed) <= 0.5
+              AND COALESCE(avi.destination, avm.destination, ${sqlDestRef}, '') ~* '(ANCH|FONDEAD|ROAD)'
+            )
+          ) AS is_anchored,
+          COALESCE(avi.ais_speed, avm.ais_speed) AS ais_speed_knots,
+          vm.flag,
+          ${sqlOwnerManager},
+          ${sqlOwnerCompanyId},
+          vm.status,
+          ${sqlDest},
+          ${sqlLoa},
+          ${sqlBeam},
+          ${sqlYearBuilt},
+          ${sqlHasGears},
+          ${sqlGearDetails},
+          ${sqlHolds},
+          ${sqlHatches},
+          ${sqlGrain},
+          ${sqlBale},
+          ${sqlClass},
+          ${sqlBoxShaped},
+          ${sqlSourcePayload},
+          COALESCE(avi.destination, avm.destination) AS ais_destination,
+          ${sqlPosUpdated},
+          CASE
+            WHEN (
+              avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+              AND avi.latitude <> 0 AND avi.longitude <> 0
+              AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN avi.latitude
+            WHEN (
+              avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+              AND avm.latitude <> 0 AND avm.longitude <> 0
+              AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN avm.latitude
+            ELSE vm.latitude
+          END AS eff_latitude,
+          CASE
+            WHEN (
+              avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+              AND avi.latitude <> 0 AND avi.longitude <> 0
+              AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN avi.longitude
+            WHEN (
+              avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+              AND avm.latitude <> 0 AND avm.longitude <> 0
+              AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN avm.longitude
+            ELSE vm.longitude
+          END AS eff_longitude,
+          CASE
+            WHEN (
+              avi.latitude IS NOT NULL AND avi.longitude IS NOT NULL
+              AND avi.latitude <> 0 AND avi.longitude <> 0
+              AND COALESCE(avi.last_seen_at, avi.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN 'ais_vessels'
+            WHEN (
+              avm.latitude IS NOT NULL AND avm.longitude IS NOT NULL
+              AND avm.latitude <> 0 AND avm.longitude <> 0
+              AND COALESCE(avm.last_seen_at, avm.updated_at) >= (NOW() - INTERVAL '7 days')
+            )
+            THEN 'ais_vessels'
+            ELSE 'vessels_master'
+          END AS source_bucket,
+          mc.company_name AS mc_company_name,
+          mc.desk_email,
+          mc.fallback_email,
+          mc.phone,
+          mc.whatsapp_phone,
+          mc.contact_person,
+          pp.portal_position_id,
+          pp.portal_org_name,
+          COALESCE(avi.ais_draught_m, avm.ais_draught_m) AS raw_ais_draught_m,
+          CASE
+            WHEN (
+              COALESCE(avi.ais_draught_m, avm.ais_draught_m) IS NOT NULL
+              AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) > 0.5
+              AND COALESCE(avi.ais_draught_m, avm.ais_draught_m) <= 35
+              AND vm.draft_meters IS NOT NULL
+              AND vm.draft_meters > 1.0
+            )
+            THEN (
+              CASE
+                WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 0.73 THEN 'BALLAST'
+                WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) < 0.85 THEN 'PARTIAL'
+                WHEN (COALESCE(avi.ais_draught_m, avm.ais_draught_m) / vm.draft_meters) <= 1.25 THEN 'LADEN'
+                ELSE 'UNKNOWN'
+              END
+            )
+            ELSE 'UNKNOWN'
+          END AS load_condition
+        FROM vessels_master vm
+        LEFT JOIN ais_by_imo avi ON (
+          vm.imo_number IS NOT NULL
+          AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+          AND avi.imo_key = vm.imo_number::text
+        )
+        LEFT JOIN ais_by_mmsi avm ON (
+          vm.mmsi IS NOT NULL
+          AND NULLIF(TRIM(vm.mmsi::text), '') IS NOT NULL
+          AND avm.mmsi_key = vm.mmsi::text
+        )
+        ${sqlMcJoin}
+        LEFT JOIN portal_positions pp ON (
+          vm.imo_number IS NOT NULL
+          AND NULLIF(TRIM(vm.imo_number::text), '') IS NOT NULL
+          AND pp.imo_key = vm.imo_number::text
+        )
+        WHERE UPPER(TRIM(COALESCE(vm.status, ''))) NOT IN ('DISCARDED', 'REJECTED')
+          ${whereExtra}
+      ),
+      filtered_coords AS (
+        SELECT
+          cv.*,
+          (
+            6371.0 / 1.852 * 2.0 * ASIN(
+              LEAST(1.0, SQRT(
+                POWER(SIN(RADIANS(eff_latitude - $1) / 2.0), 2) +
+                COS(RADIANS($1)) * COS(RADIANS(eff_latitude)) *
+                POWER(SIN(RADIANS(eff_longitude - $2) / 2.0), 2)
+              ))
+            )
+          ) AS distance_nm
+        FROM candidate_vessels cv
+        WHERE eff_latitude IS NOT NULL
+          AND eff_longitude IS NOT NULL
+          AND (eff_latitude <> 0 OR eff_longitude <> 0)
+          AND eff_latitude BETWEEN $4 AND $5
+          AND eff_longitude BETWEEN $6 AND $7
+          ${filterExtra}
+      )
+      SELECT *
+      FROM filtered_coords
+      WHERE distance_nm <= $3
+      ORDER BY distance_nm ASC
+      LIMIT $${limitParamIndex};
+    `;
+
+    const queryResult = await pool.query(radarQuery, sqlParams);
+    return queryResult.rows;
+  }
+
+  // Cascading Expansion:
+  // Ring 1 (Local / Prompt): 0 - 150 NM
+  // Ring 2 (Zone / Corridor): 150 - 350 NM (if Ring 1 < 3 suitable vessels)
+  // Ring 3 (Ballast positioning): 350 - 600 NM (if Ring 2 is still empty)
+  const autoExpand = params.autoExpand !== false;
+  let searchRing: 1 | 2 | 3 = 1;
+  let effectiveRadiusNm: number = 150;
+  let expandedSearch = false;
+  let candidateRows: any[] = [];
+
+  if (!autoExpand) {
+    candidateRows = await executeRadarQueryForRadius(radiusNm);
+    searchRing = radiusNm <= 150 ? 1 : (radiusNm <= 350 ? 2 : 3);
+    effectiveRadiusNm = radiusNm;
+    expandedSearch = false;
+  } else if (params.radiusNm != null && params.radiusNm < 150) {
+    // Strict small radius requested (e.g. 5 NM)
+    const tightRows = await executeRadarQueryForRadius(params.radiusNm);
+    if (tightRows.length >= 3) {
+      candidateRows = tightRows;
+      searchRing = 1;
+      effectiveRadiusNm = params.radiusNm;
+      expandedSearch = false;
+    } else {
+      const ring1Rows = await executeRadarQueryForRadius(150);
+      if (ring1Rows.length >= 3) {
+        candidateRows = ring1Rows;
+        searchRing = 1;
+        effectiveRadiusNm = 150;
+        expandedSearch = false;
+      } else {
+        const ring2Rows = await executeRadarQueryForRadius(350);
+        if (ring2Rows.length === 0) {
+          const ring3Rows = await executeRadarQueryForRadius(600);
+          candidateRows = ring3Rows;
+          searchRing = 3;
+          effectiveRadiusNm = 600;
+          expandedSearch = true;
+        } else {
+          candidateRows = ring2Rows;
+          searchRing = 2;
+          effectiveRadiusNm = 350;
+          expandedSearch = true;
+        }
+      }
+    }
+  } else {
+    // Standard Cascading Search:
+    // Ring 1 (150 NM)
+    const ring1Rows = await executeRadarQueryForRadius(150);
+    if (ring1Rows.length >= 3) {
+      candidateRows = ring1Rows;
+      searchRing = 1;
+      effectiveRadiusNm = 150;
+      expandedSearch = false;
+    } else {
+      // Ring 2 (350 NM)
+      const ring2Rows = await executeRadarQueryForRadius(350);
+      if (ring2Rows.length === 0) {
+        // Ring 3 (600 NM)
+        const ring3Rows = await executeRadarQueryForRadius(600);
+        candidateRows = ring3Rows;
+        searchRing = 3;
+        effectiveRadiusNm = 600;
+        expandedSearch = true;
+      } else {
+        candidateRows = ring2Rows;
+        searchRing = 2;
+        effectiveRadiusNm = 350;
+        expandedSearch = true;
+      }
+    }
+  }
+
+  // Pre-fetch ports_master for nearest port calculation
+  let masterPorts: Array<{ port_name: string; country_code: string | null; lat: number; lon: number }> = [];
+  try {
+    const portsRes = await pool.query(`
+      SELECT unlocode, port_name, country_code, lat, lon
+      FROM ports_master
+      WHERE lat IS NOT NULL AND lon IS NOT NULL AND (lat <> 0 OR lon <> 0)
+    `);
+    masterPorts = portsRes.rows.map((r: any) => ({
+      port_name: String(r.port_name),
+      country_code: cleanString(r.country_code),
+      lat: Number(r.lat),
+      lon: Number(r.lon),
+    }));
+  } catch (pErr) {
+    console.warn("[owner-pol-radar] Failed to fetch ports_master for nearest port resolution:", pErr);
+  }
 
   let portalOwnerCount = 0;
   let crmEmailReadyCount = 0;
@@ -627,7 +750,7 @@ export async function queryPolRadar(params: {
   let ballastCount = 0;
   let anchoredCount = 0;
 
-  const vessels: RadarVesselItem[] = queryResult.rows.map((row: any) => {
+  const vessels: RadarVesselItem[] = candidateRows.map((row: any) => {
     const readiness = classifyReadiness(row);
 
     if (readiness === "PORTAL_OWNER") portalOwnerCount++;
@@ -636,9 +759,44 @@ export async function queryPolRadar(params: {
     else unlinkedCount++;
 
     const distNm = Number(Number(row.distance_nm).toFixed(1));
-    const rawSpeed = Number(row.service_speed_knots || row.ais_speed_knots);
-    const speed = rawSpeed > 1 ? rawSpeed : 11.5;
+    const rawServiceSpeed = Number(row.service_speed_knots);
+    const speed = (rawServiceSpeed && rawServiceSpeed > 1) ? rawServiceSpeed : 12.0;
     const ballastDays = Number((distNm / (speed * 24.0)).toFixed(2));
+    const estimatedBallastDays = Number((distNm / (speed * 24.0)).toFixed(1));
+
+    // Determine individual vessel's search ring
+    let vRing: 1 | 2 | 3 = 1;
+    if (distNm > 350) {
+      vRing = 3;
+    } else if (distNm > 150) {
+      vRing = 2;
+    } else {
+      vRing = 1;
+    }
+
+    // Nearest port resolution from ports_master
+    let nearestPortName: string | null = null;
+    let nearestPortCountry: string | null = null;
+
+    const vLat = Number(row.eff_latitude);
+    const vLon = Number(row.eff_longitude);
+
+    if (masterPorts.length > 0 && !isNaN(vLat) && !isNaN(vLon)) {
+      let minDist = Infinity;
+      let closestPort = masterPorts[0];
+      for (const p of masterPorts) {
+        const d = haversineNm(vLat, vLon, p.lat, p.lon);
+        if (d < minDist) {
+          minDist = d;
+          closestPort = p;
+        }
+      }
+      nearestPortName = closestPort.port_name;
+      nearestPortCountry = closestPort.country_code;
+    } else {
+      nearestPortName = pol.port_name;
+      nearestPortCountry = pol.country_code;
+    }
 
     const ownerName =
       cleanString(row.portal_org_name) ||
@@ -762,7 +920,12 @@ export async function queryPolRadar(params: {
       latitude: Number(Number(row.eff_latitude).toFixed(4)),
       longitude: Number(Number(row.eff_longitude).toFixed(4)),
       distance_nm: distNm,
+      distance_nm_to_pol: distNm,
       ballast_days: ballastDays,
+      estimated_ballast_days: estimatedBallastDays,
+      search_ring: vRing,
+      nearest_port_name: nearestPortName,
+      nearest_port_country: nearestPortCountry,
       dispatch_readiness: readiness,
       owner_manager: cleanString(row.owner_manager),
       owner_name: ownerName,
@@ -784,10 +947,48 @@ export async function queryPolRadar(params: {
     };
   });
 
+  const nearbyPortsSummary: NearbyPortSummary[] = [];
+  if (expandedSearch) {
+    const portMap = new Map<string, NearbyPortSummary>();
+    for (const v of vessels) {
+      if (!v.nearest_port_name) continue;
+      const key = `${v.nearest_port_name}__${v.nearest_port_country || ""}`;
+      const existing = portMap.get(key);
+      const vDist = v.distance_nm_to_pol ?? v.distance_nm;
+      const vDays = v.estimated_ballast_days ?? v.ballast_days;
+      if (!existing) {
+        portMap.set(key, {
+          port_name: v.nearest_port_name,
+          country_code: v.nearest_port_country,
+          vessel_count: 1,
+          min_distance_nm: vDist,
+          min_ballast_days: vDays,
+        });
+      } else {
+        existing.vessel_count += 1;
+        if (vDist < existing.min_distance_nm) {
+          existing.min_distance_nm = vDist;
+        }
+        if (vDays < existing.min_ballast_days) {
+          existing.min_ballast_days = vDays;
+        }
+      }
+    }
+    nearbyPortsSummary.push(
+      ...Array.from(portMap.values()).sort(
+        (a, b) => b.vessel_count - a.vessel_count || a.min_distance_nm - b.min_distance_nm
+      )
+    );
+  }
+
   return {
     success: true,
     status: 200,
     pol,
+    search_ring: searchRing,
+    effective_radius_nm: effectiveRadiusNm,
+    expanded_search: expandedSearch,
+    nearby_ports_summary: nearbyPortsSummary,
     summary: {
       totalCandidates: vessels.length,
       portalOwnerCount,
@@ -803,6 +1004,10 @@ export async function queryPolRadar(params: {
       unlinked_count: unlinkedCount,
       ballast_count: ballastCount,
       anchored_count: anchoredCount,
+      search_ring: searchRing,
+      effective_radius_nm: effectiveRadiusNm,
+      expanded_search: expandedSearch,
+      nearby_ports_summary: nearbyPortsSummary,
     },
     vessels,
   };
@@ -942,14 +1147,7 @@ export default async (req: Request) => {
 
       isBlindMode = true;
     } else if (role === "OWNER") {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          code: "OWNER_FORBIDDEN",
-          error: "El Radar POL no está disponible para cuentas de armador.",
-        }),
-        { status: 403, headers }
-      );
+      isBlindMode = requestedBlind;
     } else {
       return new Response(
         JSON.stringify({
@@ -1012,7 +1210,12 @@ export default async (req: Request) => {
           latitude: v.latitude != null ? Math.round(Number(v.latitude) * 20) / 20 : null,
           longitude: v.longitude != null ? Math.round(Number(v.longitude) * 20) / 20 : null,
           distance_nm: v.distance_nm,
+          distance_nm_to_pol: v.distance_nm_to_pol ?? v.distance_nm,
           ballast_days: v.ballast_days,
+          estimated_ballast_days: v.estimated_ballast_days ?? v.ballast_days,
+          search_ring: v.search_ring,
+          nearest_port_name: v.nearest_port_name,
+          nearest_port_country: v.nearest_port_country,
           dispatch_readiness: v.dispatch_readiness,
           owner_manager: null,
           owner_name: null,

@@ -2450,6 +2450,28 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                 {/* Listado de Tarjetas Anónimas */}
                 {radarResults?.vessels && (
                   <div className="space-y-3">
+                    {/* Banner de Expansión Automática por Anillos */}
+                    {radarResults?.expanded_search && (
+                      <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-amber-900 shadow-sm flex items-start gap-3">
+                        <span className="text-xl">⚠️</span>
+                        <div className="text-xs sm:text-sm space-y-1">
+                          <p className="font-bold">
+                            {lang === 'en'
+                              ? `No suitable vessels within <150 NM of ${radarResults.pol?.port_name || selectedPol?.name || 'POL'}. Search expanded to zone (${radarResults.effective_radius_nm || 350} NM): ${radarResults.vessels?.length || 0} candidates found in nearby ports${
+                                  radarResults.nearby_ports_summary?.length
+                                    ? ` (${radarResults.nearby_ports_summary.map((p) => `${p.port_name}: ${p.vessel_count} ${p.vessel_count === 1 ? 'vessel' : 'vessels'} ~${p.min_ballast_days}d`).join(', ')})`
+                                    : ''
+                                }.`
+                              : `Sin buques aptos a <150 MN de ${radarResults.pol?.port_name || selectedPol?.name || 'POL'}. Búsqueda ampliada a zona (${radarResults.effective_radius_nm || 350} MN): ${radarResults.vessels?.length || 0} candidatos encontrados en puertos cercanos${
+                                  radarResults.nearby_ports_summary?.length
+                                    ? ` (${radarResults.nearby_ports_summary.map((p) => `${p.port_name}: ${p.vessel_count} ${p.vessel_count === 1 ? 'buque' : 'buques'} ~${p.min_ballast_days}d`).join(', ')})`
+                                    : ''
+                                }.`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between text-xs text-white font-semibold px-1">
                       <span>
                         {tPortal('Mostrando buques ordenados por proximidad al POL', lang)} ({radarResults.vessels.length})
@@ -2501,6 +2523,22 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                   </div>
 
                                   <div className="flex flex-col items-end gap-1">
+                                    {v.search_ring === 1 && (
+                                      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                        <span>🟢</span>
+                                        <span>{tPortal('Prompt en POL', lang)}</span>
+                                      </span>
+                                    )}
+                                    {(v.search_ring === 2 || v.search_ring === 3) && (
+                                      <span className="px-2 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                                        <span>🟡</span>
+                                        <span>
+                                          {tPortal('Zona / Lastre', lang)}
+                                          {v.nearest_port_name ? ` · ${tPortal('cerca de', lang)} ${v.nearest_port_name}` : ''}
+                                          {(v.estimated_ballast_days != null || v.ballast_days != null) ? ` (~${v.estimated_ballast_days ?? v.ballast_days} ${tPortal('días', lang)})` : ''}
+                                        </span>
+                                      </span>
+                                    )}
                                     <span
                                       className={`px-2.5 py-1 rounded-md text-xs font-bold ${
                                         v.dispatch_readiness === 'PORTAL_OWNER'

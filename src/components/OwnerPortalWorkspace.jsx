@@ -801,11 +801,22 @@ export function OwnerPortalWorkspace() {
             markerColor: pinColor,
             pinColor,
             portAnchored: isAnchored,
-            statusCategory: isAnchored ? 'FONDEADO' : 'OPEN'
+            statusCategory: isAnchored ? 'FONDEADO' : 'OPEN',
+            search_ring: v.search_ring,
+            nearest_port_name: v.nearest_port_name,
+            nearest_port_country: v.nearest_port_country,
+            distance_nm_to_pol: v.distance_nm_to_pol ?? v.distance_nm,
+            estimated_ballast_days: v.estimated_ballast_days ?? v.ballast_days,
           };
         });
         setRadarVessels(mapped);
-        setRadarSummary(res.summary || null);
+        setRadarSummary({
+          ...(res.summary || {}),
+          expanded_search: res.expanded_search ?? res.summary?.expanded_search ?? false,
+          effective_radius_nm: res.effective_radius_nm ?? res.summary?.effective_radius_nm ?? radius,
+          search_ring: res.search_ring ?? res.summary?.search_ring ?? 1,
+          nearby_ports_summary: res.nearby_ports_summary ?? res.summary?.nearby_ports_summary ?? [],
+        });
 
         // Update globe if currently in RADAR_POL mode
         if (controlMode === 'RADAR_POL' && window.GlobalFleetGlobe?.updateVessels) {
@@ -3003,6 +3014,28 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     </div>
                   )}
 
+                  {/* Banner de Expansión Automática por Anillos */}
+                  {radarSummary?.expanded_search && (
+                    <div className="mx-4 mt-3 p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs sm:text-sm font-semibold flex items-start gap-2.5 shadow-sm">
+                      <span className="text-lg">⚠️</span>
+                      <div className="flex-1 space-y-1">
+                        <p>
+                          {lang === 'en'
+                            ? `No suitable vessels within <150 NM of ${selectedPol?.name || 'POL'}. Search expanded to zone (${radarSummary?.effective_radius_nm || 350} NM): ${radarVessels.length} candidates found in nearby ports${
+                                radarSummary?.nearby_ports_summary?.length
+                                  ? ` (${radarSummary.nearby_ports_summary.map((p) => `${p.port_name}: ${p.vessel_count} ${p.vessel_count === 1 ? 'vessel' : 'vessels'} ~${p.min_ballast_days}d`).join(', ')})`
+                                  : ''
+                              }.`
+                            : `Sin buques aptos a <150 MN de ${selectedPol?.name || 'POL'}. Búsqueda ampliada a zona (${radarSummary?.effective_radius_nm || 350} MN): ${radarVessels.length} candidatos encontrados en puertos cercanos${
+                                radarSummary?.nearby_ports_summary?.length
+                                  ? ` (${radarSummary.nearby_ports_summary.map((p) => `${p.port_name}: ${p.vessel_count} ${p.vessel_count === 1 ? 'buque' : 'buques'} ~${p.min_ballast_days}d`).join(', ')})`
+                                  : ''
+                              }.`}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Candidates Vessel Cards List */}
                   <div className="p-4 space-y-3 flex-1">
                     {isRadarLoading && radarVessels.length === 0 ? (
@@ -3051,7 +3084,23 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               </div>
 
                               {/* Readiness Badge */}
-                              <div className="shrink-0">
+                              <div className="shrink-0 flex flex-col items-end gap-1">
+                                {v.search_ring === 1 && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-1">
+                                    <span>🟢</span>
+                                    <span>{tPortal('Prompt en POL', lang)}</span>
+                                  </span>
+                                )}
+                                {(v.search_ring === 2 || v.search_ring === 3) && (
+                                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+                                    <span>🟡</span>
+                                    <span>
+                                      {tPortal('Zona / Lastre', lang)}
+                                      {v.nearest_port_name ? ` · ${tPortal('cerca de', lang)} ${v.nearest_port_name}` : ''}
+                                      {(v.estimated_ballast_days != null || v.ballast_days != null) ? ` (~${v.estimated_ballast_days ?? v.ballast_days} ${tPortal('días', lang)})` : ''}
+                                    </span>
+                                  </span>
+                                )}
                                 {isPortalOwner && (
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300">
                                     ● {tPortal('ARMADOR EN PORTAL', lang)}
