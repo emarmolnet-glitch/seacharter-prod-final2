@@ -4,7 +4,7 @@ import { getPool } from '../../../db/index.js';
 export interface OwnerSessionContext {
   userId: string;
   organizationId: string;
-  role: 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER';
   email: string;
   fullName: string | null;
   orgName: string;
@@ -71,14 +71,24 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
       ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
     `);
 
-    // 1. Check or insert Owner Org
+    // 1. Check or insert Admin Org
+    await pool.query(`
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
+      VALUES ($1, 'Rodahmar Maritime Operations SL', 'ADMIN', 'ACTIVE', 'VERIFIED')
+      ON CONFLICT (id) DO UPDATE SET
+        org_type = 'ADMIN',
+        subscription_status = 'ACTIVE',
+        vetting_status = 'VERIFIED';
+    `, [RDM_ADMIN_ORG_ID]);
+
+    // 2. Check or insert Owner Org
     await pool.query(`
       INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
       VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED')
       ON CONFLICT (id) DO NOTHING;
     `, [DEMO_OWNER_ORG_ID]);
 
-    // 2. Check or insert Charterer Org
+    // 3. Check or insert Charterer Org
     await pool.query(`
       INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, kyc_level, kyc_status)
       VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED', 'NL807212345B01', 'NL', 2, 'VERIFIED_L2')
@@ -325,9 +335,23 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
         const resDemo = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.is_active = true LIMIT 1;`);
         rows = resDemo.rows;
       }
-    } else if (candidateRole === 'SUPER_ADMIN') {
-      const res = await pool.query(`${query} WHERE u.role = 'SUPER_ADMIN' AND u.is_active = true LIMIT 1;`);
+    } else if (candidateRole === 'SUPER_ADMIN' || candidateRole === 'ADMIN') {
+      const res = await pool.query(`${query} WHERE (u.role = 'SUPER_ADMIN' OR u.role = 'ADMIN') AND u.is_active = true LIMIT 1;`);
       rows = res.rows;
+      if (rows.length === 0 && allowDemoFallback) {
+        return {
+          userId: candidateId || '11111111-1111-1111-1111-111111111111',
+          organizationId: xOrgId || RDM_ADMIN_ORG_ID,
+          role: (candidateRole === 'ADMIN' ? 'ADMIN' : 'SUPER_ADMIN') as any,
+          email: 'admin@rodahmar.com',
+          fullName: 'Rodahmar Super Admin',
+          orgName: 'Rodahmar Maritime Operations SL',
+          orgType: 'ADMIN',
+          subscriptionStatus: 'ACTIVE',
+          trialEndsAt: null,
+          vettingStatus: 'VERIFIED',
+        };
+      }
     } else if (candidateRole === 'CHARTERER') {
       const resReal = await pool.query(`${query} WHERE u.role = 'CHARTERER' AND u.organization_id <> $1 AND u.is_active = true LIMIT 1;`, [DEMO_CHARTERER_ORG_ID]);
       if (resReal.rows.length > 0) {
@@ -381,7 +405,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   }
 
   const row = rows[0];
-  const effectiveRole = (candidateRole === 'CHARTERER' ? 'CHARTERER' : row.role) as 'SUPER_ADMIN' | 'OWNER' | 'CHARTERER';
+  const effectiveRole = (candidateRole === 'CHARTERER' ? 'CHARTERER' : row.role) as 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER';
   return {
     userId: row.user_id,
     organizationId: row.organization_id,
@@ -401,7 +425,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
  * Requires ACTIVE or valid TRIAL, except for SUPER_ADMIN.
  */
 export function checkSubscription(session: OwnerSessionContext): { valid: boolean; status: number; message?: string } {
-  if (session.role === 'SUPER_ADMIN') {
+  if (session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN') {
     return { valid: true, status: 200 };
   }
 
@@ -435,7 +459,7 @@ export function checkSubscription(session: OwnerSessionContext): { valid: boolea
  * Other roles (OWNER, CHARTERER) are strictly blocked from accessing any other organization.
  */
 export function checkTenantAccess(session: OwnerSessionContext, targetOrgId: string): boolean {
-  if (session.role === 'SUPER_ADMIN') {
+  if (session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN') {
     return true;
   }
   return session.organizationId === targetOrgId;
@@ -477,7 +501,7 @@ export async function authenticateOwnerRequest(request: Request): Promise<AuthRe
  * - For role 'SUPER_ADMIN', allows query parameter override if supplied.
  */
 export function resolveEffectiveOrgId(request: Request, session: OwnerSessionContext): string {
-  if (session.role === 'SUPER_ADMIN') {
+  if (session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN') {
     const queryOrg = new URL(request.url).searchParams.get('organization_id')?.trim();
     if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
       return queryOrg;

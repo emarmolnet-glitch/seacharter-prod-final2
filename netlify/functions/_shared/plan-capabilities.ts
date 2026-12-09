@@ -86,7 +86,7 @@ export function resolveChartererPlanCapabilities(org: any): PlanCapabilities {
     ''
   ).toUpperCase();
 
-  if (planCode === 'CHARTERER_ENTERPRISE' || planCode === 'ENTERPRISE') {
+  if (planCode === 'CHARTERER_ENTERPRISE' || planCode === 'ENTERPRISE' || org?.org_type === 'ADMIN' || org?.orgType === 'ADMIN') {
     return CHARTERER_ENTERPRISE;
   }
   if (planCode === 'CHARTERER_PRO' || planCode === 'PRO') {
