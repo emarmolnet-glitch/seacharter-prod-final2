@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import brokerService, {
   resolveDataBridgeOrigin,
+  extractOrigin,
   getDataBridgeApiKey,
   getActiveBrokerUserId,
   buildDataBridgeHeaders,
@@ -231,4 +232,43 @@ test('10. Ajustes Puntuales BrokerDeskWorkspace: Evitar cascada, no sobrescribir
     'Debe usar favoriteCompanyIds para sincronizar la estrella en las tarjetas de matching'
   );
 });
+
+test('11. DataBridge Broker Service: Extracción de Origen limpio sin path de función', () => {
+  const originalWindow = globalThis.window;
+  try {
+    globalThis.window = {
+      DATA_BRIDGE_URL: 'https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/receive-company'
+    };
+    assert.equal(
+      resolveDataBridgeOrigin(),
+      'https://calm-shortbread-55bcfc.netlify.app',
+      'resolveDataBridgeOrigin debe devolver únicamente el origen limpio sin el path de función'
+    );
+
+    // Test con DATA_BRIDGE_API_URL
+    globalThis.window = {
+      DATA_BRIDGE_API_URL: 'https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/receive-cargo/api/broker-match'
+    };
+    assert.equal(
+      resolveDataBridgeOrigin(),
+      'https://calm-shortbread-55bcfc.netlify.app'
+    );
+
+    // Test extractOrigin directamente
+    assert.equal(
+      extractOrigin('https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/receive-company'),
+      'https://calm-shortbread-55bcfc.netlify.app'
+    );
+    assert.equal(extractOrigin('not-a-valid-url'), DEFAULT_DATA_BRIDGE_ORIGIN);
+    assert.equal(extractOrigin(''), DEFAULT_DATA_BRIDGE_ORIGIN);
+    assert.equal(extractOrigin(null), DEFAULT_DATA_BRIDGE_ORIGIN);
+  } finally {
+    if (originalWindow !== undefined) {
+      globalThis.window = originalWindow;
+    } else {
+      delete globalThis.window;
+    }
+  }
+});
+
 

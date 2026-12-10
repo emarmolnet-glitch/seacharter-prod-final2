@@ -1756,7 +1756,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                           title="Añadir a Pipeline de Fixtures"
                         >
                           <i className="fa-solid fa-plus"></i>
-                          <span>+ A Pipeline</span>
+                          <span>A Pipeline</span>
                         </button>
                       </div>
                     </div>
@@ -1787,7 +1787,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
               className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1"
             >
               <i className="fa-solid fa-plus text-[10px]"></i>
-              <span>+ Nuevo Fixture</span>
+              <span>Nuevo Fixture</span>
             </button>
           </div>
 
