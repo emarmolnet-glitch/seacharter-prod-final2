@@ -1061,6 +1061,128 @@ test('20. Usabilidad y Diseño en BrokerDesk: Modales z-[9999], Cierre Escape/Ba
   );
 });
 
+test('21. Matching Marítimo Real por Mercancía, Tonelaje y Flota en Broker Desk', async () => {
+  const { fetchBrokerMatch, getBrokerMatch } = await import('../src/services/dataBridgeBrokerService.mjs');
+  assert.equal(typeof fetchBrokerMatch, 'function', 'fetchBrokerMatch debe ser una función');
+  assert.equal(fetchBrokerMatch, getBrokerMatch, 'getBrokerMatch debe ser alias de fetchBrokerMatch');
+
+  // 1. fetchBrokerMatch serializa cargoProduct, cargoQtyMt, polName y podName en la URL hacia /api/broker-match
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = null;
+
+  try {
+    globalThis.fetch = async (url) => {
+      capturedUrl = String(url);
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          matchMeta: {
+            target_dwt_min: 10500,
+            target_dwt_max: 18000,
+            cargo_category: 'Carga seca',
+            cargo_product: 'Big Bags',
+          },
+          counts: { shipowners: 1, loadAgents: 0, dischargeAgents: 0 },
+          shipowners: [
+            {
+              company_id: 88,
+              company_name: 'Naviera Atlántico',
+              match_score: 88,
+              match_tier: 'HIGH',
+              matching_vessels_count: 4,
+              matching_dwt_min: 11200,
+              matching_dwt_max: 16500,
+              match_reasons: ['DWT Óptimo', 'Corredor Habitual'],
+              sample_vessels: [
+                { name: 'M/V EXAMPLE', imo: '9123456', dwt: 12400 },
+              ],
+            },
+          ],
+        }),
+      };
+    };
+
+    const res = await fetchBrokerMatch({
+      cargoProduct: 'Big Bags',
+      cargoQtyMt: 12000,
+      polName: 'Bejaia',
+      podName: 'Barcelona',
+      corridor: 'MED',
+      loadCountry: 'DZ',
+      dischargeCountry: 'ES',
+    });
+
+    assert.ok(capturedUrl, 'fetch debe haberse invocado');
+    const parsed = new URL(capturedUrl);
+    assert.equal(parsed.pathname, '/api/broker-match');
+    assert.equal(parsed.searchParams.get('cargoProduct'), 'Big Bags');
+    assert.equal(parsed.searchParams.get('cargoQtyMt'), '12000');
+    assert.equal(parsed.searchParams.get('polName'), 'Bejaia');
+    assert.equal(parsed.searchParams.get('podName'), 'Barcelona');
+    assert.equal(parsed.searchParams.get('corridor'), 'MED');
+    assert.equal(parsed.searchParams.get('loadCountry'), 'DZ');
+    assert.equal(parsed.searchParams.get('dischargeCountry'), 'ES');
+    assert.equal(res.success, true);
+    assert.equal(res.shipowners[0].match_score, 88);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 2. BrokerDeskWorkspace.jsx pasa cargoProduct y cargoQtyMt en triggerBrokerMatch / handleSelectCargo
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  assert.match(
+    brokerDeskSource,
+    /triggerBrokerMatch[\s\S]*?cargoProduct/,
+    'triggerBrokerMatch debe incluir cargoProduct'
+  );
+  assert.match(
+    brokerDeskSource,
+    /triggerBrokerMatch[\s\S]*?cargoQtyMt/,
+    'triggerBrokerMatch debe incluir cargoQtyMt'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSelectCargo[\s\S]*?cargoProduct/,
+    'handleSelectCargo debe enviar cargoProduct'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSelectCargo[\s\S]*?cargoQtyMt/,
+    'handleSelectCargo debe enviar cargoQtyMt'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?cargoProduct/,
+    'handleSubmitBrokerOrder debe enviar cargoProduct'
+  );
+
+  // 3. Renderiza match_score ({owner.match_score}% Match), matching_vessels_count y sample_vessels
+  assert.match(
+    brokerDeskSource,
+    /item\.match_score[\s\S]*?% Match/,
+    'Debe renderizar la insignia {owner.match_score}% Match'
+  );
+  assert.match(
+    brokerDeskSource,
+    /item\.matching_vessels_count/,
+    'Debe renderizar la compatibilidad de flota con item.matching_vessels_count'
+  );
+  assert.match(
+    brokerDeskSource,
+    /item\.sample_vessels/,
+    'Debe renderizar los buques de ejemplo item.sample_vessels'
+  );
+
+  // 4. Permite simular directamente con un buque sugerido (sample_vessels -> handleSimularViaje)
+  assert.match(
+    brokerDeskSource,
+    /handleSimularViaje\(\{[\s\S]*?(?:vessel_name:\s*vName|imo:\s*vImo|dwt:\s*vDwt)/,
+    'Al hacer clic en un sample_vessel debe llamar a handleSimularViaje con datos del buque sugerido'
+  );
+});
+
 
 
 
