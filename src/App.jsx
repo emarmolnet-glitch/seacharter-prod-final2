@@ -1066,8 +1066,14 @@ export function TopNav() {
             </button>
           )}
 
+          {/* Badge / Pill de modo de negocio activo */}
+          <div id="global-view-mode-badge" className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border border-indigo-200 bg-white/90 shadow-2xs text-slate-700 h-8 select-none transition-all">
+            <span id="global-view-mode-badge-dot" className="w-2 h-2 rounded-full bg-indigo-600 transition-colors"></span>
+            <span id="global-view-mode-badge-text" className="tracking-wide">Armador</span>
+          </div>
+
           {/* OWN / CHR / BRK Switch */}
-          <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
+          <div id="global-view-mode-switch" data-active-mode="owner" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
             <button
               type="button"
               id="btn-view-mode-owner"
