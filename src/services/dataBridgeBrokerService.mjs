@@ -182,7 +182,29 @@ export async function createBrokerFixture(fixtureData = {}) {
   if (fixtureData.status) payload.status = fixtureData.status;
   if (fixtureData.is_blind_offer !== undefined) payload.is_blind_offer = Boolean(fixtureData.is_blind_offer);
   if (fixtureData.offer_expires_at) payload.offer_expires_at = fixtureData.offer_expires_at;
-  if (fixtureData.notes) payload.notes = fixtureData.notes;
+
+  const loadRateMtDay = fixtureData.load_rate_mt_day ?? fixtureData.loadRateMtDay;
+  const dischargeRateMtDay = fixtureData.discharge_rate_mt_day ?? fixtureData.dischargeRateMtDay;
+  const laytimePol = fixtureData.laytime_pol || fixtureData.laytimePol || 'SHINC';
+  const laytimePod = fixtureData.laytime_pod || fixtureData.laytimePod || 'SHINC';
+
+  if (loadRateMtDay != null && loadRateMtDay !== '' && !isNaN(Number(loadRateMtDay)) && Number(loadRateMtDay) > 0) {
+    payload.load_rate_mt_day = Number(loadRateMtDay);
+  }
+  if (dischargeRateMtDay != null && dischargeRateMtDay !== '' && !isNaN(Number(dischargeRateMtDay)) && Number(dischargeRateMtDay) > 0) {
+    payload.discharge_rate_mt_day = Number(dischargeRateMtDay);
+  }
+  if (laytimePol) payload.laytime_pol = String(laytimePol).trim().toUpperCase();
+  if (laytimePod) payload.laytime_pod = String(laytimePod).trim().toUpperCase();
+
+  let finalNotes = fixtureData.notes ? String(fixtureData.notes).trim() : '';
+  if ((loadRateMtDay && Number(loadRateMtDay) > 0) || (dischargeRateMtDay && Number(dischargeRateMtDay) > 0)) {
+    const laytimeTag = `[LAYTIME: ${loadRateMtDay ? `${Number(loadRateMtDay).toLocaleString('en-US')} MT/D` : '-'} ${laytimePol} LOAD / ${dischargeRateMtDay ? `${Number(dischargeRateMtDay).toLocaleString('en-US')} MT/D` : '-'} ${laytimePod} DISCH]`;
+    if (!finalNotes.includes('[LAYTIME:')) {
+      finalNotes = finalNotes ? `${finalNotes} | ${laytimeTag}` : laytimeTag;
+    }
+  }
+  if (finalNotes) payload.notes = finalNotes;
 
   const url = `${origin}/api/broker-fixtures`;
   const response = await fetch(url, {
@@ -222,7 +244,35 @@ export async function updateBrokerFixture(updateData = {}) {
   if (updateData.quantity_mt != null && !isNaN(updateData.quantity_mt)) payload.quantity_mt = Number(updateData.quantity_mt);
   if (updateData.vessel_name !== undefined) payload.vessel_name = updateData.vessel_name;
   if (updateData.offer_expires_at !== undefined) payload.offer_expires_at = updateData.offer_expires_at;
-  if (updateData.notes !== undefined) payload.notes = updateData.notes;
+
+  const loadRateMtDay = updateData.load_rate_mt_day ?? updateData.loadRateMtDay;
+  const dischargeRateMtDay = updateData.discharge_rate_mt_day ?? updateData.dischargeRateMtDay;
+  const laytimePol = updateData.laytime_pol || updateData.laytimePol;
+  const laytimePod = updateData.laytime_pod || updateData.laytimePod;
+
+  if (loadRateMtDay !== undefined) {
+    if (loadRateMtDay != null && loadRateMtDay !== '' && !isNaN(Number(loadRateMtDay)) && Number(loadRateMtDay) > 0) {
+      payload.load_rate_mt_day = Number(loadRateMtDay);
+    }
+  }
+  if (dischargeRateMtDay !== undefined) {
+    if (dischargeRateMtDay != null && dischargeRateMtDay !== '' && !isNaN(Number(dischargeRateMtDay)) && Number(dischargeRateMtDay) > 0) {
+      payload.discharge_rate_mt_day = Number(dischargeRateMtDay);
+    }
+  }
+  if (laytimePol !== undefined) payload.laytime_pol = String(laytimePol).trim().toUpperCase();
+  if (laytimePod !== undefined) payload.laytime_pod = String(laytimePod).trim().toUpperCase();
+
+  let finalNotes = updateData.notes;
+  if (finalNotes !== undefined && ((loadRateMtDay && Number(loadRateMtDay) > 0) || (dischargeRateMtDay && Number(dischargeRateMtDay) > 0))) {
+    const lPol = laytimePol || 'SHINC';
+    const lPod = laytimePod || 'SHINC';
+    const laytimeTag = `[LAYTIME: ${loadRateMtDay ? `${Number(loadRateMtDay).toLocaleString('en-US')} MT/D` : '-'} ${lPol} LOAD / ${dischargeRateMtDay ? `${Number(dischargeRateMtDay).toLocaleString('en-US')} MT/D` : '-'} ${lPod} DISCH]`;
+    if (!String(finalNotes).includes('[LAYTIME:')) {
+      finalNotes = finalNotes ? `${finalNotes} | ${laytimeTag}` : laytimeTag;
+    }
+  }
+  if (finalNotes !== undefined) payload.notes = finalNotes;
 
   const url = `${origin}/api/broker-fixtures`;
   const response = await fetch(url, {
@@ -471,14 +521,35 @@ export function getLocalBrokerOrders(brokerUserId) {
   }
 }
 
-export function saveLocalBrokerOrder(brokerUserId, order = {}) {
-  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+export function saveLocalBrokerOrder(brokerUserIdOrOrder, maybeOrder) {
+  let effectiveUserId;
+  let order;
+  if (typeof brokerUserIdOrOrder === 'object' && brokerUserIdOrOrder !== null && maybeOrder === undefined) {
+    order = brokerUserIdOrOrder;
+    effectiveUserId = order.brokerUserId || getActiveBrokerUserId();
+  } else {
+    effectiveUserId = brokerUserIdOrOrder || getActiveBrokerUserId();
+    order = maybeOrder || {};
+  }
   const storage = getOrdersStorage();
   const currentOrders = getLocalBrokerOrders(effectiveUserId);
 
   const orderId = order.id ? String(order.id) : `brk_ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const polCountryNorm = order.polCountry ? String(order.polCountry).trim().slice(0, 2).toUpperCase() : '';
   const podCountryNorm = order.podCountry ? String(order.podCountry).trim().slice(0, 2).toUpperCase() : '';
+
+  const loadRateNorm = order.loadRateMtDay != null && order.loadRateMtDay !== '' && !isNaN(Number(order.loadRateMtDay)) && Number(order.loadRateMtDay) > 0
+    ? Number(order.loadRateMtDay)
+    : '';
+  const dischargeRateNorm = order.dischargeRateMtDay != null && order.dischargeRateMtDay !== '' && !isNaN(Number(order.dischargeRateMtDay)) && Number(order.dischargeRateMtDay) > 0
+    ? Number(order.dischargeRateMtDay)
+    : '';
+  const laytimePolNorm = order.laytimePol && String(order.laytimePol).trim()
+    ? String(order.laytimePol).trim().toUpperCase()
+    : 'SHINC';
+  const laytimePodNorm = order.laytimePod && String(order.laytimePod).trim()
+    ? String(order.laytimePod).trim().toUpperCase()
+    : 'SHINC';
 
   const sanitizedOrder = {
     id: orderId,
@@ -490,6 +561,10 @@ export function saveLocalBrokerOrder(brokerUserId, order = {}) {
     corridor: order.corridor || 'MED',
     cargoProduct: order.cargoProduct ? String(order.cargoProduct).trim() : '',
     cargoQtyMt: order.cargoQtyMt != null && !isNaN(Number(order.cargoQtyMt)) ? Number(order.cargoQtyMt) : 0,
+    loadRateMtDay: loadRateNorm,
+    dischargeRateMtDay: dischargeRateNorm,
+    laytimePol: laytimePolNorm,
+    laytimePod: laytimePodNorm,
     laydaysStartAt: order.laydaysStartAt ? String(order.laydaysStartAt).slice(0, 10) : '',
     cancellingAt: order.cancellingAt ? String(order.cancellingAt).slice(0, 10) : '',
     loadingTerms: order.loadingTerms ? String(order.loadingTerms).trim() : 'FIOS BSS 1/1',
@@ -522,11 +597,18 @@ export function saveLocalBrokerOrder(brokerUserId, order = {}) {
   return sanitizedOrder;
 }
 
-export function deleteLocalBrokerOrder(brokerUserId, orderId) {
-  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+export function deleteLocalBrokerOrder(brokerUserIdOrOrderId, maybeOrderId) {
+  let effectiveUserId;
+  let targetId;
+  if (maybeOrderId === undefined) {
+    effectiveUserId = getActiveBrokerUserId();
+    targetId = String(brokerUserIdOrOrderId);
+  } else {
+    effectiveUserId = brokerUserIdOrOrderId || getActiveBrokerUserId();
+    targetId = String(maybeOrderId);
+  }
   const storage = getOrdersStorage();
   const currentOrders = getLocalBrokerOrders(effectiveUserId);
-  const targetId = String(orderId);
 
   const filtered = currentOrders.filter((o) => String(o.id) !== targetId);
   try {
@@ -537,6 +619,190 @@ export function deleteLocalBrokerOrder(brokerUserId, orderId) {
 
   return { success: true, deletedId: targetId };
 }
+
+// Normalizador de búsqueda de puerto (sin acentos, case-insensitive)
+export const normalizePortText = (value) => {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[(),]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+// Catálogo de respaldo ampliado con puertos frecuentes de Med, Europa, África Occidental y Américas
+export const KNOWN_PORT_MAP = {
+  bejaia: { label: 'Bejaia (DZ)', placeName: 'Bejaia', countryCode: 'DZ', lat: 36.75, lon: 5.083333, unlocode: 'DZBJA', maxDraft: 12.0 },
+  skikda: { label: 'Skikda (DZ)', placeName: 'Skikda', countryCode: 'DZ', lat: 36.887, lon: 6.905, unlocode: 'DZSKI', maxDraft: 12.5 },
+  algiers: { label: 'Algiers (DZ)', placeName: 'Algiers', countryCode: 'DZ', lat: 36.77, lon: 3.06, unlocode: 'DZALG', maxDraft: 11.5 },
+  arzew: { label: 'Arzew (DZ)', placeName: 'Arzew', countryCode: 'DZ', lat: 35.85, lon: -0.31, unlocode: 'DZAZE', maxDraft: 14.0 },
+  oran: { label: 'Oran (DZ)', placeName: 'Oran', countryCode: 'DZ', lat: 35.70, lon: -0.64, unlocode: 'DZORN', maxDraft: 12.0 },
+  annaba: { label: 'Annaba (DZ)', placeName: 'Annaba', countryCode: 'DZ', lat: 36.90, lon: 7.77, unlocode: 'DZAAE', maxDraft: 12.0 },
+  barcelona: { label: 'Barcelona (ES)', placeName: 'Barcelona', countryCode: 'ES', lat: 41.35, lon: 2.166667, unlocode: 'ESBCN', maxDraft: 14.5 },
+  valencia: { label: 'Valencia (ES)', placeName: 'Valencia', countryCode: 'ES', lat: 39.46, lon: -0.32, unlocode: 'ESVLC', maxDraft: 16.0 },
+  algeciras: { label: 'Algeciras (ES)', placeName: 'Algeciras', countryCode: 'ES', lat: 36.13, lon: -5.44, unlocode: 'ESALG', maxDraft: 17.0 },
+  bilbao: { label: 'Bilbao (ES)', placeName: 'Bilbao', countryCode: 'ES', lat: 43.35, lon: -3.05, unlocode: 'ESBIO', maxDraft: 15.0 },
+  tarragona: { label: 'Tarragona (ES)', placeName: 'Tarragona', countryCode: 'ES', lat: 41.10, lon: 1.23, unlocode: 'ESTAR', maxDraft: 14.0 },
+  cartagena: { label: 'Cartagena (ES)', placeName: 'Cartagena', countryCode: 'ES', lat: 37.59, lon: -0.98, unlocode: 'ESCAR', maxDraft: 12.5 },
+  castellon: { label: 'Castellon (ES)', placeName: 'Castellon', countryCode: 'ES', lat: 39.97, lon: 0.02, unlocode: 'ESCAS', maxDraft: 14.0 },
+  sevilla: { label: 'Sevilla (ES)', placeName: 'Sevilla', countryCode: 'ES', lat: 37.36, lon: -5.99, unlocode: 'ESSVQ', maxDraft: 7.2 },
+  huelva: { label: 'Huelva (ES)', placeName: 'Huelva', countryCode: 'ES', lat: 37.21, lon: -6.93, unlocode: 'ESHUV', maxDraft: 12.5 },
+  aveiro: { label: 'Aveiro (PT)', placeName: 'Aveiro', countryCode: 'PT', lat: 40.64, lon: -8.65, unlocode: 'PTAVE', maxDraft: 9.0 },
+  lisbon: { label: 'Lisbon (PT)', placeName: 'Lisbon', countryCode: 'PT', lat: 38.71, lon: -9.14, unlocode: 'PTLIS', maxDraft: 14.0 },
+  leixoes: { label: 'Leixoes (PT)', placeName: 'Leixoes', countryCode: 'PT', lat: 41.18, lon: -8.70, unlocode: 'PTLEI', maxDraft: 12.0 },
+  sines: { label: 'Sines (PT)', placeName: 'Sines', countryCode: 'PT', lat: 37.95, lon: -8.87, unlocode: 'PTSIE', maxDraft: 22.0 },
+  rotterdam: { label: 'Rotterdam (NL)', placeName: 'Rotterdam', countryCode: 'NL', lat: 51.92, lon: 4.48, unlocode: 'NLRTM', maxDraft: 18.0 },
+  amsterdam: { label: 'Amsterdam (NL)', placeName: 'Amsterdam', countryCode: 'NL', lat: 52.37, lon: 4.89, unlocode: 'NLAMS', maxDraft: 14.0 },
+  antwerp: { label: 'Antwerp (BE)', placeName: 'Antwerp', countryCode: 'BE', lat: 51.22, lon: 4.40, unlocode: 'BEANR', maxDraft: 15.5 },
+  gent: { label: 'Gent (BE)', placeName: 'Gent', countryCode: 'BE', lat: 51.05, lon: 3.73, unlocode: 'BEGNE', maxDraft: 12.5 },
+  hamburg: { label: 'Hamburg (DE)', placeName: 'Hamburg', countryCode: 'DE', lat: 53.55, lon: 9.99, unlocode: 'DEHAM', maxDraft: 14.0 },
+  bremen: { label: 'Bremen (DE)', placeName: 'Bremen', countryCode: 'DE', lat: 53.08, lon: 8.80, unlocode: 'DEBRE', maxDraft: 11.5 },
+  monopoli: { label: 'Monopoli (IT)', placeName: 'Monopoli', countryCode: 'IT', lat: 40.95, lon: 17.30, unlocode: 'ITMNP', maxDraft: 7.5 },
+  genoa: { label: 'Genoa (IT)', placeName: 'Genoa', countryCode: 'IT', lat: 44.41, lon: 8.93, unlocode: 'ITGOA', maxDraft: 14.0 },
+  livorno: { label: 'Livorno (IT)', placeName: 'Livorno', countryCode: 'IT', lat: 43.55, lon: 10.31, unlocode: 'ITLIV', maxDraft: 12.0 },
+  ravenna: { label: 'Ravenna (IT)', placeName: 'Ravenna', countryCode: 'IT', lat: 44.42, lon: 12.20, unlocode: 'ITRAN', maxDraft: 11.0 },
+  trieste: { label: 'Trieste (IT)', placeName: 'Trieste', countryCode: 'IT', lat: 45.65, lon: 13.78, unlocode: 'ITTRS', maxDraft: 16.0 },
+  marseille: { label: 'Marseille (FR)', placeName: 'Marseille', countryCode: 'FR', lat: 43.30, lon: 5.37, unlocode: 'FRMRS', maxDraft: 14.0 },
+  fos: { label: 'Fos (FR)', placeName: 'Fos', countryCode: 'FR', lat: 43.44, lon: 4.88, unlocode: 'FRFOS', maxDraft: 18.0 },
+  lehavre: { label: 'Le Havre (FR)', placeName: 'Le Havre', countryCode: 'FR', lat: 49.49, lon: 0.11, unlocode: 'FRLEH', maxDraft: 15.0 },
+  dunkirk: { label: 'Dunkirk (FR)', placeName: 'Dunkirk', countryCode: 'FR', lat: 51.03, lon: 2.37, unlocode: 'FRDKK', maxDraft: 14.0 },
+  casablanca: { label: 'Casablanca (MA)', placeName: 'Casablanca', countryCode: 'MA', lat: 33.60, lon: -7.62, unlocode: 'MACAS', maxDraft: 12.0 },
+  tangermed: { label: 'Tanger Med (MA)', placeName: 'Tanger Med', countryCode: 'MA', lat: 35.88, lon: -5.50, unlocode: 'MAPTM', maxDraft: 16.0 },
+  dakar: { label: 'Dakar (SN)', placeName: 'Dakar', countryCode: 'SN', lat: 14.69, lon: -17.43, unlocode: 'SNDKR', maxDraft: 12.0 },
+  douala: { label: 'Douala (CM)', placeName: 'Douala', countryCode: 'CM', lat: 4.05, lon: 9.70, unlocode: 'CMDLA', maxDraft: 8.5 },
+  lagos: { label: 'Lagos (NG)', placeName: 'Lagos', countryCode: 'NG', lat: 6.45, lon: 3.40, unlocode: 'NGLOS', maxDraft: 11.5 },
+  abidjan: { label: 'Abidjan (CI)', placeName: 'Abidjan', countryCode: 'CI', lat: 5.31, lon: -4.02, unlocode: 'CIABJ', maxDraft: 12.0 },
+  tema: { label: 'Tema (GH)', placeName: 'Tema', countryCode: 'GH', lat: 5.63, lon: -0.01, unlocode: 'GHTEM', maxDraft: 12.0 },
+  takoradi: { label: 'Takoradi (GH)', placeName: 'Takoradi', countryCode: 'GH', lat: 4.88, lon: -1.75, unlocode: 'GHTKD', maxDraft: 10.5 },
+  luanda: { label: 'Luanda (AO)', placeName: 'Luanda', countryCode: 'AO', lat: -8.84, lon: 13.23, unlocode: 'AOLAD', maxDraft: 12.0 },
+  santos: { label: 'Santos (BR)', placeName: 'Santos', countryCode: 'BR', lat: -23.95, lon: -46.33, unlocode: 'BRSSZ', maxDraft: 13.5 },
+  paranagua: { label: 'Paranagua (BR)', placeName: 'Paranagua', countryCode: 'BR', lat: -25.52, lon: -48.51, unlocode: 'BRPNG', maxDraft: 12.5 },
+  riodejaneiro: { label: 'Rio de Janeiro (BR)', placeName: 'Rio de Janeiro', countryCode: 'BR', lat: -22.90, lon: -43.18, unlocode: 'BRRIO', maxDraft: 14.0 },
+  buenosaires: { label: 'Buenos Aires (AR)', placeName: 'Buenos Aires', countryCode: 'AR', lat: -34.60, lon: -58.38, unlocode: 'ARBUE', maxDraft: 10.5 },
+  houston: { label: 'Houston (US)', placeName: 'Houston', countryCode: 'US', lat: 29.76, lon: -95.36, unlocode: 'USHOU', maxDraft: 13.5 },
+  neworleans: { label: 'New Orleans (US)', placeName: 'New Orleans', countryCode: 'US', lat: 29.95, lon: -90.07, unlocode: 'USMSY', maxDraft: 14.0 },
+};
+
+// Sugerencia automática de corredor marítimo a partir del código de país ISO-2
+export const suggestCorridorFromCountry = (countryCode) => {
+  if (!countryCode) return null;
+  const cc = String(countryCode).trim().toUpperCase();
+  const MED_COUNTRIES = new Set(['ES', 'DZ', 'IT', 'FR', 'GR', 'TR', 'EG', 'MA', 'TN', 'LY', 'HR', 'SI', 'ME', 'AL', 'CY', 'MT', 'LB', 'SY', 'IL']);
+  const WAF_COUNTRIES = new Set(['CM', 'SN', 'NG', 'GH', 'CI', 'TG', 'BJ', 'GA', 'GQ', 'CG', 'CD', 'AO', 'MR', 'GM', 'GW', 'GN', 'SL', 'LR', 'CV']);
+  const NEU_COUNTRIES = new Set(['NL', 'BE', 'DE', 'UK', 'GB', 'NO', 'SE', 'DK', 'FI', 'PL', 'EE', 'LV', 'LT', 'IE', 'PT', 'RU', 'IS']);
+  const AME_COUNTRIES = new Set(['BR', 'US', 'CA', 'MX', 'AR', 'CL', 'CO', 'PE', 'VE', 'UY', 'PA', 'CR', 'EC', 'GT', 'HN', 'NI', 'SV', 'CU', 'DO', 'PR']);
+  const ASIA_COUNTRIES = new Set(['CN', 'JP', 'KR', 'SG', 'IN', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'IQ', 'IR', 'MY', 'ID', 'TH', 'VN', 'PH', 'PK', 'BD']);
+
+  if (MED_COUNTRIES.has(cc)) return 'MED';
+  if (WAF_COUNTRIES.has(cc)) return 'WEST_AFRICA';
+  if (NEU_COUNTRIES.has(cc)) return 'NORTH_EUROPE';
+  if (AME_COUNTRIES.has(cc)) return 'AMERICAS';
+  if (ASIA_COUNTRIES.has(cc)) return 'ASIA_ME';
+  return null;
+};
+
+// Resolución síncrona inmediata de país ISO a partir de nombre de puerto
+export const resolvePortCountrySync = (query) => {
+  if (!query || typeof query !== 'string') return '';
+  const qNorm = normalizePortText(query).replace(/\s+/g, '');
+  if (!qNorm) return '';
+
+  const parenMatch = query.match(/\(([A-Za-z]{2})\)/);
+  if (parenMatch && parenMatch[1]) return parenMatch[1].toUpperCase();
+
+  for (const [key, p] of Object.entries(KNOWN_PORT_MAP)) {
+    if (key === qNorm || key.includes(qNorm) || qNorm.includes(key)) {
+      return p.countryCode.toUpperCase();
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.PORT_DB) {
+    for (const [k, v] of Object.entries(window.PORT_DB)) {
+      const kNorm = normalizePortText(k).replace(/\s+/g, '');
+      if (kNorm === qNorm || kNorm.includes(qNorm) || qNorm.includes(kNorm)) {
+        const cc = v.countryCode || (k.match(/\(([A-Za-z]{2})\)/) ? k.match(/\(([A-Za-z]{2})\)/)[1] : '');
+        if (cc) return String(cc).trim().slice(0, 2).toUpperCase();
+      }
+    }
+  }
+
+  return '';
+};
+
+// Búsqueda asíncrona de puertos con país para sugerencias desplegables
+export const searchPortCatalogWithCountry = async (query) => {
+  if (!query || typeof query !== 'string') return [];
+  const qNorm = normalizePortText(query);
+  if (qNorm.length < 2) return [];
+
+  const results = [];
+  const seenNames = new Set();
+
+  // 1. KNOWN_PORT_MAP
+  for (const [key, p] of Object.entries(KNOWN_PORT_MAP)) {
+    const keyNorm = normalizePortText(key);
+    if (keyNorm.includes(qNorm) || qNorm.includes(keyNorm) || normalizePortText(p.placeName).includes(qNorm)) {
+      if (!seenNames.has(p.placeName.toLowerCase())) {
+        seenNames.add(p.placeName.toLowerCase());
+        results.push({
+          name: p.placeName,
+          label: `${p.placeName} (${p.countryCode})`,
+          countryCode: p.countryCode,
+        });
+      }
+    }
+  }
+
+  // 2. PORT_DB local
+  if (typeof window !== 'undefined' && window.PORT_DB) {
+    for (const [k, v] of Object.entries(window.PORT_DB)) {
+      const kNorm = normalizePortText(k);
+      if (kNorm.includes(qNorm) || qNorm.includes(kNorm)) {
+        const placeName = String(k).replace(/\s*\([A-Za-z]{2,3}\)\s*$/, '').trim();
+        if (!seenNames.has(placeName.toLowerCase())) {
+          seenNames.add(placeName.toLowerCase());
+          const cc = v.countryCode || (k.match(/\(([A-Za-z]{2})\)/) ? k.match(/\(([A-Za-z]{2})\)/)[1] : '');
+          results.push({
+            name: placeName,
+            label: `${placeName}${cc ? ` (${cc.toUpperCase()})` : ''}`,
+            countryCode: (cc || '').toUpperCase(),
+          });
+        }
+      }
+    }
+  }
+
+  // 3. API endpoint real de puertos (/api/v1/ports/search)
+  if (typeof window !== 'undefined' && typeof fetch === 'function' && results.length < 3) {
+    try {
+      const resp = await fetch(`/api/v1/ports/search?q=${encodeURIComponent(query.trim())}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        const items = Array.isArray(data) ? data : (data.items || data.results || data.data || []);
+        for (const item of items) {
+          const name = item.name || item.port_name || item.placeName;
+          if (!name) continue;
+          if (!seenNames.has(name.toLowerCase())) {
+            seenNames.add(name.toLowerCase());
+            const cc = (item.countryCode || item.country || item.country_code || '').slice(0, 2).toUpperCase();
+            results.push({
+              name,
+              label: `${name}${cc ? ` (${cc})` : ''}`,
+              countryCode: cc,
+            });
+          }
+        }
+      }
+    } catch {
+      // Fallback silencioso
+    }
+  }
+
+  return results.slice(0, 8);
+};
 
 export default {
   extractOrigin,
@@ -555,4 +821,9 @@ export default {
   getLocalBrokerOrders,
   saveLocalBrokerOrder,
   deleteLocalBrokerOrder,
+  normalizePortText,
+  KNOWN_PORT_MAP,
+  suggestCorridorFromCountry,
+  resolvePortCountrySync,
+  searchPortCatalogWithCountry,
 };

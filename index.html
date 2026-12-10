@@ -34923,9 +34923,40 @@ function createRouteAnchorElement(type) {
                 if (typeof window.GlobalFleetGlobe?.resize === 'function') {
                     window.GlobalFleetGlobe.resize('main');
                 }
-                const activeRoute = State?.routeGeometry || window.GlobalStore?.globeRouteState;
+                let activeRoute = State?.routeGeometry || window.GlobalStore?.globeRouteState;
+                if (!activeRoute) {
+                    const polVal = String(State?.pol || document.getElementById('port-pol')?.value || document.getElementById('map-port-pol')?.value || '').trim();
+                    const podVal = String(State?.pod || document.getElementById('port-pod')?.value || document.getElementById('map-port-pod')?.value || '').trim();
+                    const distLaden = Number(document.getElementById('dist-laden')?.value || State?.distanceLaden || window.currentCalculatedDistance || 0);
+                    if (polVal && podVal && typeof findPortData === 'function' && typeof extractPortCoords === 'function') {
+                        const pPol = extractPortCoords(findPortData(polVal));
+                        const pPod = extractPortCoords(findPortData(podVal));
+                        if (pPol && pPod) {
+                            activeRoute = {
+                                coordinates: { pol: [pPol.lon, pPol.lat], pod: [pPod.lon, pPod.lat] },
+                                ports: { pol: polVal, pod: podVal },
+                                distance: { laden: distLaden || 1000, ballast: 0, total: distLaden || 1000 },
+                                routes: {
+                                    laden: {
+                                        distance: distLaden || 1000,
+                                        coordinates: [[pPol.lon, pPol.lat], [pPod.lon, pPod.lat]]
+                                    }
+                                }
+                            };
+                            if (window.State) window.State.routeGeometry = activeRoute;
+                            if (window.GlobalStore?.setGlobeRouteState) {
+                                window.GlobalStore.setGlobeRouteState(activeRoute);
+                            } else if (window.GlobalStore) {
+                                window.GlobalStore.globeRouteState = activeRoute;
+                            }
+                        }
+                    }
+                }
                 if (activeRoute && typeof renderMasterRouteMap === 'function') {
                     scheduleRouteMapRedraw(60, () => renderMasterRouteMap(activeRoute));
+                }
+                if (activeRoute && typeof window.GlobalFleetGlobe?.setRouteResult === 'function') {
+                    window.GlobalFleetGlobe.setRouteResult(activeRoute, 'main', { focus: true });
                 }
             }
             if (tabId === 'ais') {
