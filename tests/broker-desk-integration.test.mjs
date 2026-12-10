@@ -604,7 +604,10 @@ test('16. Generador de Circular Marítima 100% editable en BrokerDeskWorkspace.j
 });
 
 test('17. Simular Viaje inteligente (sin pantalla ejecutiva vacía N/D)', async () => {
-  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const [brokerDeskSource, indexHtml] = await Promise.all([
+    readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../index.html', import.meta.url), 'utf8')
+  ]);
 
   // 1. Prioridad: targetData -> selectedCargo -> primer fixture activo
   assert.match(
@@ -620,11 +623,82 @@ test('17. Simular Viaje inteligente (sin pantalla ejecutiva vacía N/D)', async 
     'Debe precargar el input brokerage-commission-pct con la comisión de la orden/fixture'
   );
 
-  // 3. Conmutación automática a modo técnico/editable si no hay ruta completa
+  // 3. Conmutación automática a modo técnico/editable si no hay ruta completa o falta buque
   assert.match(
     brokerDeskSource,
     /setCalculatorMode\('tech'\)/,
-    'Debe activar setCalculatorMode("tech") cuando la ruta o toneladas estén incompletas'
+    'Debe activar setCalculatorMode("tech") cuando la ruta, buque o toneladas estén incompletos'
+  );
+
+  // 4. Cambia primero a la pestaña del estimador (switchTab('estimator'))
+  assert.match(
+    brokerDeskSource,
+    /switchTab\('estimator'\)/,
+    'handleSimularViaje debe cambiar primero a la pestaña estimator'
+  );
+  const switchTabPos = brokerDeskSource.indexOf("switchTab('estimator')");
+  const rafPos = brokerDeskSource.indexOf('requestAnimationFrame');
+  assert.ok(switchTabPos > 0, 'switchTab("estimator") debe estar presente');
+  assert.ok(rafPos > switchTabPos, 'requestAnimationFrame o siguiente tick debe ocurrir tras switchTab');
+
+  // 5. Cruzar IDs reales manipulados por handleSimularViaje con index.html
+  const manipulatedIds = [
+    'port-pol',
+    'port-pod',
+    'map-port-pol',
+    'map-port-pod',
+    'cargo-qty',
+    'cargo-product',
+    'cargo-type-manual',
+    'cargo-type',
+    'brokerage-commission-pct',
+    'freight-rate',
+    'dist-laden',
+    'dist-total',
+    'vessel-dwt',
+    'btn-mode-tech'
+  ];
+
+  manipulatedIds.forEach((id) => {
+    assert.match(
+      brokerDeskSource,
+      new RegExp(`['"]${id}['"]`),
+      `handleSimularViaje debe interactuar con el id real '${id}'`
+    );
+    assert.match(
+      indexHtml,
+      new RegExp(`id=['"]${id}['"]`),
+      `El id '${id}' debe existir en index.html`
+    );
+  });
+
+  // 6. Disparo de eventos 'input' y 'change' con bubbles: true
+  assert.match(
+    brokerDeskSource,
+    /new\s+Event\(['"]input['"],\s*\{\s*bubbles:\s*true\s*\}\)/,
+    'Debe disparar evento input con bubbles: true'
+  );
+  assert.match(
+    brokerDeskSource,
+    /new\s+Event\(['"]change['"],\s*\{\s*bubbles:\s*true\s*\}\)/,
+    'Debe disparar evento change con bubbles: true'
+  );
+
+  // 7. Verificación de handleSelectCargo para órdenes privadas (polCountry / podCountry)
+  assert.match(
+    brokerDeskSource,
+    /cargo\.polCountry/,
+    'handleSelectCargo debe leer cargo.polCountry para órdenes privadas'
+  );
+  assert.match(
+    brokerDeskSource,
+    /cargo\.podCountry/,
+    'handleSelectCargo debe leer cargo.podCountry para órdenes privadas'
+  );
+  assert.match(
+    brokerDeskSource,
+    /triggerBrokerMatch\(\{[\s\S]*?loadCountry:[\s\S]*?dischargeCountry:/,
+    'handleSelectCargo debe propagar loadCountry y dischargeCountry a triggerBrokerMatch'
   );
 });
 
