@@ -405,9 +405,20 @@ export default function BrokerDeskWorkspace() {
     }
     setSelectedCargo(cargo);
 
-    // Derive ISO-2 country codes if available
-    const lCountry = cargo.polCountry || cargo.loadCountry || (cargo.polName?.includes(',') ? cargo.polName.split(',').pop().trim().slice(0, 2).toUpperCase() : '');
-    const dCountry = cargo.podCountry || cargo.dischargeCountry || (cargo.podName?.includes(',') ? cargo.podName.split(',').pop().trim().slice(0, 2).toUpperCase() : '');
+    // Derive ISO-2 country codes if available (polCountry / podCountry, loadCountry / dischargeCountry or port string)
+    const lCountry = (
+      cargo.polCountry ||
+      cargo.loadCountry ||
+      (cargo.polName?.match(/\(([A-Za-z]{2})\)/)?.[1]) ||
+      (cargo.polName?.includes(',') ? cargo.polName.split(',').pop().trim().slice(0, 2) : '')
+    )?.trim().slice(0, 2).toUpperCase() || '';
+
+    const dCountry = (
+      cargo.podCountry ||
+      cargo.dischargeCountry ||
+      (cargo.podName?.match(/\(([A-Za-z]{2})\)/)?.[1]) ||
+      (cargo.podName?.includes(',') ? cargo.podName.split(',').pop().trim().slice(0, 2) : '')
+    )?.trim().slice(0, 2).toUpperCase() || '';
 
     if (lCountry) setLoadCountry(lCountry);
     if (dCountry) setDischargeCountry(dCountry);
@@ -542,65 +553,315 @@ export default function BrokerDeskWorkspace() {
 
   // Action: Simular Viaje (Loads into Estimator and switches tab)
   const handleSimularViaje = (targetData = {}) => {
-    const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
+    // 1. Cambia primero a la pestaña del estimador mediante window.switchTab('estimator')
+    if (typeof window !== 'undefined' && typeof window.switchTab === 'function') {
+      window.switchTab('estimator');
+    }
 
-    // Priority: 1. targetData -> 2. selectedCargo -> 3. primer fixture activo
-    const pol = targetData.load_port || targetData.loadPort || targetData.polName
-      || selectedCargo?.polName || selectedCargo?.loadPort || selectedCargo?.load_port
-      || activeFixture?.load_port || activeFixture?.loadPort || '';
+    // 2. A continuación (en el siguiente tick / requestAnimationFrame para asegurar montaje y visibilidad)
+    const scheduleNextTick = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (cb) => setTimeout(cb, 0);
 
-    const pod = targetData.discharge_port || targetData.dischargePort || targetData.podName
-      || selectedCargo?.podName || selectedCargo?.dischargePort || selectedCargo?.discharge_port
-      || activeFixture?.discharge_port || activeFixture?.dischargePort || '';
+    scheduleNextTick(() => {
+      if (typeof document === 'undefined') return;
 
-    const rawQty = targetData.quantity_mt ?? targetData.quantityMt ?? targetData.cargoQtyMt ?? targetData.quantity
-      ?? selectedCargo?.cargoQtyMt ?? selectedCargo?.quantityMt ?? selectedCargo?.quantity ?? selectedCargo?.quantity_mt
-      ?? activeFixture?.quantity_mt
-      ?? '';
-    const qty = rawQty !== '' ? Number(rawQty) : '';
+      const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
 
-    const cargoProd = targetData.cargo_type || targetData.cargoType || targetData.cargoProduct
-      || selectedCargo?.cargoProduct || selectedCargo?.cargoType || selectedCargo?.cargo_type
-      || activeFixture?.cargo_type || '';
+      // Prioridad: 1. targetData -> 2. selectedCargo -> 3. primer fixture activo
+      const rawPol = targetData.load_port || targetData.loadPort || targetData.polName
+        || selectedCargo?.polName || selectedCargo?.loadPort || selectedCargo?.load_port
+        || activeFixture?.load_port || activeFixture?.loadPort || '';
 
-    const comm = targetData.commission_pct ?? targetData.commissionPct
-      ?? selectedCargo?.commissionPct ?? selectedCargo?.commission_pct
-      ?? activeFixture?.commission_pct ?? activeFixture?.commissionPct
-      ?? 1.25;
+      const rawPod = targetData.discharge_port || targetData.dischargePort || targetData.podName
+        || selectedCargo?.podName || selectedCargo?.dischargePort || selectedCargo?.discharge_port
+        || activeFixture?.discharge_port || activeFixture?.dischargePort || '';
 
-    if (typeof document !== 'undefined') {
-      const polInput = document.getElementById('port-pol');
-      const podInput = document.getElementById('port-pod');
-      const qtyInput = document.getElementById('cargo-qty');
-      const cargoInput = document.getElementById('cargo-product');
-      const commInput = document.getElementById('brokerage-commission-pct');
+      const pol = String(rawPol || '').trim();
+      const pod = String(rawPod || '').trim();
 
-      if (polInput && pol) polInput.value = pol;
-      if (podInput && pod) podInput.value = pod;
-      if (qtyInput && qty) qtyInput.value = String(qty);
-      if (cargoInput && cargoProd) cargoInput.value = cargoProd;
-      if (commInput) commInput.value = String(comm);
+      const rawQty = targetData.quantity_mt ?? targetData.quantityMt ?? targetData.cargoQtyMt ?? targetData.quantity
+        ?? selectedCargo?.cargoQtyMt ?? selectedCargo?.quantityMt ?? selectedCargo?.quantity ?? selectedCargo?.quantity_mt
+        ?? activeFixture?.quantity_mt
+        ?? '';
+      const qty = rawQty !== '' ? Number(rawQty) : '';
 
-      const hasCompleteRouteAndQty = Boolean(pol && pod && qty && Number(qty) > 0);
+      const rawCargoProd = targetData.cargo_type || targetData.cargoType || targetData.cargoProduct
+        || selectedCargo?.cargoProduct || selectedCargo?.cargoType || selectedCargo?.cargo_type
+        || activeFixture?.cargo_type || '';
+      const cargoProd = String(rawCargoProd || '').trim();
 
-      // Si la simulación parte sin ruta o toneladas completas, activa automáticamente el modo técnico/editable
-      if (hasCompleteRouteAndQty) {
-        if (typeof window.runEngine === 'function') {
-          window.runEngine();
+      const comm = targetData.commission_pct ?? targetData.commissionPct
+        ?? selectedCargo?.commissionPct ?? selectedCargo?.commission_pct
+        ?? activeFixture?.commission_pct ?? activeFixture?.commissionPct
+        ?? 1.25;
+
+      const rawTargetFreight = targetData.freight_rate_usd ?? targetData.freightRate ?? targetData.targetFreight
+        ?? selectedCargo?.freightTarget ?? selectedCargo?.targetFreight
+        ?? activeFixture?.freight_rate_usd
+        ?? '';
+      const targetFreight = rawTargetFreight !== '' ? Number(rawTargetFreight) : '';
+
+      // Helper para disparar eventos input y change con bubbles: true
+      const dispatchInputAndChange = (el) => {
+        if (!el) return;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      // Normalizador de búsqueda de puerto (sin acentos, case-insensitive)
+      const normalizePortText = (value) => {
+        return String(value || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[(),]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      };
+
+      // Catálogo de respaldo para resolución de puertos
+      const KNOWN_PORT_MAP = {
+        bejaia: { label: 'Bejaia (DZ)', placeName: 'Bejaia', countryCode: 'DZ', lat: 36.75, lon: 5.083333 },
+        skikda: { label: 'Skikda (DZ)', placeName: 'Skikda', countryCode: 'DZ', lat: 36.887, lon: 6.905 },
+        barcelona: { label: 'Barcelona (ES)', placeName: 'Barcelona', countryCode: 'ES', lat: 41.35, lon: 2.166667 },
+        valencia: { label: 'Valencia (ES)', placeName: 'Valencia', countryCode: 'ES', lat: 39.46, lon: -0.32 },
+        algeciras: { label: 'Algeciras (ES)', placeName: 'Algeciras', countryCode: 'ES', lat: 36.13, lon: -5.44 },
+        monopoli: { label: 'Monopoli (IT)', placeName: 'Monopoli', countryCode: 'IT', lat: 40.95, lon: 17.30 },
+        aveiro: { label: 'Aveiro (PT)', placeName: 'Aveiro', countryCode: 'PT', lat: 40.64, lon: -8.65 },
+      };
+
+      const resolvePortCandidate = (query) => {
+        if (!query) return null;
+        const norm = normalizePortText(query);
+        if (!norm) return null;
+
+        // 1. Catálogo PORT_DB de index.html si está disponible
+        if (typeof window !== 'undefined' && window.PORT_DB) {
+          for (const [key, data] of Object.entries(window.PORT_DB)) {
+            const normKey = normalizePortText(key);
+            if (normKey === norm || normKey.includes(norm) || norm.includes(normKey)) {
+              return {
+                label: key,
+                placeName: String(key).replace(/\s*\([A-Za-z]{2,3}\)\s*$/, '').trim(),
+                countryCode: data.countryCode || '',
+                lat: Number(data.lat),
+                lon: Number(data.lon),
+                ...data,
+              };
+            }
+          }
         }
-      } else {
-        if (typeof window.setCalculatorMode === 'function') {
+
+        // 2. PORT_INTELLIGENCE_DB de index.html
+        if (typeof window !== 'undefined' && window.PORT_INTELLIGENCE_DB) {
+          for (const key of Object.keys(window.PORT_INTELLIGENCE_DB)) {
+            const normKey = normalizePortText(key);
+            if (normKey === norm || normKey.includes(norm) || norm.includes(normKey)) {
+              const baseName = normKey.split(' ')[0];
+              const match = KNOWN_PORT_MAP[norm] || KNOWN_PORT_MAP[baseName];
+              if (match) return { ...match, label: key };
+              return { label: key, name: key, ...window.PORT_INTELLIGENCE_DB[key] };
+            }
+          }
+        }
+
+        // 3. Catálogo de respaldo común
+        for (const [key, item] of Object.entries(KNOWN_PORT_MAP)) {
+          if (norm === key || norm.includes(key) || key.includes(norm)) {
+            return item;
+          }
+        }
+
+        return null;
+      };
+
+      // A. Rellenar y vincular POL (port-pol y map-port-pol)
+      const resolvedPol = resolvePortCandidate(pol);
+      const polLabel = resolvedPol?.label || pol;
+      const polInput = document.getElementById('port-pol');
+      const mapPolInput = document.getElementById('map-port-pol');
+      const syncPolLabel = document.getElementById('sync-pol-label');
+
+      if (polInput && pol) {
+        polInput.value = polLabel;
+        if (resolvedPol && Number.isFinite(resolvedPol.lat)) {
+          polInput.dataset.selectedPortLabel = polLabel;
+          polInput.dataset.selectedLatitude = String(resolvedPol.lat);
+          polInput.dataset.selectedLongitude = String(resolvedPol.lon);
+          if (resolvedPol.countryCode) polInput.dataset.selectedCountryCode = resolvedPol.countryCode;
+        }
+        dispatchInputAndChange(polInput);
+      }
+      if (mapPolInput && pol) {
+        mapPolInput.value = polLabel;
+        if (resolvedPol && Number.isFinite(resolvedPol.lat)) {
+          mapPolInput.dataset.selectedPortLabel = polLabel;
+          mapPolInput.dataset.selectedLatitude = String(resolvedPol.lat);
+          mapPolInput.dataset.selectedLongitude = String(resolvedPol.lon);
+          if (resolvedPol.countryCode) mapPolInput.dataset.selectedCountryCode = resolvedPol.countryCode;
+        }
+        dispatchInputAndChange(mapPolInput);
+      }
+      if (syncPolLabel && pol) {
+        syncPolLabel.textContent = polLabel;
+      }
+      if (resolvedPol && typeof window !== 'undefined') {
+        if (window.PORT_DB) {
+          window.PORT_DB[polLabel] = {
+            ...(window.PORT_DB[polLabel] || {}),
+            lat: resolvedPol.lat,
+            lon: resolvedPol.lon,
+            countryCode: resolvedPol.countryCode || '',
+          };
+        }
+        if (typeof window.syncSelectedRoutePort === 'function') {
+          window.syncSelectedRoutePort('POL', polLabel);
+        }
+      }
+
+      // B. Rellenar y vincular POD (port-pod y map-port-pod)
+      const resolvedPod = resolvePortCandidate(pod);
+      const podLabel = resolvedPod?.label || pod;
+      const podInput = document.getElementById('port-pod');
+      const mapPodInput = document.getElementById('map-port-pod');
+      const syncPodLabel = document.getElementById('sync-pod-label');
+
+      if (podInput && pod) {
+        podInput.value = podLabel;
+        if (resolvedPod && Number.isFinite(resolvedPod.lat)) {
+          podInput.dataset.selectedPortLabel = podLabel;
+          podInput.dataset.selectedLatitude = String(resolvedPod.lat);
+          podInput.dataset.selectedLongitude = String(resolvedPod.lon);
+          if (resolvedPod.countryCode) podInput.dataset.selectedCountryCode = resolvedPod.countryCode;
+        }
+        dispatchInputAndChange(podInput);
+      }
+      if (mapPodInput && pod) {
+        mapPodInput.value = podLabel;
+        if (resolvedPod && Number.isFinite(resolvedPod.lat)) {
+          mapPodInput.dataset.selectedPortLabel = podLabel;
+          mapPodInput.dataset.selectedLatitude = String(resolvedPod.lat);
+          mapPodInput.dataset.selectedLongitude = String(resolvedPod.lon);
+          if (resolvedPod.countryCode) mapPodInput.dataset.selectedCountryCode = resolvedPod.countryCode;
+        }
+        dispatchInputAndChange(mapPodInput);
+      }
+      if (syncPodLabel && pod) {
+        syncPodLabel.textContent = podLabel;
+      }
+      if (resolvedPod && typeof window !== 'undefined') {
+        if (window.PORT_DB) {
+          window.PORT_DB[podLabel] = {
+            ...(window.PORT_DB[podLabel] || {}),
+            lat: resolvedPod.lat,
+            lon: resolvedPod.lon,
+            countryCode: resolvedPod.countryCode || '',
+          };
+        }
+        if (typeof window.syncSelectedRoutePort === 'function') {
+          window.syncSelectedRoutePort('POD', podLabel);
+        }
+      }
+
+      // C. Rellenar cantidad (MT) en cargo-qty
+      const qtyInput = document.getElementById('cargo-qty');
+      if (qtyInput && qty) {
+        qtyInput.value = String(qty);
+        dispatchInputAndChange(qtyInput);
+      }
+
+      // D. Rellenar producto y tipo de carga
+      const cargoInput = document.getElementById('cargo-product');
+      const cargoTypeInput = document.getElementById('cargo-type');
+      const cargoTypeManual = document.getElementById('cargo-type-manual');
+
+      if (cargoProd) {
+        if (typeof window !== 'undefined' && typeof window.restoreCargoSelection === 'function') {
+          window.restoreCargoSelection('', cargoProd);
+        }
+        if (cargoInput) {
+          cargoInput.value = cargoProd;
+          dispatchInputAndChange(cargoInput);
+        }
+        if (cargoTypeManual) {
+          cargoTypeManual.value = cargoProd;
+          dispatchInputAndChange(cargoTypeManual);
+        }
+        if (cargoTypeInput) {
+          dispatchInputAndChange(cargoTypeInput);
+        }
+      }
+
+      // E. Rellenar comisión de broker (default 1.25)
+      const commInput = document.getElementById('brokerage-commission-pct');
+      if (commInput) {
+        commInput.value = String(comm);
+        dispatchInputAndChange(commInput);
+      }
+
+      // F. Flete objetivo si está disponible
+      if (targetFreight) {
+        const freightInput = document.getElementById('freight-rate');
+        if (freightInput) {
+          freightInput.value = String(targetFreight);
+          dispatchInputAndChange(freightInput);
+        }
+      }
+
+      // G. Vincular cálculo de distancia náutica si ambos puertos tienen coordenadas
+      if (resolvedPol && resolvedPod && Number.isFinite(resolvedPol.lat) && Number.isFinite(resolvedPod.lat)) {
+        const distInput = document.getElementById('dist-laden');
+        const currentDist = Number(distInput?.value) || 0;
+        if (currentDist === 0) {
+          const rad = Math.PI / 180;
+          const dLat = (resolvedPod.lat - resolvedPol.lat) * rad;
+          const dLon = (resolvedPod.lon - resolvedPol.lon) * rad;
+          const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(resolvedPol.lat * rad) * Math.cos(resolvedPod.lat * rad) * Math.sin(dLon / 2) ** 2;
+          const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+          const nm = Math.round(3440.065 * c);
+          if (nm > 0 && distInput) {
+            distInput.value = String(nm);
+            dispatchInputAndChange(distInput);
+            const distTotal = document.getElementById('dist-total');
+            if (distTotal) {
+              const ballastDist = Number(document.getElementById('dist-ballast')?.value) || 0;
+              distTotal.value = String(ballastDist + nm);
+            }
+          }
+        }
+      }
+
+      // H. Recalcular motor de cálculo
+      if (typeof window !== 'undefined' && typeof window.runEngine === 'function') {
+        window.runEngine();
+      }
+
+      // I. Activar siempre Modo Técnico al saltar desde el Broker Desk si falta algún dato para un cálculo completo
+      // (por ejemplo, si aún no hay buque seleccionado, si hasRequiredCalculationInputs es false,
+      // o si tras ejecutar el motor la ruta/distancia o estatus siguen en PENDIENTE / N/D / 0)
+      const vesselDwt = Number(document.getElementById('vessel-dwt')?.value) || 0;
+      const distLaden = Number(document.getElementById('dist-laden')?.value) || 0;
+      const isPendingStatus = (document.getElementById('exec-operation-status')?.textContent || '').includes('PENDIENTE');
+      const isRouteNd = (document.getElementById('exec-pol')?.textContent || '').includes('N/D')
+        || (document.getElementById('exec-pod')?.textContent || '').includes('N/D');
+
+      const isCalculationIncomplete = vesselDwt <= 0
+        || distLaden <= 0
+        || isPendingStatus
+        || isRouteNd
+        || (typeof window !== 'undefined' && typeof window.hasRequiredCalculationInputs === 'function' && !window.hasRequiredCalculationInputs());
+
+      if (isCalculationIncomplete) {
+        if (typeof window !== 'undefined' && typeof window.setCalculatorMode === 'function') {
           window.setCalculatorMode('tech');
         } else {
           const btnTech = document.getElementById('btn-mode-tech');
           if (btnTech) btnTech.click();
         }
       }
-
-      if (typeof window.switchTab === 'function') {
-        window.switchTab('estimator');
-      }
-    }
+    });
   };
 
   // Helper para resolver datos de carga candidatos para la Circular Marítima
