@@ -271,4 +271,130 @@ test('11. DataBridge Broker Service: Extracción de Origen limpio sin path de fu
   }
 });
 
+test('12. Sincronización de GlobalViewMode en switchTab y excepciones CSS para #broker-desk-root', async () => {
+  const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+
+  // 1. Validar sincronización en switchTab:
+  assert.match(
+    indexHtml,
+    /if\s*\(\s*tabId === 'BROKER' \|\| tabId === 'broker' \|\| tabId === 'broker-desk'\s*\)\s*\{[\s\S]*?window\.currentView\s*=\s*'BROKER';[\s\S]*?if\s*\(\s*window\.globalViewMode\s*!==\s*'broker'\s*&&\s*typeof\s+window\.setGlobalViewMode\s*===\s*'function'\s*\)\s*\{\s*window\.setGlobalViewMode\('broker'\);\s*\}[\s\S]*?\}/,
+    'switchTab debe sincronizar window.setGlobalViewMode("broker") cuando se selecciona la pestaña BROKER'
+  );
+
+  // 2. Validar excepciones CSS de tema claro para #broker-desk-root:
+  assert.match(
+    indexHtml,
+    /:not\(#broker-desk-root \*\):not\(#broker-desk-root\)/,
+    'Las reglas globales de .theme-light button deben excluir a #broker-desk-root'
+  );
+
+  // 3. Validar estilos específicos de botones y filtros en #broker-desk-root:
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.bg-sky-700[\s\S]*?background-color:\s*#0369a1\s*!important/,
+    'Debe incluir regla para botones primarios bg-sky-700 en #broker-desk-root'
+  );
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.bg-indigo-700[\s\S]*?background-color:\s*#4338ca\s*!important/,
+    'Debe incluir regla para botones primarios bg-indigo-700 en #broker-desk-root'
+  );
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.bg-teal-600[\s\S]*?background-color:\s*#0d9488\s*!important/,
+    'Debe incluir regla para botones bg-teal-600 en #broker-desk-root'
+  );
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.bg-emerald-600[\s\S]*?background-color:\s*#059669\s*!important/,
+    'Debe incluir regla para botones bg-emerald-600 en #broker-desk-root'
+  );
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.bg-slate-200[\s\S]*?background-color:\s*#e2e8f0\s*!important/,
+    'Debe incluir regla para filtros de estado/rol inactivos bg-slate-200 en #broker-desk-root'
+  );
+  assert.match(
+    indexHtml,
+    /#broker-desk-root button\.text-white[\s\S]*?color:\s*#ffffff\s*!important/,
+    'Debe preservar texto blanco en botones de #broker-desk-root'
+  );
+});
+
+test('13. Interruptor Superior OWN | CHR | BRK: Estilos Iluminados, Exclusión en Tema Claro y Sincronización Bidireccional', async () => {
+  const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+
+  // 1. Exclusión en .theme-light button
+  assert.match(
+    indexHtml,
+    /:not\(#global-view-mode-switch \*\):not\(#global-view-mode-switch\)/,
+    '.theme-light button debe excluir #global-view-mode-switch para no aplanar botones de modo'
+  );
+
+  // 2. Estilos iluminados de OWN activo (#4F46E5) con halo box-shadow
+  assert.match(
+    indexHtml,
+    /#btn-view-mode-owner\[aria-pressed="true"\][\s\S]*?background-color:\s*#4F46E5\s*!important[\s\S]*?box-shadow:\s*0 0 0 2px rgba\(79,\s*70,\s*229,\s*0\.25\)/,
+    'Debe definir estilo activo iluminado para OWN con fondo #4F46E5 y halo'
+  );
+
+  // 3. Estilos iluminados de CHR activo (#059669) con halo box-shadow
+  assert.match(
+    indexHtml,
+    /#btn-view-mode-charterer\[aria-pressed="true"\][\s\S]*?background-color:\s*#059669\s*!important[\s\S]*?box-shadow:\s*0 0 0 2px rgba\(5,\s*150,\s*105,\s*0\.25\)/,
+    'Debe definir estilo activo iluminado para CHR con fondo #059669 y halo'
+  );
+
+  // 4. Estilos iluminados de BRK activo (#0284C7) con halo box-shadow
+  assert.match(
+    indexHtml,
+    /#btn-view-mode-broker\[aria-pressed="true"\][\s\S]*?background-color:\s*#0284C7\s*!important[\s\S]*?box-shadow:\s*0 0 0 2px rgba\(2,\s*132,\s*199,\s*0\.28\)/,
+    'Debe definir estilo activo iluminado para BRK con fondo #0284C7 y halo'
+  );
+
+  // 5. Botones inactivos transparentes y color #64748B
+  assert.match(
+    indexHtml,
+    /#global-view-mode-switch button\[aria-pressed="false"\][\s\S]*?background-color:\s*transparent\s*!important[\s\S]*?color:\s*#64748B\s*!important/,
+    'Botones inactivos deben tener fondo transparente y color #64748B'
+  );
+
+  // 6. Contenedor data-active-mode y badge / pill
+  assert.match(
+    indexHtml,
+    /id="global-view-mode-badge"/,
+    'index.html debe incluir el badge indicador de modo activo'
+  );
+  assert.match(
+    indexHtml,
+    /data-active-mode="owner"/,
+    '#global-view-mode-switch debe inicializar data-active-mode'
+  );
+
+  // 7. Sincronización en switchTab para OWNER, SHIPPER y BROKER
+  assert.match(
+    indexHtml,
+    /if\s*\(\s*tabId === 'OWNER' \|\| tabId === 'owner' \|\| tabId === 'portal-armador'\s*\)\s*\{[\s\S]*?if\s*\(\s*window\.globalViewMode\s*!==\s*'owner'\s*&&\s*typeof\s+window\.setGlobalViewMode\s*===\s*'function'\s*\)\s*\{\s*window\.setGlobalViewMode\('owner'\);\s*\}/,
+    'switchTab debe sincronizar setGlobalViewMode("owner") al abrir OWNER'
+  );
+  assert.match(
+    indexHtml,
+    /if\s*\(\s*tabId === 'SHIPPER' \|\| tabId === 'shipper' \|\| tabId === 'portal-cargador'\s*\)\s*\{[\s\S]*?if\s*\(\s*window\.globalViewMode\s*!==\s*'charterer'\s*&&\s*typeof\s+window\.setGlobalViewMode\s*===\s*'function'\s*\)\s*\{\s*window\.setGlobalViewMode\('charterer'\);\s*\}/,
+    'switchTab debe sincronizar setGlobalViewMode("charterer") al abrir SHIPPER'
+  );
+  assert.match(
+    indexHtml,
+    /if\s*\(\s*tabId === 'BROKER' \|\| tabId === 'broker' \|\| tabId === 'broker-desk'\s*\)\s*\{[\s\S]*?if\s*\(\s*window\.globalViewMode\s*!==\s*'broker'\s*&&\s*typeof\s+window\.setGlobalViewMode\s*===\s*'function'\s*\)\s*\{\s*window\.setGlobalViewMode\('broker'\);\s*\}/,
+    'switchTab debe sincronizar setGlobalViewMode("broker") al abrir BROKER'
+  );
+
+  // 8. Sincronización en setGlobalViewMode entre portales y no en Estimador
+  assert.match(
+    indexHtml,
+    /MODE_TO_PORTAL\s*=\s*\{[\s\S]*?owner:\s*'OWNER'[\s\S]*?charterer:\s*'SHIPPER'[\s\S]*?broker:\s*'BROKER'[\s\S]*?\}/,
+    'setGlobalViewMode debe definir mapeo bidireccional MODE_TO_PORTAL'
+  );
+});
+
+
 
