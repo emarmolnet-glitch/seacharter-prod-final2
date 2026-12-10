@@ -13,9 +13,22 @@ import {
   saveLocalBrokerOrder,
   deleteLocalBrokerOrder,
   getActiveBrokerUserId,
-  resolveDataBridgeOrigin
+  resolveDataBridgeOrigin,
+  normalizePortText,
+  KNOWN_PORT_MAP,
+  suggestCorridorFromCountry,
+  resolvePortCountrySync,
+  searchPortCatalogWithCountry
 } from '../services/dataBridgeBrokerService.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
+
+export {
+  normalizePortText,
+  KNOWN_PORT_MAP,
+  suggestCorridorFromCountry,
+  resolvePortCountrySync,
+  searchPortCatalogWithCountry
+};
 
 const CORRIDORS = [
   { value: 'ALL', label: 'Todos los Corredores' },
@@ -24,6 +37,18 @@ const CORRIDORS = [
   { value: 'NORTH_EUROPE', label: 'Norte de Europa (NORTH_EUROPE)' },
   { value: 'AMERICAS', label: 'Américas (AMERICAS)' },
   { value: 'ASIA_ME', label: 'Asia & Oriente Medio (ASIA_ME)' },
+];
+
+export const LAYTIME_OPTIONS = [
+  'SHINC',
+  'SHEX',
+  'SHEX UU',
+  'SHEX EIU',
+  'FHINC',
+  'FHEX',
+  'SSHEX',
+  'SSHINC',
+  'CQD',
 ];
 
 const FIXTURE_STATUSES = [
@@ -137,6 +162,10 @@ export default function BrokerDeskWorkspace() {
     corridor: 'MED',
     cargoProduct: '',
     cargoQtyMt: 5000,
+    loadRateMtDay: '',
+    dischargeRateMtDay: '',
+    laytimePol: 'SHINC',
+    laytimePod: 'SHINC',
     laydaysStartAt: '',
     cancellingAt: '',
     loadingTerms: 'FIOS BSS 1/1',
@@ -145,6 +174,139 @@ export default function BrokerDeskWorkspace() {
     chartererName: '',
     notes: '',
   });
+
+  // State: Sugerencias automáticas de puertos POL / POD y corredor manual
+  const [polSuggestions, setPolSuggestions] = useState([]);
+  const [podSuggestions, setPodSuggestions] = useState([]);
+  const [corridorManuallySet, setCorridorManuallySet] = useState(false);
+  const polDebounceRef = useRef(null);
+  const podDebounceRef = useRef(null);
+
+  // Manejo de tecla Escape para cerrar cualquier modal abierto
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setCircularModalOpen(false);
+        setPipelineModalOpen(false);
+        setEditFixtureModalOpen(false);
+        setBrokerOrderModalOpen(false);
+        setContactModalOpen(false);
+        setPolSuggestions([]);
+        setPodSuggestions([]);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Handlers para autocompletado y detección de país ISO en POL y POD
+  const handlePolChange = (val) => {
+    const autoIso = resolvePortCountrySync(val);
+    setBrokerOrderFormData((prev) => {
+      const next = { ...prev, polName: val };
+      if (autoIso) {
+        next.polCountry = autoIso;
+        if (!corridorManuallySet) {
+          const sug = suggestCorridorFromCountry(autoIso);
+          if (sug) next.corridor = sug;
+        }
+      }
+      return next;
+    });
+
+    if (polDebounceRef.current) clearTimeout(polDebounceRef.current);
+    if (val.trim().length >= 2) {
+      polDebounceRef.current = setTimeout(async () => {
+        const suggestions = await searchPortCatalogWithCountry(val);
+        setPolSuggestions(suggestions);
+      }, 250);
+    } else {
+      setPolSuggestions([]);
+    }
+  };
+
+  const handleSelectPolSuggestion = (s) => {
+    setBrokerOrderFormData((prev) => {
+      const next = { ...prev, polName: s.name, polCountry: s.countryCode };
+      if (!corridorManuallySet && s.countryCode) {
+        const sug = suggestCorridorFromCountry(s.countryCode);
+        if (sug) next.corridor = sug;
+      }
+      return next;
+    });
+    setPolSuggestions([]);
+  };
+
+  const handlePolBlur = () => {
+    setTimeout(() => {
+      setPolSuggestions([]);
+      const autoIso = resolvePortCountrySync(brokerOrderFormData.polName);
+      if (autoIso && !brokerOrderFormData.polCountry) {
+        setBrokerOrderFormData((prev) => {
+          const next = { ...prev, polCountry: autoIso };
+          if (!corridorManuallySet) {
+            const sug = suggestCorridorFromCountry(autoIso);
+            if (sug) next.corridor = sug;
+          }
+          return next;
+        });
+      }
+    }, 250);
+  };
+
+  const handlePodChange = (val) => {
+    const autoIso = resolvePortCountrySync(val);
+    setBrokerOrderFormData((prev) => {
+      const next = { ...prev, podName: val };
+      if (autoIso) {
+        next.podCountry = autoIso;
+        if (!corridorManuallySet) {
+          const sug = suggestCorridorFromCountry(autoIso);
+          if (sug) next.corridor = sug;
+        }
+      }
+      return next;
+    });
+
+    if (podDebounceRef.current) clearTimeout(podDebounceRef.current);
+    if (val.trim().length >= 2) {
+      podDebounceRef.current = setTimeout(async () => {
+        const suggestions = await searchPortCatalogWithCountry(val);
+        setPodSuggestions(suggestions);
+      }, 250);
+    } else {
+      setPodSuggestions([]);
+    }
+  };
+
+  const handleSelectPodSuggestion = (s) => {
+    setBrokerOrderFormData((prev) => {
+      const next = { ...prev, podName: s.name, podCountry: s.countryCode };
+      if (!corridorManuallySet && s.countryCode) {
+        const sug = suggestCorridorFromCountry(s.countryCode);
+        if (sug) next.corridor = sug;
+      }
+      return next;
+    });
+    setPodSuggestions([]);
+  };
+
+  const handlePodBlur = () => {
+    setTimeout(() => {
+      setPodSuggestions([]);
+      const autoIso = resolvePortCountrySync(brokerOrderFormData.podName);
+      if (autoIso && !brokerOrderFormData.podCountry) {
+        setBrokerOrderFormData((prev) => {
+          const next = { ...prev, podCountry: autoIso };
+          if (!corridorManuallySet) {
+            const sug = suggestCorridorFromCountry(autoIso);
+            if (sug) next.corridor = sug;
+          }
+          return next;
+        });
+      }
+    }, 250);
+  };
 
   // State: Mi Cartera (Contacts)
   const [contacts, setContacts] = useState([]);
@@ -196,6 +358,10 @@ export default function BrokerDeskWorkspace() {
     vessel_imo: '',
     cargo_type: '',
     quantity_mt: 5000,
+    load_rate_mt_day: '',
+    discharge_rate_mt_day: '',
+    laytime_pol: 'SHINC',
+    laytime_pod: 'SHINC',
     laycan_start: '',
     laycan_end: '',
     freight_rate_usd: 25.0,
@@ -220,6 +386,10 @@ export default function BrokerDeskWorkspace() {
     dischargePort: '',
     cargoType: '',
     quantityMt: 5000,
+    loadRateMtDay: '',
+    dischargeRateMtDay: '',
+    laytimePol: 'SHINC',
+    laytimePod: 'SHINC',
     laycan: '',
     loadingTerms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
     freightIndication: '',
@@ -459,6 +629,10 @@ export default function BrokerDeskWorkspace() {
       corridor: corridor !== 'ALL' ? corridor : 'MED',
       cargoProduct: '',
       cargoQtyMt: 5000,
+      loadRateMtDay: '',
+      dischargeRateMtDay: '',
+      laytimePol: 'SHINC',
+      laytimePod: 'SHINC',
       laydaysStartAt: '',
       cancellingAt: '',
       loadingTerms: 'FIOS BSS 1/1',
@@ -467,6 +641,9 @@ export default function BrokerDeskWorkspace() {
       chartererName: '',
       notes: '',
     });
+    setPolSuggestions([]);
+    setPodSuggestions([]);
+    setCorridorManuallySet(false);
     setBrokerOrderModalOpen(true);
   };
 
@@ -481,6 +658,10 @@ export default function BrokerDeskWorkspace() {
       corridor: order.corridor || 'MED',
       cargoProduct: order.cargoProduct || '',
       cargoQtyMt: order.cargoQtyMt != null ? Number(order.cargoQtyMt) : 5000,
+      loadRateMtDay: order.loadRateMtDay != null ? order.loadRateMtDay : '',
+      dischargeRateMtDay: order.dischargeRateMtDay != null ? order.dischargeRateMtDay : '',
+      laytimePol: order.laytimePol || 'SHINC',
+      laytimePod: order.laytimePod || 'SHINC',
       laydaysStartAt: order.laydaysStartAt ? String(order.laydaysStartAt).slice(0, 10) : '',
       cancellingAt: order.cancellingAt ? String(order.cancellingAt).slice(0, 10) : '',
       loadingTerms: order.loadingTerms || 'FIOS BSS 1/1',
@@ -489,6 +670,9 @@ export default function BrokerDeskWorkspace() {
       chartererName: order.chartererName || '',
       notes: order.notes || '',
     });
+    setPolSuggestions([]);
+    setPodSuggestions([]);
+    setCorridorManuallySet(true);
     setBrokerOrderModalOpen(true);
   };
 
@@ -500,8 +684,12 @@ export default function BrokerDeskWorkspace() {
     }
 
     try {
-      const polCountry = brokerOrderFormData.polCountry ? brokerOrderFormData.polCountry.trim().slice(0, 2).toUpperCase() : '';
-      const podCountry = brokerOrderFormData.podCountry ? brokerOrderFormData.podCountry.trim().slice(0, 2).toUpperCase() : '';
+      const polCountry = brokerOrderFormData.polCountry
+        ? brokerOrderFormData.polCountry.trim().slice(0, 2).toUpperCase()
+        : resolvePortCountrySync(brokerOrderFormData.polName);
+      const podCountry = brokerOrderFormData.podCountry
+        ? brokerOrderFormData.podCountry.trim().slice(0, 2).toUpperCase()
+        : resolvePortCountrySync(brokerOrderFormData.podName);
       const corridorVal = brokerOrderFormData.corridor || 'MED';
 
       const orderToSave = {
@@ -513,6 +701,8 @@ export default function BrokerDeskWorkspace() {
 
       const saved = saveLocalBrokerOrder(brokerUserId, orderToSave);
       loadBrokerOrdersData();
+      setPolSuggestions([]);
+      setPodSuggestions([]);
       setBrokerOrderModalOpen(false);
 
       // Selección automática como selectedCargo, actualización de filtros y triggerBrokerMatch
@@ -602,6 +792,37 @@ export default function BrokerDeskWorkspace() {
       || activeFixture?.cargo_type || '';
     const cargoProd = String(rawCargoProd || '').trim();
 
+    // Prioridad ritmos y laytime: 1. targetData -> 2. selectedCargo -> 3. primer fixture activo (incluyendo respaldo en notes)
+    const rawLoadRate = targetData.load_rate_mt_day ?? targetData.loadRateMtDay ?? targetData.rateLoad ?? targetData.rate_load
+      ?? selectedCargo?.loadRateMtDay ?? selectedCargo?.load_rate_mt_day ?? selectedCargo?.rateLoad
+      ?? activeFixture?.load_rate_mt_day ?? activeFixture?.loadRateMtDay ?? '';
+    let resolvedLoadRate = rawLoadRate !== '' && !isNaN(Number(rawLoadRate)) && Number(rawLoadRate) > 0 ? Number(rawLoadRate) : '';
+
+    const rawDischargeRate = targetData.discharge_rate_mt_day ?? targetData.dischargeRateMtDay ?? targetData.rateDisch ?? targetData.rate_disch
+      ?? selectedCargo?.dischargeRateMtDay ?? selectedCargo?.discharge_rate_mt_day ?? selectedCargo?.rateDisch
+      ?? activeFixture?.discharge_rate_mt_day ?? activeFixture?.dischargeRateMtDay ?? '';
+    let resolvedDischargeRate = rawDischargeRate !== '' && !isNaN(Number(rawDischargeRate)) && Number(rawDischargeRate) > 0 ? Number(rawDischargeRate) : '';
+
+    let resolvedLaytimePol = targetData.laytime_pol || targetData.laytimePol
+      || selectedCargo?.laytimePol || selectedCargo?.laytime_pol
+      || activeFixture?.laytime_pol || activeFixture?.laytimePol || '';
+
+    let resolvedLaytimePod = targetData.laytime_pod || targetData.laytimePod
+      || selectedCargo?.laytimePod || selectedCargo?.laytime_pod
+      || activeFixture?.laytime_pod || activeFixture?.laytimePod || '';
+
+    if ((!resolvedLoadRate || !resolvedDischargeRate) && activeFixture?.notes) {
+      const match = activeFixture.notes.match(/\[LAYTIME:\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*LOAD\s*\/\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*DISCH\]/i);
+      if (match) {
+        if (!resolvedLoadRate && match[1] && match[1] !== '-') resolvedLoadRate = Number(match[1].replace(/,/g, '')) || '';
+        if (!resolvedLaytimePol && match[2]) resolvedLaytimePol = match[2].trim().toUpperCase();
+        if (!resolvedDischargeRate && match[3] && match[3] !== '-') resolvedDischargeRate = Number(match[3].replace(/,/g, '')) || '';
+        if (!resolvedLaytimePod && match[4]) resolvedLaytimePod = match[4].trim().toUpperCase();
+      }
+    }
+    if (!resolvedLaytimePol) resolvedLaytimePol = 'SHINC';
+    if (!resolvedLaytimePod) resolvedLaytimePod = 'SHINC';
+
     const comm = targetData.commission_pct ?? targetData.commissionPct
       ?? selectedCargo?.commissionPct ?? selectedCargo?.commission_pct
       ?? activeFixture?.commission_pct ?? activeFixture?.commissionPct
@@ -663,28 +884,6 @@ export default function BrokerDeskWorkspace() {
         input.classList.remove('border-amber-400', 'bg-amber-50');
         input.removeAttribute('aria-invalid');
       }
-    };
-
-    // Normalizador de búsqueda de puerto (sin acentos, case-insensitive)
-    const normalizePortText = (value) => {
-      return String(value || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/[(),]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    };
-
-    // Catálogo de respaldo para resolución de puertos con coordenadas y calados operativos
-    const KNOWN_PORT_MAP = {
-      bejaia: { label: 'Bejaia (DZ)', placeName: 'Bejaia', countryCode: 'DZ', lat: 36.75, lon: 5.083333, unlocode: 'DZBJA', maxDraft: 12.0 },
-      skikda: { label: 'Skikda (DZ)', placeName: 'Skikda', countryCode: 'DZ', lat: 36.887, lon: 6.905, unlocode: 'DZSKI', maxDraft: 12.5 },
-      barcelona: { label: 'Barcelona (ES)', placeName: 'Barcelona', countryCode: 'ES', lat: 41.35, lon: 2.166667, unlocode: 'ESBCN', maxDraft: 14.5 },
-      valencia: { label: 'Valencia (ES)', placeName: 'Valencia', countryCode: 'ES', lat: 39.46, lon: -0.32, unlocode: 'ESVLC', maxDraft: 16.0 },
-      algeciras: { label: 'Algeciras (ES)', placeName: 'Algeciras', countryCode: 'ES', lat: 36.13, lon: -5.44, unlocode: 'ESALG', maxDraft: 17.0 },
-      monopoli: { label: 'Monopoli (IT)', placeName: 'Monopoli', countryCode: 'IT', lat: 40.95, lon: 17.30, unlocode: 'ITMNP', maxDraft: 7.5 },
-      aveiro: { label: 'Aveiro (PT)', placeName: 'Aveiro', countryCode: 'PT', lat: 40.64, lon: -8.65, unlocode: 'PTAVE', maxDraft: 9.0 },
     };
 
     const resolvePortCandidate = (query) => {
@@ -1066,7 +1265,68 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
-    // E. Rellenar comisión de broker (default 1.25)
+    // E. Inyección de Ritmos Reales (POL/POD) y Laytime en los controles oficiales del Módulo 2
+    // DESPUÉS de applySelectedCargoProduct(true) para no ser sobreescritos por los defaults del producto
+    // y ANTES del cálculo maestro oficial y Cerebro IA.
+    const rateLoadInput = document.getElementById('rate-load');
+    const rateDischInput = document.getElementById('rate-disch');
+    const laytimePolSelect = document.getElementById('laytime-load-condition');
+    const laytimePodSelect = document.getElementById('laytime-disch-condition');
+
+    if (resolvedLoadRate && rateLoadInput) {
+      if (typeof window !== 'undefined' && typeof window.setRitmoMode === 'function') {
+        window.setRitmoMode('manual', 'pol', { commit: true, deferCalculations: true });
+      }
+      rateLoadInput.readOnly = false;
+      rateLoadInput.removeAttribute('readonly');
+      rateLoadInput.value = String(resolvedLoadRate);
+      dispatchInputAndChange(rateLoadInput);
+    }
+
+    if (resolvedDischargeRate && rateDischInput) {
+      if (typeof window !== 'undefined' && typeof window.setRitmoMode === 'function') {
+        window.setRitmoMode('manual', 'pod', { commit: true, deferCalculations: true });
+      }
+      rateDischInput.readOnly = false;
+      rateDischInput.removeAttribute('readonly');
+      rateDischInput.value = String(resolvedDischargeRate);
+      dispatchInputAndChange(rateDischInput);
+    }
+
+    if (laytimePolSelect && resolvedLaytimePol) {
+      laytimePolSelect.value = resolvedLaytimePol;
+      dispatchInputAndChange(laytimePolSelect);
+      if (typeof window !== 'undefined' && typeof window.updateSection2LocalState === 'function') {
+        window.updateSection2LocalState('laytime-load-condition', resolvedLaytimePol);
+      }
+    }
+
+    if (laytimePodSelect && resolvedLaytimePod) {
+      laytimePodSelect.value = resolvedLaytimePod;
+      dispatchInputAndChange(laytimePodSelect);
+      if (typeof window !== 'undefined' && typeof window.updateSection2LocalState === 'function') {
+        window.updateSection2LocalState('laytime-disch-condition', resolvedLaytimePod);
+      }
+    }
+
+    if (typeof window !== 'undefined' && window.State) {
+      if (resolvedLoadRate) {
+        window.State.ritmoRealPol = Number(resolvedLoadRate);
+        window.State.rateLoad = Number(resolvedLoadRate);
+        window.State.ritmoMode_pol = 'manual';
+        window.State.ritmoMode = 'manual';
+      }
+      if (resolvedDischargeRate) {
+        window.State.ritmoRealPod = Number(resolvedDischargeRate);
+        window.State.rateDisch = Number(resolvedDischargeRate);
+        window.State.ritmoMode_pod = 'manual';
+        window.State.podCalcMode = 'manual';
+      }
+      if (resolvedLaytimePol) window.State.laytimeLoadCondition = resolvedLaytimePol;
+      if (resolvedLaytimePod) window.State.laytimeDischargeCondition = resolvedLaytimePod;
+    }
+
+    // F. Rellenar comisión de broker (default 1.25)
     const commInput = document.getElementById('brokerage-commission-pct');
     if (commInput) {
       commInput.value = String(comm);
@@ -1131,6 +1391,7 @@ export default function BrokerDeskWorkspace() {
     }
 
     // Cálculo Haversine de respaldo para asegurar distancias si aún no se han rellenado
+    let effectiveDistanceNm = Number(document.getElementById('dist-laden')?.value) || 0;
     if (resolvedPol && resolvedPod && Number.isFinite(resolvedPol.lat) && Number.isFinite(resolvedPod.lat)) {
       const distInput = document.getElementById('dist-laden');
       const currentDist = Number(distInput?.value) || 0;
@@ -1143,6 +1404,7 @@ export default function BrokerDeskWorkspace() {
         const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         const nm = Math.round(3440.065 * c);
         if (nm > 0 && distInput) {
+          effectiveDistanceNm = nm;
           distInput.value = String(nm);
           dispatchInputAndChange(distInput);
           const distTotal = document.getElementById('dist-total');
@@ -1150,6 +1412,75 @@ export default function BrokerDeskWorkspace() {
             const ballastDist = Number(document.getElementById('dist-ballast')?.value) || 0;
             distTotal.value = String(ballastDist + nm);
           }
+        }
+      } else {
+        effectiveDistanceNm = currentDist;
+      }
+    }
+
+    // Sincronización explícita del tramo y derrota navegada para el Globo 3D
+    if (resolvedPol && resolvedPod && Number.isFinite(resolvedPol.lat) && Number.isFinite(resolvedPod.lat)) {
+      const finalDistNm = effectiveDistanceNm || Number(document.getElementById('dist-laden')?.value) || 972;
+      const simulatedRoute = {
+        pol: finalPolLabel,
+        pod: finalPodLabel,
+        portBallast: '',
+        coordinates: {
+          pol: { lat: resolvedPol.lat, lon: resolvedPol.lon, name: finalPolLabel },
+          pod: { lat: resolvedPod.lat, lon: resolvedPod.lon, name: finalPodLabel }
+        },
+        routes: {
+          laden: {
+            distanceNm: finalDistNm,
+            coordinates: [
+              [resolvedPol.lat, resolvedPol.lon],
+              [resolvedPod.lat, resolvedPod.lon]
+            ]
+          }
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        if (!window.State) window.State = {};
+        window.State.routeGeometry = simulatedRoute;
+        window.State.distLaden = finalDistNm;
+        window.State.totalMiles = finalDistNm;
+        window.State.pol = finalPolLabel;
+        window.State.pod = finalPodLabel;
+        window.State.polLat = resolvedPol.lat;
+        window.State.polLon = resolvedPol.lon;
+        window.State.podLat = resolvedPod.lat;
+        window.State.podLon = resolvedPod.lon;
+
+        if (!window.GlobalStore) window.GlobalStore = {};
+        window.GlobalStore.globeRouteState = {
+          ports: {
+            ballast: null,
+            pol: { lat: resolvedPol.lat, lon: resolvedPol.lon, name: finalPolLabel },
+            pod: { lat: resolvedPod.lat, lon: resolvedPod.lon, name: finalPodLabel }
+          },
+          ballastPortName: '',
+          routeTypes: ['laden'],
+          paths: [[
+            { lat: resolvedPol.lat, lng: resolvedPol.lon },
+            { lat: resolvedPod.lat, lng: resolvedPod.lon }
+          ]]
+        };
+
+        if (typeof window.applyRouteServiceResult === 'function') {
+          try { window.applyRouteServiceResult(simulatedRoute); } catch (_) {}
+        }
+        if (typeof window.updateRouteSummary === 'function') {
+          try { window.updateRouteSummary(); } catch (_) {}
+        }
+        if (typeof window.renderMasterRouteMap === 'function') {
+          try { window.renderMasterRouteMap(simulatedRoute); } catch (_) {}
+        }
+        if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.setRouteResult === 'function') {
+          try {
+            window.GlobalFleetGlobe.setRouteResult(simulatedRoute, 'main', { focus: true });
+            window.GlobalFleetGlobe.setRouteResult(simulatedRoute, 'density', { focus: false });
+          } catch (_) {}
         }
       }
     }
@@ -1255,7 +1586,10 @@ export default function BrokerDeskWorkspace() {
         ? String(remoteDataBridgeOrigin).trim()
         : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`;
 
-      const promptMsg = `Transportar ${qty || 5000} MT de ${cargoProd || 'Carga'} de ${polClean || pol} a ${podClean || pod}`;
+      let promptMsg = `Transportar ${qty || 5000} MT de ${cargoProd || 'Carga'} de ${polClean || pol} a ${podClean || pod}`;
+      if (resolvedLoadRate || resolvedDischargeRate) {
+        promptMsg += ` - Ritmos: Carga ${resolvedLoadRate || 'Auto'} MT/d (${resolvedLaytimePol}), Descarga ${resolvedDischargeRate || 'Auto'} MT/d (${resolvedLaytimePod})`;
+      }
       const requestPayload = {
         mensaje: promptMsg,
         UserContext: promptMsg,
@@ -1269,6 +1603,10 @@ export default function BrokerDeskWorkspace() {
           dwt: effectiveDwt,
           imo: imoNumber
         },
+        loadRateMtDay: resolvedLoadRate || undefined,
+        dischargeRateMtDay: resolvedDischargeRate || undefined,
+        laytimePol: resolvedLaytimePol || undefined,
+        laytimePod: resolvedLaytimePod || undefined,
         source: 'BrokerDesk'
       };
 
@@ -1369,13 +1707,17 @@ export default function BrokerDeskWorkspace() {
       const laycan = selectedCargo.laydaysStartAt
         ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}`
         : 'Prompt / PPT';
-      const terms = selectedCargo.loadingTerms || 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+      const terms = selectedCargo.loadingTerms || 'FIOS BSS 1/1';
       const freight = selectedCargo.freightTarget
         ? `USD ${selectedCargo.freightTarget} / MT FIOST`
         : 'IDEAS INVITED / BEST OFFERS';
       const comm = selectedCargo.commissionPct != null ? Number(selectedCargo.commissionPct) : 1.25;
       const charterer = selectedCargo.chartererName || selectedCargo.shipperName || '';
-      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer };
+      const loadRate = selectedCargo.loadRateMtDay || '';
+      const dischargeRate = selectedCargo.dischargeRateMtDay || '';
+      const laytimePol = selectedCargo.laytimePol || 'SHINC';
+      const laytimePod = selectedCargo.laytimePod || 'SHINC';
+      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod };
     }
 
     const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
@@ -1387,13 +1729,27 @@ export default function BrokerDeskWorkspace() {
       const laycan = activeFixture.laycan_start
         ? `${activeFixture.laycan_start.slice(0, 10)} / ${activeFixture.laycan_end?.slice(0, 10) || 'Prompt'}`
         : 'Prompt / PPT';
-      const terms = activeFixture.notes?.includes('FIOS') ? activeFixture.notes : 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+      const terms = activeFixture.loadingTerms || (activeFixture.notes?.includes('FIOS') ? activeFixture.notes : 'FIOS BSS 1/1');
       const freight = activeFixture.freight_rate_usd
         ? `USD ${activeFixture.freight_rate_usd} / MT FIOST`
         : 'IDEAS INVITED / BEST OFFERS';
       const comm = activeFixture.commission_pct != null ? Number(activeFixture.commission_pct) : 1.25;
       const charterer = activeFixture.counterparty_name || '';
-      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer };
+
+      let loadRate = activeFixture.load_rate_mt_day ?? activeFixture.loadRateMtDay ?? '';
+      let dischargeRate = activeFixture.discharge_rate_mt_day ?? activeFixture.dischargeRateMtDay ?? '';
+      let laytimePol = activeFixture.laytime_pol || activeFixture.laytimePol || 'SHINC';
+      let laytimePod = activeFixture.laytime_pod || activeFixture.laytimePod || 'SHINC';
+      if ((!loadRate || !dischargeRate) && activeFixture.notes) {
+        const match = activeFixture.notes.match(/\[LAYTIME:\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*LOAD\s*\/\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*DISCH\]/i);
+        if (match) {
+          if (!loadRate && match[1] && match[1] !== '-') loadRate = match[1].replace(/,/g, '');
+          if (laytimePol === 'SHINC' && match[2]) laytimePol = match[2].trim().toUpperCase();
+          if (!dischargeRate && match[3] && match[3] !== '-') dischargeRate = match[3].replace(/,/g, '');
+          if (laytimePod === 'SHINC' && match[4]) laytimePod = match[4].trim().toUpperCase();
+        }
+      }
+      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod };
     }
 
     return {
@@ -1402,10 +1758,14 @@ export default function BrokerDeskWorkspace() {
       cargo: 'Dry Bulk',
       qty: 5000,
       laycan: 'Prompt / PPT',
-      terms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
+      terms: 'FIOS BSS 1/1',
       freight: 'IDEAS INVITED / BEST OFFERS',
       comm: 1.25,
       charterer: '',
+      loadRate: '',
+      dischargeRate: '',
+      laytimePol: 'SHINC',
+      laytimePod: 'SHINC',
     };
   }, [selectedCargo, fixtures]);
 
@@ -1415,7 +1775,25 @@ export default function BrokerDeskWorkspace() {
       ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER)'
       : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
 
-    const termsDisplay = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+    let baseTerms = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1';
+    baseTerms = baseTerms.replace(/\s*-\s*[\d.,]+\s*MT\/D[\s\S]*/i, '').trim();
+
+    const lr = Number(data.loadRateMtDay) || 0;
+    const dr = Number(data.dischargeRateMtDay) || 0;
+    const lPol = (data.laytimePol || 'SHINC').trim().toUpperCase();
+    const lPod = (data.laytimePod || 'SHINC').trim().toUpperCase();
+
+    let termsDisplay = baseTerms;
+    if (lr > 0 && dr > 0) {
+      termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD / ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+    } else if (lr > 0) {
+      termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD`;
+    } else if (dr > 0) {
+      termsDisplay = `${baseTerms} - ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+    } else if (!termsDisplay.includes('REVERSIBLE')) {
+      termsDisplay = `${termsDisplay} - REVERSIBLE LAYTIME`;
+    }
+
     const qtyNum = Number(data.quantityMt) || 0;
     const qtyDisplay = qtyNum > 0 ? `${qtyNum.toLocaleString()} MT (MOLOO 5%)` : 'TBN MT';
     const commPct = data.commissionPct != null && !isNaN(Number(data.commissionPct)) ? data.commissionPct : 1.25;
@@ -1440,25 +1818,70 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
   const handleOpenAddToPipeline = (party = {}) => {
     const defaultExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 16);
 
+    // Prioridad para resolver la carga activa:
+    // 1. selectedCargo (si hay una carga seleccionada)
+    // 2. Primera orden privada activa (brokerOrders[0], si existe)
+    // 3. Primera carga abierta (openCargoes[0]) o primer fixture activo no cerrado
+    const activeCargo = selectedCargo ||
+      (Array.isArray(brokerOrders) && brokerOrders.length > 0 ? brokerOrders[0] : null) ||
+      (Array.isArray(openCargoes) && openCargoes.length > 0 ? openCargoes[0] : null) ||
+      (Array.isArray(fixtures) ? fixtures.find((f) => f && f.status !== 'FAILED' && f.status !== 'CLOSED') : null) ||
+      null;
+
+    const pol = activeCargo?.polName || activeCargo?.loadPort || activeCargo?.load_port || '';
+    const pod = activeCargo?.podName || activeCargo?.dischargePort || activeCargo?.discharge_port || '';
+    const cargoType = activeCargo?.cargoProduct || activeCargo?.cargoType || activeCargo?.cargo_type || '';
+    const qty = activeCargo?.cargoQtyMt != null
+      ? Number(activeCargo.cargoQtyMt)
+      : (activeCargo?.quantity != null
+        ? Number(activeCargo.quantity)
+        : (activeCargo?.quantity_mt != null ? Number(activeCargo.quantity_mt) : 5000));
+    const freight = activeCargo?.freightTarget != null && activeCargo?.freightTarget !== ''
+      ? Number(activeCargo.freightTarget)
+      : (activeCargo?.freight_rate_usd != null && activeCargo?.freight_rate_usd !== '' ? Number(activeCargo.freight_rate_usd) : 25.0);
+    const comm = activeCargo?.commissionPct != null && !isNaN(Number(activeCargo.commissionPct))
+      ? Number(activeCargo.commissionPct)
+      : 1.25;
+    const lr = activeCargo?.loadRateMtDay != null
+      ? activeCargo.loadRateMtDay
+      : (activeCargo?.load_rate_mt_day != null ? activeCargo.load_rate_mt_day : '');
+    const dr = activeCargo?.dischargeRateMtDay != null
+      ? activeCargo.dischargeRateMtDay
+      : (activeCargo?.discharge_rate_mt_day != null ? activeCargo.discharge_rate_mt_day : '');
+    const layPol = activeCargo?.laytimePol || activeCargo?.laytime_pol || 'SHINC';
+    const layPod = activeCargo?.laytimePod || activeCargo?.laytime_pod || 'SHINC';
+    const layStart = activeCargo?.laydaysStartAt
+      ? String(activeCargo.laydaysStartAt).slice(0, 10)
+      : (activeCargo?.laycan_start ? String(activeCargo.laycan_start).slice(0, 10) : '');
+    const layEnd = activeCargo?.cancellingAt
+      ? String(activeCargo.cancellingAt).slice(0, 10)
+      : (activeCargo?.laycan_end ? String(activeCargo.laycan_end).slice(0, 10) : '');
+
     setPipelineFormData({
       counterparty_name: party.company_name || party.custom_name || party.counterparty_name || '',
       counterparty_email: party.effective_email || party.resolved_email || party.email || party.counterparty_email || '',
       company_id: party.company_id || null,
-      load_port: selectedCargo?.polName || selectedCargo?.loadPort || '',
-      discharge_port: selectedCargo?.podName || selectedCargo?.dischargePort || '',
+      load_port: pol,
+      discharge_port: pod,
       vessel_name: '',
       vessel_imo: '',
-      cargo_type: selectedCargo?.cargoProduct || selectedCargo?.cargoType || '',
-      quantity_mt: selectedCargo?.cargoQtyMt || 5000,
-      laycan_start: selectedCargo?.laydaysStartAt?.slice(0, 10) || '',
-      laycan_end: selectedCargo?.cancellingAt?.slice(0, 10) || '',
-      freight_rate_usd: selectedCargo?.freightTarget || 25.0,
+      cargo_type: cargoType,
+      quantity_mt: qty,
+      load_rate_mt_day: lr,
+      discharge_rate_mt_day: dr,
+      laytime_pol: layPol,
+      laytime_pod: layPod,
+      laycan_start: layStart,
+      laycan_end: layEnd,
+      freight_rate_usd: freight,
       rate_basis: 'PER_MT',
-      commission_pct: 1.25,
+      commission_pct: comm,
       status: 'INDICATION',
       is_blind_offer: false,
       offer_expires_at: defaultExpiry,
-      notes: `Origen: Broker Desk (${party.company_name || party.custom_name || 'Contraparte'})`,
+      notes: party.company_name || party.custom_name
+        ? `Origen: Broker Desk (${party.company_name || party.custom_name})`
+        : (activeCargo?.notes ? `Origen: ${activeCargo.notes}` : 'Origen: Broker Desk'),
     });
     setPipelineModalOpen(true);
   };
@@ -1476,10 +1899,23 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
         ? new Date(pipelineFormData.offer_expires_at).toISOString()
         : null;
 
+      const lr = pipelineFormData.load_rate_mt_day;
+      const dr = pipelineFormData.discharge_rate_mt_day;
+      const lPol = pipelineFormData.laytime_pol || 'SHINC';
+      const lPod = pipelineFormData.laytime_pod || 'SHINC';
+      let notesWithLaytime = pipelineFormData.notes ? String(pipelineFormData.notes).trim() : '';
+      if ((lr && Number(lr) > 0) || (dr && Number(dr) > 0)) {
+        const laytimeTag = `[LAYTIME: ${lr ? `${Number(lr).toLocaleString('en-US')} MT/D` : '-'} ${lPol} LOAD / ${dr ? `${Number(dr).toLocaleString('en-US')} MT/D` : '-'} ${lPod} DISCH]`;
+        if (!notesWithLaytime.includes('[LAYTIME:')) {
+          notesWithLaytime = notesWithLaytime ? `${notesWithLaytime} | ${laytimeTag}` : laytimeTag;
+        }
+      }
+
       const res = await createBrokerFixture({
         ...pipelineFormData,
         broker_user_id: brokerUserId,
         offer_expires_at: offerExpiresAtIso,
+        notes: notesWithLaytime,
       });
 
       if (res?.success) {
@@ -1513,11 +1949,30 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
   // Open Edit Modal for a Fixture
   const handleOpenEditFixture = (fixture) => {
+    let parsedLoadRate = fixture.load_rate_mt_day ?? fixture.loadRateMtDay ?? '';
+    let parsedDischargeRate = fixture.discharge_rate_mt_day ?? fixture.dischargeRateMtDay ?? '';
+    let parsedLaytimePol = fixture.laytime_pol || fixture.laytimePol || 'SHINC';
+    let parsedLaytimePod = fixture.laytime_pod || fixture.laytimePod || 'SHINC';
+
+    if ((!parsedLoadRate || !parsedDischargeRate) && fixture.notes) {
+      const match = fixture.notes.match(/\[LAYTIME:\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*LOAD\s*\/\s*([\d.,]+|-)?\s*(?:MT\/D)?\s*([A-Z\s]+)?\s*DISCH\]/i);
+      if (match) {
+        if (!parsedLoadRate && match[1] && match[1] !== '-') parsedLoadRate = match[1].replace(/,/g, '');
+        if (parsedLaytimePol === 'SHINC' && match[2]) parsedLaytimePol = match[2].trim().toUpperCase();
+        if (!parsedDischargeRate && match[3] && match[3] !== '-') parsedDischargeRate = match[3].replace(/,/g, '');
+        if (parsedLaytimePod === 'SHINC' && match[4]) parsedLaytimePod = match[4].trim().toUpperCase();
+      }
+    }
+
     setEditingFixture({
       ...fixture,
       quantity_mt: Number(fixture.quantity_mt) || 0,
       freight_rate_usd: Number(fixture.freight_rate_usd) || 0,
       commission_pct: Number(fixture.commission_pct) || 1.25,
+      load_rate_mt_day: parsedLoadRate,
+      discharge_rate_mt_day: parsedDischargeRate,
+      laytime_pol: parsedLaytimePol,
+      laytime_pod: parsedLaytimePod,
       offer_expires_at: fixture.offer_expires_at ? new Date(fixture.offer_expires_at).toISOString().slice(0, 16) : '',
     });
     setEditFixtureModalOpen(true);
@@ -1529,6 +1984,20 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
     if (!editingFixture) return;
 
     try {
+      const lr = editingFixture.load_rate_mt_day;
+      const dr = editingFixture.discharge_rate_mt_day;
+      const lPol = editingFixture.laytime_pol || 'SHINC';
+      const lPod = editingFixture.laytime_pod || 'SHINC';
+      let notesWithLaytime = editingFixture.notes ? String(editingFixture.notes).trim() : '';
+      if ((lr && Number(lr) > 0) || (dr && Number(dr) > 0)) {
+        const laytimeTag = `[LAYTIME: ${lr ? `${Number(lr).toLocaleString('en-US')} MT/D` : '-'} ${lPol} LOAD / ${dr ? `${Number(dr).toLocaleString('en-US')} MT/D` : '-'} ${lPod} DISCH]`;
+        if (notesWithLaytime.includes('[LAYTIME:')) {
+          notesWithLaytime = notesWithLaytime.replace(/\[LAYTIME:[^\]]+\]/, laytimeTag);
+        } else {
+          notesWithLaytime = notesWithLaytime ? `${notesWithLaytime} | ${laytimeTag}` : laytimeTag;
+        }
+      }
+
       const res = await updateBrokerFixture({
         id: editingFixture.id,
         broker_user_id: brokerUserId,
@@ -1537,8 +2006,12 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
         commission_pct: editingFixture.commission_pct,
         quantity_mt: editingFixture.quantity_mt,
         vessel_name: editingFixture.vessel_name,
+        load_rate_mt_day: lr,
+        discharge_rate_mt_day: dr,
+        laytime_pol: lPol,
+        laytime_pod: lPod,
         offer_expires_at: editingFixture.offer_expires_at ? new Date(editingFixture.offer_expires_at).toISOString() : null,
-        notes: editingFixture.notes,
+        notes: notesWithLaytime,
       });
 
       if (res?.success) {
@@ -1585,6 +2058,10 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       dischargePort: candidate.pod,
       cargoType: candidate.cargo,
       quantityMt: candidate.qty,
+      loadRateMtDay: candidate.loadRate || '',
+      dischargeRateMtDay: candidate.dischargeRate || '',
+      laytimePol: candidate.laytimePol || 'SHINC',
+      laytimePod: candidate.laytimePod || 'SHINC',
       laycan: candidate.laycan,
       loadingTerms: candidate.terms,
       freightIndication: candidate.freight,
@@ -1615,6 +2092,10 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       dischargePort: candidate.pod,
       cargoType: candidate.cargo,
       quantityMt: candidate.qty,
+      loadRateMtDay: candidate.loadRate || '',
+      dischargeRateMtDay: candidate.dischargeRate || '',
+      laytimePol: candidate.laytimePol || 'SHINC',
+      laytimePod: candidate.laytimePod || 'SHINC',
       laycan: candidate.laycan,
       loadingTerms: candidate.terms,
       freightIndication: candidate.freight,
@@ -2279,6 +2760,30 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                               <span className="font-semibold text-slate-600">Cliente:</span> {order.chartererName}
                             </div>
                           )}
+
+                          {(() => {
+                            const lr = Number(order.loadRateMtDay) || 0;
+                            const dr = Number(order.dischargeRateMtDay) || 0;
+                            if (lr > 0 || dr > 0) {
+                              const qty = Number(order.cargoQtyMt) || 0;
+                              let estDaysStr = '';
+                              if (qty > 0 && lr > 0 && dr > 0) {
+                                const estDays = (qty / lr) + (qty / dr);
+                                estDaysStr = ` · ${estDays.toFixed(2).replace('.', ',')} d`;
+                              }
+                              const lrDisplay = lr > 0 ? lr.toLocaleString('es-ES') : '-';
+                              const drDisplay = dr > 0 ? dr.toLocaleString('es-ES') : '-';
+                              const lPol = order.laytimePol || 'SHINC';
+                              const lPod = order.laytimePod || 'SHINC';
+                              return (
+                                <div className="mt-1 text-[10px] font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-100 rounded px-1.5 py-0.5 flex items-center justify-between">
+                                  <span>{lrDisplay} / {drDisplay} MT/d · {lPol}/{lPod}{estDaysStr}</span>
+                                  <span className="text-[9px] text-indigo-400 uppercase font-bold">Plancha</span>
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                       );
                     })}
@@ -3091,11 +3596,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           ========================================================================= */}
       {pipelineModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPipelineModalOpen(false);
+          }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-plus text-sky-700"></i>
@@ -3208,6 +3719,80 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     onChange={(e) => setPipelineFormData({ ...pipelineFormData, vessel_name: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
                   />
+                </div>
+              </div>
+
+              {/* Ritmos y Laytime POL / POD */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Carga (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 2500"
+                    value={pipelineFormData.load_rate_mt_day ?? ''}
+                    onChange={(e) =>
+                      setPipelineFormData({
+                        ...pipelineFormData,
+                        load_rate_mt_day: e.target.value !== '' ? Number(e.target.value) : ''
+                      })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POL
+                  </label>
+                  <select
+                    value={pipelineFormData.laytime_pol || 'SHINC'}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, laytime_pol: e.target.value })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Desc. (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 3000"
+                    value={pipelineFormData.discharge_rate_mt_day ?? ''}
+                    onChange={(e) =>
+                      setPipelineFormData({
+                        ...pipelineFormData,
+                        discharge_rate_mt_day: e.target.value !== '' ? Number(e.target.value) : ''
+                      })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POD
+                  </label>
+                  <select
+                    value={pipelineFormData.laytime_pod || 'SHINC'}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, laytime_pod: e.target.value })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -3350,11 +3935,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           ========================================================================= */}
       {editFixtureModalOpen && editingFixture && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditFixtureModalOpen(false);
+          }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div>
                 <h3 className="font-black text-sm text-slate-900">
@@ -3453,6 +4044,99 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 </div>
               </div>
 
+              {/* Ritmos y Laytime POL / POD */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Carga (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 2500"
+                    value={editingFixture.load_rate_mt_day ?? ''}
+                    onChange={(e) =>
+                      setEditingFixture({
+                        ...editingFixture,
+                        load_rate_mt_day: e.target.value !== '' ? Number(e.target.value) : ''
+                      })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POL
+                  </label>
+                  <select
+                    value={editingFixture.laytime_pol || 'SHINC'}
+                    onChange={(e) =>
+                      setEditingFixture({ ...editingFixture, laytime_pol: e.target.value })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Desc. (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 3000"
+                    value={editingFixture.discharge_rate_mt_day ?? ''}
+                    onChange={(e) =>
+                      setEditingFixture({
+                        ...editingFixture,
+                        discharge_rate_mt_day: e.target.value !== '' ? Number(e.target.value) : ''
+                      })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POD
+                  </label>
+                  <select
+                    value={editingFixture.laytime_pod || 'SHINC'}
+                    onChange={(e) =>
+                      setEditingFixture({ ...editingFixture, laytime_pod: e.target.value })
+                    }
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {Number(editingFixture.quantity_mt) > 0 &&
+               Number(editingFixture.load_rate_mt_day) > 0 &&
+               Number(editingFixture.discharge_rate_mt_day) > 0 && (() => {
+                const qty = Number(editingFixture.quantity_mt);
+                const lRate = Number(editingFixture.load_rate_mt_day);
+                const dRate = Number(editingFixture.discharge_rate_mt_day);
+                const loadDays = qty / lRate;
+                const dischDays = qty / dRate;
+                const totalDays = loadDays + dischDays;
+                return (
+                  <div className="p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] text-indigo-900 flex items-center justify-between">
+                    <span>
+                      <strong>Plancha ref:</strong> {loadDays.toFixed(2)}d POL + {dischDays.toFixed(2)}d POD = <strong>{totalDays.toFixed(2)}d</strong> ({(totalDays * 24).toFixed(1)}h)
+                    </span>
+                    <span className="text-[10px] text-indigo-600 font-semibold">Cálculo oficial vía Cerebro IA</span>
+                  </div>
+                );
+              })()}
+
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
                   Expiración de Oferta
@@ -3502,11 +4186,21 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           ========================================================================= */}
       {brokerOrderModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setBrokerOrderModalOpen(false);
+              setPolSuggestions([]);
+              setPodSuggestions([]);
+            }
+          }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
@@ -3518,7 +4212,11 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
               </div>
               <button
                 type="button"
-                onClick={() => setBrokerOrderModalOpen(false)}
+                onClick={() => {
+                  setBrokerOrderModalOpen(false);
+                  setPolSuggestions([]);
+                  setPodSuggestions([]);
+                }}
                 className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
@@ -3528,7 +4226,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
             <form onSubmit={handleSubmitBrokerOrder} className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
               {/* Fila 1: POL y País POL */}
               <div className="grid grid-cols-3 gap-2.5">
-                <div className="col-span-2">
+                <div className="col-span-2 relative">
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
                     Puerto de Carga (POL) *
                   </label>
@@ -3537,9 +4235,27 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     required
                     placeholder="ej. Arzew, Valencia, Santos..."
                     value={brokerOrderFormData.polName}
-                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, polName: e.target.value })}
+                    onChange={(e) => handlePolChange(e.target.value)}
+                    onBlur={handlePolBlur}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
                   />
+                  {polSuggestions.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 z-30 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-40 overflow-y-auto py-1 text-xs">
+                      {polSuggestions.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onMouseDown={() => handleSelectPolSuggestion(s)}
+                          className="w-full text-left px-3 py-1.5 hover:bg-sky-50 flex items-center justify-between text-slate-800 cursor-pointer"
+                        >
+                          <span className="font-semibold">{s.name}</span>
+                          <span className="font-mono text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
+                            {s.countryCode}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -3558,7 +4274,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
               {/* Fila 2: POD y País POD */}
               <div className="grid grid-cols-3 gap-2.5">
-                <div className="col-span-2">
+                <div className="col-span-2 relative">
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
                     Puerto de Descarga (POD) *
                   </label>
@@ -3567,9 +4283,27 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     required
                     placeholder="ej. Rotterdam, Barcelona, Dakar..."
                     value={brokerOrderFormData.podName}
-                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, podName: e.target.value })}
+                    onChange={(e) => handlePodChange(e.target.value)}
+                    onBlur={handlePodBlur}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
                   />
+                  {podSuggestions.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 z-30 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-40 overflow-y-auto py-1 text-xs">
+                      {podSuggestions.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onMouseDown={() => handleSelectPodSuggestion(s)}
+                          className="w-full text-left px-3 py-1.5 hover:bg-sky-50 flex items-center justify-between text-slate-800 cursor-pointer"
+                        >
+                          <span className="font-semibold">{s.name}</span>
+                          <span className="font-mono text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
+                            {s.countryCode}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -3594,7 +4328,10 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                   </label>
                   <select
                     value={brokerOrderFormData.corridor}
-                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, corridor: e.target.value })}
+                    onChange={(e) => {
+                      setBrokerOrderFormData({ ...brokerOrderFormData, corridor: e.target.value });
+                      setCorridorManuallySet(true);
+                    }}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
                   >
                     <option value="MED">Mediterráneo (MED)</option>
@@ -3700,6 +4437,92 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 </div>
               </div>
 
+              {/* Fila Ritmos y Laytime POL / POD */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Carga (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 2500"
+                    value={brokerOrderFormData.loadRateMtDay}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, loadRateMtDay: e.target.value })}
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POL
+                  </label>
+                  <select
+                    value={brokerOrderFormData.laytimePol || 'SHINC'}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, laytimePol: e.target.value })}
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Ritmo Desc. (MT/d)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="ej. 3000"
+                    value={brokerOrderFormData.dischargeRateMtDay}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, dischargeRateMtDay: e.target.value })}
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold uppercase text-slate-600 mb-1 whitespace-nowrap">
+                    Laytime POD
+                  </label>
+                  <select
+                    value={brokerOrderFormData.laytimePod || 'SHINC'}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, laytimePod: e.target.value })}
+                    className="w-full h-8 bg-white border border-slate-300 rounded-lg px-2 text-xs font-bold"
+                  >
+                    {LAYTIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Banda de referencia rápida de plancha */}
+              {Number(brokerOrderFormData.cargoQtyMt) > 0 &&
+               Number(brokerOrderFormData.loadRateMtDay) > 0 &&
+               Number(brokerOrderFormData.dischargeRateMtDay) > 0 && (() => {
+                const qty = Number(brokerOrderFormData.cargoQtyMt);
+                const lRate = Number(brokerOrderFormData.loadRateMtDay);
+                const dRate = Number(brokerOrderFormData.dischargeRateMtDay);
+                const loadDays = qty / lRate;
+                const dischDays = qty / dRate;
+                const totalDays = loadDays + dischDays;
+                const totalHours = totalDays * 24;
+                return (
+                  <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <i className="fa-solid fa-stopwatch text-indigo-600"></i>
+                      <span>
+                        <strong>Plancha estimada:</strong> {loadDays.toFixed(2)} d carga ({brokerOrderFormData.laytimePol}) + {dischDays.toFixed(2)} d desc. ({brokerOrderFormData.laytimePod}) = <span className="font-mono font-bold text-indigo-900">{totalDays.toFixed(2)} días</span> ({totalHours.toFixed(1)} h)
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-indigo-700 bg-white/80 px-2 py-0.5 rounded border border-indigo-100 font-semibold">
+                      Ref. orientativa &middot; Cálculo oficial vía <strong>Cerebro IA</strong>
+                    </span>
+                  </div>
+                );
+              })()}
+
               {/* Fila 6: Nombre Fletador / Cliente */}
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -3754,11 +4577,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           ========================================================================= */}
       {circularModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCircularModalOpen(false);
+          }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div>
                 <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
@@ -3827,7 +4656,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                   </span>
                   <span className="text-[10px] text-slate-400">Edición en tiempo real</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
                   <div>
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Puerto Carga (POL)</label>
                     <input
@@ -3909,6 +4738,54 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                       placeholder="1.25"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Carga (MT/d)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={circularData.loadRateMtDay || ''}
+                      onChange={(e) => handleUpdateCircularField('loadRateMtDay', e.target.value)}
+                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
+                      placeholder="2500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POL</label>
+                    <select
+                      value={circularData.laytimePol || 'SHINC'}
+                      onChange={(e) => handleUpdateCircularField('laytimePol', e.target.value)}
+                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
+                    >
+                      {LAYTIME_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Desc. (MT/d)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={circularData.dischargeRateMtDay || ''}
+                      onChange={(e) => handleUpdateCircularField('dischargeRateMtDay', e.target.value)}
+                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
+                      placeholder="3000"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POD</label>
+                    <select
+                      value={circularData.laytimePod || 'SHINC'}
+                      onChange={(e) => handleUpdateCircularField('laytimePod', e.target.value)}
+                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
+                    >
+                      {LAYTIME_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
                   {!circularData.isBlindOffer && (
                     <div>
                       <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cargador / Fletador</label>
@@ -3960,6 +4837,14 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
               <div className="pt-2 flex items-center justify-end gap-2 flex-wrap">
                 <button
                   type="button"
+                  onClick={() => setCircularModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer text-xs"
+                >
+                  Cerrar
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleCopyCircular('WhatsApp')}
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
                 >
@@ -3995,11 +4880,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           ========================================================================= */}
       {contactModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setContactModalOpen(false);
+          }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-address-book text-indigo-700"></i>

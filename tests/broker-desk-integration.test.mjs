@@ -878,5 +878,190 @@ test('18. Fijación bidireccional POL/POD, validación reactiva de calado, ajust
   );
 });
 
+test('19. Ritmos de Carga/Descarga (MT/día), Cómputo de Plancha (LAYTIME POL/POD) y Sincronización Globo 3D', async () => {
+  // 1. Persistencia y saneamiento en saveLocalBrokerOrder (dataBridgeBrokerService.mjs)
+  const testOrder = {
+    polName: 'Arzew',
+    podName: 'Valencia',
+    cargoProduct: 'Fertilizantes',
+    cargoQtyMt: 10000,
+    loadRateMtDay: '2500',
+    dischargeRateMtDay: 3000,
+    laytimePol: 'SHEX',
+    laytimePod: 'SHINC',
+  };
+
+  const saved = saveLocalBrokerOrder(testOrder);
+  assert.ok(saved?.id, 'saveLocalBrokerOrder debe generar un ID para la orden');
+  assert.equal(saved.loadRateMtDay, 2500, 'loadRateMtDay debe sanitizarse a número positivo');
+  assert.equal(saved.dischargeRateMtDay, 3000, 'dischargeRateMtDay debe ser número');
+  assert.equal(saved.laytimePol, 'SHEX', 'laytimePol debe guardarse como SHEX');
+  assert.equal(saved.laytimePod, 'SHINC', 'laytimePod debe guardarse como SHINC');
+
+  // Valores por defecto cuando no se informan
+  const savedDefault = saveLocalBrokerOrder({ polName: 'Santos', podName: 'Rotterdam' });
+  assert.equal(savedDefault.loadRateMtDay, '', 'loadRateMtDay vacío debe ser cadena vacía');
+  assert.equal(savedDefault.dischargeRateMtDay, '', 'dischargeRateMtDay vacío debe ser cadena vacía');
+  assert.equal(savedDefault.laytimePol, 'SHINC', 'laytimePol por defecto debe ser SHINC');
+  assert.equal(savedDefault.laytimePod, 'SHINC', 'laytimePod por defecto debe ser SHINC');
+
+  // Cleanup de la orden de test
+  deleteLocalBrokerOrder(saved.id);
+  deleteLocalBrokerOrder(savedDefault.id);
+
+  // 2. Inspección de controles y opciones en index.html (Módulo 2 del Estimador)
+  const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(indexHtml, /id="rate-load"/, 'index.html debe tener el input id="rate-load"');
+  assert.match(indexHtml, /id="rate-disch"/, 'index.html debe tener el input id="rate-disch"');
+  assert.match(indexHtml, /id="laytime-load-condition"/, 'index.html debe tener el select id="laytime-load-condition"');
+  assert.match(indexHtml, /id="laytime-disch-condition"/, 'index.html debe tener el select id="laytime-disch-condition"');
+  assert.match(indexHtml, /value="SHINC"/, 'index.html debe soportar SHINC');
+  assert.match(indexHtml, /value="SHEX"/, 'index.html debe soportar SHEX');
+
+  // 3. Inspección en BrokerDeskWorkspace.jsx
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Opciones de laytime compartidas 1:1 con el Estimador
+  assert.match(brokerDeskSource, /LAYTIME_OPTIONS/, 'Debe exportar/definir LAYTIME_OPTIONS');
+  assert.match(brokerDeskSource, /'SHINC',\s*'SHEX'/, 'LAYTIME_OPTIONS debe incluir SHINC y SHEX');
+
+  // Modal Nueva / Editar Orden Privada con fila de 4 campos y banda de referencia rápida
+  assert.match(brokerDeskSource, /loadRateMtDay/, 'BrokerDeskWorkspace debe manejar loadRateMtDay');
+  assert.match(brokerDeskSource, /dischargeRateMtDay/, 'BrokerDeskWorkspace debe manejar dischargeRateMtDay');
+  assert.match(brokerDeskSource, /laytimePol/, 'BrokerDeskWorkspace debe manejar laytimePol');
+  assert.match(brokerDeskSource, /laytimePod/, 'BrokerDeskWorkspace debe manejar laytimePod');
+  assert.match(brokerDeskSource, /Plancha estimada:/, 'Modal Orden Privada debe mostrar la banda de referencia rápida de plancha');
+  assert.match(brokerDeskSource, /Cálculo oficial vía.*?Cerebro IA/, 'La referencia de plancha debe aclarar que el cálculo oficial es vía Cerebro IA');
+
+  // Resumen discreto en la tarjeta de orden privada (Columna 1)
+  assert.match(brokerDeskSource, /MT\/d\s*·/, 'Tarjeta de Orden Privada en Columna 1 debe mostrar resumen de ritmos');
+
+  // Modal Fixtures del Pipeline y edición
+  assert.match(brokerDeskSource, /load_rate_mt_day/, 'Modal Fixture debe incluir load_rate_mt_day');
+  assert.match(brokerDeskSource, /discharge_rate_mt_day/, 'Modal Fixture debe incluir discharge_rate_mt_day');
+  assert.match(brokerDeskSource, /laytime_pol/, 'Modal Fixture debe incluir laytime_pol');
+  assert.match(brokerDeskSource, /laytime_pod/, 'Modal Fixture debe incluir laytime_pod');
+
+  // Generador de Circular Marítima con 4 campos en el grid y formato en buildTemplateCircularText
+  assert.match(brokerDeskSource, /MT\/D.*?LOAD.*?MT\/D.*?DISCH/, 'buildTemplateCircularText debe incluir ritmos y laytime de carga y descarga');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\(['"]loadRateMtDay['"]/, 'Circular debe permitir editar loadRateMtDay');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\(['"]laytimePol['"]/, 'Circular debe permitir editar laytimePol');
+
+  // 4. Inyección en handleSimularViaje: después de applySelectedCargoProduct y antes de validación/cálculo maestro y Cerebro IA
+  const idxApplyProduct = brokerDeskSource.indexOf('applySelectedCargoProduct(true)');
+  const idxInjectRateLoad = brokerDeskSource.indexOf("document.getElementById('rate-load')");
+  const idxInjectLaytimePol = brokerDeskSource.indexOf("document.getElementById('laytime-load-condition')");
+  const idxValidateSection2 = brokerDeskSource.indexOf("document.getElementById('btn-validate-section2')");
+  const idxCerebroIa = brokerDeskSource.indexOf('directDataBridgeUrl');
+
+  assert.ok(idxApplyProduct > 0, 'applySelectedCargoProduct debe invocarse en handleSimularViaje');
+  assert.ok(idxInjectRateLoad > idxApplyProduct, 'rate-load debe inyectarse DESPUÉS de applySelectedCargoProduct');
+  assert.ok(idxInjectLaytimePol > idxApplyProduct, 'laytime-load-condition debe inyectarse DESPUÉS de applySelectedCargoProduct');
+  assert.ok(idxValidateSection2 > idxInjectRateLoad, 'Validación y cálculo maestro deben ejecutarse DESPUÉS de inyectar ritmos');
+  assert.ok(idxCerebroIa > idxValidateSection2, 'Llamada HTTP a Cerebro IA debe ejecutarse tras la validación');
+
+  // 5. Sincronización de ruta para el Globo 3D
+  assert.match(brokerDeskSource, /globeRouteState/, 'handleSimularViaje debe sincronizar globeRouteState');
+  assert.match(brokerDeskSource, /renderMasterRouteMap/, 'handleSimularViaje debe invocar renderMasterRouteMap si existe');
+  assert.match(indexHtml, /scheduleRouteMapRedraw/, 'index.html switchTab map debe redibujar la ruta en el globo');
+});
+
+test('20. Usabilidad y Diseño en BrokerDesk: Modales z-[9999], Cierre Escape/Backdrop, Autocompletado POL/POD y Alineación Ritmos', async () => {
+  const {
+    resolvePortCountrySync,
+    suggestCorridorFromCountry,
+    searchPortCatalogWithCountry,
+    KNOWN_PORT_MAP,
+  } = await import('../src/services/dataBridgeBrokerService.mjs');
+
+  // 1. Resolución de País ISO y Corredor Sugerido
+  assert.equal(resolvePortCountrySync('Bejaia'), 'DZ', 'Bejaia debe resolver a DZ');
+  assert.equal(resolvePortCountrySync('Aveiro'), 'PT', 'Aveiro debe resolver a PT');
+  assert.equal(resolvePortCountrySync('Barcelona'), 'ES', 'Barcelona debe resolver a ES');
+  assert.equal(resolvePortCountrySync('Douala'), 'CM', 'Douala debe resolver a CM');
+  assert.equal(resolvePortCountrySync('Rotterdam'), 'NL', 'Rotterdam debe resolver a NL');
+  assert.equal(resolvePortCountrySync('Santos'), 'BR', 'Santos debe resolver a BR');
+
+  assert.equal(suggestCorridorFromCountry('DZ'), 'MED', 'DZ debe sugerir corredor MED');
+  assert.equal(suggestCorridorFromCountry('ES'), 'MED', 'ES debe sugerir corredor MED');
+  assert.equal(suggestCorridorFromCountry('PT'), 'NORTH_EUROPE', 'PT debe sugerir corredor NORTH_EUROPE');
+  assert.equal(suggestCorridorFromCountry('CM'), 'WEST_AFRICA', 'CM debe sugerir corredor WEST_AFRICA');
+  assert.equal(suggestCorridorFromCountry('NL'), 'NORTH_EUROPE', 'NL debe sugerir corredor NORTH_EUROPE');
+  assert.equal(suggestCorridorFromCountry('BR'), 'AMERICAS', 'BR debe sugerir corredor AMERICAS');
+
+  const searchResults = await searchPortCatalogWithCountry('rotter');
+  assert.ok(Array.isArray(searchResults), 'searchPortCatalogWithCountry debe devolver un array');
+  assert.ok(searchResults.some((p) => p.name === 'Rotterdam' && p.countryCode === 'NL'), 'Debe encontrar Rotterdam con país NL');
+
+  // 2. Inspección del código fuente de BrokerDeskWorkspace.jsx
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // A. Capa z-index [9999] y max-h-[calc(100vh-7rem)] en los 4 modales
+  const overlayMatches = brokerDeskSource.match(/fixed inset-0 z-\[9999\] flex items-center justify-center bg-slate-900\/60 backdrop-blur-xs pt-20 pb-4 px-3/g) || [];
+  assert.ok(overlayMatches.length >= 4, `Todos los modales deben tener overlay z-[9999] con pt-20 (encontrados: ${overlayMatches.length})`);
+
+  const cardMaxHMatches = brokerDeskSource.match(/max-h-\[calc\(100vh-7rem\)\]/g) || [];
+  assert.ok(cardMaxHMatches.length >= 4, `Todos los modales deben limitar su tarjeta a max-h-[calc(100vh-7rem)] (encontrados: ${cardMaxHMatches.length})`);
+
+  // B. Cierre por tecla Escape y backdrop click
+  assert.match(brokerDeskSource, /e\.key === 'Escape'/, 'Debe escuchar la tecla Escape para cerrar modales');
+  assert.match(brokerDeskSource, /e\.target === e\.currentTarget/, 'Debe soportar cierre de modal por clic en el fondo backdrop');
+
+  // C. Botón explícito "Cerrar" en el footer de la Circular Marítima
+  assert.match(brokerDeskSource, /onClick=\{\(\) => setCircularModalOpen\(false\)\}[\s\S]*?>\s*Cerrar\s*<\/button>/, 'Circular Marítima debe tener botón explícito Cerrar en su pie');
+
+  // D. Autorrelleno automático en handleOpenAddToPipeline con fallback a brokerOrders[0]
+  assert.match(
+    brokerDeskSource,
+    /activeCargo = selectedCargo\s*\|\|\s*\(Array\.isArray\(brokerOrders\)/,
+    'handleOpenAddToPipeline debe resolver carga activa con prioridad selectedCargo -> brokerOrders[0]'
+  );
+  assert.match(
+    brokerDeskSource,
+    /load_port:\s*pol/,
+    'handleOpenAddToPipeline debe precargar load_port'
+  );
+  assert.match(
+    brokerDeskSource,
+    /discharge_port:\s*pod/,
+    'handleOpenAddToPipeline debe precargar discharge_port'
+  );
+  assert.match(
+    brokerDeskSource,
+    /load_rate_mt_day:\s*lr/,
+    'handleOpenAddToPipeline debe precargar load_rate_mt_day'
+  );
+  assert.match(
+    brokerDeskSource,
+    /discharge_rate_mt_day:\s*dr/,
+    'handleOpenAddToPipeline debe precargar discharge_rate_mt_day'
+  );
+
+  // E. Autocompletado y dropdown en POL / POD en Nueva Orden Privada
+  assert.match(brokerDeskSource, /handlePolChange/, 'Nueva Orden debe usar handlePolChange para POL');
+  assert.match(brokerDeskSource, /handlePodChange/, 'Nueva Orden debe usar handlePodChange para POD');
+  assert.match(brokerDeskSource, /polSuggestions/, 'Nueva Orden debe desplegar lista de polSuggestions');
+  assert.match(brokerDeskSource, /podSuggestions/, 'Nueva Orden debe desplegar lista de podSuggestions');
+
+  // F. Fila de Ritmos y Laytime: items-end, whitespace-nowrap, controles uniformes h-8
+  assert.match(
+    brokerDeskSource,
+    /grid grid-cols-2 sm:grid-cols-4 gap-2\.5 items-end/,
+    'Fila de ritmos y laytime debe usar items-end'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Ritmo Desc\. \(MT\/d\)/,
+    'Etiqueta de ritmo de descarga debe ser concisa: Ritmo Desc. (MT/d)'
+  );
+  assert.match(
+    brokerDeskSource,
+    /whitespace-nowrap/,
+    'Etiquetas de ritmos deben tener whitespace-nowrap para no quebrar en 2 líneas'
+  );
+});
+
+
+
 
 
