@@ -1066,7 +1066,7 @@ export function TopNav() {
             </button>
           )}
 
-          {/* OWN / CHR Switch */}
+          {/* OWN / CHR / BRK Switch */}
           <div id="global-view-mode-switch" className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
             <button
               type="button"
@@ -1091,6 +1091,18 @@ export function TopNav() {
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
               <span className="sr-only">Vista Fletador</span>
+            </button>
+            <button
+              type="button"
+              id="btn-view-mode-broker"
+              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+              translate="no"
+              onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('broker')}
+              aria-pressed="false"
+              title="Vista Broker (Shipbroker)"
+            >
+              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
+              <span className="sr-only">Vista Broker</span>
             </button>
           </div>
 

@@ -1,0 +1,2681 @@
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  getBrokerMatch,
+  getBrokerFixtures,
+  createBrokerFixture,
+  updateBrokerFixture,
+  deleteBrokerFixture,
+  getBrokerContacts,
+  upsertBrokerContact,
+  updateBrokerContact,
+  deleteBrokerContact,
+  getActiveBrokerUserId,
+  resolveDataBridgeOrigin
+} from '../services/dataBridgeBrokerService.mjs';
+import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
+
+const CORRIDORS = [
+  { value: 'ALL', label: 'Todos los Corredores' },
+  { value: 'MED', label: 'Mediterráneo (MED)' },
+  { value: 'WEST_AFRICA', label: 'África Occidental (WEST_AFRICA)' },
+  { value: 'NORTH_EUROPE', label: 'Norte de Europa (NORTH_EUROPE)' },
+  { value: 'AMERICAS', label: 'Américas (AMERICAS)' },
+  { value: 'ASIA_ME', label: 'Asia & Oriente Medio (ASIA_ME)' },
+];
+
+const FIXTURE_STATUSES = [
+  { id: 'ALL', label: 'Todos', color: 'bg-slate-100 text-slate-700 border-slate-200' },
+  { id: 'INDICATION', label: 'Indicación', color: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { id: 'FIRM_OFFER', label: 'Oferta Firme', color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { id: 'COUNTER', label: 'Contraoferta', color: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { id: 'ON_SUBS', label: 'On Subs', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  { id: 'FIXED', label: 'Fixed', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { id: 'FAILED', label: 'Failed', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+];
+
+const CONTACT_ROLES = [
+  { id: 'ALL', label: 'Todos' },
+  { id: 'FAVORITES', label: 'Favoritos ★' },
+  { id: 'SHIPOWNER', label: 'Armadores' },
+  { id: 'CHARTERER', label: 'Cargadores' },
+  { id: 'PORT_AGENT', label: 'Agentes' },
+  { id: 'CO_BROKER', label: 'Co-Brokers' },
+];
+
+function formatCurrency(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '$0.00';
+  return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function isExpiringSoon(isoDate) {
+  if (!isoDate) return false;
+  const target = new Date(isoDate).getTime();
+  const now = Date.now();
+  const diffHours = (target - now) / (1000 * 60 * 60);
+  return diffHours > 0 && diffHours <= 24;
+}
+
+function isExpired(isoDate) {
+  if (!isoDate) return false;
+  return new Date(isoDate).getTime() <= Date.now();
+}
+
+function getExpiryLabel(isoDate) {
+  if (!isoDate) return null;
+  const target = new Date(isoDate).getTime();
+  const now = Date.now();
+  const diffHours = Math.round((target - now) / (1000 * 60 * 60));
+  if (diffHours <= 0) return 'Expirada';
+  if (diffHours === 1) return 'Expira en 1h';
+  if (diffHours <= 24) return `Expira en ${diffHours}h`;
+  const diffDays = Math.round(diffHours / 24);
+  return `Expira en ${diffDays}d`;
+}
+
+function getRoleBadge(role) {
+  switch (role) {
+    case 'SHIPOWNER':
+      return { label: 'Armador', style: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'CHARTERER':
+      return { label: 'Cargador', style: 'bg-amber-50 text-amber-700 border-amber-200' };
+    case 'PORT_AGENT':
+      return { label: 'Agente', style: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'CO_BROKER':
+      return { label: 'Co-Broker', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    default:
+      return { label: role || 'Contacto', style: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+}
+
+export default function BrokerDeskWorkspace() {
+  const { lang } = useCommercialPortalLang();
+
+  // State: User ID & Bridge connection
+  const [brokerUserId, setBrokerUserId] = useState(() => getActiveBrokerUserId());
+  const [dataBridgeOrigin] = useState(() => resolveDataBridgeOrigin());
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [actionNotice, setActionNotice] = useState(null);
+
+  // State: KPIs & Fixtures
+  const [kpis, setKpis] = useState({
+    activeCount: 0,
+    fixedCount: 0,
+    expiringSoonCount: 0,
+    pipelineCommUsd: 0,
+    fixedCommUsd: 0,
+  });
+  const [fixtures, setFixtures] = useState([]);
+  const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
+  const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
+
+  // State: Columna 1 Pestañas ('market' | 'contacts')
+  const [col1ActiveTab, setCol1ActiveTab] = useState('market');
+
+  // State: Open Cargoes & Market Filters
+  const [openCargoes, setOpenCargoes] = useState([]);
+  const [selectedCargo, setSelectedCargo] = useState(null);
+  const [isLoadingCargoes, setIsLoadingCargoes] = useState(false);
+  const [corridor, setCorridor] = useState('ALL');
+  const [loadCountry, setLoadCountry] = useState('');
+  const [dischargeCountry, setDischargeCountry] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // State: Mi Cartera (Contacts)
+  const [contacts, setContacts] = useState([]);
+  const [contactsCounts, setContactsCounts] = useState({
+    total: 0,
+    favorites: 0,
+    shipowners: 0,
+    charterers: 0,
+    portAgents: 0,
+    coBrokers: 0,
+  });
+
+  // Set memoizado con los company_id favoritos de contacts para Agentes Origen/Destino y Armadores
+  const favoriteCompanyIds = useMemo(() => {
+    const ids = new Set();
+    if (Array.isArray(contacts)) {
+      contacts.forEach((c) => {
+        if (c.is_favorite && c.company_id != null) {
+          ids.add(Number(c.company_id));
+        }
+      });
+    }
+    return ids;
+  }, [contacts]);
+  const [contactRoleFilter, setContactRoleFilter] = useState('ALL');
+  const [contactSearchQuery, setContactSearchQuery] = useState('');
+  const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+
+  // State: Matching (Columna 2)
+  const [matchingResults, setMatchingResults] = useState({
+    counts: { shipowners: 0, loadAgents: 0, dischargeAgents: 0 },
+    shipowners: [],
+    loadAgents: [],
+    dischargeAgents: [],
+  });
+  const [matchingActiveSubTab, setMatchingActiveSubTab] = useState('shipowners');
+  const [isLoadingMatching, setIsLoadingMatching] = useState(false);
+  const [selectedMatchingParties, setSelectedMatchingParties] = useState([]);
+
+  // State: Modals
+  const [pipelineModalOpen, setPipelineModalOpen] = useState(false);
+  const [pipelineFormData, setPipelineFormData] = useState({
+    counterparty_name: '',
+    counterparty_email: '',
+    company_id: null,
+    load_port: '',
+    discharge_port: '',
+    vessel_name: '',
+    vessel_imo: '',
+    cargo_type: '',
+    quantity_mt: 5000,
+    laycan_start: '',
+    laycan_end: '',
+    freight_rate_usd: 25.0,
+    rate_basis: 'PER_MT',
+    commission_pct: 1.25,
+    status: 'INDICATION',
+    is_blind_offer: false,
+    offer_expires_at: '',
+    notes: '',
+  });
+
+  const [editFixtureModalOpen, setEditFixtureModalOpen] = useState(false);
+  const [editingFixture, setEditingFixture] = useState(null);
+
+  const [circularModalOpen, setCircularModalOpen] = useState(false);
+  const [circularData, setCircularData] = useState({
+    recipientCompany: '',
+    recipientEmail: '',
+    bccEmails: [],
+    isMultiBcc: false,
+    loadPort: '',
+    dischargePort: '',
+    cargoType: '',
+    quantityMt: 5000,
+    laycan: '',
+    freightIndication: '',
+    commissionPct: 1.25,
+    isBlindOffer: false,
+  });
+  const [copyFeedback, setCopyFeedback] = useState('');
+
+  // State: Contact Modal (Create / Edit)
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [isEditingContact, setIsEditingContact] = useState(false);
+  const [contactFormData, setContactFormData] = useState({
+    id: null,
+    company_id: null,
+    custom_name: '',
+    contact_role: 'SHIPOWNER',
+    country_code: '',
+    email: '',
+    phone_whatsapp: '',
+    tags: '',
+    private_notes: '',
+    is_favorite: false,
+  });
+
+  // Flash notice helper
+  const showNotice = useCallback((text, type = 'success') => {
+    setActionNotice({ text, type });
+    setTimeout(() => {
+      setActionNotice(null);
+    }, 4500);
+  }, []);
+
+  // Fetch Fixtures & KPIs
+  const loadFixturesData = useCallback(async (userIdOverride) => {
+    setIsLoadingFixtures(true);
+    try {
+      const res = await getBrokerFixtures(userIdOverride || brokerUserId);
+      if (res?.success) {
+        setKpis(res.kpis || {
+          activeCount: 0,
+          fixedCount: 0,
+          expiringSoonCount: 0,
+          pipelineCommUsd: 0,
+          fixedCommUsd: 0,
+        });
+        setFixtures(Array.isArray(res.fixtures) ? res.fixtures : []);
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice fetching fixtures:', err);
+    } finally {
+      setIsLoadingFixtures(false);
+    }
+  }, [brokerUserId]);
+
+  // Fetch Contacts (Mi Cartera)
+  const loadContactsData = useCallback(async (overrideParams = {}) => {
+    setIsLoadingContacts(true);
+    try {
+      const roleParam = overrideParams.role !== undefined ? overrideParams.role : contactRoleFilter;
+      const searchParam = overrideParams.search !== undefined ? overrideParams.search : contactSearchQuery;
+
+      const params = {
+        brokerUserId,
+        role: roleParam !== 'ALL' && roleParam !== 'FAVORITES' ? roleParam : undefined,
+        favoriteOnly: roleParam === 'FAVORITES' ? true : undefined,
+        search: searchParam || undefined,
+      };
+
+      const res = await getBrokerContacts(params);
+      if (res?.success) {
+        setContacts(Array.isArray(res.contacts) ? res.contacts : []);
+        if (res.counts) {
+          setContactsCounts({
+            total: res.counts.total ?? 0,
+            favorites: res.counts.favorites ?? 0,
+            shipowners: res.counts.shipowners ?? 0,
+            charterers: res.counts.charterers ?? 0,
+            portAgents: res.counts.portAgents ?? 0,
+            coBrokers: res.counts.coBrokers ?? 0,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice fetching contacts:', err);
+    } finally {
+      setIsLoadingContacts(false);
+    }
+  }, [brokerUserId, contactRoleFilter, contactSearchQuery]);
+
+  // Fetch Open Cargoes from platform (/api/v1/owner/inquiries or state)
+  const loadOpenCargoes = useCallback(async () => {
+    setIsLoadingCargoes(true);
+    try {
+      const res = await fetch(`/api/v1/owner/inquiries?_ts=${Date.now()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.inquiries)) {
+          setOpenCargoes(data.inquiries);
+        }
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Inquiries API notice:', err);
+    } finally {
+      setIsLoadingCargoes(false);
+    }
+  }, []);
+
+  // Fetch Broker Matching
+  const triggerBrokerMatch = useCallback(async (overrideFilters = {}) => {
+    setIsLoadingMatching(true);
+    try {
+      const params = {
+        brokerUserId,
+        loadCountry: overrideFilters.loadCountry !== undefined ? overrideFilters.loadCountry : loadCountry,
+        dischargeCountry: overrideFilters.dischargeCountry !== undefined ? overrideFilters.dischargeCountry : dischargeCountry,
+        corridor: overrideFilters.corridor !== undefined ? overrideFilters.corridor : corridor,
+        search: overrideFilters.search !== undefined ? overrideFilters.search : searchQuery,
+        limit: 40,
+      };
+
+      const res = await getBrokerMatch(params);
+      if (res?.success) {
+        setMatchingResults({
+          counts: res.counts || { shipowners: 0, loadAgents: 0, dischargeAgents: 0 },
+          shipowners: Array.isArray(res.shipowners) ? res.shipowners : [],
+          loadAgents: Array.isArray(res.loadAgents) ? res.loadAgents : [],
+          dischargeAgents: Array.isArray(res.dischargeAgents) ? res.dischargeAgents : [],
+        });
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice fetching matching:', err);
+      showNotice(err.message || 'Error al conectar con Matching de DataBridge', 'error');
+    } finally {
+      setIsLoadingMatching(false);
+    }
+  }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, showNotice]);
+
+  // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
+  useEffect(() => {
+    loadFixturesData();
+    loadOpenCargoes();
+    triggerBrokerMatch();
+    loadContactsData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brokerUserId]);
+
+  // Handle Refresh All
+  const handleRefreshAll = async () => {
+    setIsRefreshing(true);
+    await Promise.allSettled([
+      loadFixturesData(),
+      loadOpenCargoes(),
+      triggerBrokerMatch(),
+      loadContactsData(),
+    ]);
+    setIsRefreshing(false);
+    showNotice('Datos de la Mesa de Operaciones actualizados');
+  };
+
+  // Filtered Fixtures
+  const filteredFixtures = useMemo(() => {
+    if (fixtureStatusFilter === 'ALL') return fixtures;
+    return fixtures.filter((f) => f.status === fixtureStatusFilter);
+  }, [fixtures, fixtureStatusFilter]);
+
+  // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
+  const handleSelectCargo = (cargo) => {
+    if (selectedCargo?.id === cargo.id) {
+      setSelectedCargo(null);
+      return;
+    }
+    setSelectedCargo(cargo);
+
+    // Derive ISO-2 country codes if available
+    const lCountry = cargo.polCountry || cargo.loadCountry || (cargo.polName?.includes(',') ? cargo.polName.split(',').pop().trim().slice(0, 2).toUpperCase() : '');
+    const dCountry = cargo.podCountry || cargo.dischargeCountry || (cargo.podName?.includes(',') ? cargo.podName.split(',').pop().trim().slice(0, 2).toUpperCase() : '');
+
+    if (lCountry) setLoadCountry(lCountry);
+    if (dCountry) setDischargeCountry(dCountry);
+    if (cargo.corridor) setCorridor(cargo.corridor);
+
+    triggerBrokerMatch({
+      loadCountry: lCountry || loadCountry,
+      dischargeCountry: dCountry || dischargeCountry,
+      corridor: cargo.corridor || corridor,
+      search: searchQuery || '',
+    });
+  };
+
+  // Clear active cargo
+  const handleClearSelectedCargo = () => {
+    setSelectedCargo(null);
+    setLoadCountry('');
+    setDischargeCountry('');
+    setCorridor('ALL');
+    setSearchQuery('');
+    triggerBrokerMatch({
+      loadCountry: '',
+      dischargeCountry: '',
+      corridor: 'ALL',
+      search: '',
+    });
+  };
+
+  // Action: Simular Viaje (Loads into Estimator and switches tab)
+  const handleSimularViaje = (targetData = {}) => {
+    const pol = targetData.load_port || selectedCargo?.polName || selectedCargo?.loadPort || '';
+    const pod = targetData.discharge_port || selectedCargo?.podName || selectedCargo?.dischargePort || '';
+    const qty = targetData.quantity_mt || selectedCargo?.cargoQtyMt || selectedCargo?.quantity || 5000;
+    const cargoProd = targetData.cargo_type || selectedCargo?.cargoProduct || selectedCargo?.cargoType || '';
+
+    if (typeof document !== 'undefined') {
+      const polInput = document.getElementById('port-pol');
+      const podInput = document.getElementById('port-pod');
+      const qtyInput = document.getElementById('cargo-qty');
+      const cargoInput = document.getElementById('cargo-product');
+      const commInput = document.getElementById('brokerage-commission-pct');
+
+      if (polInput && pol) polInput.value = pol;
+      if (podInput && pod) podInput.value = pod;
+      if (qtyInput && qty) qtyInput.value = String(qty);
+      if (cargoInput && cargoProd) cargoInput.value = cargoProd;
+      if (commInput) commInput.value = '1.25';
+
+      if (typeof window.runEngine === 'function') {
+        window.runEngine();
+      }
+      if (typeof window.switchTab === 'function') {
+        window.switchTab('estimator');
+      }
+    }
+  };
+
+  // Action: Open "+ A Pipeline" Modal pre-filled
+  const handleOpenAddToPipeline = (party = {}) => {
+    const defaultExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 16);
+
+    setPipelineFormData({
+      counterparty_name: party.company_name || party.custom_name || party.counterparty_name || '',
+      counterparty_email: party.effective_email || party.resolved_email || party.email || party.counterparty_email || '',
+      company_id: party.company_id || null,
+      load_port: selectedCargo?.polName || selectedCargo?.loadPort || '',
+      discharge_port: selectedCargo?.podName || selectedCargo?.dischargePort || '',
+      vessel_name: '',
+      vessel_imo: '',
+      cargo_type: selectedCargo?.cargoProduct || selectedCargo?.cargoType || '',
+      quantity_mt: selectedCargo?.cargoQtyMt || 5000,
+      laycan_start: selectedCargo?.laydaysStartAt?.slice(0, 10) || '',
+      laycan_end: selectedCargo?.cancellingAt?.slice(0, 10) || '',
+      freight_rate_usd: selectedCargo?.freightTarget || 25.0,
+      rate_basis: 'PER_MT',
+      commission_pct: 1.25,
+      status: 'INDICATION',
+      is_blind_offer: false,
+      offer_expires_at: defaultExpiry,
+      notes: `Origen: Broker Desk (${party.company_name || party.custom_name || 'Contraparte'})`,
+    });
+    setPipelineModalOpen(true);
+  };
+
+  // Bug 2 Fix: Normalize date with new Date(...).toISOString() in handleSubmitPipelineForm
+  const handleSubmitPipelineForm = async (e) => {
+    e.preventDefault();
+    if (!pipelineFormData.counterparty_name || !pipelineFormData.load_port || !pipelineFormData.discharge_port) {
+      showNotice('Contraparte, Puerto de Carga y Puerto de Descarga son obligatorios', 'error');
+      return;
+    }
+
+    try {
+      const offerExpiresAtIso = pipelineFormData.offer_expires_at
+        ? new Date(pipelineFormData.offer_expires_at).toISOString()
+        : null;
+
+      const res = await createBrokerFixture({
+        ...pipelineFormData,
+        broker_user_id: brokerUserId,
+        offer_expires_at: offerExpiresAtIso,
+      });
+
+      if (res?.success) {
+        showNotice(`Fixture #${res.fixture?.id || ''} añadido al Pipeline con éxito`);
+        setPipelineModalOpen(false);
+        loadFixturesData();
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error creating fixture:', err);
+      showNotice(err.message || 'Error al guardar el fixture en DataBridge', 'error');
+    }
+  };
+
+  // Quick Change Status on Fixture Card
+  const handleQuickStatusChange = async (fixtureId, newStatus) => {
+    try {
+      const res = await updateBrokerFixture({
+        id: fixtureId,
+        broker_user_id: brokerUserId,
+        status: newStatus,
+      });
+      if (res?.success) {
+        showNotice(`Estado de Fixture actualizado a ${newStatus}`);
+        loadFixturesData();
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error updating status:', err);
+      showNotice(err.message || 'Error al actualizar el estado', 'error');
+    }
+  };
+
+  // Open Edit Modal for a Fixture
+  const handleOpenEditFixture = (fixture) => {
+    setEditingFixture({
+      ...fixture,
+      quantity_mt: Number(fixture.quantity_mt) || 0,
+      freight_rate_usd: Number(fixture.freight_rate_usd) || 0,
+      commission_pct: Number(fixture.commission_pct) || 1.25,
+      offer_expires_at: fixture.offer_expires_at ? new Date(fixture.offer_expires_at).toISOString().slice(0, 16) : '',
+    });
+    setEditFixtureModalOpen(true);
+  };
+
+  // Submit Fixture Edit
+  const handleSubmitEditFixture = async (e) => {
+    e.preventDefault();
+    if (!editingFixture) return;
+
+    try {
+      const res = await updateBrokerFixture({
+        id: editingFixture.id,
+        broker_user_id: brokerUserId,
+        status: editingFixture.status,
+        freight_rate_usd: editingFixture.freight_rate_usd,
+        commission_pct: editingFixture.commission_pct,
+        quantity_mt: editingFixture.quantity_mt,
+        vessel_name: editingFixture.vessel_name,
+        offer_expires_at: editingFixture.offer_expires_at ? new Date(editingFixture.offer_expires_at).toISOString() : null,
+        notes: editingFixture.notes,
+      });
+
+      if (res?.success) {
+        showNotice(`Fixture #${editingFixture.id} actualizado con éxito`);
+        setEditFixtureModalOpen(false);
+        setEditingFixture(null);
+        loadFixturesData();
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error editing fixture:', err);
+      showNotice(err.message || 'Error al actualizar el fixture', 'error');
+    }
+  };
+
+  // Delete Fixture with confirm
+  const handleDeleteFixture = async (fixture) => {
+    const ok = window.confirm(`¿Seguro que deseas eliminar el Fixture #${fixture.id} (${fixture.counterparty_name})?`);
+    if (!ok) return;
+
+    try {
+      const res = await deleteBrokerFixture(fixture.id, brokerUserId);
+      if (res?.success) {
+        showNotice(`Fixture #${fixture.id} eliminado`);
+        loadFixturesData();
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error deleting fixture:', err);
+      showNotice(err.message || 'Error al eliminar el fixture', 'error');
+    }
+  };
+
+  // Action: Open Circular Modal (Single)
+  const handleOpenCircular = (party = {}) => {
+    const company = party.company_name || party.custom_name || 'Armador';
+    const email = party.effective_email || party.resolved_email || party.email || '';
+
+    setCircularData({
+      recipientCompany: company,
+      recipientEmail: email,
+      bccEmails: email ? [email] : [],
+      isMultiBcc: false,
+      loadPort: selectedCargo?.polName || selectedCargo?.loadPort || '1 SP Med',
+      dischargePort: selectedCargo?.podName || selectedCargo?.dischargePort || '1 SP Spain Med',
+      cargoType: selectedCargo?.cargoProduct || selectedCargo?.cargoType || 'Dry Bulk',
+      quantityMt: selectedCargo?.cargoQtyMt || 5000,
+      laycan: selectedCargo?.laydaysStartAt ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}` : 'Prompt / PPT',
+      freightIndication: selectedCargo?.freightTarget ? `USD ${selectedCargo.freightTarget} / MT FIOST` : 'IDEAS INVITED / BEST OFFERS',
+      commissionPct: 1.25,
+      isBlindOffer: false,
+    });
+    setCopyFeedback('');
+    setCircularModalOpen(true);
+  };
+
+  // Action: Open Multi Circular (BCC)
+  const handleOpenMultiCircular = () => {
+    const bccList = selectedMatchingParties
+      .map((p) => p.effective_email || p.email)
+      .filter(Boolean);
+
+    setCircularData({
+      recipientCompany: `${selectedMatchingParties.length} Armadores / Contrapartes (BCC)`,
+      recipientEmail: '',
+      bccEmails: bccList,
+      isMultiBcc: true,
+      loadPort: selectedCargo?.polName || selectedCargo?.loadPort || '1 SP Med',
+      dischargePort: selectedCargo?.podName || selectedCargo?.dischargePort || '1 SP Spain Med',
+      cargoType: selectedCargo?.cargoProduct || selectedCargo?.cargoType || 'Dry Bulk',
+      quantityMt: selectedCargo?.cargoQtyMt || 5000,
+      laycan: selectedCargo?.laydaysStartAt ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}` : 'Prompt / PPT',
+      freightIndication: selectedCargo?.freightTarget ? `USD ${selectedCargo.freightTarget} / MT FIOST` : 'IDEAS INVITED / BEST OFFERS',
+      commissionPct: 1.25,
+      isBlindOffer: false,
+    });
+    setCopyFeedback('');
+    setCircularModalOpen(true);
+  };
+
+  // Build standard maritime circular text
+  const generateCircularText = () => {
+    const chartererDisplay = circularData.isBlindOffer
+      ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER)'
+      : (selectedCargo?.chartererName || selectedCargo?.shipperName || 'CHARTERER ON FILE');
+
+    return `ORDER / CARGO CIRCULAR - BROKER DESK
+==================================================
+STATUS         : FIRM INQUIRY / OPEN ORDER
+CHARTERER      : ${chartererDisplay}
+CARGO          : ${circularData.cargoType.toUpperCase()}, ${Number(circularData.quantityMt).toLocaleString()} MT (MOLOO 5%)
+LOAD PORT      : ${circularData.loadPort.toUpperCase()}
+DISCHARGE PORT : ${circularData.dischargePort.toUpperCase()}
+LAYCAN         : ${circularData.laycan.toUpperCase()}
+LOADING TERMS  : FIOS BSS 1/1 - REVERSIBLE LAYTIME
+FREIGHT BASIS  : ${circularData.freightIndication.toUpperCase()}
+COMMISSION     : ${circularData.commissionPct}% BROKERAGE COMMISSION HERE
+CONTACT        : SeaCharter Core PRO Broker Desk (${brokerUserId.slice(0, 8)}...)
+==================================================
+PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+  };
+
+  const handleCopyCircular = async (format) => {
+    const text = generateCircularText();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyFeedback(`¡Copiado para ${format}! Listo para pegar`);
+      setTimeout(() => setCopyFeedback(''), 3000);
+    } catch (_) {
+      setCopyFeedback('No se pudo copiar automáticamente');
+    }
+  };
+
+  const handleCopyBccEmails = async () => {
+    if (!circularData.bccEmails?.length) return;
+    try {
+      await navigator.clipboard.writeText(circularData.bccEmails.join(', '));
+      setCopyFeedback('¡Lista de correos BCC copiada al portapapeles!');
+      setTimeout(() => setCopyFeedback(''), 3000);
+    } catch (_) {
+      setCopyFeedback('No se pudo copiar');
+    }
+  };
+
+  const handleMailtoCircular = () => {
+    const text = generateCircularText();
+    const subject = encodeURIComponent(`ORDER: ${circularData.quantityMt} MT ${circularData.cargoType} | ${circularData.loadPort} -> ${circularData.dischargePort}`);
+    const body = encodeURIComponent(text);
+
+    if (circularData.isMultiBcc && circularData.bccEmails?.length > 0) {
+      const bccStr = encodeURIComponent(circularData.bccEmails.join(','));
+      window.location.href = `mailto:?bcc=${bccStr}&subject=${subject}&body=${body}`;
+    } else {
+      const to = encodeURIComponent(circularData.recipientEmail || '');
+      window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+    }
+  };
+
+  // Toggle favorite on a matching card (Optimistic + Upsert in DataBridge sin sobrescribir email)
+  const handleToggleFavoriteMatching = async (item) => {
+    const isFavEffective = Boolean(
+      item.is_favorite || (item.company_id != null && favoriteCompanyIds.has(Number(item.company_id)))
+    );
+    const newFav = !isFavEffective;
+
+    // Optimistic local update
+    setMatchingResults((prev) => {
+      const list = prev[matchingActiveSubTab] || [];
+      const updated = list.map((p) => {
+        const matches = (p.company_id && p.company_id === item.company_id) || (p.id && p.id === item.id) || p.company_name === item.company_name;
+        return matches ? { ...p, is_favorite: newFav } : p;
+      });
+      return { ...prev, [matchingActiveSubTab]: updated };
+    });
+
+    try {
+      await upsertBrokerContact({
+        broker_user_id: brokerUserId,
+        company_id: item.company_id || null,
+        custom_name: item.company_name,
+        contact_role: item.company_role === 'PORT_AGENT' ? 'PORT_AGENT' : 'SHIPOWNER',
+        country_code: item.country_code || null,
+        is_favorite: newFav,
+      });
+      showNotice(newFav ? `★ ${item.company_name} añadido a Favoritos` : `${item.company_name} eliminado de Favoritos`);
+      loadContactsData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error toggling favorite:', err);
+      showNotice('No se pudo actualizar el favorito en DataBridge', 'error');
+    }
+  };
+
+  // Toggle selection for Multi-Circular
+  const handleTogglePartySelection = (party) => {
+    const partyId = party.company_id || party.id || party.company_name;
+    setSelectedMatchingParties((prev) => {
+      const exists = prev.some((p) => (p.company_id || p.id || p.company_name) === partyId);
+      if (exists) {
+        return prev.filter((p) => (p.company_id || p.id || p.company_name) !== partyId);
+      }
+      return [...prev, party];
+    });
+  };
+
+  // Contact Favorite Toggle in "Mi Cartera"
+  const handleToggleFavoriteContact = async (contact) => {
+    const newFav = !contact.is_favorite;
+    // Optimistic update
+    setContacts((prev) =>
+      prev.map((c) => (c.id === contact.id ? { ...c, is_favorite: newFav } : c))
+    );
+
+    try {
+      await updateBrokerContact({
+        id: contact.id,
+        broker_user_id: brokerUserId,
+        is_favorite: newFav,
+      });
+      showNotice(newFav ? `★ ${contact.custom_name} marcado como favorito` : `${contact.custom_name} desmarcado de favoritos`);
+      loadContactsData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error toggling contact favorite:', err);
+      showNotice('No se pudo actualizar el estado de favorito', 'error');
+    }
+  };
+
+  // Open Modal: New Contact
+  const handleOpenNewContactModal = () => {
+    setIsEditingContact(false);
+    setContactFormData({
+      id: null,
+      company_id: null,
+      custom_name: '',
+      contact_role: 'SHIPOWNER',
+      country_code: '',
+      email: '',
+      phone_whatsapp: '',
+      tags: '',
+      private_notes: '',
+      is_favorite: false,
+    });
+    setContactModalOpen(true);
+  };
+
+  // Open Modal: Edit Contact
+  const handleOpenEditContactModal = (contact) => {
+    setIsEditingContact(true);
+    setContactFormData({
+      id: contact.id,
+      company_id: contact.company_id || null,
+      custom_name: contact.custom_name || '',
+      contact_role: contact.contact_role || 'SHIPOWNER',
+      country_code: contact.country_code || '',
+      email: contact.email || contact.resolved_email || '',
+      phone_whatsapp: contact.phone_whatsapp || '',
+      tags: Array.isArray(contact.tags) ? contact.tags.join(', ') : contact.tags || '',
+      private_notes: contact.private_notes || '',
+      is_favorite: Boolean(contact.is_favorite),
+    });
+    setContactModalOpen(true);
+  };
+
+  // Submit Contact Form (Create or Update)
+  const handleSubmitContactForm = async (e) => {
+    e.preventDefault();
+    if (!contactFormData.custom_name?.trim()) {
+      showNotice('El nombre del contacto es obligatorio', 'error');
+      return;
+    }
+
+    try {
+      const tagsArray = typeof contactFormData.tags === 'string'
+        ? contactFormData.tags.split(',').map((t) => t.trim()).filter(Boolean)
+        : contactFormData.tags || [];
+
+      if (isEditingContact && contactFormData.id) {
+        await updateBrokerContact({
+          id: contactFormData.id,
+          company_id: contactFormData.company_id,
+          broker_user_id: brokerUserId,
+          custom_name: contactFormData.custom_name.trim(),
+          contact_role: contactFormData.contact_role,
+          country_code: contactFormData.country_code?.trim().slice(0, 2).toUpperCase() || null,
+          email: contactFormData.email?.trim() || null,
+          phone_whatsapp: contactFormData.phone_whatsapp?.trim() || null,
+          tags: tagsArray,
+          private_notes: contactFormData.private_notes?.trim() || '',
+          is_favorite: Boolean(contactFormData.is_favorite),
+        });
+        showNotice(`Contacto "${contactFormData.custom_name}" actualizado`);
+      } else {
+        await upsertBrokerContact({
+          broker_user_id: brokerUserId,
+          company_id: contactFormData.company_id || null,
+          custom_name: contactFormData.custom_name.trim(),
+          contact_role: contactFormData.contact_role,
+          country_code: contactFormData.country_code?.trim().slice(0, 2).toUpperCase() || null,
+          email: contactFormData.email?.trim() || null,
+          phone_whatsapp: contactFormData.phone_whatsapp?.trim() || null,
+          tags: tagsArray,
+          private_notes: contactFormData.private_notes?.trim() || '',
+          is_favorite: Boolean(contactFormData.is_favorite),
+        });
+        showNotice(`Contacto "${contactFormData.custom_name}" guardado en Mi Cartera`);
+      }
+
+      setContactModalOpen(false);
+      loadContactsData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error saving contact:', err);
+      showNotice(err.message || 'Error al guardar el contacto en DataBridge', 'error');
+    }
+  };
+
+  // Delete Contact
+  const handleDeleteContact = async (contact) => {
+    const ok = window.confirm(`¿Seguro que deseas eliminar a "${contact.custom_name}" de Mi Cartera?`);
+    if (!ok) return;
+
+    try {
+      await deleteBrokerContact({ id: contact.id, brokerUserId });
+      showNotice(`Contacto "${contact.custom_name}" eliminado`);
+      loadContactsData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error deleting contact:', err);
+      showNotice(err.message || 'Error al eliminar el contacto', 'error');
+    }
+  };
+
+  return (
+    <div className="w-full h-full flex flex-col bg-slate-100 text-slate-800 text-xs overflow-hidden select-text">
+      {/* =========================================================================
+          NOTIFICACIÓN FLASH SUPERIOR
+          ========================================================================= */}
+      {actionNotice && (
+        <div
+          className={`px-4 py-2 text-xs font-bold flex items-center justify-between border-b shadow-xs transition-all ${
+            actionNotice.type === 'error'
+              ? 'bg-rose-50 text-rose-800 border-rose-300'
+              : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <i className={actionNotice.type === 'error' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check'}></i>
+            <span>{actionNotice.text}</span>
+          </div>
+          <button type="button" onClick={() => setActionNotice(null)} className="text-slate-500 hover:text-slate-800">
+            <i className="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      )}
+
+      {/* =========================================================================
+          CABECERA & BARRA SUPERIOR DE KPIS
+          ========================================================================= */}
+      <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-sky-700 text-white flex items-center justify-center font-black text-sm shadow-xs">
+            <i className="fa-solid fa-compass"></i>
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-black text-sm text-slate-900 tracking-tight">Broker Desk</h1>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-300">
+                Mesa de Operaciones
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>DataBridge Live</span>
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Matching automático de armadores y consignatarios + control de fixtures, cartera y comisiones
+            </p>
+          </div>
+        </div>
+
+        {/* Acciones de Cabecera: User & Refresh */}
+        <div className="flex items-center gap-2">
+          <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-600">
+            <span className="font-semibold text-slate-400">Broker ID:</span>
+            <span className="font-mono font-bold text-slate-700 truncate max-w-[120px]" title={brokerUserId}>
+              {brokerUserId}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            disabled={isRefreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer disabled:opacity-50"
+            title="Refrescar datos de DataBridge"
+          >
+            <i className={`fa-solid fa-arrows-rotate text-xs text-sky-600 ${isRefreshing ? 'animate-spin' : ''}`}></i>
+            <span>Refrescar</span>
+          </button>
+        </div>
+      </header>
+
+      {/* =========================================================================
+          TARJETAS KPIS (4 CARDS COMPACTAS A ANCHO COMPLETO)
+          ========================================================================= */}
+      <section className="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5" aria-label="KPIs del Broker">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {/* KPI 1: Operaciones Activas */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Operaciones Activas</p>
+              <h3 className="text-xl font-black text-slate-900 mt-0.5">{kpis.activeCount}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">En negociación activa</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-base">
+              <i className="fa-solid fa-handshake"></i>
+            </div>
+          </div>
+
+          {/* KPI 2: Ofertas por Caducar (<24h) */}
+          <div
+            className={`border rounded-xl p-3 flex items-center justify-between shadow-2xs transition-all ${
+              kpis.expiringSoonCount > 0
+                ? 'bg-amber-50/80 border-amber-300 text-amber-900'
+                : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div>
+              <p
+                className={`text-[10px] font-black uppercase tracking-wider ${
+                  kpis.expiringSoonCount > 0 ? 'text-amber-800' : 'text-slate-500'
+                }`}
+              >
+                Por Caducar (&lt;24h)
+              </p>
+              <h3
+                className={`text-xl font-black mt-0.5 ${
+                  kpis.expiringSoonCount > 0 ? 'text-amber-700 font-mono' : 'text-slate-900'
+                }`}
+              >
+                {kpis.expiringSoonCount}
+              </h3>
+              <p
+                className={`text-[10px] mt-0.5 ${
+                  kpis.expiringSoonCount > 0 ? 'text-amber-800 font-semibold' : 'text-slate-500'
+                }`}
+              >
+                {kpis.expiringSoonCount > 0 ? 'Requieren contraoferta urgente' : 'Sin ofertas en riesgo'}
+              </p>
+            </div>
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center text-base ${
+                kpis.expiringSoonCount > 0
+                  ? 'bg-amber-200 text-amber-800 animate-pulse'
+                  : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              <i className="fa-solid fa-clock"></i>
+            </div>
+          </div>
+
+          {/* KPI 3: Comisión en Pipeline */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Comisión en Pipeline</p>
+              <h3 className="text-xl font-black text-sky-700 font-mono mt-0.5">
+                {formatCurrency(kpis.pipelineCommUsd)}
+              </h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">Comisión bruta estimada</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-base">
+              <i className="fa-solid fa-file-invoice-dollar"></i>
+            </div>
+          </div>
+
+          {/* KPI 4: Comisión Cerrada (Fixed) */}
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Comisión Cerrada</p>
+                <span className="px-1.5 py-0.2 rounded bg-emerald-200 text-emerald-900 text-[9px] font-bold">
+                  {kpis.fixedCount} Fixed
+                </span>
+              </div>
+              <h3 className="text-xl font-black text-emerald-700 font-mono mt-0.5">
+                {formatCurrency(kpis.fixedCommUsd)}
+              </h3>
+              <p className="text-[10px] text-emerald-800 mt-0.5">Total consolidado</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-200 text-emerald-800 flex items-center justify-center text-base">
+              <i className="fa-solid fa-award"></i>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          LAYOUT DE 3 COLUMNAS OPERATIVAS (A ANCHO COMPLETO)
+          ========================================================================= */}
+      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
+        {/* -----------------------------------------------------------------------
+            COLUMNA 1 (IZQUIERDA, lg:col-span-3): MERCADO & CARGAS O MI CARTERA
+            ----------------------------------------------------------------------- */}
+        <section
+          className="lg:col-span-3 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+          aria-label="Cargas, Filtros y Cartera de Contactos"
+        >
+          {/* Pestañas Superiores de Columna 1 */}
+          <div className="flex border-b border-slate-200 bg-slate-50 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCol1ActiveTab('market')}
+              className={`flex-1 py-2 px-2.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                col1ActiveTab === 'market'
+                  ? 'border-sky-600 text-sky-800 bg-white'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <i className="fa-solid fa-boxes-stacked text-[11px] text-sky-700"></i>
+              <span>Mercado & Cargas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCol1ActiveTab('contacts')}
+              className={`flex-1 py-2 px-2.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                col1ActiveTab === 'contacts'
+                  ? 'border-sky-600 text-sky-800 bg-white'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <i className="fa-solid fa-address-book text-[11px] text-indigo-700"></i>
+              <span>Mi Cartera</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  col1ActiveTab === 'contacts' ? 'bg-sky-100 text-sky-900 border border-sky-300' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {contactsCounts.total}
+              </span>
+            </button>
+          </div>
+
+          {/* VISTA 1A: MERCADO & CARGAS ABIERTAS */}
+          {col1ActiveTab === 'market' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* Formulario de Filtros de Mercado Rápido */}
+              <div className="p-3 border-b border-slate-200 bg-white shrink-0 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                    Filtros de Mercado
+                  </span>
+                  {selectedCargo && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedCargo}
+                      className="text-[10px] text-rose-600 hover:text-rose-800 font-bold underline cursor-pointer"
+                    >
+                      Limpiar Selección
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Corredor Marítimo
+                  </label>
+                  <select
+                    value={corridor}
+                    onChange={(e) => {
+                      setCorridor(e.target.value);
+                      triggerBrokerMatch({ corridor: e.target.value });
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                  >
+                    {CORRIDORS.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                      País Carga (ISO)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ej. DZ, ES"
+                      maxLength={2}
+                      value={loadCountry}
+                      onChange={(e) => setLoadCountry(e.target.value.toUpperCase())}
+                      onBlur={() => triggerBrokerMatch()}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                      País Descarga (ISO)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="ej. ES, IT"
+                      maxLength={2}
+                      value={dischargeCountry}
+                      onChange={(e) => setDischargeCountry(e.target.value.toUpperCase())}
+                      onBlur={() => triggerBrokerMatch()}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Búsqueda Libre (Empresa)
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="ej. Navitrans, Algiers..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && triggerBrokerMatch()}
+                      className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => triggerBrokerMatch()}
+                      className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer"
+                      title="Filtrar Mercado"
+                    >
+                      <i className="fa-solid fa-magnifying-glass"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Lista de Cargas Abiertas en la Plataforma */}
+              <div className="flex-1 min-h-0 flex flex-col p-3 overflow-y-auto">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                    Cargas Disponibles ({openCargoes.length})
+                  </span>
+                  {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
+                </div>
+
+                {openCargoes.length === 0 ? (
+                  <div className="p-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
+                    <i className="fa-solid fa-ship text-2xl mb-2 text-slate-300"></i>
+                    <p className="font-semibold text-xs">Sin cargas directas en plataforma</p>
+                    <p className="text-[10px] mt-1 text-slate-500">
+                      Usa los filtros superiores para explorar armadores y agentes por corredor.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {openCargoes.map((c) => {
+                      const isSelected = selectedCargo?.id === c.id;
+                      return (
+                        <div
+                          key={c.id || Math.random()}
+                          onClick={() => handleSelectCargo(c)}
+                          className={`p-2.5 rounded-xl border transition cursor-pointer ${
+                            isSelected
+                              ? 'border-sky-500 bg-sky-50/80 ring-1 ring-sky-400 shadow-xs'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="font-black text-xs text-slate-900 leading-snug">
+                              {c.polName || c.loadPort || 'POL'} &rarr; {c.podName || c.dischargePort || 'POD'}
+                            </div>
+                            {isSelected && (
+                              <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black uppercase">
+                                Activa
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
+                            <span className="font-semibold truncate max-w-[140px] text-slate-700">
+                              {c.cargoProduct || c.cargoType || 'Granel'}
+                            </span>
+                            <span className="font-bold text-sky-800 font-mono">
+                              {Number(c.cargoQtyMt || 0).toLocaleString()} MT
+                            </span>
+                          </div>
+
+                          {c.laydaysStartAt && (
+                            <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
+                              <i className="fa-regular fa-calendar text-[9px]"></i>
+                              <span>
+                                {c.laydaysStartAt.slice(0, 10)} &rarr; {c.cancellingAt?.slice(0, 10) || 'Prompt'}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* VISTA 1B: MI CARTERA (CONTACTOS PRIVADOS Y FAVORITOS) */}
+          {col1ActiveTab === 'contacts' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* Barra de Búsqueda y Botón "+ Nuevo Contacto" */}
+              <div className="p-2.5 border-b border-slate-200 bg-white shrink-0 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      placeholder="Buscar en cartera..."
+                      value={contactSearchQuery}
+                      onChange={(e) => setContactSearchQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && loadContactsData()}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                    />
+                    <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[10px] text-slate-400"></i>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenNewContactModal}
+                    className="px-2 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
+                    title="Añadir nuevo contacto a Mi Cartera"
+                  >
+                    <i className="fa-solid fa-user-plus text-[10px]"></i>
+                    <span>+ Nuevo</span>
+                  </button>
+                </div>
+
+                {/* Mini-filtros pills por rol */}
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {CONTACT_ROLES.map((r) => {
+                    const isSelected = contactRoleFilter === r.id;
+                    let countVal = contactsCounts.total;
+                    if (r.id === 'FAVORITES') countVal = contactsCounts.favorites;
+                    if (r.id === 'SHIPOWNER') countVal = contactsCounts.shipowners;
+                    if (r.id === 'CHARTERER') countVal = contactsCounts.charterers;
+                    if (r.id === 'PORT_AGENT') countVal = contactsCounts.portAgents;
+                    if (r.id === 'CO_BROKER') countVal = contactsCounts.coBrokers;
+
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => {
+                          setContactRoleFilter(r.id);
+                          loadContactsData({ role: r.id });
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1 ${
+                          isSelected
+                            ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>{r.label}</span>
+                        <span
+                          className={`px-1 py-0.1 rounded-full text-[9px] font-black ${
+                            isSelected ? 'bg-indigo-900 text-white' : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {countVal}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Lista de Tarjetas de Contacto */}
+              <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2">
+                {isLoadingContacts ? (
+                  <div className="p-8 text-center text-slate-500">
+                    <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
+                    <p className="font-semibold text-xs">Cargando contactos...</p>
+                  </div>
+                ) : contacts.length === 0 ? (
+                  <div className="p-6 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
+                    <i className="fa-solid fa-address-book text-2xl mb-2 text-slate-300"></i>
+                    <p className="font-semibold text-xs">Sin contactos en esta vista</p>
+                    <p className="text-[10px] mt-1 text-slate-500">
+                      Guarda favoritos desde el Motor de Matching o pulsa &ldquo;+ Nuevo&rdquo; para registrar armadores, fletadores o agentes.
+                    </p>
+                  </div>
+                ) : (
+                  contacts.map((contact) => {
+                    const roleInfo = getRoleBadge(contact.contact_role);
+                    const cleanPhone = (contact.phone_whatsapp || '').replace(/[^0-9+]/g, '');
+                    const isDesk = contact.email_tier === 'DESK';
+                    const effectiveEmail = contact.resolved_email || contact.email || '';
+
+                    return (
+                      <div
+                        key={contact.id}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 shadow-2xs transition-all flex flex-col gap-2"
+                      >
+                        {/* Fila Superior: Nombre, Badge Rol, País y Estrella */}
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                            <h4 className="font-black text-xs text-slate-900 leading-snug truncate" title={contact.custom_name}>
+                              {contact.custom_name}
+                            </h4>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${roleInfo.style}`}>
+                              {roleInfo.label}
+                            </span>
+                            {contact.country_code && (
+                              <span className="px-1 py-0.2 rounded bg-slate-100 text-slate-700 font-mono font-bold text-[9px] border border-slate-200">
+                                {contact.country_code}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Botón Estrella Interactivo */}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleFavoriteContact(contact)}
+                            className="p-1 rounded hover:bg-slate-100 transition cursor-pointer shrink-0"
+                            title={contact.is_favorite ? 'Quitar de Favoritos' : 'Marcar como Favorito'}
+                          >
+                            <i
+                              className={`${
+                                contact.is_favorite
+                                  ? 'fa-solid fa-star text-amber-500'
+                                  : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
+                              } text-xs`}
+                            ></i>
+                          </button>
+                        </div>
+
+                        {/* Email y WhatsApp */}
+                        <div className="flex flex-col gap-1 text-[11px] text-slate-600">
+                          {effectiveEmail ? (
+                            <div className="flex items-center gap-1.5 truncate">
+                              <a
+                                href={`mailto:${effectiveEmail}`}
+                                className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate"
+                                title={effectiveEmail}
+                              >
+                                <i className="fa-regular fa-envelope text-[10px]"></i>
+                                <span className="truncate">{effectiveEmail}</span>
+                              </a>
+                              {isDesk && (
+                                <span className="px-1 py-0.1 rounded text-[8px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                  DESK
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 italic text-[10px]">Sin correo registrado</span>
+                          )}
+
+                          {contact.phone_whatsapp && (
+                            <div className="flex items-center gap-1 text-[10px]">
+                              <a
+                                href={`https://wa.me/${cleanPhone.replace('+', '')}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-1"
+                                title="Abrir WhatsApp"
+                              >
+                                <i className="fa-brands fa-whatsapp text-emerald-600 text-xs"></i>
+                                <span>{contact.phone_whatsapp}</span>
+                              </a>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Chips de Etiquetas (Tags) */}
+                        {contact.tags && (Array.isArray(contact.tags) ? contact.tags.length > 0 : String(contact.tags).trim()) && (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {(Array.isArray(contact.tags) ? contact.tags : String(contact.tags).split(',')).map((tag, idx) => {
+                              const tClean = String(tag).trim();
+                              if (!tClean) return null;
+                              return (
+                                <span
+                                  key={idx}
+                                  className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-medium"
+                                >
+                                  #{tClean}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Notas privadas si existen */}
+                        {contact.private_notes && (
+                          <div
+                            className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-1.5 py-0.5 truncate"
+                            title={contact.private_notes}
+                          >
+                            <i className="fa-regular fa-note-sticky text-amber-600 shrink-0"></i>
+                            <span className="truncate italic">&ldquo;{contact.private_notes}&rdquo;</span>
+                          </div>
+                        )}
+
+                        {/* Fila Inferior: Acciones Rápidas */}
+                        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px]">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddToPipeline({
+                                company_name: contact.custom_name,
+                                effective_email: effectiveEmail,
+                                company_id: contact.company_id,
+                              })}
+                              className="px-1.5 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold transition cursor-pointer"
+                              title="Añadir a Pipeline"
+                            >
+                              + Pipeline
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCircular({
+                                company_name: contact.custom_name,
+                                effective_email: effectiveEmail,
+                              })}
+                              className="px-1.5 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold transition cursor-pointer"
+                              title="Generar circular para este contacto"
+                            >
+                              Circular
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditContactModal(contact)}
+                              className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                              title="Editar contacto"
+                            >
+                              <i className="fa-regular fa-pen-to-square"></i>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteContact(contact)}
+                              className="p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                              title="Eliminar contacto"
+                            >
+                              <i className="fa-regular fa-trash-can"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* -----------------------------------------------------------------------
+            COLUMNA 2 (CENTRAL, lg:col-span-5): MOTOR DE MATCHING & ACCIONES
+            ----------------------------------------------------------------------- */}
+        <section
+          className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+          aria-label="Motor de Matching y Acciones Rápidas"
+        >
+          {/* Header Columna 2 */}
+          <div className="p-3 border-b border-slate-200 bg-slate-50/70 shrink-0">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <i className="fa-solid fa-radar text-emerald-700"></i>
+                <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Motor de Matching</h2>
+              </div>
+              <span className="text-[10px] text-slate-500 font-medium">
+                {corridor !== 'ALL' ? `Corredor: ${corridor}` : 'Todos los Corredores'}
+                {loadCountry ? ` · POL: ${loadCountry}` : ''}
+                {dischargeCountry ? ` · POD: ${dischargeCountry}` : ''}
+              </span>
+            </div>
+
+            {/* Banner si hay carga seleccionada */}
+            {selectedCargo && (
+              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping"></span>
+                  <span className="font-bold text-sky-900">
+                    Carga Activa: {selectedCargo.polName || 'POL'} &rarr; {selectedCargo.podName || 'POD'} (
+                    {Number(selectedCargo.cargoQtyMt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || ''})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSimularViaje()}
+                  className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition cursor-pointer"
+                  title="Calcular en Estimador"
+                >
+                  Simular Viaje &rarr;
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Sub-Pestañas: Armadores / Agentes Origen / Agentes Destino */}
+          <div className="flex border-b border-slate-200 bg-white shrink-0">
+            <button
+              type="button"
+              onClick={() => setMatchingActiveSubTab('shipowners')}
+              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                matchingActiveSubTab === 'shipowners'
+                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Armadores</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  matchingActiveSubTab === 'shipowners'
+                    ? 'bg-sky-200 text-sky-900'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {matchingResults.counts?.shipowners ?? matchingResults.shipowners.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMatchingActiveSubTab('loadAgents')}
+              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                matchingActiveSubTab === 'loadAgents'
+                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Agentes Origen</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  matchingActiveSubTab === 'loadAgents'
+                    ? 'bg-sky-200 text-sky-900'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {matchingResults.counts?.loadAgents ?? matchingResults.loadAgents.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMatchingActiveSubTab('dischargeAgents')}
+              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                matchingActiveSubTab === 'dischargeAgents'
+                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Agentes Destino</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  matchingActiveSubTab === 'dischargeAgents'
+                    ? 'bg-sky-200 text-sky-900'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {matchingResults.counts?.dischargeAgents ?? matchingResults.dischargeAgents.length}
+              </span>
+            </button>
+          </div>
+
+          {/* Barra Compacta de Selección Múltiple (BCC) */}
+          {selectedMatchingParties.length >= 1 && (
+            <div className="px-3 py-1.5 bg-sky-50 border-b border-sky-200 flex items-center justify-between text-xs shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sky-900">
+                  {selectedMatchingParties.length} seleccionados
+                </span>
+                <span className="text-slate-400">·</span>
+                <button
+                  type="button"
+                  onClick={handleOpenMultiCircular}
+                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[10px] transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                >
+                  <i className="fa-solid fa-bullhorn text-[9px]"></i>
+                  <span>Generar Circular (BCC)</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedMatchingParties([])}
+                className="text-[10px] text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
+              >
+                Limpiar
+              </button>
+            </div>
+          )}
+
+          {/* Contenido de la Sub-Pestaña Activa */}
+          <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2.5">
+            {isLoadingMatching ? (
+              <div className="p-8 text-center text-slate-500">
+                <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-sky-600"></i>
+                <p className="font-semibold text-xs">Consultando matching en DataBridge...</p>
+              </div>
+            ) : (
+              (() => {
+                const currentList = matchingResults[matchingActiveSubTab] || [];
+                if (currentList.length === 0) {
+                  return (
+                    <div className="p-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
+                      <i className="fa-solid fa-building text-2xl mb-2 text-slate-300"></i>
+                      <p className="font-semibold text-xs">No se encontraron contrapartes con los filtros actuales</p>
+                      <p className="text-[10px] mt-1 text-slate-500">
+                        Prueba ampliando el corredor o limpiando los países de origen/destino.
+                      </p>
+                    </div>
+                  );
+                }
+
+                return currentList.map((item, idx) => {
+                  const isDesk = (item.email_tier || item.tier || '').toUpperCase() === 'DESK';
+                  const isSelectedForBcc = selectedMatchingParties.some(
+                    (p) => (p.company_id && p.company_id === item.company_id) || p.company_name === item.company_name
+                  );
+                  // Estrella sincronizada en Agentes Origen/Destino y Armadores con respaldo en favoriteCompanyIds
+                  const isFavorite = Boolean(
+                    item.is_favorite || (item.company_id != null && favoriteCompanyIds.has(Number(item.company_id)))
+                  );
+
+                  return (
+                    <div
+                      key={item.company_id || item.id || idx}
+                      className="p-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 shadow-2xs transition-all flex flex-col justify-between gap-2.5"
+                    >
+                      {/* Fila Superior: Checkbox BCC, Nombre, País, Insignia y Botón Estrella */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+                          {/* Checkbox discreto para multi-selección (BCC) */}
+                          <input
+                            type="checkbox"
+                            checked={isSelectedForBcc}
+                            onChange={() => handleTogglePartySelection(item)}
+                            disabled={!item.effective_email}
+                            title={item.effective_email ? 'Seleccionar para circular múltiple (BCC)' : 'Sin correo registrado'}
+                            className="w-3.5 h-3.5 rounded text-sky-600 border-slate-300 cursor-pointer disabled:opacity-30 shrink-0"
+                          />
+
+                          <h3 className="font-black text-xs text-slate-900 leading-snug">
+                            {item.company_name}
+                          </h3>
+
+                          {item.country_code && (
+                            <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
+                              {item.country_code}
+                            </span>
+                          )}
+
+                          {isDesk ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                              <span>DESK</span>
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
+                              FALLBACK
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Botón Estrella Interactivo (Toggle Favorite sincronizado) */}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFavoriteMatching({ ...item, is_favorite: isFavorite })}
+                          className="p-1 rounded hover:bg-slate-100 transition cursor-pointer shrink-0"
+                          title={isFavorite ? 'Quitar de Favoritos' : 'Marcar como Favorito (añade a Mi Cartera)'}
+                        >
+                          <i
+                            className={`${
+                              isFavorite
+                                ? 'fa-solid fa-star text-amber-500'
+                                : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
+                            } text-xs transition-colors`}
+                          ></i>
+                        </button>
+                      </div>
+
+                      {/* Contacto: Email & Web */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 flex-wrap gap-2">
+                        {item.effective_email ? (
+                          <a
+                            href={`mailto:${item.effective_email}`}
+                            className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate max-w-[210px]"
+                            title={item.effective_email}
+                          >
+                            <i className="fa-regular fa-envelope text-[10px]"></i>
+                            <span className="truncate">{item.effective_email}</span>
+                          </a>
+                        ) : (
+                          <span className="text-slate-400 italic">Sin correo directo</span>
+                        )}
+
+                        {item.website_url && (
+                          <a
+                            href={item.website_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-slate-500 hover:text-slate-800 flex items-center gap-1 text-[10px]"
+                          >
+                            <i className="fa-solid fa-globe"></i>
+                            <span>Web</span>
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Notas Privadas si existen en resultado */}
+                      {item.private_notes && (
+                        <div
+                          className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-2 py-0.5 truncate"
+                          title={item.private_notes}
+                        >
+                          <i className="fa-regular fa-note-sticky text-amber-600 shrink-0"></i>
+                          <span className="truncate italic">&ldquo;{item.private_notes}&rdquo;</span>
+                        </div>
+                      )}
+
+                      {/* Botones de Acción en 1 Clic */}
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSimularViaje({ counterparty: item.company_name })}
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                          title="Precargar puertos y tonelaje en el Estimador"
+                        >
+                          <i className="fa-solid fa-calculator text-slate-500"></i>
+                          <span>Simular Viaje</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCircular(item)}
+                          className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                          title="Generar circular marítima para copiar o enviar"
+                        >
+                          <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                          <span>Generar Circular</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAddToPipeline(item)}
+                          className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          title="Añadir a Pipeline de Fixtures"
+                        >
+                          <i className="fa-solid fa-plus"></i>
+                          <span>+ A Pipeline</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                });
+              })()
+            )}
+          </div>
+        </section>
+
+        {/* -----------------------------------------------------------------------
+            COLUMNA 3 (DERECHA, lg:col-span-4): PIPELINE DE FIXTURES
+            ----------------------------------------------------------------------- */}
+        <section
+          className="lg:col-span-4 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+          aria-label="Pipeline de Fixtures y Negociaciones"
+        >
+          {/* Header Columna 3 */}
+          <div className="p-3 border-b border-slate-200 bg-slate-50/70 shrink-0 flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <i className="fa-solid fa-timeline text-indigo-700"></i>
+              <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Pipeline Fixtures</h2>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleOpenAddToPipeline({})}
+              className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1"
+            >
+              <i className="fa-solid fa-plus text-[10px]"></i>
+              <span>+ Nuevo Fixture</span>
+            </button>
+          </div>
+
+          {/* Filtros Rápidos de Estado */}
+          <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
+            {FIXTURE_STATUSES.map((st) => {
+              const isSelected = fixtureStatusFilter === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setFixtureStatusFilter(st.id)}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border ${
+                    isSelected
+                      ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Lista de Tarjetas de Fixtures */}
+          <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2.5">
+            {isLoadingFixtures ? (
+              <div className="p-8 text-center text-slate-500">
+                <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
+                <p className="font-semibold text-xs">Cargando negociaciones del Pipeline...</p>
+              </div>
+            ) : filteredFixtures.length === 0 ? (
+              <div className="p-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
+                <i className="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
+                <p className="font-semibold text-xs">No hay fixtures en esta fase</p>
+                <p className="text-[10px] mt-1 text-slate-500">
+                  Haz clic en "+ A Pipeline" desde una contraparte o pulsa "+ Nuevo Fixture" arriba.
+                </p>
+              </div>
+            ) : (
+              filteredFixtures.map((f) => {
+                const expiring = isExpiringSoon(f.offer_expires_at);
+                const expired = isExpired(f.offer_expires_at);
+                const expiryLabel = getExpiryLabel(f.offer_expires_at);
+
+                return (
+                  <div
+                    key={f.id}
+                    className={`p-3 rounded-xl border transition-all shadow-2xs flex flex-col justify-between gap-2 ${
+                      f.status === 'FIXED'
+                        ? 'border-emerald-300 bg-emerald-50/30'
+                        : f.status === 'FAILED'
+                        ? 'border-rose-200 bg-rose-50/20 opacity-80'
+                        : expiring
+                        ? 'border-amber-300 bg-amber-50/30'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    {/* Fila 1: Ruta, Insignia BLIND y Contraparte */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-black text-xs text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
+                          <span>{f.load_port} &rarr; {f.discharge_port}</span>
+                          {/* Badge BLIND si la oferta es ciega */}
+                          {f.is_blind_offer && (
+                            <span
+                              className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-300 flex items-center gap-1"
+                              title="Oferta Blind (identidad del cargador protegida)"
+                            >
+                              <i className="fa-solid fa-user-secret text-[8px]"></i>
+                              <span>BLIND</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5 mt-0.5">
+                          <span>{f.counterparty_name}</span>
+                          {f.vessel_name && (
+                            <span className="text-[10px] font-mono text-slate-500">
+                              (M/V {f.vessel_name})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Comisión Calculada (USD) */}
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-black text-emerald-700 font-mono">
+                          {formatCurrency(f.estimated_comm_usd)}
+                        </div>
+                        <div className="text-[9px] text-slate-400 font-semibold">
+                          Comisión ({f.commission_pct || 1.25}%)
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Fila 2: Tonelaje, Tarifa y Aviso Expiración */}
+                    <div className="flex items-center justify-between text-[11px] flex-wrap gap-2 text-slate-600 bg-slate-50/80 rounded-lg p-1.5 border border-slate-100">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-800">
+                          {Number(f.quantity_mt || 0).toLocaleString()} MT
+                        </span>
+                        <span>·</span>
+                        <span className="font-bold text-sky-800 font-mono">
+                          ${f.freight_rate_usd} {f.rate_basis || 'PER_MT'}
+                        </span>
+                      </div>
+
+                      {expiryLabel && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 ${
+                            expired
+                              ? 'bg-rose-100 text-rose-800'
+                              : expiring
+                              ? 'bg-amber-100 text-amber-900 animate-pulse'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <i className="fa-regular fa-clock"></i>
+                          <span>{expiryLabel}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Notas breves si existen */}
+                    {f.notes && (
+                      <p className="text-[10px] text-slate-500 italic line-clamp-1" title={f.notes}>
+                        &ldquo;{f.notes}&rdquo;
+                      </p>
+                    )}
+
+                    {/* Fila 3: Acciones Directas (Cambio de Estado, Edición y Eliminar) */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                      {/* Selector rápido de estado */}
+                      <div className="flex items-center gap-1">
+                        <span className="text-[10px] font-bold text-slate-400">Fase:</span>
+                        <select
+                          value={f.status}
+                          onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
+                          className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                        >
+                          {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Botones Edición Rápida y Eliminar */}
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditFixture(f)}
+                          className="px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-[10px] font-bold transition cursor-pointer"
+                          title="Editar detalles y tarifa"
+                        >
+                          <i className="fa-regular fa-pen-to-square mr-0.5"></i>
+                          Editar
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFixture(f)}
+                          className="px-1.5 py-0.5 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 text-[10px] transition cursor-pointer"
+                          title="Eliminar fixture"
+                        >
+                          <i className="fa-regular fa-trash-can"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* =========================================================================
+          MODAL: AÑADIR FIXTURE AL PIPELINE (+ A PIPELINE)
+          ========================================================================= */}
+      {pipelineModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <i className="fa-solid fa-plus text-sky-700"></i>
+                <h3 className="font-black text-sm text-slate-900">Añadir Operación a Pipeline</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPipelineModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSubmitPipelineForm} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Contraparte (Armador / Fletador) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={pipelineFormData.counterparty_name}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, counterparty_name: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Email de Contacto
+                  </label>
+                  <input
+                    type="email"
+                    value={pipelineFormData.counterparty_email}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, counterparty_email: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Puerto de Carga (POL) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={pipelineFormData.load_port}
+                    onChange={(e) => setPipelineFormData({ ...pipelineFormData, load_port: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Puerto de Descarga (POD) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={pipelineFormData.discharge_port}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, discharge_port: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Tipo de Carga
+                  </label>
+                  <input
+                    type="text"
+                    value={pipelineFormData.cargo_type}
+                    onChange={(e) => setPipelineFormData({ ...pipelineFormData, cargo_type: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Cantidad (MT)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={pipelineFormData.quantity_mt}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, quantity_mt: Number(e.target.value) })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Buque (Nombre o TBN)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="TBN"
+                    value={pipelineFormData.vessel_name}
+                    onChange={(e) => setPipelineFormData({ ...pipelineFormData, vessel_name: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Flete / Tarifa (USD)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={pipelineFormData.freight_rate_usd}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, freight_rate_usd: Number(e.target.value) })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Base de Tarifa
+                  </label>
+                  <select
+                    value={pipelineFormData.rate_basis}
+                    onChange={(e) => setPipelineFormData({ ...pipelineFormData, rate_basis: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  >
+                    <option value="PER_MT">PER_MT (Por Tonelada)</option>
+                    <option value="LUMPSUM">LUMPSUM (Suma Global)</option>
+                    <option value="TCE_DAY">TCE_DAY (Diario)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-sky-800 mb-1">
+                    Comisión Broker (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={pipelineFormData.commission_pct}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, commission_pct: Number(e.target.value) })
+                    }
+                    className="w-full bg-sky-50 border border-sky-300 rounded-lg p-2 text-xs font-bold font-mono text-sky-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Fase Inicial
+                  </label>
+                  <select
+                    value={pipelineFormData.status}
+                    onChange={(e) => setPipelineFormData({ ...pipelineFormData, status: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  >
+                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Expiración de Oferta
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={pipelineFormData.offer_expires_at}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, offer_expires_at: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={pipelineFormData.is_blind_offer}
+                    onChange={(e) =>
+                      setPipelineFormData({ ...pipelineFormData, is_blind_offer: e.target.checked })
+                    }
+                    className="w-4 h-4 text-sky-600 rounded"
+                  />
+                  <div>
+                    <span className="font-bold text-xs text-slate-800">
+                      Oferta Blind (Ocultar identidad del cargador)
+                    </span>
+                    <p className="text-[10px] text-slate-500">
+                      Protege la identidad del cliente principal ante armadores durante la fase de indicación.
+                    </p>
+                  </div>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Notas de Negociación
+                </label>
+                <textarea
+                  rows={2}
+                  value={pipelineFormData.notes}
+                  onChange={(e) => setPipelineFormData({ ...pipelineFormData, notes: e.target.value })}
+                  placeholder="Observaciones de flete, restricciones de calado, etc."
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                />
+              </div>
+
+              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPipelineModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold transition shadow-xs cursor-pointer"
+                >
+                  Guardar Fixture en Neon
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: EDICIÓN RÁPIDA DE FIXTURE
+          ========================================================================= */}
+      {editFixtureModalOpen && editingFixture && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div>
+                <h3 className="font-black text-sm text-slate-900">
+                  Editar Fixture #{editingFixture.id}
+                </h3>
+                <p className="text-[10px] text-slate-500">
+                  {editingFixture.load_port} &rarr; {editingFixture.discharge_port} ({editingFixture.counterparty_name})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditFixtureModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSubmitEditFixture} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Fase / Estado
+                  </label>
+                  <select
+                    value={editingFixture.status}
+                    onChange={(e) => setEditingFixture({ ...editingFixture, status: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  >
+                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Buque Asignado
+                  </label>
+                  <input
+                    type="text"
+                    value={editingFixture.vessel_name || ''}
+                    onChange={(e) => setEditingFixture({ ...editingFixture, vessel_name: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Cantidad (MT)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editingFixture.quantity_mt}
+                    onChange={(e) =>
+                      setEditingFixture({ ...editingFixture, quantity_mt: Number(e.target.value) })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Tarifa Flete (USD)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editingFixture.freight_rate_usd}
+                    onChange={(e) =>
+                      setEditingFixture({ ...editingFixture, freight_rate_usd: Number(e.target.value) })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono text-sky-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    % Comisión
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={editingFixture.commission_pct}
+                    onChange={(e) =>
+                      setEditingFixture({ ...editingFixture, commission_pct: Number(e.target.value) })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono text-indigo-800"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Expiración de Oferta
+                </label>
+                <input
+                  type="datetime-local"
+                  value={editingFixture.offer_expires_at}
+                  onChange={(e) => setEditingFixture({ ...editingFixture, offer_expires_at: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-1.5 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Notas de Seguimiento
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingFixture.notes || ''}
+                  onChange={(e) => setEditingFixture({ ...editingFixture, notes: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                />
+              </div>
+
+              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditFixtureModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-xs cursor-pointer"
+                >
+                  Guardar Cambios
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: GENERADOR DE CIRCULAR MARÍTIMA
+          ========================================================================= */}
+      {circularModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div>
+                <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                  <i className="fa-solid fa-bullhorn text-teal-700"></i>
+                  <span>Generador de Circular Marítima</span>
+                </h3>
+                <p className="text-[10px] text-slate-500">
+                  {circularData.isMultiBcc
+                    ? `Difusión simultánea (BCC) a ${circularData.bccEmails?.length || 0} contrapartes`
+                    : `Formato estándar para difusión comercial hacia ${circularData.recipientCompany}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCircularModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+              {/* Interruptor Oferta Blind */}
+              <div className="p-2.5 rounded-xl bg-teal-50/60 border border-teal-200 flex items-center justify-between">
+                <div>
+                  <span className="font-black text-xs text-teal-900">
+                    Oferta Blind (Ocultar identidad del cargador)
+                  </span>
+                  <p className="text-[10px] text-teal-700">
+                    Sustituye el nombre del cliente por &ldquo;FIRST CLASS DIRECT PRINCIPALS&rdquo;
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={circularData.isBlindOffer}
+                    onChange={(e) => setCircularData({ ...circularData, isBlindOffer: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                </label>
+              </div>
+
+              {/* Detalle Destinatarios BCC si aplica */}
+              {circularData.isMultiBcc && circularData.bccEmails?.length > 0 && (
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-700 truncate max-w-[340px]">
+                    <i className="fa-solid fa-users text-teal-600 mr-1.5"></i>
+                    BCC ({circularData.bccEmails.length}): {circularData.bccEmails.join(', ')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyBccEmails}
+                    className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[10px] cursor-pointer"
+                  >
+                    Copiar Correos
+                  </button>
+                </div>
+              )}
+
+              {/* Vista Previa del Texto de la Circular */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold uppercase text-slate-600">
+                    Texto Marítimo Listo para Difusión (WhatsApp / Outlook)
+                  </label>
+                  {copyFeedback && (
+                    <span className="text-[10px] font-bold text-emerald-600 animate-bounce">
+                      {copyFeedback}
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  readOnly
+                  rows={11}
+                  value={generateCircularText()}
+                  className="w-full bg-slate-900 text-teal-300 font-mono text-[11px] p-3 rounded-xl border border-slate-700 shadow-inner select-all focus:outline-none"
+                />
+              </div>
+
+              {/* Botones de Copiar y Enviar */}
+              <div className="pt-2 flex items-center justify-end gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleCopyCircular('WhatsApp')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-brands fa-whatsapp"></i>
+                  <span>Copiar WhatsApp</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyCircular('Outlook')}
+                  className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-regular fa-envelope"></i>
+                  <span>Copiar Outlook</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleMailtoCircular}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-paper-plane"></i>
+                  <span>{circularData.isMultiBcc ? 'Abrir mailto: (BCC)' : 'Abrir mailto:'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: NUEVO / EDITAR CONTACTO PRIVADO (MI CARTERA)
+          ========================================================================= */}
+      {contactModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <i className="fa-solid fa-address-book text-indigo-700"></i>
+                <h3 className="font-black text-sm text-slate-900">
+                  {isEditingContact ? 'Editar Contacto Privado' : 'Nuevo Contacto en Mi Cartera'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setContactModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSubmitContactForm} className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Nombre Empresa / Contacto *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Marítima del Sur S.L."
+                    value={contactFormData.custom_name}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, custom_name: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Rol Comercial
+                  </label>
+                  <select
+                    value={contactFormData.contact_role}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, contact_role: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  >
+                    <option value="SHIPOWNER">Armador (Shipowner)</option>
+                    <option value="CHARTERER">Cargador / Fletador (Charterer)</option>
+                    <option value="PORT_AGENT">Agente Portuario (Port Agent)</option>
+                    <option value="CO_BROKER">Co-Broker</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    País (ISO-2)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    placeholder="ES"
+                    value={contactFormData.country_code}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, country_code: e.target.value.toUpperCase() })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Email Directo
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="chartering@empresa.com"
+                    value={contactFormData.email}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, email: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Teléfono / WhatsApp
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="+34 600 000 000"
+                    value={contactFormData.phone_whatsapp}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, phone_whatsapp: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Etiquetas (separadas por coma)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="bulk, handy, med"
+                    value={contactFormData.tags}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, tags: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={contactFormData.is_favorite}
+                    onChange={(e) =>
+                      setContactFormData({ ...contactFormData, is_favorite: e.target.checked })
+                    }
+                    className="w-4 h-4 text-amber-500 rounded"
+                  />
+                  <span className="font-bold text-xs text-slate-800">
+                    Marcar como Contacto Favorito ★
+                  </span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Notas Privadas de Corretaje
+                </label>
+                <textarea
+                  rows={3}
+                  value={contactFormData.private_notes}
+                  onChange={(e) =>
+                    setContactFormData({ ...contactFormData, private_notes: e.target.value })
+                  }
+                  placeholder="Información interna confidencial (flota, solvencia, preferencias de pago...)"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                />
+              </div>
+
+              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setContactModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-xs cursor-pointer"
+                >
+                  {isEditingContact ? 'Guardar Cambios' : 'Guardar Contacto'}
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

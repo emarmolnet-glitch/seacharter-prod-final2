@@ -514,6 +514,35 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "(0 = Óptimo, 100 = Bloqueo)": "(0 = Optimal, 100 = Blocked)",
 
   // =========================================================================
+  // 6. BROKER DESK & BROKER MODE
+  // =========================================================================
+  "BROKER DESK": "BROKER DESK",
+  "Broker Desk": "Broker Desk",
+  "Mesa de Operaciones Broker": "Broker Desk",
+  "Mesa Broker": "Broker Desk",
+  "Vista Broker": "Broker View",
+  "Vista Broker (Shipbroker)": "Broker View (Shipbroker)",
+  "Brokerage Commission (%)": "Brokerage Commission (%)",
+  "Comisión Estimada del Broker (USD)": "Estimated Broker Commission (USD)",
+  "Comisión Broker Estimada": "Estimated Broker Commission",
+  "Comisiones (Brokerage)": "Brokerage Commissions",
+  "Operaciones Activas": "Active Fixtures",
+  "Por Caducar (<24h)": "Expiring Soon (<24h)",
+  "Comisión en Pipeline": "Pipeline Commission",
+  "Comisión Cerrada": "Closed Commission",
+  "Cargas & Filtros": "Cargoes & Filters",
+  "Motor de Matching": "Matching Engine",
+  "Pipeline Fixtures": "Fixtures Pipeline",
+  "Armadores": "Shipowners",
+  "Agentes Origen": "Load Agents",
+  "Agentes Destino": "Discharge Agents",
+  "Simular Viaje": "Simulate Voyage",
+  "+ A Pipeline": "+ To Pipeline",
+  "Generar Circular": "Generate Circular",
+  "Oferta Blind": "Blind Offer",
+  "Oferta Blind (Ocultar identidad del cargador)": "Blind Offer (Hide charterer identity)",
+
+  // =========================================================================
   // 5. COMMERCIAL CLOSING & DOUBLE OPT-IN CONTACT
   // =========================================================================
   "OFERTA ACEPTADA · DESBLOQUEAR CONTACTO": "OFFER ACCEPTED · UNLOCK CONTACT",

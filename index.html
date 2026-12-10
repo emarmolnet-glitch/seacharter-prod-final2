@@ -1099,6 +1099,7 @@
     <script type="module" src="./src/forwarder-workspace-entry.jsx"></script>
     <script type="module" src="./src/owner-portal-entry.jsx"></script>
     <script type="module" src="./src/shipper-portal-entry.jsx"></script>
+    <script type="module" src="./src/broker-desk-entry.jsx"></script>
     <script type="module" src="./src/provider-tariff-sidebar-entry.jsx"></script>
     <script type="module" src="./src/voyage-executive-report-entry.jsx"></script>
     <script type="module" src="./src/dry-bulk-clause-matrix.js"></script>
@@ -6551,6 +6552,12 @@
             color: #FFFFFF !important;
         }
 
+        #global-view-mode-switch #btn-view-mode-broker[aria-pressed="true"] {
+            background-color: #0284C7 !important;
+            border-color: #0369A1 !important;
+            color: #FFFFFF !important;
+        }
+
         .theme-light #btn-calc-owner-freight,
         .theme-light #btn-calc-charter-freight {
             background-color: #003366 !important;
@@ -10768,7 +10775,7 @@
                 <span>FAQ</span>
             </button>
 
-            <!-- OWN / CHR Switch -->
+            <!-- OWN / CHR / BRK Switch -->
             <div id="global-view-mode-switch" class="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-300 bg-slate-100 p-0.5 shadow-2xs h-8 notranslate" translate="no" role="group" aria-label="Perspectiva de negocio">
                 <button
                     type="button"
@@ -10793,6 +10800,18 @@
                 >
                     <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
                     <span class="sr-only">Vista Fletador</span>
+                </button>
+                <button
+                    type="button"
+                    id="btn-view-mode-broker"
+                    class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none text-slate-700 font-bold notranslate"
+                    translate="no"
+                    onclick="setGlobalViewMode('broker')"
+                    aria-pressed="false"
+                    title="Vista Broker (Shipbroker)"
+                >
+                    <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
+                    <span class="sr-only">Vista Broker</span>
                 </button>
             </div>
 
@@ -13350,9 +13369,13 @@
                             </div>
 
                             <!-- Comisiones -->
-                            <div class="sm:col-span-2">
+                            <div>
                                 <label id="label-brokerage-comm" class="mb-1 block text-[10px] font-bold uppercase text-slate-600">Comisiones (%)</label>
                                 <input type="number" id="comm-pct" class="input-gc h-9 text-sm" value="2.5" step="any" oninput="runEngine()">
+                            </div>
+                            <div>
+                                <label id="label-brokerage-commission-pct" class="mb-1 block text-[10px] font-bold uppercase text-sky-700">Brokerage Commission (%)</label>
+                                <input type="number" id="brokerage-commission-pct" class="input-gc h-9 text-sm font-bold border border-sky-300 bg-white text-slate-900" value="1.25" step="0.01" min="0" oninput="runEngine()">
                             </div>
 
 
@@ -13387,6 +13410,7 @@
                                                 <div class="flex justify-between gap-2"><span>Viaje + ETS + Ajustes</span><strong id="res-owner-voyage-costs" class="mono text-red-300">$0</strong></div>
                                                 <div class="flex justify-between gap-2"><span>Costes Operativos (OPEX/CAPEX)</span><strong id="res-owner-opex-capex" class="mono text-orange-300">$0</strong></div>
                                                 <div class="flex justify-between gap-2 border-t border-slate-800 pt-1 font-bold"><span>Beneficio Neto Final</span><strong id="res-owner-final-net" class="mono text-emerald-300">$0</strong></div>
+                                                <div class="flex justify-between gap-2 border-t border-slate-800/60 pt-1 text-sky-300 text-[10px]"><span>Comisión Broker Estimada</span><strong id="res-owner-broker-commission" class="mono text-sky-300">$0.00</strong></div>
                                             </div>
                                         </details>
                                     </article>
@@ -13402,9 +13426,25 @@
                                                 <div class="flex justify-between gap-2"><span>Coste Fletamento (Pago Armador)</span><strong id="res-charterer-freight-cost" class="mono text-red-300">$0</strong></div>
                                                 <div class="flex justify-between gap-2"><span>Comisiones (Brokerage)</span><strong id="res-charterer-commission-cost" class="mono text-red-300">$0</strong></div>
                                                 <div class="flex justify-between gap-2 border-t border-slate-800 pt-1 font-bold"><span>Beneficio Neto Fletador</span><strong id="res-charterer-final-net" class="mono text-emerald-300">$0</strong></div>
+                                                <div class="flex justify-between gap-2 border-t border-slate-800/60 pt-1 text-sky-300 text-[10px]"><span>Comisión Broker Estimada</span><strong id="res-charterer-broker-commission" class="mono text-sky-300">$0.00</strong></div>
                                             </div>
                                         </details>
                                         <div id="owner-purchase-effectiveness" class="mt-3 rounded-md border border-slate-700 bg-slate-950/40 px-2 py-1.5 text-[10px] font-bold text-slate-400">Efectividad de Compra: -</div>
+                                    </article>
+
+                                    <!-- Tarjeta Comisión Estimada del Broker (USD) -->
+                                    <article id="broker-commission-card" class="rounded-xl border border-sky-500/40 bg-slate-900 p-5 text-center shadow-lg sm:p-6 lg:col-span-2">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <div class="flex items-center gap-2">
+                                                <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+                                                <span class="text-xs font-black uppercase text-sky-300 tracking-wider">Comisión Estimada del Broker (USD)</span>
+                                            </div>
+                                            <span id="res-broker-commission-rate-badge" class="px-2.5 py-0.5 rounded-full bg-sky-950 text-sky-200 border border-sky-400/50 text-[11px] font-mono font-bold">1.25%</span>
+                                        </div>
+                                        <div class="mt-2 flex items-baseline justify-between flex-wrap gap-2">
+                                            <div id="res-broker-commission-usd" class="text-4xl font-black text-sky-300 mono leading-none">$0.00</div>
+                                            <div id="res-broker-commission-basis-hint" class="text-xs text-slate-400 font-semibold">Base: PER_MT · Flete Total: $0.00</div>
+                                        </div>
                                     </article>
                                 </div>
                             </section>
@@ -16782,6 +16822,13 @@
             <div id="shipper-portal-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
+        <!-- ========================================== -->
+        <!-- MÓDULO: MESA DE OPERACIONES BROKER DESK    -->
+        <!-- ========================================== -->
+        <div id="view-broker" class="view-section absolute inset-0 overflow-hidden hidden flex-1 min-h-0 flex flex-col" aria-label="Mesa de Operaciones Broker (Broker Desk)">
+            <div id="broker-desk-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
+        </div>
+
         <!-- BOTÓN FLOTANTE (FAB) DEL ASISTENTE IA -->
         <button
             id="sea-assistant-toggle"
@@ -19185,6 +19232,9 @@
             "SHIPOWNER PORTAL": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL" },
             "PORTAL CARGADOR": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL" },
             "CHARTERER PORTAL": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL" },
+            "BROKER DESK": { es: "MESA BROKER", en: "BROKER DESK" },
+            "MESA BROKER": { es: "MESA BROKER", en: "BROKER DESK" },
+            "Broker Desk": { es: "Mesa Broker", en: "Broker Desk" },
             "Reporte de Mercado": { es: "Reporte de Mercado", en: "Market Report" },
             "Market Report": { es: "Reporte de Mercado", en: "Market Report" },
             "Generar Reporte de Mercado Actual": { es: "Generar Reporte de Mercado Actual", en: "Generate Current Market Report" },
@@ -33389,6 +33439,8 @@ function createRouteAnchorElement(type) {
             fcl: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>',
             FORWARDERS: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>',
             owner: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>',
+            broker: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
+            BROKER: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
             marketReport: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>'
         };
 
@@ -33558,6 +33610,25 @@ function createRouteAnchorElement(type) {
                 });
                 tabs.appendChild(shipperBtn);
 
+                // MESA BROKER (ROLE: BROKER)
+                const brokerBtn = document.createElement('button');
+                brokerBtn.type = 'button';
+                brokerBtn.id = 'tab-btn-broker';
+                brokerBtn.dataset.moduleId = 'BROKER';
+                brokerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                const brokerLabel = getLocalizedModuleLabel('BROKER DESK') || 'Broker Desk';
+                brokerBtn.setAttribute('title', brokerLabel);
+                brokerBtn.setAttribute('aria-label', brokerLabel);
+                const brokerIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>';
+                brokerBtn.innerHTML = `
+                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${brokerIcon}</div>
+                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${brokerLabel}</span></span>
+                `;
+                brokerBtn.addEventListener('click', () => {
+                    switchTab('BROKER');
+                });
+                tabs.appendChild(brokerBtn);
+
                 // Botón Reporte de Mercado en la lista de navegación del Sidebar
                 const marketReportBtn = document.createElement('button');
                 marketReportBtn.type = 'button';
@@ -33636,6 +33707,24 @@ function createRouteAnchorElement(type) {
                 });
                 mobileShipperItem.appendChild(mobileShipperBtn);
                 mobileMenu.appendChild(mobileShipperItem);
+
+                // MESA BROKER (Mobile)
+                const mobileBrokerItem = document.createElement('li');
+                mobileBrokerItem.className = 'tools-dropdown-item';
+                const mobileBrokerBtn = document.createElement('button');
+                mobileBrokerBtn.type = 'button';
+                mobileBrokerBtn.id = 'mobile-tab-btn-broker';
+                mobileBrokerBtn.dataset.moduleId = 'BROKER';
+                mobileBrokerBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
+                mobileBrokerBtn.innerHTML = `
+                    <span>🧭 ${getLocalizedModuleLabel('BROKER DESK') || 'Broker Desk'}</span>
+                `;
+                mobileBrokerBtn.addEventListener('click', () => {
+                    switchTab('BROKER');
+                    closeMobileModuleNav();
+                });
+                mobileBrokerItem.appendChild(mobileBrokerBtn);
+                mobileMenu.appendChild(mobileBrokerItem);
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
         }
@@ -33644,6 +33733,10 @@ function createRouteAnchorElement(type) {
             if (tabId === 'fcl') tabId = 'multimodal';
             const currentLabel = document.getElementById('mobile-module-nav-current');
             if (!currentLabel) return;
+            if (tabId === 'BROKER' || tabId === 'broker' || tabId === 'broker-desk') {
+                currentLabel.textContent = '🧭 ' + (getLocalizedModuleLabel('BROKER DESK') || 'Broker Desk');
+                return;
+            }
             if (tabId === 'FORWARDERS' || tabId === 'forwarders') {
                 currentLabel.textContent = '💼 ' + getLocalizedModuleLabel('PROYECTOS');
                 return;
@@ -34435,6 +34528,8 @@ function createRouteAnchorElement(type) {
                         landcharter: 'LandCharter & Transporte Terrestre',
                         owner: 'Portal del Armador',
                         OWNER: 'Portal del Armador',
+                        broker: 'Mesa de Operaciones Broker (Broker Desk)',
+                        BROKER: 'Mesa de Operaciones Broker (Broker Desk)',
                         forwarders: 'Proyectos & Forwarders',
                         FORWARDERS: 'Proyectos & Forwarders',
                         stowage: 'Estiba & Factor de Carga H18',
@@ -34460,6 +34555,9 @@ function createRouteAnchorElement(type) {
             if (!targetView && (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador')) {
                 targetView = document.getElementById('view-shipper') || document.getElementById('view-SHIPPER');
             }
+            if (!targetView && (tabId === 'BROKER' || tabId === 'broker' || tabId === 'broker-desk')) {
+                targetView = document.getElementById('view-broker') || document.getElementById('view-BROKER');
+            }
             if (!targetView && (tabId === 'multimodal' || tabId === 'fcl')) {
                 targetView = document.getElementById('view-multimodal') || document.getElementById('view-fcl');
             }
@@ -34477,7 +34575,7 @@ function createRouteAnchorElement(type) {
                 view.classList.remove('active-block', 'active-flex');
             });
             targetView.classList.remove('hidden');
-            targetView.classList.add((tabId === 'auditor' || tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador' || tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') ? 'active-flex' : 'active-block');
+            targetView.classList.add((tabId === 'auditor' || tabId === 'OWNER' || tabId === 'owner' || tabId === 'portal-armador' || tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador' || tabId === 'BROKER' || tabId === 'broker' || tabId === 'broker-desk') ? 'active-flex' : 'active-block');
             try {
                 sessionStorage.setItem('seacharter_active_tab', tabId);
             } catch (_) {}
@@ -34578,6 +34676,15 @@ function createRouteAnchorElement(type) {
                 }
                 if (typeof window.mountShipperPortalWorkspace === 'function') {
                     window.mountShipperPortalWorkspace(targetView);
+                }
+            }
+            if (tabId === 'BROKER' || tabId === 'broker' || tabId === 'broker-desk') {
+                window.currentView = 'BROKER';
+                if (typeof window.dispatchEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('navigation:view-change', { detail: { view: 'BROKER' } }));
+                }
+                if (typeof window.mountBrokerDeskWorkspace === 'function') {
+                    window.mountBrokerDeskWorkspace(targetView);
                 }
             }
             if (tabId === 'auditor') {
@@ -45349,6 +45456,42 @@ function scheduleReactiveEngine() {
                 chartererFinalNetEl.innerText = `$${netProfitCharterer.toLocaleString('en-US', {maximumFractionDigits:0})}`;
                 chartererFinalNetEl.className = netProfitCharterer >= 0 ? 'mono text-emerald-300' : 'mono text-red-300';
             }
+
+            // Brokerage Commission (%) calculation (Real-time Broker Commission USD)
+            const brokerCommPctInput = document.getElementById('brokerage-commission-pct');
+            const brokerCommPct = brokerCommPctInput ? (parseFloat(brokerCommPctInput.value) || 0) : 1.25;
+            const effectiveFreightTotal = isZeroCalculation
+                ? 0
+                : (isLumpsumMode
+                    ? (finalLumpsumBase * baseFreightBuy || voyageFinancials.ownerFreightCost || voyageRevenues)
+                    : (multiplier * baseFreightBuy || voyageFinancials.ownerFreightCost || voyageRevenues));
+            const estimatedBrokerCommissionUsd = isZeroCalculation ? 0 : (effectiveFreightTotal * (brokerCommPct / 100));
+
+            const resBrokerCommEl = document.getElementById('res-broker-commission-usd');
+            if (resBrokerCommEl) {
+                resBrokerCommEl.innerText = `$${estimatedBrokerCommissionUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
+            const resBrokerRateBadge = document.getElementById('res-broker-commission-rate-badge');
+            if (resBrokerRateBadge) {
+                resBrokerRateBadge.innerText = `${brokerCommPct}%`;
+            }
+            const resBrokerBasisHint = document.getElementById('res-broker-commission-basis-hint');
+            if (resBrokerBasisHint) {
+                resBrokerBasisHint.innerText = `Base: ${isLumpsumMode ? 'LUMPSUM' : 'PER_MT'} · Flete Total: $${effectiveFreightTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
+            const resOwnerBrokerComm = document.getElementById('res-owner-broker-commission');
+            if (resOwnerBrokerComm) {
+                resOwnerBrokerComm.innerText = `$${estimatedBrokerCommissionUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
+            const resChartererBrokerComm = document.getElementById('res-charterer-broker-commission');
+            if (resChartererBrokerComm) {
+                resChartererBrokerComm.innerText = `$${estimatedBrokerCommissionUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            }
+
+            State.brokerageCommissionPct = brokerCommPct;
+            State.estimatedBrokerCommissionUsd = estimatedBrokerCommissionUsd;
+            State.effectiveFreightTotal = effectiveFreightTotal;
+
             const effectivenessEl = document.getElementById('owner-purchase-effectiveness');
             if (effectivenessEl) {
                 const chartererArbitrage = Math.max(0, netProfitCharterer);
@@ -82123,7 +82266,9 @@ window.actualizarGrabCapacityVisibility = function() {
             const STORAGE_KEY = 'seacharter_global_view_mode';
 
             function normalizeMode(value) {
-                return value === 'charterer' ? 'charterer' : 'owner';
+                if (value === 'charterer') return 'charterer';
+                if (value === 'broker') return 'broker';
+                return 'owner';
             }
 
             // Estado global. Por defecto 'owner' (Vista Armador).
@@ -82138,7 +82283,7 @@ window.actualizarGrabCapacityVisibility = function() {
             // El aspecto activo/inactivo se resuelve en CSS a partir de aria-pressed,
             // porque el tema claro fuerza `button { background:#FFF !important }` y las
             // utilidades de Tailwind no pueden ganar esa batalla de especificidad.
-            const SWITCH_BTN_IDS = ['btn-view-mode-owner', 'btn-view-mode-charterer'];
+            const SWITCH_BTN_IDS = ['btn-view-mode-owner', 'btn-view-mode-charterer', 'btn-view-mode-broker'];
 
             // --- Mapa declarativo de presentación --------------------------------
             // id -> { base: clases comunes, owner: clases del armador, charterer: clases del fletador }
@@ -82203,17 +82348,20 @@ window.actualizarGrabCapacityVisibility = function() {
                 SWITCH_BTN_IDS.forEach((id) => {
                     const btn = document.getElementById(id);
                     if (!btn) return;
-                    const isActive = (id === 'btn-view-mode-charterer') === (mode === 'charterer');
+                    const isActive = (id === 'btn-view-mode-charterer' && mode === 'charterer') ||
+                                     (id === 'btn-view-mode-broker' && mode === 'broker') ||
+                                     (id === 'btn-view-mode-owner' && mode === 'owner');
                     btn.setAttribute('aria-pressed', String(isActive));
                 });
             }
 
             function applyPresentationClasses(mode) {
+                const modeKey = (mode === 'broker') ? 'owner' : mode;
                 Object.keys(PRESENTATION_MAP).forEach((id) => {
                     const el = document.getElementById(id);
                     if (!el) return;
                     const spec = PRESENTATION_MAP[id];
-                    el.className = `${spec.base} ${spec[mode] || spec.owner}`;
+                    el.className = `${spec.base} ${spec[modeKey] || spec.owner}`;
                 });
             }
 
@@ -82241,6 +82389,12 @@ window.actualizarGrabCapacityVisibility = function() {
                 window.globalViewMode = next;
                 try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
                 applyGlobalViewModePresentation();
+                if (next === 'broker' && typeof window.switchTab === 'function') {
+                    const curr = window.currentView || (typeof window.getActiveNavigationModuleId === 'function' && window.getActiveNavigationModuleId());
+                    if (curr === 'OWNER' || curr === 'SHIPPER' || curr === 'owner' || curr === 'shipper') {
+                        window.switchTab('BROKER');
+                    }
+                }
                 try {
                     window.dispatchEvent(new CustomEvent('globalviewmodechange', { detail: { mode: next } }));
                 } catch (_) { /* navegadores sin CustomEvent */ }

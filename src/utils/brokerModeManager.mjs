@@ -327,7 +327,7 @@ class BrokerModeManagerClass {
   notifyBrokerModeApplied(options = {}) {
     this._feedbackMessage = BROKER_MODE_APPLIED_FEEDBACK;
 
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
       const buttons = document.querySelectorAll('#btn-validate-section2-executive, #btn-validate-section2');
       buttons.forEach(btn => btn.classList.remove('broker-pulse', 'animate-pulse', 'shadow-lg', 'shadow-indigo-500/50', 'ring-2', 'ring-indigo-400'));
     }
