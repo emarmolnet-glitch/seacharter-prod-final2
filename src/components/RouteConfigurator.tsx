@@ -260,10 +260,15 @@ function readPortIndex(input: HTMLInputElement | null) {
 
 function readPortMetadata(input: HTMLInputElement | null) {
   const portDraftMeters = Number(input?.dataset.selectedPortDraft);
+  const portName = input?.value || "";
+  const portDbData = typeof window !== "undefined" && (window as any).PORT_DB ? (window as any).PORT_DB[portName] : null;
+  const dbDraft = Number(portDbData?.maxOperationalDraftMeters || portDbData?.effectiveDraftM);
   return {
-    portUuid: String(input?.dataset.selectedPortUuid || "").trim() || undefined,
-    portUnlocode: String(input?.dataset.selectedPortUnlocode || "").trim().toUpperCase() || undefined,
-    portDraftMeters: Number.isFinite(portDraftMeters) && portDraftMeters > 0 ? portDraftMeters : undefined,
+    portUuid: String(input?.dataset.selectedPortUuid || portDbData?.uuid || "").trim() || undefined,
+    portUnlocode: String(input?.dataset.selectedPortUnlocode || portDbData?.unlocode || "").trim().toUpperCase() || undefined,
+    portDraftMeters: Number.isFinite(portDraftMeters) && portDraftMeters > 0
+      ? portDraftMeters
+      : Number.isFinite(dbDraft) && dbDraft > 0 ? dbDraft : undefined,
   };
 }
 
@@ -273,14 +278,17 @@ function readRouteSelection(role: PortRole): RouteSelection {
   const portInput = readPortInput(role);
   const actualDraftInput = document.getElementById("current-draft") as HTMLInputElement | null;
   const maxDraftInput = document.getElementById("vessel-draft") as HTMLInputElement | null;
+  const cargoQtyInput = document.getElementById("cargo-qty") as HTMLInputElement | null;
   const statePortName = role === "POD" ? calculatorState.pod : calculatorState.pol;
   const actualDraft = Number(actualDraftInput?.value);
   const maxDraft = Number(maxDraftInput?.value);
   const stateDraft = Number(calculatorState.draft);
+  const cargoQty = Number(cargoQtyInput?.value || calculatorState.cargoQuantity || calculatorState.cargoQty || 0);
+  const fallbackDraft = cargoQty > 0 ? (cargoQty <= 6000 ? 6.5 : cargoQty <= 15000 ? 8.2 : 10.5) : 0;
   const normalizedActualDraft = Number.isFinite(actualDraft) && actualDraft > 0 ? actualDraft : 0;
   const normalizedMaxDraft = Number.isFinite(maxDraft) && maxDraft > 0
     ? maxDraft
-    : (Number.isFinite(stateDraft) && stateDraft > 0 ? stateDraft : 0);
+    : (Number.isFinite(stateDraft) && stateDraft > 0 ? stateDraft : fallbackDraft);
 
   return {
     role,
@@ -569,7 +577,25 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
       <div className="flex flex-col gap-4 border-b border-slate-200 bg-slate-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-teal-700">Datalastic Port Intelligence</p>
-          <h3 className="mt-1 text-sm font-semibold text-slate-900">{trRoute("Validación reactiva de profundidad y calado")}</h3>
+          <div className="mt-1 flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">{trRoute("Validación reactiva de profundidad y calado")}</h3>
+            <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => syncSelection("POL")}
+                className={`px-2.5 py-0.5 rounded-md transition ${selection.role === "POL" ? "bg-white text-teal-800 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+              >
+                POL
+              </button>
+              <button
+                type="button"
+                onClick={() => syncSelection("POD")}
+                className={`px-2.5 py-0.5 rounded-md transition ${selection.role === "POD" ? "bg-white text-teal-800 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}
+              >
+                POD
+              </button>
+            </div>
+          </div>
           <p className="mt-1 text-xs text-slate-600">
             <span className="font-bold text-slate-800">{selection.role}</span>
             {" · "}{selection.portName || trRoute("Sin puerto seleccionado")}
