@@ -9,6 +9,9 @@ import {
   upsertBrokerContact,
   updateBrokerContact,
   deleteBrokerContact,
+  getLocalBrokerOrders,
+  saveLocalBrokerOrder,
+  deleteLocalBrokerOrder,
   getActiveBrokerUserId,
   resolveDataBridgeOrigin
 } from '../services/dataBridgeBrokerService.mjs';
@@ -114,12 +117,34 @@ export default function BrokerDeskWorkspace() {
 
   // State: Open Cargoes & Market Filters
   const [openCargoes, setOpenCargoes] = useState([]);
+  const [brokerOrders, setBrokerOrders] = useState([]);
   const [selectedCargo, setSelectedCargo] = useState(null);
   const [isLoadingCargoes, setIsLoadingCargoes] = useState(false);
   const [corridor, setCorridor] = useState('ALL');
   const [loadCountry, setLoadCountry] = useState('');
   const [dischargeCountry, setDischargeCountry] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // State: Modal Nueva / Editar Orden Privada
+  const [brokerOrderModalOpen, setBrokerOrderModalOpen] = useState(false);
+  const [isEditingBrokerOrder, setIsEditingBrokerOrder] = useState(false);
+  const [brokerOrderFormData, setBrokerOrderFormData] = useState({
+    id: null,
+    polName: '',
+    polCountry: '',
+    podName: '',
+    podCountry: '',
+    corridor: 'MED',
+    cargoProduct: '',
+    cargoQtyMt: 5000,
+    laydaysStartAt: '',
+    cancellingAt: '',
+    loadingTerms: 'FIOS BSS 1/1',
+    freightTarget: '',
+    commissionPct: 1.25,
+    chartererName: '',
+    notes: '',
+  });
 
   // State: Mi Cartera (Contacts)
   const [contacts, setContacts] = useState([]);
@@ -196,10 +221,13 @@ export default function BrokerDeskWorkspace() {
     cargoType: '',
     quantityMt: 5000,
     laycan: '',
+    loadingTerms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
     freightIndication: '',
     commissionPct: 1.25,
+    chartererName: '',
     isBlindOffer: false,
   });
+  const [circularText, setCircularText] = useState('');
   const [copyFeedback, setCopyFeedback] = useState('');
 
   // State: Contact Modal (Create / Edit)
@@ -333,12 +361,19 @@ export default function BrokerDeskWorkspace() {
     }
   }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, showNotice]);
 
+  // Fetch Local Broker Orders (Private Orders)
+  const loadBrokerOrdersData = useCallback((userIdOverride) => {
+    const list = getLocalBrokerOrders(userIdOverride || brokerUserId);
+    setBrokerOrders(list);
+  }, [brokerUserId]);
+
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
     loadFixturesData();
     loadOpenCargoes();
     triggerBrokerMatch();
     loadContactsData();
+    loadBrokerOrdersData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brokerUserId]);
 
@@ -351,6 +386,7 @@ export default function BrokerDeskWorkspace() {
       triggerBrokerMatch(),
       loadContactsData(),
     ]);
+    loadBrokerOrdersData();
     setIsRefreshing(false);
     showNotice('Datos de la Mesa de Operaciones actualizados');
   };
@@ -400,12 +436,137 @@ export default function BrokerDeskWorkspace() {
     });
   };
 
+  // Modal Handlers: Órdenes Privadas del Broker
+  const handleOpenNewBrokerOrderModal = () => {
+    setIsEditingBrokerOrder(false);
+    setBrokerOrderFormData({
+      id: null,
+      polName: '',
+      polCountry: loadCountry || '',
+      podName: '',
+      podCountry: dischargeCountry || '',
+      corridor: corridor !== 'ALL' ? corridor : 'MED',
+      cargoProduct: '',
+      cargoQtyMt: 5000,
+      laydaysStartAt: '',
+      cancellingAt: '',
+      loadingTerms: 'FIOS BSS 1/1',
+      freightTarget: '',
+      commissionPct: 1.25,
+      chartererName: '',
+      notes: '',
+    });
+    setBrokerOrderModalOpen(true);
+  };
+
+  const handleOpenEditBrokerOrder = (order) => {
+    setIsEditingBrokerOrder(true);
+    setBrokerOrderFormData({
+      id: order.id,
+      polName: order.polName || '',
+      polCountry: order.polCountry || '',
+      podName: order.podName || '',
+      podCountry: order.podCountry || '',
+      corridor: order.corridor || 'MED',
+      cargoProduct: order.cargoProduct || '',
+      cargoQtyMt: order.cargoQtyMt != null ? Number(order.cargoQtyMt) : 5000,
+      laydaysStartAt: order.laydaysStartAt ? String(order.laydaysStartAt).slice(0, 10) : '',
+      cancellingAt: order.cancellingAt ? String(order.cancellingAt).slice(0, 10) : '',
+      loadingTerms: order.loadingTerms || 'FIOS BSS 1/1',
+      freightTarget: order.freightTarget != null ? order.freightTarget : '',
+      commissionPct: order.commissionPct != null ? Number(order.commissionPct) : 1.25,
+      chartererName: order.chartererName || '',
+      notes: order.notes || '',
+    });
+    setBrokerOrderModalOpen(true);
+  };
+
+  const handleSubmitBrokerOrder = (e) => {
+    e.preventDefault();
+    if (!brokerOrderFormData.polName?.trim() || !brokerOrderFormData.podName?.trim()) {
+      showNotice('Puerto de Carga (POL) y Puerto de Descarga (POD) son obligatorios', 'error');
+      return;
+    }
+
+    try {
+      const polCountry = brokerOrderFormData.polCountry ? brokerOrderFormData.polCountry.trim().slice(0, 2).toUpperCase() : '';
+      const podCountry = brokerOrderFormData.podCountry ? brokerOrderFormData.podCountry.trim().slice(0, 2).toUpperCase() : '';
+      const corridorVal = brokerOrderFormData.corridor || 'MED';
+
+      const orderToSave = {
+        ...brokerOrderFormData,
+        polCountry,
+        podCountry,
+        corridor: corridorVal,
+      };
+
+      const saved = saveLocalBrokerOrder(brokerUserId, orderToSave);
+      loadBrokerOrdersData();
+      setBrokerOrderModalOpen(false);
+
+      // Selección automática como selectedCargo, actualización de filtros y triggerBrokerMatch
+      setSelectedCargo(saved);
+      if (polCountry) setLoadCountry(polCountry);
+      if (podCountry) setDischargeCountry(podCountry);
+      if (corridorVal) setCorridor(corridorVal);
+
+      triggerBrokerMatch({
+        loadCountry: polCountry || loadCountry,
+        dischargeCountry: podCountry || dischargeCountry,
+        corridor: corridorVal || corridor,
+        search: searchQuery || '',
+      });
+
+      showNotice(
+        isEditingBrokerOrder
+          ? `Orden privada "${saved.polName} → ${saved.podName}" actualizada`
+          : `Nueva orden privada "${saved.polName} → ${saved.podName}" guardada en Mesa`
+      );
+    } catch (err) {
+      console.error('[BrokerDesk] Error saving broker order:', err);
+      showNotice('Error al guardar la orden privada', 'error');
+    }
+  };
+
+  const handleDeleteBrokerOrder = (order) => {
+    const ok = window.confirm(`¿Seguro que deseas eliminar la orden privada "${order.polName} → ${order.podName}"?`);
+    if (!ok) return;
+
+    deleteLocalBrokerOrder(brokerUserId, order.id);
+    if (selectedCargo?.id === order.id) {
+      setSelectedCargo(null);
+    }
+    loadBrokerOrdersData();
+    showNotice(`Orden privada "${order.polName} → ${order.podName}" eliminada`);
+  };
+
   // Action: Simular Viaje (Loads into Estimator and switches tab)
   const handleSimularViaje = (targetData = {}) => {
-    const pol = targetData.load_port || selectedCargo?.polName || selectedCargo?.loadPort || '';
-    const pod = targetData.discharge_port || selectedCargo?.podName || selectedCargo?.dischargePort || '';
-    const qty = targetData.quantity_mt || selectedCargo?.cargoQtyMt || selectedCargo?.quantity || 5000;
-    const cargoProd = targetData.cargo_type || selectedCargo?.cargoProduct || selectedCargo?.cargoType || '';
+    const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
+
+    // Priority: 1. targetData -> 2. selectedCargo -> 3. primer fixture activo
+    const pol = targetData.load_port || targetData.loadPort || targetData.polName
+      || selectedCargo?.polName || selectedCargo?.loadPort || selectedCargo?.load_port
+      || activeFixture?.load_port || activeFixture?.loadPort || '';
+
+    const pod = targetData.discharge_port || targetData.dischargePort || targetData.podName
+      || selectedCargo?.podName || selectedCargo?.dischargePort || selectedCargo?.discharge_port
+      || activeFixture?.discharge_port || activeFixture?.dischargePort || '';
+
+    const rawQty = targetData.quantity_mt ?? targetData.quantityMt ?? targetData.cargoQtyMt ?? targetData.quantity
+      ?? selectedCargo?.cargoQtyMt ?? selectedCargo?.quantityMt ?? selectedCargo?.quantity ?? selectedCargo?.quantity_mt
+      ?? activeFixture?.quantity_mt
+      ?? '';
+    const qty = rawQty !== '' ? Number(rawQty) : '';
+
+    const cargoProd = targetData.cargo_type || targetData.cargoType || targetData.cargoProduct
+      || selectedCargo?.cargoProduct || selectedCargo?.cargoType || selectedCargo?.cargo_type
+      || activeFixture?.cargo_type || '';
+
+    const comm = targetData.commission_pct ?? targetData.commissionPct
+      ?? selectedCargo?.commissionPct ?? selectedCargo?.commission_pct
+      ?? activeFixture?.commission_pct ?? activeFixture?.commissionPct
+      ?? 1.25;
 
     if (typeof document !== 'undefined') {
       const polInput = document.getElementById('port-pol');
@@ -418,16 +579,106 @@ export default function BrokerDeskWorkspace() {
       if (podInput && pod) podInput.value = pod;
       if (qtyInput && qty) qtyInput.value = String(qty);
       if (cargoInput && cargoProd) cargoInput.value = cargoProd;
-      if (commInput) commInput.value = '1.25';
+      if (commInput) commInput.value = String(comm);
 
-      if (typeof window.runEngine === 'function') {
-        window.runEngine();
+      const hasCompleteRouteAndQty = Boolean(pol && pod && qty && Number(qty) > 0);
+
+      // Si la simulación parte sin ruta o toneladas completas, activa automáticamente el modo técnico/editable
+      if (hasCompleteRouteAndQty) {
+        if (typeof window.runEngine === 'function') {
+          window.runEngine();
+        }
+      } else {
+        if (typeof window.setCalculatorMode === 'function') {
+          window.setCalculatorMode('tech');
+        } else {
+          const btnTech = document.getElementById('btn-mode-tech');
+          if (btnTech) btnTech.click();
+        }
       }
+
       if (typeof window.switchTab === 'function') {
         window.switchTab('estimator');
       }
     }
   };
+
+  // Helper para resolver datos de carga candidatos para la Circular Marítima
+  const resolveCandidateCargoData = useCallback(() => {
+    if (selectedCargo) {
+      const pol = selectedCargo.polName || selectedCargo.loadPort || selectedCargo.load_port || '1 SP Med';
+      const pod = selectedCargo.podName || selectedCargo.dischargePort || selectedCargo.discharge_port || '1 SP Spain Med';
+      const cargo = selectedCargo.cargoProduct || selectedCargo.cargoType || 'Dry Bulk';
+      const qty = selectedCargo.cargoQtyMt || selectedCargo.quantity || 5000;
+      const laycan = selectedCargo.laydaysStartAt
+        ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}`
+        : 'Prompt / PPT';
+      const terms = selectedCargo.loadingTerms || 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+      const freight = selectedCargo.freightTarget
+        ? `USD ${selectedCargo.freightTarget} / MT FIOST`
+        : 'IDEAS INVITED / BEST OFFERS';
+      const comm = selectedCargo.commissionPct != null ? Number(selectedCargo.commissionPct) : 1.25;
+      const charterer = selectedCargo.chartererName || selectedCargo.shipperName || '';
+      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer };
+    }
+
+    const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
+    if (activeFixture) {
+      const pol = activeFixture.load_port || activeFixture.loadPort || '1 SP Med';
+      const pod = activeFixture.discharge_port || activeFixture.dischargePort || '1 SP Spain Med';
+      const cargo = activeFixture.cargo_type || activeFixture.cargoType || 'Dry Bulk';
+      const qty = activeFixture.quantity_mt || 5000;
+      const laycan = activeFixture.laycan_start
+        ? `${activeFixture.laycan_start.slice(0, 10)} / ${activeFixture.laycan_end?.slice(0, 10) || 'Prompt'}`
+        : 'Prompt / PPT';
+      const terms = activeFixture.notes?.includes('FIOS') ? activeFixture.notes : 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+      const freight = activeFixture.freight_rate_usd
+        ? `USD ${activeFixture.freight_rate_usd} / MT FIOST`
+        : 'IDEAS INVITED / BEST OFFERS';
+      const comm = activeFixture.commission_pct != null ? Number(activeFixture.commission_pct) : 1.25;
+      const charterer = activeFixture.counterparty_name || '';
+      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer };
+    }
+
+    return {
+      pol: '1 SP Med',
+      pod: '1 SP Spain Med',
+      cargo: 'Dry Bulk',
+      qty: 5000,
+      laycan: 'Prompt / PPT',
+      terms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
+      freight: 'IDEAS INVITED / BEST OFFERS',
+      comm: 1.25,
+      charterer: '',
+    };
+  }, [selectedCargo, fixtures]);
+
+  // Build standard maritime circular template text
+  const buildTemplateCircularText = useCallback((data) => {
+    const chartererDisplay = data.isBlindOffer
+      ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER)'
+      : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
+
+    const termsDisplay = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1 - REVERSIBLE LAYTIME';
+    const qtyNum = Number(data.quantityMt) || 0;
+    const qtyDisplay = qtyNum > 0 ? `${qtyNum.toLocaleString()} MT (MOLOO 5%)` : 'TBN MT';
+    const commPct = data.commissionPct != null && !isNaN(Number(data.commissionPct)) ? data.commissionPct : 1.25;
+
+    return `ORDER / CARGO CIRCULAR - BROKER DESK
+==================================================
+STATUS         : FIRM INQUIRY / OPEN ORDER
+CHARTERER      : ${chartererDisplay.toUpperCase()}
+CARGO          : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
+LOAD PORT      : ${(data.loadPort || '1 SP MED').toUpperCase()}
+DISCHARGE PORT : ${(data.dischargePort || '1 SP SPAIN MED').toUpperCase()}
+LAYCAN         : ${(data.laycan || 'PROMPT / PPT').toUpperCase()}
+LOADING TERMS  : ${termsDisplay.toUpperCase()}
+FREIGHT BASIS  : ${(data.freightIndication || 'IDEAS INVITED / BEST OFFERS').toUpperCase()}
+COMMISSION     : ${commPct}% BROKERAGE COMMISSION HERE
+CONTACT        : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.slice(0, 8) : 'BROKER'}...)
+==================================================
+PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+  }, [brokerUserId]);
 
   // Action: Open "+ A Pipeline" Modal pre-filled
   const handleOpenAddToPipeline = (party = {}) => {
@@ -565,75 +816,86 @@ export default function BrokerDeskWorkspace() {
 
   // Action: Open Circular Modal (Single)
   const handleOpenCircular = (party = {}) => {
+    const candidate = resolveCandidateCargoData();
     const company = party.company_name || party.custom_name || 'Armador';
     const email = party.effective_email || party.resolved_email || party.email || '';
 
-    setCircularData({
+    const initial = {
       recipientCompany: company,
       recipientEmail: email,
       bccEmails: email ? [email] : [],
       isMultiBcc: false,
-      loadPort: selectedCargo?.polName || selectedCargo?.loadPort || '1 SP Med',
-      dischargePort: selectedCargo?.podName || selectedCargo?.dischargePort || '1 SP Spain Med',
-      cargoType: selectedCargo?.cargoProduct || selectedCargo?.cargoType || 'Dry Bulk',
-      quantityMt: selectedCargo?.cargoQtyMt || 5000,
-      laycan: selectedCargo?.laydaysStartAt ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}` : 'Prompt / PPT',
-      freightIndication: selectedCargo?.freightTarget ? `USD ${selectedCargo.freightTarget} / MT FIOST` : 'IDEAS INVITED / BEST OFFERS',
-      commissionPct: 1.25,
+      loadPort: candidate.pol,
+      dischargePort: candidate.pod,
+      cargoType: candidate.cargo,
+      quantityMt: candidate.qty,
+      laycan: candidate.laycan,
+      loadingTerms: candidate.terms,
+      freightIndication: candidate.freight,
+      commissionPct: candidate.comm,
+      chartererName: candidate.charterer,
       isBlindOffer: false,
-    });
+    };
+
+    setCircularData(initial);
+    setCircularText(buildTemplateCircularText(initial));
     setCopyFeedback('');
     setCircularModalOpen(true);
   };
 
   // Action: Open Multi Circular (BCC)
   const handleOpenMultiCircular = () => {
+    const candidate = resolveCandidateCargoData();
     const bccList = selectedMatchingParties
       .map((p) => p.effective_email || p.email)
       .filter(Boolean);
 
-    setCircularData({
+    const initial = {
       recipientCompany: `${selectedMatchingParties.length} Armadores / Contrapartes (BCC)`,
       recipientEmail: '',
       bccEmails: bccList,
       isMultiBcc: true,
-      loadPort: selectedCargo?.polName || selectedCargo?.loadPort || '1 SP Med',
-      dischargePort: selectedCargo?.podName || selectedCargo?.dischargePort || '1 SP Spain Med',
-      cargoType: selectedCargo?.cargoProduct || selectedCargo?.cargoType || 'Dry Bulk',
-      quantityMt: selectedCargo?.cargoQtyMt || 5000,
-      laycan: selectedCargo?.laydaysStartAt ? `${selectedCargo.laydaysStartAt.slice(0, 10)} / ${selectedCargo.cancellingAt?.slice(0, 10) || 'Prompt'}` : 'Prompt / PPT',
-      freightIndication: selectedCargo?.freightTarget ? `USD ${selectedCargo.freightTarget} / MT FIOST` : 'IDEAS INVITED / BEST OFFERS',
-      commissionPct: 1.25,
+      loadPort: candidate.pol,
+      dischargePort: candidate.pod,
+      cargoType: candidate.cargo,
+      quantityMt: candidate.qty,
+      laycan: candidate.laycan,
+      loadingTerms: candidate.terms,
+      freightIndication: candidate.freight,
+      commissionPct: candidate.comm,
+      chartererName: candidate.charterer,
       isBlindOffer: false,
-    });
+    };
+
+    setCircularData(initial);
+    setCircularText(buildTemplateCircularText(initial));
     setCopyFeedback('');
     setCircularModalOpen(true);
   };
 
-  // Build standard maritime circular text
-  const generateCircularText = () => {
-    const chartererDisplay = circularData.isBlindOffer
-      ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER)'
-      : (selectedCargo?.chartererName || selectedCargo?.shipperName || 'CHARTERER ON FILE');
+  // Actualización reactiva de campos editables de la circular
+  const handleUpdateCircularField = (field, value) => {
+    setCircularData((prev) => {
+      const next = { ...prev, [field]: value };
+      setCircularText(buildTemplateCircularText(next));
+      return next;
+    });
+  };
 
-    return `ORDER / CARGO CIRCULAR - BROKER DESK
-==================================================
-STATUS         : FIRM INQUIRY / OPEN ORDER
-CHARTERER      : ${chartererDisplay}
-CARGO          : ${circularData.cargoType.toUpperCase()}, ${Number(circularData.quantityMt).toLocaleString()} MT (MOLOO 5%)
-LOAD PORT      : ${circularData.loadPort.toUpperCase()}
-DISCHARGE PORT : ${circularData.dischargePort.toUpperCase()}
-LAYCAN         : ${circularData.laycan.toUpperCase()}
-LOADING TERMS  : FIOS BSS 1/1 - REVERSIBLE LAYTIME
-FREIGHT BASIS  : ${circularData.freightIndication.toUpperCase()}
-COMMISSION     : ${circularData.commissionPct}% BROKERAGE COMMISSION HERE
-CONTACT        : SeaCharter Core PRO Broker Desk (${brokerUserId.slice(0, 8)}...)
-==================================================
-PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+  // Restaurar plantilla original basada en los campos superiores actuales
+  const handleRestoreCircularTemplate = () => {
+    setCircularText(buildTemplateCircularText(circularData));
+    setCopyFeedback('Plantilla restaurada');
+    setTimeout(() => setCopyFeedback(''), 2500);
+  };
+
+  // Helper de texto de circular vivo
+  const generateCircularText = () => {
+    return circularText || buildTemplateCircularText(circularData);
   };
 
   const handleCopyCircular = async (format) => {
-    const text = generateCircularText();
+    const text = circularText || buildTemplateCircularText(circularData);
     try {
       await navigator.clipboard.writeText(text);
       setCopyFeedback(`¡Copiado para ${format}! Listo para pegar`);
@@ -655,7 +917,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
   };
 
   const handleMailtoCircular = () => {
-    const text = generateCircularText();
+    const text = circularText || buildTemplateCircularText(circularData);
     const subject = encodeURIComponent(`ORDER: ${circularData.quantityMt} MT ${circularData.cargoType} | ${circularData.loadPort} -> ${circularData.dischargePort}`);
     const body = encodeURIComponent(text);
 
@@ -1145,25 +1407,115 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 </div>
               </div>
 
-              {/* Lista de Cargas Abiertas en la Plataforma */}
+              {/* Lista de Cargas Abiertas en la Plataforma y Órdenes Privadas */}
               <div className="flex-1 min-h-0 flex flex-col p-3 overflow-y-auto">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                    Cargas Disponibles ({openCargoes.length})
+                    Cargas Disponibles ({brokerOrders.length + openCargoes.length})
                   </span>
-                  {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
+                  <div className="flex items-center gap-1.5">
+                    {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
+                    <button
+                      type="button"
+                      onClick={handleOpenNewBrokerOrderModal}
+                      className="px-2 py-0.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1"
+                      title="Registrar nueva orden privada de cliente"
+                    >
+                      <i className="fa-solid fa-plus text-[10px]"></i>
+                      <span>Nueva Orden</span>
+                    </button>
+                  </div>
                 </div>
 
-                {openCargoes.length === 0 ? (
+                {brokerOrders.length === 0 && openCargoes.length === 0 ? (
                   <div className="p-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
                     <i className="fa-solid fa-ship text-2xl mb-2 text-slate-300"></i>
                     <p className="font-semibold text-xs">Sin cargas directas en plataforma</p>
                     <p className="text-[10px] mt-1 text-slate-500">
-                      Usa los filtros superiores para explorar armadores y agentes por corredor.
+                      Usa los filtros superiores o pulsa &ldquo;Nueva Orden&rdquo; para registrar cargas privadas.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
+                    {/* Órdenes Privadas del Broker */}
+                    {brokerOrders.map((order) => {
+                      const isSelected = selectedCargo?.id === order.id;
+                      return (
+                        <div
+                          key={order.id}
+                          onClick={() => handleSelectCargo(order)}
+                          className={`p-2.5 rounded-xl border transition cursor-pointer ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-400 shadow-xs'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="font-black text-xs text-slate-900 leading-snug">
+                              {order.polName || 'POL'} &rarr; {order.podName || 'POD'}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 border border-indigo-300 text-[9px] font-black uppercase">
+                                PRIVADA
+                              </span>
+                              {isSelected && (
+                                <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black uppercase">
+                                  Activa
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenEditBrokerOrder(order);
+                                }}
+                                className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                title="Editar orden privada"
+                              >
+                                <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteBrokerOrder(order);
+                                }}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                title="Eliminar orden privada"
+                              >
+                                <i className="fa-regular fa-trash-can text-[11px]"></i>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
+                            <span className="font-semibold truncate max-w-[140px] text-slate-700">
+                              {order.cargoProduct || 'Granel'}
+                            </span>
+                            <span className="font-bold text-indigo-800 font-mono">
+                              {Number(order.cargoQtyMt || 0).toLocaleString()} MT
+                            </span>
+                          </div>
+
+                          {order.laydaysStartAt && (
+                            <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
+                              <i className="fa-regular fa-calendar text-[9px]"></i>
+                              <span>
+                                {order.laydaysStartAt.slice(0, 10)} &rarr; {order.cancellingAt?.slice(0, 10) || 'Prompt'}
+                              </span>
+                            </div>
+                          )}
+
+                          {order.chartererName && (
+                            <div className="mt-1 text-[10px] text-slate-500 truncate" title={order.chartererName}>
+                              <span className="font-semibold text-slate-600">Cliente:</span> {order.chartererName}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* Cargas de Plataforma (openCargoes) */}
                     {openCargoes.map((c) => {
                       const isSelected = selectedCargo?.id === c.id;
                       return (
@@ -2378,6 +2730,258 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       )}
 
       {/* =========================================================================
+          MODAL: NUEVA / EDITAR ORDEN PRIVADA (COLUMNA 1)
+          ========================================================================= */}
+      {brokerOrderModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
+                  <i className="fa-solid fa-file-signature"></i>
+                </div>
+                <h3 className="font-black text-sm text-slate-900">
+                  {isEditingBrokerOrder ? 'Editar Orden Privada' : 'Nueva Orden Privada de Carga'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBrokerOrderModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSubmitBrokerOrder} className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+              {/* Fila 1: POL y País POL */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Puerto de Carga (POL) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Arzew, Valencia, Santos..."
+                    value={brokerOrderFormData.polName}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, polName: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    País POL (ISO)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    placeholder="DZ"
+                    value={brokerOrderFormData.polCountry}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, polCountry: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 2: POD y País POD */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Puerto de Descarga (POD) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Rotterdam, Barcelona, Dakar..."
+                    value={brokerOrderFormData.podName}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, podName: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    País POD (ISO)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    placeholder="ES"
+                    value={brokerOrderFormData.podCountry}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, podCountry: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold uppercase"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 3: Corredor y Producto */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Corredor Marítimo
+                  </label>
+                  <select
+                    value={brokerOrderFormData.corridor}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, corridor: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  >
+                    <option value="MED">Mediterráneo (MED)</option>
+                    <option value="WEST_AFRICA">África Occidental (WEST_AFRICA)</option>
+                    <option value="NORTH_EUROPE">Norte de Europa (NORTH_EUROPE)</option>
+                    <option value="AMERICAS">Américas (AMERICAS)</option>
+                    <option value="ASIA_ME">Asia & Oriente Medio (ASIA_ME)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Producto / Carga
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="ej. Trigo a granel, Clinker, Fertilizantes..."
+                    value={brokerOrderFormData.cargoProduct}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, cargoProduct: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 4: Cantidad MT, Laydays Start y Cancelling */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Cantidad (MT)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="5000"
+                    value={brokerOrderFormData.cargoQtyMt}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, cargoQtyMt: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Laydays Inicio
+                  </label>
+                  <input
+                    type="date"
+                    value={brokerOrderFormData.laydaysStartAt}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, laydaysStartAt: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Cancelling
+                  </label>
+                  <input
+                    type="date"
+                    value={brokerOrderFormData.cancellingAt}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, cancellingAt: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 5: Términos, Target Flete y % Comisión */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Términos de Carga
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="FIOS BSS 1/1"
+                    value={brokerOrderFormData.loadingTerms}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, loadingTerms: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Target Flete (USD/MT)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="25.00"
+                    value={brokerOrderFormData.freightTarget}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, freightTarget: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold text-sky-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-indigo-800 mb-1">
+                    % Comisión
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="1.25"
+                    value={brokerOrderFormData.commissionPct}
+                    onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, commissionPct: e.target.value })}
+                    className="w-full bg-indigo-50 border border-indigo-300 rounded-lg p-2 text-xs font-mono font-bold text-indigo-900"
+                  />
+                </div>
+              </div>
+
+              {/* Fila 6: Nombre Fletador / Cliente */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Cargador / Fletador Cliente (Privado)
+                </label>
+                <input
+                  type="text"
+                  placeholder="ej. Cargill, Dreyfus, Exportadora Marítima S.A."
+                  value={brokerOrderFormData.chartererName}
+                  onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, chartererName: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-semibold"
+                />
+              </div>
+
+              {/* Fila 7: Notas */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Notas Privadas / Requisitos Operativos
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Recibido por WhatsApp/Email. Restricción de eslora 120m, max draft 7.2m..."
+                  value={brokerOrderFormData.notes}
+                  onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, notes: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
+                />
+              </div>
+
+              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBrokerOrderModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-check"></i>
+                  <span>{isEditingBrokerOrder ? 'Guardar Cambios' : 'Guardar Orden Privada'}</span>
+                </button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
           MODAL: GENERADOR DE CIRCULAR MARÍTIMA
           ========================================================================= */}
       {circularModalOpen && (
@@ -2386,7 +2990,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div>
                 <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
@@ -2408,7 +3012,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
               </button>
             </header>
 
-            <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+            <div className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
               {/* Interruptor Oferta Blind */}
               <div className="p-2.5 rounded-xl bg-teal-50/60 border border-teal-200 flex items-center justify-between">
                 <div>
@@ -2423,7 +3027,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                   <input
                     type="checkbox"
                     checked={circularData.isBlindOffer}
-                    onChange={(e) => setCircularData({ ...circularData, isBlindOffer: e.target.checked })}
+                    onChange={(e) => handleUpdateCircularField('isBlindOffer', e.target.checked)}
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
@@ -2447,23 +3051,140 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 </div>
               )}
 
+              {/* Campos Editables de la Circular (Grid Compacto de 2-3 Columnas) */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                    Parámetros Comerciales de la Circular
+                  </span>
+                  <span className="text-[10px] text-slate-400">Edición en tiempo real</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Puerto Carga (POL)</label>
+                    <input
+                      type="text"
+                      value={circularData.loadPort}
+                      onChange={(e) => handleUpdateCircularField('loadPort', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="1 SP Med"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Puerto Descarga (POD)</label>
+                    <input
+                      type="text"
+                      value={circularData.dischargePort}
+                      onChange={(e) => handleUpdateCircularField('dischargePort', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="1 SP Spain Med"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Tipo de Carga</label>
+                    <input
+                      type="text"
+                      value={circularData.cargoType}
+                      onChange={(e) => handleUpdateCircularField('cargoType', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="Dry Bulk"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cantidad (MT)</label>
+                    <input
+                      type="number"
+                      value={circularData.quantityMt}
+                      onChange={(e) => handleUpdateCircularField('quantityMt', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold font-mono text-slate-800"
+                      placeholder="5000"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Laycan</label>
+                    <input
+                      type="text"
+                      value={circularData.laycan}
+                      onChange={(e) => handleUpdateCircularField('laycan', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="Prompt / PPT"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Términos de Carga</label>
+                    <input
+                      type="text"
+                      value={circularData.loadingTerms}
+                      onChange={(e) => handleUpdateCircularField('loadingTerms', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="FIOS BSS 1/1"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Indicación Flete</label>
+                    <input
+                      type="text"
+                      value={circularData.freightIndication}
+                      onChange={(e) => handleUpdateCircularField('freightIndication', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      placeholder="IDEAS INVITED / BEST OFFERS"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">% Comisión</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={circularData.commissionPct}
+                      onChange={(e) => handleUpdateCircularField('commissionPct', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold font-mono text-indigo-800"
+                      placeholder="1.25"
+                    />
+                  </div>
+                  {!circularData.isBlindOffer && (
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cargador / Fletador</label>
+                      <input
+                        type="text"
+                        value={circularData.chartererName}
+                        onChange={(e) => handleUpdateCircularField('chartererName', e.target.value)}
+                        className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                        placeholder="Nombre del Cliente"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Vista Previa del Texto de la Circular */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[10px] font-bold uppercase text-slate-600">
                     Texto Marítimo Listo para Difusión (WhatsApp / Outlook)
                   </label>
-                  {copyFeedback && (
-                    <span className="text-[10px] font-bold text-emerald-600 animate-bounce">
-                      {copyFeedback}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {copyFeedback && (
+                      <span className="text-[10px] font-bold text-emerald-600 animate-bounce">
+                        {copyFeedback}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRestoreCircularTemplate}
+                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-[10px] cursor-pointer flex items-center gap-1 transition"
+                      title="Restaurar plantilla original basada en los campos superiores"
+                    >
+                      <i className="fa-solid fa-rotate-left text-[9px]"></i>
+                      <span>Restaurar plantilla</span>
+                    </button>
+                  </div>
                 </div>
                 <textarea
-                  readOnly
-                  rows={11}
-                  value={generateCircularText()}
-                  className="w-full bg-slate-900 text-teal-300 font-mono text-[11px] p-3 rounded-xl border border-slate-700 shadow-inner select-all focus:outline-none"
+                  rows={10}
+                  value={circularText}
+                  onChange={(e) => setCircularText(e.target.value)}
+                  className="w-full bg-white text-slate-800 font-mono text-[11px] p-3 rounded-xl border border-slate-300 shadow-inner focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  placeholder="Escribe o retoca aquí el texto de la circular..."
                 />
               </div>
 
