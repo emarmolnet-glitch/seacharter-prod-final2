@@ -98,7 +98,7 @@ export function buildDataBridgeHeaders(additionalHeaders = {}) {
 /**
  * GET /api/broker-match
  */
-export async function getBrokerMatch(params = {}) {
+export async function fetchBrokerMatch(params = {}) {
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = params.brokerUserId || getActiveBrokerUserId();
   const query = new URLSearchParams();
@@ -108,6 +108,21 @@ export async function getBrokerMatch(params = {}) {
   if (params.dischargeCountry) query.set('dischargeCountry', params.dischargeCountry);
   if (params.corridor && params.corridor !== 'ALL') query.set('corridor', params.corridor);
   if (params.search) query.set('search', params.search);
+
+  const cargoProduct = params.cargoProduct ?? params.cargo_product;
+  if (cargoProduct) query.set('cargoProduct', cargoProduct);
+
+  const cargoQtyMt = params.cargoQtyMt ?? params.cargo_qty_mt;
+  if (cargoQtyMt != null && cargoQtyMt !== '' && !isNaN(Number(cargoQtyMt))) {
+    query.set('cargoQtyMt', String(cargoQtyMt));
+  }
+
+  const polName = params.polName ?? params.pol_name;
+  if (polName) query.set('polName', polName);
+
+  const podName = params.podName ?? params.pod_name;
+  if (podName) query.set('podName', podName);
+
   query.set('limit', String(params.limit || 40));
 
   const url = `${origin}/api/broker-match?${query.toString()}`;
@@ -124,6 +139,8 @@ export async function getBrokerMatch(params = {}) {
 
   return response.json();
 }
+
+export const getBrokerMatch = fetchBrokerMatch;
 
 /**
  * GET /api/broker-fixtures?brokerUserId=...
@@ -809,6 +826,7 @@ export default {
   resolveDataBridgeOrigin,
   getDataBridgeApiKey,
   getActiveBrokerUserId,
+  fetchBrokerMatch,
   getBrokerMatch,
   getBrokerFixtures,
   createBrokerFixture,

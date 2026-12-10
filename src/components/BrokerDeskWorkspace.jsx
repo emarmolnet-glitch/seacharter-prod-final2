@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
+  fetchBrokerMatch,
   getBrokerMatch,
   getBrokerFixtures,
   createBrokerFixture,
@@ -142,7 +143,7 @@ export default function BrokerDeskWorkspace() {
 
   // State: Open Cargoes & Market Filters
   const [openCargoes, setOpenCargoes] = useState([]);
-  const [brokerOrders, setBrokerOrders] = useState([]);
+  const [brokerOrders, setBrokerOrders] = useState(() => getLocalBrokerOrders(getActiveBrokerUserId()));
   const [selectedCargo, setSelectedCargo] = useState(null);
   const [isLoadingCargoes, setIsLoadingCargoes] = useState(false);
   const [corridor, setCorridor] = useState('ALL');
@@ -341,10 +342,50 @@ export default function BrokerDeskWorkspace() {
     shipowners: [],
     loadAgents: [],
     dischargeAgents: [],
+    matchMeta: null,
   });
   const [matchingActiveSubTab, setMatchingActiveSubTab] = useState('shipowners');
   const [isLoadingMatching, setIsLoadingMatching] = useState(false);
   const [selectedMatchingParties, setSelectedMatchingParties] = useState([]);
+
+  // Subtítulo de criterio de matching (matchMeta o flota objetivo de la carga activa)
+  const matchingSubtitle = useMemo(() => {
+    const activeOrder = selectedCargo || brokerOrders[0] || null;
+    const meta = matchingResults.matchMeta;
+    if (!meta && !activeOrder) return null;
+
+    if (typeof meta === 'string' && meta.trim()) return meta.trim();
+    if (meta && typeof meta.criterion === 'string' && meta.criterion.trim()) return meta.criterion.trim();
+    if (meta && typeof meta.summary === 'string' && meta.summary.trim()) return meta.summary.trim();
+    if (meta && typeof meta.subtitle === 'string' && meta.subtitle.trim()) return meta.subtitle.trim();
+
+    const minDwt = meta?.target_dwt_min ?? meta?.matching_dwt_min ?? meta?.dwt_min;
+    const maxDwt = meta?.target_dwt_max ?? meta?.matching_dwt_max ?? meta?.dwt_max;
+
+    const cargoProd = meta?.cargo_product || meta?.cargoProduct || activeOrder?.cargoProduct || activeOrder?.cargoType || '';
+    const cargoQty = meta?.cargo_qty_mt || meta?.cargoQtyMt || activeOrder?.cargoQtyMt;
+
+    const formatNum = (n) => Number(n).toLocaleString('de-DE');
+
+    let dwtStr = '';
+    if (minDwt && maxDwt) {
+      dwtStr = `Objetivo flota: ${formatNum(minDwt)}–${formatNum(maxDwt)} DWT`;
+    } else if (cargoQty && Number(cargoQty) > 0) {
+      const q = Number(cargoQty);
+      const approxMin = Math.round((q * 1.05) / 100) * 100;
+      const approxMax = Math.round((q * 1.35) / 100) * 100;
+      dwtStr = `Objetivo flota: ${formatNum(approxMin)}–${formatNum(approxMax)} DWT`;
+    }
+
+    const parts = [];
+    if (dwtStr) parts.push(dwtStr);
+    if (cargoProd) {
+      const category = meta?.cargo_category ? `${meta.cargo_category} / ` : '';
+      parts.push(`${category}${cargoProd}`);
+    }
+
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }, [matchingResults.matchMeta, selectedCargo, brokerOrders]);
 
   // State: Modals
   const [pipelineModalOpen, setPipelineModalOpen] = useState(false);
@@ -505,22 +546,57 @@ export default function BrokerDeskWorkspace() {
   const triggerBrokerMatch = useCallback(async (overrideFilters = {}) => {
     setIsLoadingMatching(true);
     try {
+      const activeOrder = selectedCargo || brokerOrders[0] || null;
+
+      const effectiveLoadCountry = overrideFilters.loadCountry !== undefined
+        ? overrideFilters.loadCountry
+        : (loadCountry || activeOrder?.polCountry || activeOrder?.loadCountry || '');
+
+      const effectiveDischargeCountry = overrideFilters.dischargeCountry !== undefined
+        ? overrideFilters.dischargeCountry
+        : (dischargeCountry || activeOrder?.podCountry || activeOrder?.dischargeCountry || '');
+
+      const effectiveCorridor = overrideFilters.corridor !== undefined
+        ? overrideFilters.corridor
+        : (corridor !== 'ALL' ? corridor : (activeOrder?.corridor || 'ALL'));
+
+      const effectiveCargoProduct = overrideFilters.cargoProduct !== undefined
+        ? overrideFilters.cargoProduct
+        : (activeOrder?.cargoProduct || activeOrder?.cargoType || activeOrder?.cargo_type || '');
+
+      const effectiveCargoQtyMt = overrideFilters.cargoQtyMt !== undefined
+        ? overrideFilters.cargoQtyMt
+        : (activeOrder?.cargoQtyMt ?? activeOrder?.quantity_mt ?? activeOrder?.quantity ?? null);
+
+      const effectivePolName = overrideFilters.polName !== undefined
+        ? overrideFilters.polName
+        : (activeOrder?.polName || activeOrder?.load_port || activeOrder?.loadPort || '');
+
+      const effectivePodName = overrideFilters.podName !== undefined
+        ? overrideFilters.podName
+        : (activeOrder?.podName || activeOrder?.discharge_port || activeOrder?.dischargePort || '');
+
       const params = {
         brokerUserId,
-        loadCountry: overrideFilters.loadCountry !== undefined ? overrideFilters.loadCountry : loadCountry,
-        dischargeCountry: overrideFilters.dischargeCountry !== undefined ? overrideFilters.dischargeCountry : dischargeCountry,
-        corridor: overrideFilters.corridor !== undefined ? overrideFilters.corridor : corridor,
+        loadCountry: effectiveLoadCountry,
+        dischargeCountry: effectiveDischargeCountry,
+        corridor: effectiveCorridor,
         search: overrideFilters.search !== undefined ? overrideFilters.search : searchQuery,
+        cargoProduct: effectiveCargoProduct || undefined,
+        cargoQtyMt: effectiveCargoQtyMt != null && effectiveCargoQtyMt !== '' ? Number(effectiveCargoQtyMt) : undefined,
+        polName: effectivePolName || undefined,
+        podName: effectivePodName || undefined,
         limit: 40,
       };
 
-      const res = await getBrokerMatch(params);
+      const res = await fetchBrokerMatch(params);
       if (res?.success) {
         setMatchingResults({
           counts: res.counts || { shipowners: 0, loadAgents: 0, dischargeAgents: 0 },
           shipowners: Array.isArray(res.shipowners) ? res.shipowners : [],
           loadAgents: Array.isArray(res.loadAgents) ? res.loadAgents : [],
           dischargeAgents: Array.isArray(res.dischargeAgents) ? res.dischargeAgents : [],
+          matchMeta: res.matchMeta || null,
         });
       }
     } catch (err) {
@@ -529,7 +605,7 @@ export default function BrokerDeskWorkspace() {
     } finally {
       setIsLoadingMatching(false);
     }
-  }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, showNotice]);
+  }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, selectedCargo, brokerOrders, showNotice]);
 
   // Fetch Local Broker Orders (Private Orders)
   const loadBrokerOrdersData = useCallback((userIdOverride) => {
@@ -550,10 +626,20 @@ export default function BrokerDeskWorkspace() {
   // Handle Refresh All
   const handleRefreshAll = async () => {
     setIsRefreshing(true);
+    const activeOrder = selectedCargo || brokerOrders[0] || null;
     await Promise.allSettled([
       loadFixturesData(),
       loadOpenCargoes(),
-      triggerBrokerMatch(),
+      triggerBrokerMatch({
+        loadCountry: loadCountry || activeOrder?.polCountry || activeOrder?.loadCountry || '',
+        dischargeCountry: dischargeCountry || activeOrder?.podCountry || activeOrder?.dischargeCountry || '',
+        corridor: corridor !== 'ALL' ? corridor : (activeOrder?.corridor || 'ALL'),
+        search: searchQuery || '',
+        cargoProduct: activeOrder?.cargoProduct || activeOrder?.cargoType || activeOrder?.cargo_type || '',
+        cargoQtyMt: activeOrder?.cargoQtyMt ?? activeOrder?.quantity_mt ?? activeOrder?.quantity ?? null,
+        polName: activeOrder?.polName || activeOrder?.load_port || '',
+        podName: activeOrder?.podName || activeOrder?.discharge_port || '',
+      }),
       loadContactsData(),
     ]);
     loadBrokerOrdersData();
@@ -571,6 +657,29 @@ export default function BrokerDeskWorkspace() {
   const handleSelectCargo = (cargo) => {
     if (selectedCargo?.id === cargo.id) {
       setSelectedCargo(null);
+      const fallbackOrder = brokerOrders[0] || null;
+      const fPolCountry = fallbackOrder?.polCountry || '';
+      const fPodCountry = fallbackOrder?.podCountry || '';
+      const fCorridor = fallbackOrder?.corridor || 'ALL';
+      const fCargoProduct = fallbackOrder?.cargoProduct || '';
+      const fCargoQtyMt = fallbackOrder?.cargoQtyMt ?? null;
+      const fPolName = fallbackOrder?.polName || '';
+      const fPodName = fallbackOrder?.podName || '';
+
+      if (fPolCountry) setLoadCountry(fPolCountry); else setLoadCountry('');
+      if (fPodCountry) setDischargeCountry(fPodCountry); else setDischargeCountry('');
+      setCorridor(fCorridor);
+
+      triggerBrokerMatch({
+        loadCountry: fPolCountry,
+        dischargeCountry: fPodCountry,
+        corridor: fCorridor,
+        search: searchQuery || '',
+        cargoProduct: fCargoProduct,
+        cargoQtyMt: fCargoQtyMt,
+        polName: fPolName,
+        podName: fPodName,
+      });
       return;
     }
     setSelectedCargo(cargo);
@@ -594,11 +703,20 @@ export default function BrokerDeskWorkspace() {
     if (dCountry) setDischargeCountry(dCountry);
     if (cargo.corridor) setCorridor(cargo.corridor);
 
+    const cargoProd = cargo.cargoProduct || cargo.cargoType || cargo.cargo_type || '';
+    const cargoQty = cargo.cargoQtyMt ?? cargo.quantity_mt ?? cargo.quantity ?? null;
+    const polName = cargo.polName || cargo.load_port || '';
+    const podName = cargo.podName || cargo.discharge_port || '';
+
     triggerBrokerMatch({
       loadCountry: lCountry || loadCountry,
       dischargeCountry: dCountry || dischargeCountry,
       corridor: cargo.corridor || corridor,
       search: searchQuery || '',
+      cargoProduct: cargoProd,
+      cargoQtyMt: cargoQty,
+      polName,
+      podName,
     });
   };
 
@@ -614,6 +732,10 @@ export default function BrokerDeskWorkspace() {
       dischargeCountry: '',
       corridor: 'ALL',
       search: '',
+      cargoProduct: '',
+      cargoQtyMt: null,
+      polName: '',
+      podName: '',
     });
   };
 
@@ -716,6 +838,10 @@ export default function BrokerDeskWorkspace() {
         dischargeCountry: podCountry || dischargeCountry,
         corridor: corridorVal || corridor,
         search: searchQuery || '',
+        cargoProduct: saved.cargoProduct || '',
+        cargoQtyMt: saved.cargoQtyMt != null ? Number(saved.cargoQtyMt) : null,
+        polName: saved.polName || '',
+        podName: saved.podName || '',
       });
 
       showNotice(
@@ -3109,6 +3235,14 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
               </span>
             </div>
 
+            {/* Subtítulo compacto con el criterio aplicado (matchMeta o flota objetivo de carga activa) */}
+            {matchingSubtitle && (
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600 font-medium">
+                <i className="fa-solid fa-crosshairs text-[10px] text-emerald-600 shrink-0"></i>
+                <span className="truncate">{matchingSubtitle}</span>
+              </div>
+            )}
+
             {/* Banner si hay carga seleccionada */}
             {selectedCargo && (
               <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-between text-[11px]">
@@ -3278,6 +3412,21 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                             {item.company_name}
                           </h3>
 
+                          {/* Insignia de afinidad {owner.match_score}% Match */}
+                          {matchingActiveSubTab === 'shipowners' && item.match_score != null && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[10px] font-black tracking-tight border ${
+                                Number(item.match_score) >= 75
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                  : Number(item.match_score) >= 50
+                                  ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300'
+                              }`}
+                            >
+                              {item.match_score}% Match
+                            </span>
+                          )}
+
                           {item.country_code && (
                             <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
                               {item.country_code}
@@ -3352,11 +3501,85 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                         </div>
                       )}
 
+                      {/* Flota Compatible, Match Reasons y Buques Ejemplo (Armadores) */}
+                      {matchingActiveSubTab === 'shipowners' && Number(item.matching_vessels_count) > 0 && (
+                        <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
+                          <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
+                            <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
+                            <span>
+                              {item.matching_vessels_count} {Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}
+                              {(item.matching_dwt_min || item.matching_dwt_max) && (
+                                <span className="font-semibold text-slate-600">
+                                  {' · '}
+                                  {item.matching_dwt_min && item.matching_dwt_max
+                                    ? `${Number(item.matching_dwt_min).toLocaleString('de-DE')}–${Number(item.matching_dwt_max).toLocaleString('de-DE')} DWT`
+                                    : `${Number(item.matching_dwt_min || item.matching_dwt_max).toLocaleString('de-DE')} DWT`}
+                                </span>
+                              )}
+                            </span>
+
+                            {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
+                              <div className="flex items-center gap-1 flex-wrap ml-1">
+                                {item.match_reasons.map((reason, rIdx) => (
+                                  <span
+                                    key={rIdx}
+                                    className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
+                                  >
+                                    {reason}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Chips Compactos y Clicables de Sample Vessels */}
+                          {Array.isArray(item.sample_vessels) && item.sample_vessels.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
+                              {item.sample_vessels.map((vessel, vIdx) => {
+                                const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
+                                const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
+                                const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
+                                const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
+
+                                return (
+                                  <button
+                                    key={vessel.imo || vessel.id || vIdx}
+                                    type="button"
+                                    onClick={() => {
+                                      const activeOrder = selectedCargo || brokerOrders[0] || {};
+                                      handleSimularViaje({
+                                        ...activeOrder,
+                                        counterparty: item.company_name,
+                                        vessel_name: vName,
+                                        imo: vImo,
+                                        dwt: vDwt,
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-800 border border-slate-200 hover:border-sky-300 text-[10px] font-semibold transition cursor-pointer group shadow-2xs"
+                                    title={`Simular con ${vName}${vImo ? ` (IMO ${vImo})` : ''} en el Estimador`}
+                                  >
+                                    <i className="fa-solid fa-anchor text-[9px] text-slate-400 group-hover:text-sky-600"></i>
+                                    <span>{chipLabel}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Botones de Acción en 1 Clic */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
                         <button
                           type="button"
-                          onClick={() => handleSimularViaje({ counterparty: item.company_name })}
+                          onClick={() => {
+                            const activeOrder = selectedCargo || brokerOrders[0] || {};
+                            handleSimularViaje({
+                              ...activeOrder,
+                              counterparty: item.company_name,
+                            });
+                          }}
                           className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
                           title="Precargar puertos y tonelaje en el Estimador"
                         >
