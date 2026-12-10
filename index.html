@@ -3309,7 +3309,7 @@
             border-color: #CBD5E1 !important;
         }
 
-        .theme-light .text-white:not([data-solid-action="true"]):not([data-solid-action="true"] *):not([class*="sc-btn-solid-"]):not([class*="sc-btn-solid-"] *):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch),
+        .theme-light .text-white:not([data-solid-action="true"]):not([data-solid-action="true"] *):not([class*="sc-btn-solid-"]):not([class*="sc-btn-solid-"] *):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light .text-slate-200,
         .theme-light .text-slate-300 {
             color: #212529 !important;
@@ -3325,7 +3325,7 @@
             background-color: transparent !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
@@ -3336,7 +3336,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
@@ -3834,6 +3834,15 @@
             background-color: transparent !important;
             color: #FFFFFF !important;
             font-weight: bold !important;
+        }
+
+        /* Contraste nítido garantizado para Módulo 6 (TOTAL COSTS) y paneles oscuros de resultados en .theme-light */
+        .theme-light #total-costs-bar,
+        .theme-light #total-costs-bar *,
+        .theme-light #total-costs-bar span,
+        .theme-light #total-costs-bar strong,
+        .theme-light #total-costs-bar .mono {
+            color: #FFFFFF !important;
         }
 
         #view-estimator #btn-viability-ai {
@@ -6426,11 +6435,11 @@
         }
 
         /* Final theme-light normalization: keep all interactive panels and report tables light. */
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
-        .theme-light [role="button"]:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch) {
+        .theme-light [role="button"]:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)) {
             background-color: #FFFFFF !important;
             background-image: none !important;
             color: #002060 !important;
@@ -6438,11 +6447,11 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
-        .theme-light [role="button"]:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch):hover {
+        .theme-light [role="button"]:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover {
             background-color: #F8F9FA !important;
             color: #002060 !important;
             border-color: #94A3B8 !important;
@@ -6495,7 +6504,7 @@
             border-color: #94A3B8 !important;
         }
 
-        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch),
+        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light .btn-light-action:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
             background-color: #FFFFFF !important;
             color: #002060 !important;
@@ -6503,7 +6512,7 @@
             background-image: none !important;
         }
 
-        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#broker-desk-root *):not(#broker-desk-root):not(#global-view-mode-switch *):not(#global-view-mode-switch):hover,
+        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light .btn-light-action:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
             background-color: #F8F9FA !important;
             color: #002060 !important;
@@ -11748,6 +11757,20 @@
         <div id="view-estimator" class="view-section absolute inset-0 overflow-y-auto p-6 scroll-smooth">
             <!-- CONTROLES DE VISTA -->
             <div class="w-full max-w-6xl mx-auto mb-6 font-sans">
+                <!-- Banner de Estado de Simulación / Cálculo Provisional -->
+                <div id="estimator-simulation-status-banner" data-testid="estimator-simulation-status-banner" class="hidden mb-4 rounded-xl border border-amber-300 bg-amber-50/95 p-3.5 text-xs text-amber-900 shadow-sm flex items-start gap-3 transition" role="status" aria-live="polite">
+                    <div class="p-1.5 rounded-lg bg-amber-200 text-amber-800 text-sm shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <div class="flex-1">
+                        <div class="font-bold text-slate-900 flex items-center gap-2">
+                            <span id="estimator-simulation-status-title">Cálculo Provisional Activo</span>
+                            <span id="estimator-simulation-status-pill" class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-800 text-[10px] uppercase font-bold tracking-wider">Validación Pendiente</span>
+                        </div>
+                        <p id="estimator-simulation-status-desc" class="mt-1 text-slate-700 leading-relaxed">
+                            Ruta y costes estimados ejecutados con Cerebro IA. Para consolidar el cálculo definitivo se requiere asignar un buque específico (DWT/calado real) y validar calado en VALIDAR POL / VALIDAR POD.
+                        </p>
+                    </div>
+                </div>
+
                 <div class="flex justify-end mb-4">
                     <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center">
                         <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">

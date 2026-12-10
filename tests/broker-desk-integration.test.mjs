@@ -284,11 +284,11 @@ test('12. Sincronización de GlobalViewMode en switchTab y excepciones CSS para 
     'switchTab debe sincronizar window.setGlobalViewMode("broker") cuando se selecciona la pestaña BROKER'
   );
 
-  // 2. Validar excepciones CSS de tema claro para #broker-desk-root:
+  // 2. Validar excepciones CSS de tema claro para #broker-desk-root con :where(...):
   assert.match(
     indexHtml,
-    /:not\(#broker-desk-root \*\):not\(#broker-desk-root\)/,
-    'Las reglas globales de .theme-light button deben excluir a #broker-desk-root'
+    /:where\(:not\(#broker-desk-root,\s*#broker-desk-root\s*\*/,
+    'Las reglas globales de .theme-light button deben excluir a #broker-desk-root con :where(...) para evitar especificidad en Módulo 6'
   );
 
   // 3. Validar estilos específicos de botones y filtros en #broker-desk-root:
@@ -327,11 +327,11 @@ test('12. Sincronización de GlobalViewMode en switchTab y excepciones CSS para 
 test('13. Interruptor Superior OWN | CHR | BRK: Estilos Iluminados, Exclusión en Tema Claro y Sincronización Bidireccional', async () => {
   const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 
-  // 1. Exclusión en .theme-light button
+  // 1. Exclusión en .theme-light button con :where(...)
   assert.match(
     indexHtml,
-    /:not\(#global-view-mode-switch \*\):not\(#global-view-mode-switch\)/,
-    '.theme-light button debe excluir #global-view-mode-switch para no aplanar botones de modo'
+    /:where\(:not\([^)]*#global-view-mode-switch/,
+    '.theme-light button debe excluir #global-view-mode-switch con :where(...) para no aplanar botones de modo'
   );
 
   // 2. Estilos iluminados de OWN activo (#4F46E5) con halo box-shadow
@@ -699,6 +699,182 @@ test('17. Simular Viaje inteligente (sin pantalla ejecutiva vacía N/D)', async 
     brokerDeskSource,
     /triggerBrokerMatch\(\{[\s\S]*?loadCountry:[\s\S]*?dischargeCountry:/,
     'handleSelectCargo debe propagar loadCountry y dischargeCountry a triggerBrokerMatch'
+  );
+
+  // 8. handleSimularViaje debe ser una función async
+  assert.match(
+    brokerDeskSource,
+    /handleSimularViaje\s*=\s*async\s*\(/,
+    'handleSimularViaje debe ser declarada como función async'
+  );
+
+  // 9. Limpieza de nombres de puertos (sin ISO entre paréntesis) y selección mediante .click() real
+  assert.match(
+    brokerDeskSource,
+    /cleanPortSearchName/,
+    'BrokerDeskWorkspace debe definir función cleanPortSearchName para limpiar sufijos como (DZ) o (PT)'
+  );
+  assert.match(
+    brokerDeskSource,
+    /selectPortByRealClick/,
+    'handleSimularViaje debe usar selectPortByRealClick para esperar opciones y hacer click real'
+  );
+  assert.match(
+    brokerDeskSource,
+    /targetOption\.click\(\)/,
+    'selectPortByRealClick debe realizar targetOption.click() en la opción real del autocompletado'
+  );
+  assert.match(
+    brokerDeskSource,
+    /menu\.hidden\s*=\s*true[\s\S]*?input\.blur\(\)/,
+    'selectPortByRealClick debe ocultar el menú explícitamente y ejecutar blur para no dejar Buscando puertos...'
+  );
+
+  // 10. Regla estricta: NO re-disparar 'input' sobre port-pol o port-pod tras la selección
+  const afterPolSelect = brokerDeskSource.split("await selectPortByRealClick('port-pol'")[1] || '';
+  const beforeCargoFill = afterPolSelect.split("const qtyInput = document.getElementById('cargo-qty')")[0] || '';
+  assert.doesNotMatch(
+    beforeCargoFill,
+    /polInput\.dispatchEvent\(new Event\(['"]input['"]/,
+    'No se debe disparar evento input sobre polInput tras la selección'
+  );
+  assert.doesNotMatch(
+    beforeCargoFill,
+    /podInput\.dispatchEvent\(new Event\(['"]input['"]/,
+    'No se debe disparar evento input sobre podInput tras la selección'
+  );
+
+  // 11. Disparo de cálculo de ruta en Módulo 1 y cálculo maestro
+  assert.match(
+    brokerDeskSource,
+    /runOnDemandMapRouteWorkflow|btn-map-locate-route/,
+    'handleSimularViaje debe ejecutar el cálculo de ruta real de Módulo 1'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleMasterValidationAndCalculate|btn-validate-section2/,
+    'handleSimularViaje debe disparar el cálculo real conectado con Estimador'
+  );
+
+  // 12. Manejo de buque no seleccionado con aviso claro
+  assert.match(
+    brokerDeskSource,
+    /Ruta y carga cargadas: selecciona un buque para lanzar el cálculo con Cerebro IA/,
+    'Debe mostrar el aviso exacto cuando falte buque'
+  );
+
+  // 13. Botón rápido "Simular" en tarjetas de órdenes privadas
+  assert.match(
+    brokerDeskSource,
+    /handleSimularViaje\(order\)/,
+    'Las tarjetas de órdenes privadas deben incluir botón directo para simular viaje'
+  );
+});
+
+test('18. Fijación bidireccional POL/POD, validación reactiva de calado, ajuste DWT y disparo oficial hacia cerebro-ia', async () => {
+  const [brokerDeskSource, routeConfiguratorSource, indexHtml] = await Promise.all([
+    readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../src/components/RouteConfigurator.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../index.html', import.meta.url), 'utf8')
+  ]);
+
+  // 1. Fijación simultánea y bidireccional de POL y POD con coordenadas y metadatos
+  assert.match(
+    brokerDeskSource,
+    /selectedPortDraft/,
+    'handleSimularViaje debe registrar selectedPortDraft en los inputs para auditoría de calado'
+  );
+  assert.match(
+    brokerDeskSource,
+    /selectedPortUnlocode/,
+    'handleSimularViaje debe registrar selectedPortUnlocode en los inputs'
+  );
+  assert.match(
+    brokerDeskSource,
+    /window\.syncSelectedRoutePort\('POL'[\s\S]*?window\.syncSelectedRoutePort\('POD'/,
+    'Debe sincronizar tanto POL como POD con syncSelectedRoutePort'
+  );
+
+  // 2. Disparo de eventos hacia RouteConfigurator para ambos puertos
+  assert.match(
+    brokerDeskSource,
+    /CustomEvent\('route:port-coordinates-updated'[\s\S]*?role:\s*'POL'[\s\S]*?CustomEvent\('route:port-coordinates-updated'[\s\S]*?role:\s*'POD'/,
+    'Debe emitir route:port-coordinates-updated tanto para POL como para POD'
+  );
+  assert.match(
+    brokerDeskSource,
+    /CustomEvent\('port:suggestion-selected'[\s\S]*?role:\s*'POL'[\s\S]*?CustomEvent\('port:suggestion-selected'[\s\S]*?role:\s*'POD'/,
+    'Debe emitir port:suggestion-selected tanto para POL como para POD'
+  );
+
+  // 3. Fallback de calado y DWT provisional ajustado cuando !hasVessel y DWT por defecto es inferior a la carga
+  assert.match(
+    brokerDeskSource,
+    /!hasVessel\s*&&\s*\(\s*effectiveDwt\s*<=\s*0\s*\|\|\s*effectiveDwt\s*<\s*requiredMinDwt\s*\)/,
+    'Debe verificar si !hasVessel y effectiveDwt es inferior al mínimo requerido para la carga'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Math\.round\(\(qty\s*\|\|\s*5000\)\s*\*\s*1\.15\)/,
+    'Debe asignar DWT provisional ajustado a 1.15x carga para no simular buques incompatibles'
+  );
+  assert.match(
+    routeConfiguratorSource,
+    /fallbackDraft|cargoQty/,
+    'RouteConfigurator debe calcular fallbackDraft a partir de cargo-qty si el calado inicial es 0'
+  );
+
+  // 4. Selector reactivo POL / POD dentro de RouteConfigurator
+  assert.match(
+    routeConfiguratorSource,
+    /syncSelection\(['"]POL['"]\)[\s\S]*?syncSelection\(['"]POD['"]\)/,
+    'RouteConfigurator debe incluir botones/pills para alternar entre POL y POD'
+  );
+
+  // 5. Ejecución secuencial por .click() en botones oficiales: ruta (sin doble llamada), validación de calado y cálculo maestro
+  assert.match(
+    brokerDeskSource,
+    /if\s*\(\s*routeBtn\s*\)\s*\{\s*routeBtn\.click\(\);?\s*\}\s*else/,
+    'handleSimularViaje no debe duplicar la llamada a runOnDemandMapRouteWorkflow si routeBtn.click() existe'
+  );
+  assert.match(
+    brokerDeskSource,
+    /draftValidationBtn\.click\(\)/,
+    'handleSimularViaje debe ejecutar .click() en el botón de validación de calado en #route-configurator-root'
+  );
+  assert.match(
+    brokerDeskSource,
+    /document\.getElementById\(['"]btn-validate-section2['"]\)\s*\|\|\s*document\.getElementById\(['"]btn-validate-section2-executive['"]\)/,
+    'handleSimularViaje debe priorizar btn-validate-section2 (visible en Modo Técnico) sobre btn-validate-section2-executive'
+  );
+
+  // 6. Disparo real de #btn-viability-ai (ANALIZAR VIABILIDAD IA) y petición HTTP real hacia cerebro-ia en DataBridge
+  assert.match(
+    brokerDeskSource,
+    /viabilityBtn\.click\(\)|analyzeViabilityAI/,
+    'handleSimularViaje debe disparar #btn-viability-ai o analyzeViabilityAI tras el cálculo base'
+  );
+  assert.match(
+    brokerDeskSource,
+    /directDataBridgeUrl[\s\S]*?cerebro-ia[\s\S]*?fetch\(directDataBridgeUrl/,
+    'handleSimularViaje debe enviar la petición HTTP real hacia cerebro-ia en DataBridge'
+  );
+
+  // 7. Indicador visible en el Estimador para cálculos provisionales con datos pendientes
+  assert.match(
+    indexHtml,
+    /id=['"]estimator-simulation-status-banner['"]/,
+    'index.html debe contener el banner #estimator-simulation-status-banner'
+  );
+  assert.match(
+    brokerDeskSource,
+    /estimator-simulation-status-banner/,
+    'handleSimularViaje debe activar y actualizar estimator-simulation-status-banner'
+  );
+  assert.match(
+    brokerDeskSource,
+    /VALIDAR POL[\s\S]*?VALIDAR POD/,
+    'El banner del Estimador debe guiar al operador a validar calados con VALIDAR POL y VALIDAR POD'
   );
 });
 
