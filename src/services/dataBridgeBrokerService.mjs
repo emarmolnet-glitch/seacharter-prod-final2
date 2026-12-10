@@ -10,19 +10,36 @@
 
 export const DEFAULT_DATA_BRIDGE_ORIGIN = 'https://calm-shortbread-55bcfc.netlify.app';
 
+export function extractOrigin(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return DEFAULT_DATA_BRIDGE_ORIGIN;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return DEFAULT_DATA_BRIDGE_ORIGIN;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.origin && parsed.origin !== 'null') {
+      return parsed.origin;
+    }
+  } catch (_) {}
+  return DEFAULT_DATA_BRIDGE_ORIGIN;
+}
+
 export function resolveDataBridgeOrigin() {
   if (typeof window !== 'undefined') {
-    if (window.DATA_BRIDGE_URL && typeof window.DATA_BRIDGE_URL === 'string') {
-      return window.DATA_BRIDGE_URL.replace(/\/+$/, '');
+    if (window.DATA_BRIDGE_URL && typeof window.DATA_BRIDGE_URL === 'string' && window.DATA_BRIDGE_URL.trim()) {
+      return extractOrigin(window.DATA_BRIDGE_URL);
     }
-    if (window.DATA_BRIDGE_API_URL && typeof window.DATA_BRIDGE_API_URL === 'string') {
-      return window.DATA_BRIDGE_API_URL.replace(/\/+$/, '');
+    if (window.DATA_BRIDGE_API_URL && typeof window.DATA_BRIDGE_API_URL === 'string' && window.DATA_BRIDGE_API_URL.trim()) {
+      return extractOrigin(window.DATA_BRIDGE_API_URL);
     }
   }
   if (typeof import.meta !== 'undefined' && import.meta.env) {
     const envUrl = import.meta.env.VITE_DATA_BRIDGE_URL || import.meta.env.VITE_DATA_BRIDGE_API_URL;
-    if (envUrl && typeof envUrl === 'string') {
-      return envUrl.replace(/\/+$/, '');
+    if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
+      return extractOrigin(envUrl);
     }
   }
   return DEFAULT_DATA_BRIDGE_ORIGIN;
@@ -420,6 +437,7 @@ export async function deleteBrokerContact(target = {}, maybeBrokerUserId) {
 }
 
 export default {
+  extractOrigin,
   resolveDataBridgeOrigin,
   getDataBridgeApiKey,
   getActiveBrokerUserId,
