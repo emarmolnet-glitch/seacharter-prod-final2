@@ -436,6 +436,108 @@ export async function deleteBrokerContact(target = {}, maybeBrokerUserId) {
   return response.json();
 }
 
+/**
+ * Local Broker Orders (Private Orders)
+ * Encapsulated storage layer using localStorage with key seacharter_broker_orders_${brokerUserId}.
+ * Ready to be connected to Neon Postgres in Phase 2 without changing the UI layer.
+ */
+const _memoryOrdersMap = new Map();
+
+function getOrdersStorage() {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage;
+  }
+  if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+    return globalThis.localStorage;
+  }
+  return {
+    getItem: (key) => (_memoryOrdersMap.has(key) ? _memoryOrdersMap.get(key) : null),
+    setItem: (key, val) => _memoryOrdersMap.set(key, String(val)),
+    removeItem: (key) => _memoryOrdersMap.delete(key),
+  };
+}
+
+export function getLocalBrokerOrders(brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  try {
+    const raw = storage.getItem(`seacharter_broker_orders_${effectiveUserId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.warn('[BrokerService] Error reading local broker orders:', err);
+    return [];
+  }
+}
+
+export function saveLocalBrokerOrder(brokerUserId, order = {}) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const currentOrders = getLocalBrokerOrders(effectiveUserId);
+
+  const orderId = order.id ? String(order.id) : `brk_ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const polCountryNorm = order.polCountry ? String(order.polCountry).trim().slice(0, 2).toUpperCase() : '';
+  const podCountryNorm = order.podCountry ? String(order.podCountry).trim().slice(0, 2).toUpperCase() : '';
+
+  const sanitizedOrder = {
+    id: orderId,
+    isPrivate: true,
+    polName: String(order.polName || '').trim(),
+    polCountry: polCountryNorm,
+    podName: String(order.podName || '').trim(),
+    podCountry: podCountryNorm,
+    corridor: order.corridor || 'MED',
+    cargoProduct: order.cargoProduct ? String(order.cargoProduct).trim() : '',
+    cargoQtyMt: order.cargoQtyMt != null && !isNaN(Number(order.cargoQtyMt)) ? Number(order.cargoQtyMt) : 0,
+    laydaysStartAt: order.laydaysStartAt ? String(order.laydaysStartAt).slice(0, 10) : '',
+    cancellingAt: order.cancellingAt ? String(order.cancellingAt).slice(0, 10) : '',
+    loadingTerms: order.loadingTerms ? String(order.loadingTerms).trim() : 'FIOS BSS 1/1',
+    freightTarget: order.freightTarget != null && order.freightTarget !== '' && !isNaN(Number(order.freightTarget))
+      ? Number(order.freightTarget)
+      : (order.freightTarget || ''),
+    commissionPct: order.commissionPct != null && !isNaN(Number(order.commissionPct))
+      ? Number(order.commissionPct)
+      : 1.25,
+    chartererName: order.chartererName ? String(order.chartererName).trim() : '',
+    notes: order.notes ? String(order.notes).trim() : '',
+    updatedAt: new Date().toISOString(),
+  };
+
+  const existingIndex = currentOrders.findIndex((o) => String(o.id) === orderId);
+  let updatedOrders;
+  if (existingIndex >= 0) {
+    updatedOrders = [...currentOrders];
+    updatedOrders[existingIndex] = sanitizedOrder;
+  } else {
+    updatedOrders = [sanitizedOrder, ...currentOrders];
+  }
+
+  try {
+    storage.setItem(`seacharter_broker_orders_${effectiveUserId}`, JSON.stringify(updatedOrders));
+  } catch (err) {
+    console.warn('[BrokerService] Error saving local broker order:', err);
+  }
+
+  return sanitizedOrder;
+}
+
+export function deleteLocalBrokerOrder(brokerUserId, orderId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const currentOrders = getLocalBrokerOrders(effectiveUserId);
+  const targetId = String(orderId);
+
+  const filtered = currentOrders.filter((o) => String(o.id) !== targetId);
+  try {
+    storage.setItem(`seacharter_broker_orders_${effectiveUserId}`, JSON.stringify(filtered));
+  } catch (err) {
+    console.warn('[BrokerService] Error deleting local broker order:', err);
+  }
+
+  return { success: true, deletedId: targetId };
+}
+
 export default {
   extractOrigin,
   resolveDataBridgeOrigin,
@@ -449,5 +551,8 @@ export default {
   getBrokerContacts,
   upsertBrokerContact,
   updateBrokerContact,
-  deleteBrokerContact
+  deleteBrokerContact,
+  getLocalBrokerOrders,
+  saveLocalBrokerOrder,
+  deleteLocalBrokerOrder,
 };

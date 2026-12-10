@@ -11,7 +11,10 @@ import brokerService, {
   getBrokerContacts,
   upsertBrokerContact,
   updateBrokerContact,
-  deleteBrokerContact
+  deleteBrokerContact,
+  getLocalBrokerOrders,
+  saveLocalBrokerOrder,
+  deleteLocalBrokerOrder
 } from '../src/services/dataBridgeBrokerService.mjs';
 
 test('1. DataBridge Broker Service: Origin, Headers y User ID', () => {
@@ -393,6 +396,235 @@ test('13. Interruptor Superior OWN | CHR | BRK: Estilos Iluminados, Exclusión e
     indexHtml,
     /MODE_TO_PORTAL\s*=\s*\{[\s\S]*?owner:\s*'OWNER'[\s\S]*?charterer:\s*'SHIPPER'[\s\S]*?broker:\s*'BROKER'[\s\S]*?\}/,
     'setGlobalViewMode debe definir mapeo bidireccional MODE_TO_PORTAL'
+  );
+});
+
+test('14. CRUD de Órdenes Privadas del Broker en dataBridgeBrokerService', () => {
+  const testBrokerId = 'broker_unit_test_' + Date.now();
+
+  // 1. Array vacío por defecto
+  const initialOrders = getLocalBrokerOrders(testBrokerId);
+  assert.deepEqual(initialOrders, [], 'Debe retornar un array vacío si no hay órdenes');
+
+  // 2. Guardar nueva orden
+  const newOrder = {
+    polName: 'Arzew',
+    polCountry: 'dz',
+    podName: 'Valencia',
+    podCountry: 'es',
+    corridor: 'MED',
+    cargoProduct: 'Clinker',
+    cargoQtyMt: 7500,
+    laydaysStartAt: '2026-06-01',
+    cancellingAt: '2026-06-10',
+    loadingTerms: 'FIOS BSS 1/1',
+    freightTarget: 22.5,
+    chartererName: 'Cementos del Mediterráneo',
+    notes: 'Requiere grúas de 25t',
+  };
+
+  const saved = saveLocalBrokerOrder(testBrokerId, newOrder);
+  assert.ok(saved.id, 'Debe asignar un ID si no se proporcionó');
+  assert.equal(saved.isPrivate, true, 'isPrivate debe ser true');
+  assert.equal(saved.polName, 'Arzew');
+  assert.equal(saved.polCountry, 'DZ', 'polCountry debe normalizarse a mayúsculas');
+  assert.equal(saved.podName, 'Valencia');
+  assert.equal(saved.podCountry, 'ES', 'podCountry debe normalizarse a mayúsculas');
+  assert.equal(saved.corridor, 'MED');
+  assert.equal(saved.cargoQtyMt, 7500);
+  assert.equal(saved.commissionPct, 1.25, 'commissionPct debe tener default 1.25');
+  assert.equal(saved.chartererName, 'Cementos del Mediterráneo');
+  assert.ok(saved.updatedAt, 'Debe guardar updatedAt');
+
+  // 3. Consultar órdenes
+  const fetchedOrders = getLocalBrokerOrders(testBrokerId);
+  assert.equal(fetchedOrders.length, 1);
+  assert.equal(fetchedOrders[0].id, saved.id);
+
+  // 4. Actualizar orden existente
+  const updated = saveLocalBrokerOrder(testBrokerId, {
+    ...saved,
+    freightTarget: 24.0,
+    commissionPct: 2.5,
+  });
+  assert.equal(updated.id, saved.id);
+  assert.equal(updated.freightTarget, 24.0);
+  assert.equal(updated.commissionPct, 2.5);
+
+  const afterUpdate = getLocalBrokerOrders(testBrokerId);
+  assert.equal(afterUpdate.length, 1);
+  assert.equal(afterUpdate[0].freightTarget, 24.0);
+
+  // 5. Eliminar orden
+  const delResult = deleteLocalBrokerOrder(testBrokerId, saved.id);
+  assert.ok(delResult.success);
+  assert.equal(delResult.deletedId, saved.id);
+
+  const afterDelete = getLocalBrokerOrders(testBrokerId);
+  assert.equal(afterDelete.length, 0);
+
+  // 6. Verificar default export
+  assert.equal(typeof brokerService.getLocalBrokerOrders, 'function');
+  assert.equal(typeof brokerService.saveLocalBrokerOrder, 'function');
+  assert.equal(typeof brokerService.deleteLocalBrokerOrder, 'function');
+});
+
+test('15. UI de Órdenes Privadas (Nueva Orden) en BrokerDeskWorkspace.jsx', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Botón compacto Nueva Orden en cabecera de Cargas Disponibles (con fa-plus y sin doble +)
+  assert.match(
+    brokerDeskSource,
+    /bg-indigo-700[\s\S]*?fa-plus[\s\S]*?<span>Nueva Orden<\/span>/,
+    'Debe existir botón Nueva Orden con icono fa-plus y sin doble +'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<span>\+\s*Nueva Orden<\/span>/,
+    'El botón no debe tener doble + en el span de texto'
+  );
+
+  // Insignia PRIVADA y botones de editar/eliminar para órdenes privadas
+  assert.match(
+    brokerDeskSource,
+    /order\.isPrivate|PRIVADA/,
+    'Debe mostrar la insignia PRIVADA para órdenes del broker'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleOpenEditBrokerOrder/,
+    'Debe incluir manejador para editar orden privada'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleDeleteBrokerOrder/,
+    'Debe incluir manejador para eliminar orden privada'
+  );
+
+  // Modal Nueva / Editar Orden Privada con formulario en grid
+  assert.match(
+    brokerDeskSource,
+    /brokerOrderModalOpen/,
+    'Debe gestionar estado brokerOrderModalOpen'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder/,
+    'Debe incluir handleSubmitBrokerOrder'
+  );
+  assert.match(
+    brokerDeskSource,
+    /corridor:\s*corridorVal/,
+    'Debe guardar corredor de la orden privada'
+  );
+
+  // Corredores con las opciones especificadas
+  assert.match(brokerDeskSource, /value="MED"/);
+  assert.match(brokerDeskSource, /value="WEST_AFRICA"/);
+  assert.match(brokerDeskSource, /value="NORTH_EUROPE"/);
+  assert.match(brokerDeskSource, /value="AMERICAS"/);
+  assert.match(brokerDeskSource, /value="ASIA_ME"/);
+
+  // Selección automática y triggerBrokerMatch al guardar
+  assert.match(
+    brokerDeskSource,
+    /setSelectedCargo\(saved\)/,
+    'Al guardar orden privada debe seleccionarla automáticamente como selectedCargo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /triggerBrokerMatch\(\{[\s\S]*?corridor:/,
+    'Al guardar orden privada debe disparar triggerBrokerMatch con la ruta'
+  );
+});
+
+test('16. Generador de Circular Marítima 100% editable en BrokerDeskWorkspace.jsx', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Textarea NO readOnly
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<textarea[\s\S]*?readOnly[\s\S]*?value=\{circularText\}/,
+    'El textarea de la circular NO debe ser readOnly'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<textarea[\s\S]*?value=\{circularText\}[\s\S]*?onChange=\{/,
+    'El textarea de la circular debe permitir edición directa mediante onChange'
+  );
+
+  // 2. Presencia de campos editables en grid compacto encima de la vista previa
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('loadPort'/, 'Debe permitir editar loadPort');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('dischargePort'/, 'Debe permitir editar dischargePort');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('cargoType'/, 'Debe permitir editar cargoType');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('quantityMt'/, 'Debe permitir editar quantityMt');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('laycan'/, 'Debe permitir editar laycan');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('loadingTerms'/, 'Debe permitir editar loadingTerms');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('freightIndication'/, 'Debe permitir editar freightIndication');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('commissionPct'/, 'Debe permitir editar commissionPct');
+  assert.match(brokerDeskSource, /handleUpdateCircularField\('chartererName'/, 'Debe permitir editar chartererName');
+
+  // 3. chartererName condicionado por isBlindOffer
+  assert.match(
+    brokerDeskSource,
+    /!circularData\.isBlindOffer[\s\S]*?chartererName/,
+    'chartererName debe ocultarse automáticamente cuando isBlindOffer sea true'
+  );
+
+  // 4. Botón Restaurar plantilla
+  assert.match(
+    brokerDeskSource,
+    /Restaurar plantilla/,
+    'Debe incluir botón Restaurar plantilla'
+  );
+  assert.match(
+    brokerDeskSource,
+    /bg-slate-100/,
+    'Botón Restaurar plantilla debe usar estilo bg-slate-100'
+  );
+
+  // 5. Copiar y Mailto usan circularText vivo
+  assert.match(
+    brokerDeskSource,
+    /circularText\s*\|\|\s*buildTemplateCircularText/,
+    'Acciones de copiar y mailto deben usar el texto vivo de circularText'
+  );
+
+  // 6. Textarea sin select-all y con tema claro limpio (bg-white)
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<textarea[\s\S]*?select-all[\s\S]*?\/>/,
+    'El textarea de la circular NO debe incluir la clase select-all'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<textarea[\s\S]*?bg-white[\s\S]*?\/>/,
+    'El textarea de la circular debe usar fondo claro (bg-white)'
+  );
+});
+
+test('17. Simular Viaje inteligente (sin pantalla ejecutiva vacía N/D)', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Prioridad: targetData -> selectedCargo -> primer fixture activo
+  assert.match(
+    brokerDeskSource,
+    /const activeFixture = fixtures\.find\(\(f\)\s*=>\s*!\['FIXED',\s*'FAILED'\]\.includes\(f\.status\)\)/,
+    'Debe buscar el primer fixture activo en el pipeline como fallback'
+  );
+
+  // 2. Precarga de comisión en brokerage-commission-pct
+  assert.match(
+    brokerDeskSource,
+    /commInput\.value\s*=\s*String\(comm\)/,
+    'Debe precargar el input brokerage-commission-pct con la comisión de la orden/fixture'
+  );
+
+  // 3. Conmutación automática a modo técnico/editable si no hay ruta completa
+  assert.match(
+    brokerDeskSource,
+    /setCalculatorMode\('tech'\)/,
+    'Debe activar setCalculatorMode("tech") cuando la ruta o toneladas estén incompletas'
   );
 });
 
