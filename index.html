@@ -11758,21 +11758,31 @@
             <!-- CONTROLES DE VISTA -->
             <div class="w-full max-w-6xl mx-auto mb-6 font-sans">
                 <!-- Banner de Estado de Simulación / Cálculo Provisional -->
-                <div id="estimator-simulation-status-banner" data-testid="estimator-simulation-status-banner" class="hidden mb-4 rounded-xl border border-amber-300 bg-amber-50/95 p-3.5 text-xs text-amber-900 shadow-sm flex items-start gap-3 transition" role="status" aria-live="polite">
-                    <div class="p-1.5 rounded-lg bg-amber-200 text-amber-800 text-sm shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></div>
-                    <div class="flex-1">
-                        <div class="font-bold text-slate-900 flex items-center gap-2">
-                            <span id="estimator-simulation-status-title">Cálculo Provisional Activo</span>
-                            <span id="estimator-simulation-status-pill" class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-800 text-[10px] uppercase font-bold tracking-wider">Validación Pendiente</span>
+                <div id="estimator-simulation-status-banner" data-testid="estimator-simulation-status-banner" class="hidden mb-4 rounded-xl border border-amber-300 bg-amber-50/95 p-3.5 text-xs text-amber-900 shadow-sm flex items-start justify-between gap-3 transition" role="status" aria-live="polite">
+                    <div class="flex items-start gap-3 flex-1">
+                        <div class="p-1.5 rounded-lg bg-amber-200 text-amber-800 text-sm shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                        <div class="flex-1">
+                            <div class="font-bold text-slate-900 flex items-center gap-2">
+                                <span id="estimator-simulation-status-title">Cálculo Provisional Activo</span>
+                                <span id="estimator-simulation-status-pill" class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-800 text-[10px] uppercase font-bold tracking-wider">Validación Pendiente</span>
+                            </div>
+                            <p id="estimator-simulation-status-desc" class="mt-1 text-slate-700 leading-relaxed">
+                                Ruta y costes estimados ejecutados con Cerebro IA. Para consolidar el cálculo definitivo se requiere asignar un buque específico (DWT/calado real) y validar calado en VALIDAR POL / VALIDAR POD.
+                            </p>
                         </div>
-                        <p id="estimator-simulation-status-desc" class="mt-1 text-slate-700 leading-relaxed">
-                            Ruta y costes estimados ejecutados con Cerebro IA. Para consolidar el cálculo definitivo se requiere asignar un buque específico (DWT/calado real) y validar calado en VALIDAR POL / VALIDAR POD.
-                        </p>
                     </div>
+                    <button type="button" id="btn-return-broker-banner" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn shrink-0 px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
+                        <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                        <span>← Volver al Panel Broker</span>
+                    </button>
                 </div>
 
-                <div class="flex justify-end mb-4">
-                    <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center">
+                <div class="flex items-center justify-between mb-4">
+                    <button type="button" id="btn-return-broker-header" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn px-3 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
+                        <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                        <span>← Volver al Panel Broker</span>
+                    </button>
+                    <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center ml-auto">
                         <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">
                             💼 Vista Ejecutiva
                         </button>
@@ -35062,6 +35072,9 @@ function createRouteAnchorElement(type) {
             }
             if (tabId === 'estimator') {
                 window.SeaAssistantAlerts?.evaluateCurrentContext?.();
+                if (typeof updateBrokerReturnButtonsVisibility === 'function') {
+                    updateBrokerReturnButtonsVisibility();
+                }
             }
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
                 window.applyStaticEnglishToDom(targetView);
@@ -35075,9 +35088,28 @@ function createRouteAnchorElement(type) {
             return true;
         }
 
+        function updateBrokerReturnButtonsVisibility() {
+            const isBroker = window.globalViewMode === 'broker' ||
+                document.body?.dataset?.globalViewMode === 'broker' ||
+                window.lastJumpedFromBrokerDesk === true;
+            document.querySelectorAll('.return-to-broker-desk-btn').forEach(btn => {
+                if (isBroker) {
+                    btn.dataset.forceVisible = 'true';
+                    btn.classList.remove('hidden');
+                    btn.style.setProperty('display', 'inline-flex', 'important');
+                } else {
+                    delete btn.dataset.forceVisible;
+                    btn.classList.add('hidden');
+                    btn.style.setProperty('display', 'none', 'important');
+                }
+            });
+        }
+        window.updateBrokerReturnButtonsVisibility = updateBrokerReturnButtonsVisibility;
+
         if (typeof document !== 'undefined') {
             const restoreActiveTab = () => {
                 try {
+                    updateBrokerReturnButtonsVisibility();
                     const savedTab = sessionStorage.getItem('seacharter_active_tab');
                     if (savedTab && (!window.isCharterer60Mode || !window.isCharterer60Mode())) {
                         switchTab(savedTab);
@@ -82772,6 +82804,9 @@ window.actualizarGrabCapacityVisibility = function() {
                         badgeText.textContent = 'Armador';
                         badge.style.borderColor = 'rgba(79, 70, 229, 0.35)';
                     }
+                }
+                if (typeof updateBrokerReturnButtonsVisibility === 'function') {
+                    updateBrokerReturnButtonsVisibility();
                 }
             }
 

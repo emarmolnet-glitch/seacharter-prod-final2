@@ -1353,14 +1353,14 @@ test('22. DataBridge Broker Service: Contratos de Órdenes Privadas y Barcos Ope
   // 3. Parser de Position List marítimo
   const parsed = parsePositionListText('M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC\nMV NORDIC STAR / 8500 DWT / OPEN CASABLANCA 10/12 - 15/12 / OWNER: BULK CARRIERS');
   assert.equal(parsed.length, 2, 'Debe parsear 2 buques de la lista');
-  assert.equal(parsed[0].vessel_name, 'M/V ADAROSE');
+  assert.equal(parsed[0].vessel_name, 'ADAROSE');
   assert.equal(parsed[0].dwt, 12497);
   assert.equal(parsed[0].open_port, 'BEJAIA');
   assert.equal(parsed[0].open_country, 'DZ');
   assert.equal(parsed[0].corridor, 'MED');
   assert.equal(parsed[0].open_dates, '15-18 DEC');
 
-  assert.equal(parsed[1].vessel_name, 'MV NORDIC STAR');
+  assert.equal(parsed[1].vessel_name, 'NORDIC STAR');
   assert.equal(parsed[1].dwt, 8500);
   assert.equal(parsed[1].open_port, 'CASABLANCA');
   assert.equal(parsed[1].open_country, 'MA');
@@ -1578,6 +1578,48 @@ test('25. Verificación de los 6 Bugs Corregidos en Barcos Open y Persistencia N
     /openDateFrom[\s\S]*?openDateTo[\s\S]*?filteredOpenPositions/,
     'filteredOpenPositions debe aplicar filtros de rango openDateFrom y openDateTo'
   );
+});
+
+test('26. Ajustes Broker Desk: Visibilidad Pegar List en theme-light, Botón Volver al Panel Broker y Limpieza M/V', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+
+  // 1. El botón Pegar List no usa bg-slate-800 ni bg-slate-900 y usa bg-indigo-700
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /bg-slate-800[\s\S]*?bg-slate-900[\s\S]*?Pegar List/,
+    'El botón Pegar List no debe usar bg-slate-800 ni bg-slate-900 para ser visible en theme-light'
+  );
+  assert.match(
+    brokerDeskSource,
+    /bg-indigo-700[\s\S]*?bg-indigo-800[\s\S]*?Pegar List/,
+    'El botón Pegar List debe usar bg-indigo-700 hover:bg-indigo-800'
+  );
+
+  // 2. Icono en cabecera del modal Pegar / Importar Position List usa bg-indigo-100 text-indigo-800
+  assert.match(
+    brokerDeskSource,
+    /bg-indigo-100\s+text-indigo-800[\s\S]*?fa-file-import/,
+    'Cabecera del modal Pegar / Importar Position List debe usar bg-indigo-100 text-indigo-800'
+  );
+
+  // 3. Presencia del botón Volver al Panel Broker en la vista del Estimador
+  assert.match(
+    indexHtml,
+    /Volver al Panel Broker/,
+    'index.html debe contener el botón Volver al Panel Broker'
+  );
+  assert.match(
+    indexHtml,
+    /switchTab\(['"]BROKER['"]\)/,
+    'El botón Volver al Panel Broker debe invocar switchTab("BROKER")'
+  );
+
+  // 4. parsePositionListText('M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 2026-12-15') devuelve ADAROSE (nunca "M")
+  const parsedSingle = parsePositionListText('M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 2026-12-15');
+  assert.equal(parsedSingle.length, 1);
+  assert.equal(parsedSingle[0].vessel_name, 'ADAROSE');
+  assert.notEqual(parsedSingle[0].vessel_name, 'M');
 });
 
 

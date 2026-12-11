@@ -156,6 +156,10 @@ export default function BrokerDeskWorkspace() {
   const [openCargoes, setOpenCargoes] = useState([]);
   const [brokerOrders, setBrokerOrders] = useState(() => getLocalBrokerOrders(getActiveBrokerUserId()));
   const [selectedCargo, setSelectedCargo] = useState(null);
+  const selectedCargoRef = useRef(selectedCargo);
+  useEffect(() => {
+    selectedCargoRef.current = selectedCargo;
+  }, [selectedCargo]);
   const [isLoadingCargoes, setIsLoadingCargoes] = useState(false);
   const [corridor, setCorridor] = useState('ALL');
   const [loadCountry, setLoadCountry] = useState('');
@@ -404,8 +408,8 @@ export default function BrokerDeskWorkspace() {
     if (meta && typeof meta.summary === 'string' && meta.summary.trim()) return meta.summary.trim();
     if (meta && typeof meta.subtitle === 'string' && meta.subtitle.trim()) return meta.subtitle.trim();
 
-    const minDwt = meta?.target_dwt_min ?? meta?.matching_dwt_min ?? meta?.dwt_min;
-    const maxDwt = meta?.target_dwt_max ?? meta?.matching_dwt_max ?? meta?.dwt_max;
+    const minDwt = meta?.targetDwtMin ?? meta?.target_dwt_min ?? meta?.matching_dwt_min ?? meta?.dwt_min;
+    const maxDwt = meta?.targetDwtIdealMax ?? meta?.target_dwt_max ?? meta?.matching_dwt_max ?? meta?.dwt_max;
 
     const cargoProd = meta?.cargo_product || meta?.cargoProduct || activeOrder?.cargoProduct || activeOrder?.cargoType || '';
     const cargoQty = meta?.cargo_qty_mt || meta?.cargoQtyMt || activeOrder?.cargoQtyMt;
@@ -696,6 +700,24 @@ export default function BrokerDeskWorkspace() {
             storage.setItem(`seacharter_broker_orders_${effectiveUserId}`, JSON.stringify(normalizedOrders));
           }
         } catch (_) {}
+
+        // Re-disparar el matching al hidratar las órdenes privadas desde Neon
+        if (normalizedOrders.length > 0 && !selectedCargoRef.current) {
+          const firstOrder = normalizedOrders[0];
+          setSelectedCargo(firstOrder);
+          if (firstOrder.polCountry) setLoadCountry(firstOrder.polCountry);
+          if (firstOrder.podCountry) setDischargeCountry(firstOrder.podCountry);
+          if (firstOrder.corridor) setCorridor(firstOrder.corridor);
+          triggerBrokerMatch({
+            polCountry: firstOrder.polCountry || '',
+            podCountry: firstOrder.podCountry || '',
+            corridor: firstOrder.corridor || 'ALL',
+            cargoProduct: firstOrder.cargoProduct || '',
+            cargoQtyMt: firstOrder.cargoQtyMt || '',
+            polName: firstOrder.polName || '',
+            podName: firstOrder.podName || '',
+          });
+        }
       }
     } catch (err) {
       console.warn('[BrokerDesk] Notice fetching remote broker orders:', err.message);
@@ -736,10 +758,10 @@ export default function BrokerDeskWorkspace() {
           open_country: rp.open_country || rp.openCountry || '',
           openCountry: rp.open_country || rp.openCountry || '',
           corridor: rp.corridor || 'MED',
-          open_date_from: rp.open_date_from || rp.openDateFrom || '',
-          openDateFrom: rp.open_date_from || rp.openDateFrom || '',
-          open_date_to: rp.open_date_to || rp.openDateTo || '',
-          openDateTo: rp.open_date_to || rp.openDateTo || '',
+          open_date_from: (rp.open_date_from || rp.openDateFrom) ? String(rp.open_date_from || rp.openDateFrom).slice(0, 10) : '',
+          openDateFrom: (rp.open_date_from || rp.openDateFrom) ? String(rp.open_date_from || rp.openDateFrom).slice(0, 10) : '',
+          open_date_to: (rp.open_date_to || rp.openDateTo) ? String(rp.open_date_to || rp.openDateTo).slice(0, 10) : '',
+          openDateTo: (rp.open_date_to || rp.openDateTo) ? String(rp.open_date_to || rp.openDateTo).slice(0, 10) : '',
           shipowner_name: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
           shipownerName: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
           notes: rp.notes || '',
@@ -1173,6 +1195,7 @@ export default function BrokerDeskWorkspace() {
       }
 
       await loadOpenPositionsData();
+      triggerBrokerMatch();
       setOpenPositionModalOpen(false);
 
       if (savedInNeon) {
@@ -1200,6 +1223,7 @@ export default function BrokerDeskWorkspace() {
     }
 
     await loadOpenPositionsData();
+    triggerBrokerMatch();
     showNotice(`Posición de "${pos.vessel_name || pos.vesselName}" eliminada`);
   };
 
@@ -1245,6 +1269,7 @@ export default function BrokerDeskWorkspace() {
     }
 
     await loadOpenPositionsData();
+    triggerBrokerMatch();
     setRawPositionListText('');
     setImportPositionListModalOpen(false);
 
@@ -1292,11 +1317,13 @@ export default function BrokerDeskWorkspace() {
 
       // Filtro de fechas open
       if (openDateFrom) {
-        const pDateTo = p.open_date_to || p.open_date_from || '';
+        const rawDateTo = p.open_date_to || p.open_date_from || '';
+        const pDateTo = rawDateTo ? String(rawDateTo).slice(0, 10) : '';
         if (pDateTo && pDateTo < openDateFrom) return false;
       }
       if (openDateTo) {
-        const pDateFrom = p.open_date_from || p.open_date_to || '';
+        const rawDateFrom = p.open_date_from || p.open_date_to || '';
+        const pDateFrom = rawDateFrom ? String(rawDateFrom).slice(0, 10) : '';
         if (pDateFrom && pDateFrom > openDateTo) return false;
       }
 
@@ -1877,6 +1904,24 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
+    // Sincronizar selectores Gencon (gc-laytime-load-cond / gc-laytime-disch-cond)
+    const gcLaytimePolSelect = document.getElementById('gc-laytime-load-cond');
+    if (gcLaytimePolSelect && resolvedLaytimePol) {
+      gcLaytimePolSelect.value = resolvedLaytimePol;
+      dispatchInputAndChange(gcLaytimePolSelect);
+    }
+    const gcLaytimePodSelect = document.getElementById('gc-laytime-disch-cond');
+    if (gcLaytimePodSelect && resolvedLaytimePod) {
+      gcLaytimePodSelect.value = resolvedLaytimePod;
+      dispatchInputAndChange(gcLaytimePodSelect);
+    }
+    if (typeof window !== 'undefined' && typeof window.syncSharedCharterTerm === 'function') {
+      try {
+        window.syncSharedCharterTerm('laytime-load-condition', ['gc-laytime-load-cond']);
+        window.syncSharedCharterTerm('laytime-disch-condition', ['gc-laytime-disch-cond']);
+      } catch (_) {}
+    }
+
     if (typeof window !== 'undefined' && window.State) {
       if (resolvedLoadRate) {
         window.State.ritmoRealPol = Number(resolvedLoadRate);
@@ -1910,33 +1955,164 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
-    // G. Precargar datos de buque si venían en la orden o fixture
-    if (vesselName) {
+    // G. Hidratación completa oficial de buque (DataBridge / Neon)
+    const hasConcreteVessel = Boolean(
+      (imoNumber && /^\d{7}$/.test(imoNumber)) ||
+      (vesselName && vesselName.trim().toUpperCase() !== 'TBN')
+    );
+
+    let hydratedVessel = null;
+    if (hasConcreteVessel) {
+      const vesselLookupQuery = (imoNumber && /^\d{7}$/.test(imoNumber)) ? imoNumber : vesselName;
+      try {
+        const lookupImo = String(vesselLookupQuery || '').replace(/\D/g, '');
+        const lookupUrl = lookupImo.length === 7
+          ? `/api/vessel/${encodeURIComponent(lookupImo)}`
+          : `/api/databridge-vessel-search`;
+        let res = null;
+        if (lookupImo.length === 7) {
+          res = await fetch(lookupUrl);
+        } else {
+          res = await fetch(lookupUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ q: vesselLookupQuery })
+          });
+        }
+        const payload = await res?.json().catch(() => ({}));
+        if (payload?.success && payload?.vessel) {
+          hydratedVessel = payload.vessel;
+        }
+      } catch (vhErr) {
+        console.warn('[BrokerDesk] Aviso al buscar ficha del buque en DataBridge:', vhErr.message);
+      }
+
+      if (hydratedVessel && typeof window !== 'undefined' && typeof window.applyDataBridgeHydrationToCalculator === 'function') {
+        try {
+          window.applyDataBridgeHydrationToCalculator(hydratedVessel, {
+            imo: hydratedVessel.imo || imoNumber,
+            imo_number: hydratedVessel.imo || imoNumber,
+            vessel_name: hydratedVessel.vessel_name || vesselName
+          });
+        } catch (_) {}
+      }
+    }
+
+    // Poblar de forma explícita y exhaustiva todos los campos de ficha de buque
+    const finalVesselName = hydratedVessel?.vessel_name || hydratedVessel?.vesselName || vesselName;
+    if (finalVesselName) {
       const vesselNameInput = document.getElementById('nombre-buque-calculadora') || document.getElementById('vessel-name');
       if (vesselNameInput) {
-        vesselNameInput.value = vesselName;
+        vesselNameInput.value = finalVesselName;
         dispatchInputAndChange(vesselNameInput);
       }
     }
-    if (imoNumber && /^\d{7}$/.test(imoNumber)) {
+
+    const finalImo = hydratedVessel?.imo || hydratedVessel?.imo_number || imoNumber;
+    if (finalImo) {
       const imoInput = document.getElementById('vessel-identity-imo');
       if (imoInput) {
-        imoInput.value = imoNumber;
+        imoInput.value = String(finalImo);
         dispatchInputAndChange(imoInput);
       }
-      if (typeof window !== 'undefined' && typeof window.fetchVesselByImo === 'function') {
-        try {
-          await window.fetchVesselByImo(imoNumber);
-        } catch (imoErr) {
-          console.warn('[BrokerDesk] Aviso al cargar buque por IMO:', imoErr);
-        }
-      }
     }
-    if (initialDwt > 0) {
+
+    const finalDwtVal = hydratedVessel?.dwt != null ? Number(hydratedVessel.dwt) : (initialDwt > 0 ? initialDwt : null);
+    if (finalDwtVal && finalDwtVal > 0) {
       const dwtInput = document.getElementById('vessel-dwt');
       if (dwtInput) {
-        dwtInput.value = String(initialDwt);
+        dwtInput.value = String(finalDwtVal);
         dispatchInputAndChange(dwtInput);
+      }
+      const idDwtInput = document.getElementById('vessel-identity-dwt');
+      if (idDwtInput) {
+        idDwtInput.value = String(finalDwtVal);
+        dispatchInputAndChange(idDwtInput);
+      }
+    }
+
+    const finalGtVal = hydratedVessel?.gt || hydratedVessel?.gross_tonnage || targetData.gt || targetData.gross_tonnage;
+    if (finalGtVal) {
+      const gtInput = document.getElementById('vessel-identity-gt');
+      if (gtInput) {
+        gtInput.value = String(finalGtVal);
+        dispatchInputAndChange(gtInput);
+      }
+    }
+
+    const finalLoaVal = hydratedVessel?.loa || hydratedVessel?.loa_meters || targetData.loa || targetData.loa_meters;
+    if (finalLoaVal) {
+      const loaInput = document.getElementById('vessel-loa') || document.getElementById('vessel-identity-loa');
+      if (loaInput) {
+        loaInput.value = String(finalLoaVal);
+        dispatchInputAndChange(loaInput);
+      }
+      const idLoaInput = document.getElementById('vessel-identity-loa');
+      if (idLoaInput) {
+        idLoaInput.value = String(finalLoaVal);
+        dispatchInputAndChange(idLoaInput);
+      }
+    }
+
+    const finalBeamVal = hydratedVessel?.beam || hydratedVessel?.beam_meters || targetData.beam || targetData.beam_meters;
+    if (finalBeamVal) {
+      const beamInput = document.getElementById('vessel-identity-beam');
+      if (beamInput) {
+        beamInput.value = String(finalBeamVal);
+        dispatchInputAndChange(beamInput);
+      }
+    }
+
+    const finalYearVal = hydratedVessel?.year_built || targetData.year || targetData.year_built;
+    if (finalYearVal) {
+      const yearInput = document.getElementById('vessel-identity-year');
+      if (yearInput) {
+        yearInput.value = String(finalYearVal);
+        dispatchInputAndChange(yearInput);
+      }
+    }
+
+    const finalDraftVal = hydratedVessel?.draft || hydratedVessel?.draft_meters || targetData.draft || targetData.draft_meters;
+    if (finalDraftVal) {
+      const draftInput = document.getElementById('vessel-draft');
+      if (draftInput) {
+        draftInput.value = String(finalDraftVal);
+        dispatchInputAndChange(draftInput);
+      }
+    }
+
+    // Tipo de buque real: sobrescribir cualquier valor residual previo (como CEMENT CARRIER)
+    const finalVesselType = hydratedVessel?.vessel_type || hydratedVessel?.vessel_class
+      || targetData.vessel_type || targetData.vesselType
+      || (hasConcreteVessel ? 'General Cargo' : '');
+    if (finalVesselType) {
+      const specialtyInput = document.getElementById('gc-add-specialty');
+      if (specialtyInput) {
+        specialtyInput.value = finalVesselType;
+        dispatchInputAndChange(specialtyInput);
+      }
+      const purposeInput = document.getElementById('gc-add-purpose');
+      if (purposeInput) {
+        purposeInput.value = finalVesselType;
+        dispatchInputAndChange(purposeInput);
+      }
+      const classBadge = document.getElementById('vessel-badge');
+      if (classBadge) classBadge.textContent = finalVesselType;
+      const execType = document.getElementById('exec-vessel-type');
+      if (execType) execType.textContent = finalVesselType;
+      const displayEl = document.getElementById('cargo-vessel-class-display');
+      if (displayEl) displayEl.textContent = finalVesselType;
+      if (typeof window !== 'undefined' && window.State) {
+        window.State.class = finalVesselType;
+        window.State.vesselType = finalVesselType;
+      }
+    }
+
+    // Señalizar salto desde la Mesa Broker y actualizar visibilidad de botones de retorno
+    if (typeof window !== 'undefined') {
+      window.lastJumpedFromBrokerDesk = true;
+      if (typeof window.updateBrokerReturnButtonsVisibility === 'function') {
+        window.updateBrokerReturnButtonsVisibility();
       }
     }
 
@@ -2249,7 +2425,7 @@ export default function BrokerDeskWorkspace() {
       if (statusBanner) {
         statusBanner.classList.remove('hidden');
         statusBanner.style.display = 'flex';
-        statusBanner.className = 'mb-4 rounded-xl border border-emerald-300 bg-emerald-50/95 p-3.5 text-xs text-emerald-900 shadow-sm flex items-start gap-3 transition';
+        statusBanner.className = 'mb-4 rounded-xl border border-emerald-300 bg-emerald-50/95 p-3.5 text-xs text-emerald-900 shadow-sm flex items-start justify-between gap-3 transition';
         const titleEl = document.getElementById('estimator-simulation-status-title');
         const pillEl = document.getElementById('estimator-simulation-status-pill');
         const descEl = document.getElementById('estimator-simulation-status-desc');
@@ -3448,7 +3624,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
                 {/* Grid de Filtros Rápidos */}
                 <div className="grid grid-cols-2 gap-1.5 text-xs">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Corredor</label>
                     <select
                       value={openCorridor}
@@ -3461,7 +3637,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">País Open (ISO)</label>
                     <input
                       type="text"
@@ -3473,15 +3649,15 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     />
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">DWT Mín / Máx</label>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 min-w-0">
                       <input
                         type="number"
                         placeholder="Mín"
                         value={openMinDwt}
                         onChange={(e) => setOpenMinDwt(e.target.value)}
-                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 min-w-0"
                       />
                       <span className="text-slate-400 text-[10px]">-</span>
                       <input
@@ -3489,33 +3665,33 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                         placeholder="Máx"
                         value={openMaxDwt}
                         onChange={(e) => setOpenMaxDwt(e.target.value)}
-                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 min-w-0"
                       />
                     </div>
                   </div>
 
-                  <div>
+                  <div className="col-span-2 min-w-0">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Fecha Open (Desde / Hasta)</label>
-                    <div className="flex items-center gap-1">
+                    <div className="grid grid-cols-2 gap-1.5 min-w-0">
                       <input
                         type="date"
                         value={openDateFrom}
                         onChange={(e) => setOpenDateFrom(e.target.value)}
-                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        className="w-full bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 min-w-0"
                       />
                       <input
                         type="date"
                         value={openDateTo}
                         onChange={(e) => setOpenDateTo(e.target.value)}
-                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        className="w-full bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 min-w-0"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Barra de Búsqueda y Botones de Alta / Importar */}
-                <div className="flex items-center gap-1.5 pt-1">
-                  <div className="relative flex-1">
+                <div className="space-y-1.5 pt-1">
+                  <div className="relative w-full">
                     <input
                       type="text"
                       placeholder="Buscar buque, puerto open o armador..."
@@ -3526,25 +3702,27 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[10px] text-slate-400"></i>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleOpenNewOpenPositionModal}
-                    className="px-2 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
-                    title="Alta rápida de Barco Open"
-                  >
-                    <i className="fa-solid fa-plus text-[10px]"></i>
-                    <span>Alta Barco</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenNewOpenPositionModal}
+                      className="w-full px-2 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center justify-center gap-1"
+                      title="Alta rápida de Barco Open"
+                    >
+                      <i className="fa-solid fa-plus text-[10px]"></i>
+                      <span>Alta Barco</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setImportPositionListModalOpen(true)}
-                    className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
-                    title="Pegar / Importar Position List"
-                  >
-                    <i className="fa-solid fa-file-import text-[10px]"></i>
-                    <span>Pegar List</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportPositionListModalOpen(true)}
+                      className="w-full px-2 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center justify-center gap-1"
+                      title="Pegar / Importar Position List"
+                    >
+                      <i className="fa-solid fa-file-import text-[10px]"></i>
+                      <span>Pegar List</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -3569,7 +3747,12 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     const vDwt = pos.dwt != null && Number(pos.dwt) > 0 ? Number(pos.dwt) : null;
                     const openP = pos.open_port || pos.openPort || 'Puerto N/D';
                     const openC = pos.open_country || pos.openCountry || '';
-                    const dates = pos.open_dates || pos.openDates || (pos.open_date_from ? `${pos.open_date_from}${pos.open_date_to ? ` · ${pos.open_date_to}` : ''}` : '');
+                    const dateFromNorm = pos.open_date_from ? String(pos.open_date_from).slice(0, 10) : '';
+                    const dateToNorm = pos.open_date_to ? String(pos.open_date_to).slice(0, 10) : '';
+                    const rawDates = pos.open_dates || pos.openDates;
+                    const dates = rawDates
+                      ? (String(rawDates).includes('T') ? String(rawDates).slice(0, 10) : String(rawDates))
+                      : (dateFromNorm ? `${dateFromNorm}${dateToNorm ? ` · ${dateToNorm}` : ''}` : '');
                     const owner = pos.shipowner_name || pos.shipownerName || '';
 
                     return (
@@ -4162,7 +4345,8 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
                             const vName = matchedOpen?.vessel_name || matchedOpen?.vesselName || '';
                             const oPort = matchedOpen?.open_port || matchedOpen?.openPort || item.open_port || '';
-                            const oDate = matchedOpen?.open_date_from || matchedOpen?.open_dates || item.open_date || '';
+                            const rawODate = matchedOpen?.open_date_from || matchedOpen?.open_dates || item.open_date || '';
+                            const oDate = rawODate ? (String(rawODate).includes('T') ? String(rawODate).slice(0, 10) : String(rawODate)) : '';
 
                             const labelText = item.open_position_text || (
                               oPort || oDate
@@ -6269,7 +6453,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           >
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-sm font-black">
+                <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center text-sm font-black">
                   <i className="fa-solid fa-file-import"></i>
                 </div>
                 <div>
