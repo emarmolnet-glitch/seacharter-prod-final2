@@ -892,6 +892,22 @@ export default function BrokerDeskWorkspace() {
         ? overrideFilters.podName
         : (activeOrder?.podName || activeOrder?.discharge_port || activeOrder?.dischargePort || '');
 
+      let effectivePolLat = overrideFilters.polLat !== undefined
+        ? overrideFilters.polLat
+        : (activeOrder?.polLat ?? activeOrder?.pol_lat ?? activeOrder?.pol_latitude ?? activeOrder?.latitude);
+
+      let effectivePolLon = overrideFilters.polLon !== undefined
+        ? overrideFilters.polLon
+        : (activeOrder?.polLon ?? activeOrder?.pol_lon ?? activeOrder?.pol_longitude ?? activeOrder?.longitude);
+
+      if ((effectivePolLat == null || effectivePolLon == null || !Number.isFinite(Number(effectivePolLat)) || !Number.isFinite(Number(effectivePolLon))) && effectivePolName) {
+        const resolved = resolvePortCoordinates(effectivePolName);
+        if (resolved && Number.isFinite(resolved.lat) && Number.isFinite(resolved.lon)) {
+          effectivePolLat = resolved.lat;
+          effectivePolLon = resolved.lon;
+        }
+      }
+
       const params = {
         brokerUserId,
         loadCountry: effectiveLoadCountry,
@@ -902,6 +918,8 @@ export default function BrokerDeskWorkspace() {
         cargoQtyMt: effectiveCargoQtyMt != null && effectiveCargoQtyMt !== '' ? Number(effectiveCargoQtyMt) : undefined,
         polName: effectivePolName || undefined,
         podName: effectivePodName || undefined,
+        polLat: (effectivePolLat != null && effectivePolLat !== '' && Number.isFinite(Number(effectivePolLat))) ? Number(effectivePolLat) : undefined,
+        polLon: (effectivePolLon != null && effectivePolLon !== '' && Number.isFinite(Number(effectivePolLon))) ? Number(effectivePolLon) : undefined,
         limit: 40,
       };
 
@@ -1157,6 +1175,7 @@ export default function BrokerDeskWorkspace() {
     const cargoQty = cargo.cargoQtyMt ?? cargo.quantity_mt ?? cargo.quantity ?? null;
     const polName = cargo.polName || cargo.load_port || '';
     const podName = cargo.podName || cargo.discharge_port || '';
+    const resolvedPol = resolvePortCoordinates(polName);
 
     triggerBrokerMatch({
       loadCountry: lCountry || loadCountry,
@@ -1167,6 +1186,8 @@ export default function BrokerDeskWorkspace() {
       cargoQtyMt: cargoQty,
       polName,
       podName,
+      polLat: cargo.polLat ?? cargo.pol_lat ?? resolvedPol?.lat,
+      polLon: cargo.polLon ?? cargo.pol_lon ?? resolvedPol?.lon,
     });
   };
 
@@ -1308,6 +1329,7 @@ export default function BrokerDeskWorkspace() {
       if (podCountry) setDischargeCountry(podCountry);
       if (corridorVal) setCorridor(corridorVal);
 
+      const resolvedPol = resolvePortCoordinates(saved.polName);
       triggerBrokerMatch({
         loadCountry: polCountry || loadCountry,
         dischargeCountry: podCountry || dischargeCountry,
@@ -1317,6 +1339,8 @@ export default function BrokerDeskWorkspace() {
         cargoQtyMt: saved.cargoQtyMt != null ? Number(saved.cargoQtyMt) : null,
         polName: saved.polName || '',
         podName: saved.podName || '',
+        polLat: saved.polLat ?? saved.pol_lat ?? resolvedPol?.lat,
+        polLon: saved.polLon ?? saved.pol_lon ?? resolvedPol?.lon,
       });
 
       if (savedInNeon) {
@@ -4981,21 +5005,44 @@ export default function BrokerDeskWorkspace() {
                             </span>
                           )}
 
-                          {/* Insignia Barco Open en Zona */}
+                          {/* Insignia Barco Open en Zona (Prioriza shipowner.open_vessels del backend con fallback a openPositions) */}
                           {matchingActiveSubTab === 'shipowners' && (() => {
-                            const matchedOpen = item.open_position || openPositions.find((op) => {
+                            let backendOpen = null;
+                            if (Array.isArray(item.open_vessels) && item.open_vessels.length > 0) {
+                              backendOpen = item.open_vessels[0];
+                            } else if (item.open_vessels && typeof item.open_vessels === 'object') {
+                              backendOpen = item.open_vessels;
+                            }
+
+                            const matchedFallback = (!backendOpen && (item.open_position || openPositions.find((op) => {
                               const opOwner = (op.shipowner_name || op.shipownerName || '').toLowerCase().trim();
                               const cName = (item.company_name || item.name || '').toLowerCase().trim();
                               return opOwner && cName && (opOwner.includes(cName) || cName.includes(opOwner));
-                            });
-                            const hasOpen = Boolean(item.has_open_position || matchedOpen || item.open_position_text);
+                            }))) || null;
+
+                            const activeOpen = backendOpen || matchedFallback;
+                            const hasOpen = Boolean(activeOpen || item.has_open_position || item.open_position_text);
                             if (!hasOpen) return null;
 
-                            const vName = matchedOpen?.vessel_name || matchedOpen?.vesselName || '';
-                            const oPort = matchedOpen?.open_port || matchedOpen?.openPort || item.open_port || '';
-                            const rawODate = matchedOpen?.open_date_from || matchedOpen?.open_dates || item.open_date || '';
-                            const oDate = rawODate ? (String(rawODate).includes('T') ? String(rawODate).slice(0, 10) : String(rawODate)) : '';
+                            const vName = activeOpen?.vessel_name || activeOpen?.vesselName || activeOpen?.name || '';
+                            const oPort = activeOpen?.open_port || activeOpen?.openPort || activeOpen?.port || item.open_port || '';
+                            const rawODate = activeOpen?.open_date_from || activeOpen?.openDateFrom || activeOpen?.open_date || activeOpen?.openDate || activeOpen?.open_dates || item.open_date || '';
 
+                            const formatCompactDate = (dStr) => {
+                              if (!dStr) return '';
+                              const str = String(dStr).trim();
+                              if (/^[A-Za-z]{3,}$/i.test(str) || /^\d{1,2}\s+[A-Za-z]{3,}/i.test(str)) return str;
+                              try {
+                                const d = new Date(str.includes('T') ? str : `${str.slice(0, 10)}T12:00:00Z`);
+                                if (!isNaN(d.getTime())) {
+                                  const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                                  return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`;
+                                }
+                              } catch (_) {}
+                              return str.slice(0, 10);
+                            };
+
+                            const oDate = formatCompactDate(rawODate);
                             const labelText = item.open_position_text || (
                               oPort || oDate
                                 ? `Open ${oPort || 'en zona'}${oDate ? ` · ${oDate}` : ''}`
@@ -5004,11 +5051,60 @@ export default function BrokerDeskWorkspace() {
 
                             return (
                               <span
-                                className="px-1.5 py-0.2 rounded text-[10px] font-black uppercase tracking-tight bg-teal-50 text-teal-800 border border-teal-300 flex items-center gap-1 shadow-2xs"
+                                className="px-1.5 py-0.2 rounded text-[10px] font-black uppercase tracking-tight bg-teal-50 text-teal-800 border border-teal-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
                                 title={vName ? `Buque: ${vName}` : (item.open_position_text || 'Buque Open en la zona')}
                               >
                                 <i className="fa-solid fa-anchor text-[9px] text-teal-600"></i>
                                 <span>{labelText}</span>
+                              </span>
+                            );
+                          })()}
+
+                          {/* Insignia Proximidad AIS (Discreta, tema claro, buque y distancia o Rumbo a POL con tooltip last_seen_at) */}
+                          {matchingActiveSubTab === 'shipowners' && (() => {
+                            const aisVessel = item.ais_nearest_vessel;
+                            if (!aisVessel || typeof aisVessel !== 'object') return null;
+
+                            const vName = aisVessel.vessel_name || aisVessel.vesselName || aisVessel.name || '';
+                            const distNm = aisVessel.distance_nm ?? aisVessel.distanceNm ?? aisVessel.distance;
+                            const activeOrder = selectedCargo || brokerOrders[0] || null;
+                            const polClean = String(activeOrder?.polName || activeOrder?.load_port || '').trim().toUpperCase();
+
+                            const isHeadingToPol = Boolean(
+                              aisVessel.destination_matches_pol ||
+                              aisVessel.heading_to_pol ||
+                              aisVessel.is_heading_to_pol ||
+                              (aisVessel.destination && polClean && String(aisVessel.destination).toUpperCase().includes(polClean))
+                            );
+
+                            let distLabel = '';
+                            if (distNm != null && !isNaN(Number(distNm))) {
+                              distLabel = `${Math.round(Number(distNm))} NM`;
+                            } else if (isHeadingToPol) {
+                              distLabel = 'Rumbo a POL';
+                            } else if (aisVessel.status || aisVessel.navigational_status) {
+                              distLabel = String(aisVessel.status || aisVessel.navigational_status);
+                            } else {
+                              distLabel = 'En zona';
+                            }
+
+                            const aisLabel = `AIS: ${vName ? `${vName} · ` : ''}${distLabel}`;
+                            const lastSeenRaw = aisVessel.last_seen_at || aisVessel.lastSeenAt || aisVessel.updated_at || '';
+                            const relTime = formatAisRelativeTime(lastSeenRaw);
+                            let aisTooltip = `Posición AIS: ${vName || 'Buque cercano'}`;
+                            if (distLabel) aisTooltip += ` · ${distLabel}`;
+                            if (relTime) aisTooltip += ` · Visto ${relTime}`;
+                            if (lastSeenRaw && !isNaN(new Date(lastSeenRaw).getTime())) {
+                              aisTooltip += ` (${new Date(lastSeenRaw).toISOString().replace('T', ' ').slice(0, 16)} UTC)`;
+                            }
+
+                            return (
+                              <span
+                                className="px-1.5 py-0.2 rounded text-[10px] font-bold tracking-tight bg-sky-50 text-sky-800 border border-sky-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                                title={aisTooltip}
+                              >
+                                <i className="fa-solid fa-satellite-dish text-[9px] text-sky-600"></i>
+                                <span>{aisLabel}</span>
                               </span>
                             );
                           })()}

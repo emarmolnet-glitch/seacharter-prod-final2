@@ -1984,6 +1984,150 @@ test('30. Controles de Envío de Circulares y Seguimiento del Pipeline en tema c
   assert.equal(getFixtureStatusBadge('FAILED').label, 'Failed');
 });
 
+test('31. Capa Barcos Open y Proximidad AIS en Matching Marítimo de Broker Desk', async () => {
+  const { fetchBrokerMatch } = await import('../src/services/dataBridgeBrokerService.mjs');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. fetchBrokerMatch serializa polLat y polLon solo cuando son números finitos válidos
+  const originalFetch = globalThis.fetch;
+  let capturedUrls = [];
+
+  try {
+    globalThis.fetch = async (url) => {
+      capturedUrls.push(String(url));
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          counts: { shipowners: 3, loadAgents: 0, dischargeAgents: 0 },
+          shipowners: [
+            // Caso A: con open_vessels y ais_nearest_vessel
+            {
+              company_id: 101,
+              company_name: 'Naviera Mediterráneo',
+              match_score: 92,
+              open_vessels: [
+                {
+                  vessel_name: 'M/V ALBORAN',
+                  open_port: 'Oran',
+                  open_date_from: '2026-12-15',
+                }
+              ],
+              ais_nearest_vessel: {
+                vessel_name: 'ALBORAN',
+                distance_nm: 145.4,
+                destination: 'DZ ORN',
+                last_seen_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+              }
+            },
+            // Caso B: con ais_nearest_vessel sin distance_nm pero rumbo a POL
+            {
+              company_id: 102,
+              company_name: 'Eastern Seas Ltd',
+              match_score: 85,
+              open_vessels: [],
+              ais_nearest_vessel: {
+                vessel_name: 'EASTERN STAR',
+                distance_nm: null,
+                destination_matches_pol: true,
+                last_seen_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
+              }
+            },
+            // Caso C: sin open_vessels ni ais_nearest_vessel (tolerancia estricta a null/undefined)
+            {
+              company_id: 103,
+              company_name: 'Atlantic Bulkers Inc',
+              match_score: 70,
+              open_vessels: null,
+              ais_nearest_vessel: null,
+            }
+          ]
+        })
+      };
+    };
+
+    // Llamada con coordenadas válidas de POL
+    const resWithCoords = await fetchBrokerMatch({
+      cargoProduct: 'Clinker',
+      cargoQtyMt: 15000,
+      polName: 'Bejaia',
+      podName: 'Barcelona',
+      polLat: 36.75,
+      polLon: 5.08,
+    });
+
+    assert.equal(resWithCoords.success, true);
+    assert.equal(resWithCoords.shipowners.length, 3);
+    const parsedWith = new URL(capturedUrls[0]);
+    assert.equal(parsedWith.searchParams.get('polLat'), '36.75');
+    assert.equal(parsedWith.searchParams.get('polLon'), '5.08');
+
+    // Llamada con coordenadas inválidas/nulas (no deben añadirse a la query)
+    await fetchBrokerMatch({
+      cargoProduct: 'Clinker',
+      cargoQtyMt: 15000,
+      polName: 'Bejaia',
+      podName: 'Barcelona',
+      polLat: null,
+      polLon: 'invalido',
+    });
+
+    const parsedWithout = new URL(capturedUrls[1]);
+    assert.equal(parsedWithout.searchParams.has('polLat'), false, 'polLat no debe incluirse si es null');
+    assert.equal(parsedWithout.searchParams.has('polLon'), false, 'polLon no debe incluirse si no es número finito');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 2. BrokerDeskWorkspace pasa polLat/polLon en triggerBrokerMatch, handleSelectCargo y handleSubmitBrokerOrder
+  assert.match(
+    brokerDeskSource,
+    /triggerBrokerMatch[\s\S]*?polLat[\s\S]*?polLon/,
+    'triggerBrokerMatch debe incluir polLat y polLon'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSelectCargo[\s\S]*?polLat[\s\S]*?polLon/,
+    'handleSelectCargo debe enviar polLat y polLon'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?polLat[\s\S]*?polLon/,
+    'handleSubmitBrokerOrder debe enviar polLat y polLon'
+  );
+
+  // 3. Resolución de coordenadas con KNOWN_PORT_MAP / resolvePortCoordinates
+  assert.match(
+    brokerDeskSource,
+    /resolvePortCoordinates\(effectivePolName\)/,
+    'Debe resolver coordenadas de POL con resolvePortCoordinates cuando no vengan en la orden'
+  );
+
+  // 4. Insignia Barcos Open: prioriza open_vessels sobre openPositions local
+  assert.match(
+    brokerDeskSource,
+    /item\.open_vessels/,
+    'Debe priorizar item.open_vessels del backend'
+  );
+
+  // 5. Insignia Proximidad AIS: renderiza ais_nearest_vessel con buque, distancia o Rumbo a POL y tooltip last_seen_at
+  assert.match(
+    brokerDeskSource,
+    /item\.ais_nearest_vessel/,
+    'Debe consultar item.ais_nearest_vessel'
+  );
+  assert.match(
+    brokerDeskSource,
+    /AIS:[\s\S]*?Rumbo a POL/,
+    'Debe contemplar Rumbo a POL si distance_nm es nulo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /formatAisRelativeTime/,
+    'Debe formatear la antigüedad relativa de AIS con formatAisRelativeTime en el tooltip'
+  );
+});
+
 
 
 
