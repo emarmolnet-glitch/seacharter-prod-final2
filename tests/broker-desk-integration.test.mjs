@@ -2103,12 +2103,31 @@ test('31. Capa Barcos Open y Proximidad AIS en Matching Marítimo de Broker Desk
     'Debe resolver coordenadas de POL con resolvePortCoordinates cuando no vengan en la orden'
   );
 
-  // 4. Insignia Barcos Open: prioriza open_vessels sobre openPositions local
+  // 4. Insignia Barcos Open: prioriza open_vessels sobre openPositions local y descarta array vacío []
   assert.match(
     brokerDeskSource,
     /item\.open_vessels/,
     'Debe priorizar item.open_vessels del backend'
   );
+  assert.match(
+    brokerDeskSource,
+    /!Array\.isArray\(item\.open_vessels\)\s*&&\s*typeof\s+item\.open_vessels\s*===\s*['"]object['"]/,
+    'Debe descartar arrays vacíos en open_vessels para no tratarlos erróneamente como objeto de barco open'
+  );
+
+  // Comprobación explícita de que open_vessels: [] (array vacío) no se trata como objeto válido de barco open
+  const parseOpenVesselsHelper = (open_vessels) => {
+    let backendOpen = null;
+    if (Array.isArray(open_vessels) && open_vessels.length > 0) {
+      backendOpen = open_vessels[0];
+    } else if (open_vessels && !Array.isArray(open_vessels) && typeof open_vessels === 'object') {
+      backendOpen = open_vessels;
+    }
+    return backendOpen;
+  };
+  assert.equal(parseOpenVesselsHelper([]), null, 'open_vessels: [] (array vacío) no debe tratarse como objeto válido de barco open');
+  assert.deepEqual(parseOpenVesselsHelper([{ vessel_name: 'TEST' }]), { vessel_name: 'TEST' });
+  assert.deepEqual(parseOpenVesselsHelper({ vessel_name: 'TEST' }), { vessel_name: 'TEST' });
 
   // 5. Insignia Proximidad AIS: renderiza ais_nearest_vessel con buque, distancia o Rumbo a POL y tooltip last_seen_at
   assert.match(

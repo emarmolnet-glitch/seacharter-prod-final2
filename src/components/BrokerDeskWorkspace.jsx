@@ -5010,7 +5010,7 @@ export default function BrokerDeskWorkspace() {
                             let backendOpen = null;
                             if (Array.isArray(item.open_vessels) && item.open_vessels.length > 0) {
                               backendOpen = item.open_vessels[0];
-                            } else if (item.open_vessels && typeof item.open_vessels === 'object') {
+                            } else if (item.open_vessels && !Array.isArray(item.open_vessels) && typeof item.open_vessels === 'object') {
                               backendOpen = item.open_vessels;
                             }
 
