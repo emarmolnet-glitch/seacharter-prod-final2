@@ -1886,6 +1886,29 @@ test('29. Generación de Circular Marítima Estructurada con datos clave y fallb
   assert.ok(circularBlind.includes('FIRST CLASS DIRECT PRINCIPALS'), 'Blind offer debe sustituir cliente por FIRST CLASS DIRECT PRINCIPALS');
   assert.doesNotMatch(circularBlind, /Direct Private Shipper Corp/, 'Blind offer NO debe filtrar el nombre privado del cargador');
   assert.ok(circularBlind.includes('BLIND OFFER - CHARTERER PROTECTED'), 'Blind offer debe indicar la condición en destinatario');
+
+  // 4. Formateo de CONTACT por defecto sin IDs internos entre paréntesis y con correo corporativo cuando proceda
+  assert.ok(circularFull.includes('CONTACT          : SeaCharter Core PRO Broker Desk <chartering@chartercorepro.com>'), 'Debe mostrar correo por defecto sin exponer IDs internos');
+  assert.doesNotMatch(circularFull, /\(broker_usr_01/, 'No debe exponer ID interno en paréntesis');
+  assert.doesNotMatch(circularFull, /\(1c8db801/, 'No debe exponer UUIDs en paréntesis');
+
+  const circularCorporate = buildMaritimeCircularText({
+    loadPort: 'Castellon',
+    dischargePort: 'Casablanca',
+    brokerCorporateEmail: 'ops-chartering@mediterraneanbrokers.com',
+  }, 'broker_usr_01');
+  assert.ok(circularCorporate.includes('CONTACT          : SeaCharter Core PRO Broker Desk <ops-chartering@mediterraneanbrokers.com>'), 'Debe usar correo corporativo de empresa cuando esté configurado');
+
+  // 5. Formateo de DESTINATARIO para múltiples armadores (BCC) -> formato neutro protegido sin exponer recuento
+  const circularMultiBcc = buildMaritimeCircularText({
+    loadPort: 'Castellon',
+    dischargePort: 'Casablanca',
+    recipientCompany: '5 Armadores / Contrapartes (BCC)',
+    isMultiBcc: true,
+    bccEmails: ['armador1@fleet.com', 'armador2@fleet.com'],
+  }, 'broker_usr_01');
+  assert.ok(circularMultiBcc.includes('DESTINATARIO     : SELECTED SHIPOWNERS / TONNAGE PROVIDERS (BLIND OFFER - CHARTERER PROTECTED)'), 'Debe mostrar formato neutro sin exponer recuento ni BCC');
+  assert.doesNotMatch(circularMultiBcc, /5 Armadores/, 'No debe exponer el recuento de armadores');
 });
 
 test('30. Controles de Envío de Circulares y Seguimiento del Pipeline en tema claro', async () => {

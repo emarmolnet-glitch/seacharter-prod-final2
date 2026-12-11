@@ -27,6 +27,7 @@ import {
   saveLocalBrokerOpenPosition,
   deleteLocalBrokerOpenPosition,
   getActiveBrokerUserId,
+  getActiveBrokerCorporateEmail,
   resolveDataBridgeOrigin,
   normalizePortText,
   KNOWN_PORT_MAP,
@@ -211,10 +212,66 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
   const laycanDisplay = (data.laycan || 'PROMPT / PPT').toUpperCase();
 
   // Destinatario formatting
-  const recipientName = (data.recipientCompany || 'ARMADOR / DESTINATARIO').toUpperCase();
-  const recipientEmail = data.recipientEmail || '';
-  const recipientDisplay = recipientEmail ? `${recipientName} <${recipientEmail}>` : recipientName;
-  const blindTag = data.isBlindOffer ? ' (BLIND OFFER - CHARTERER PROTECTED)' : '';
+  const rawRecipientCompany = String(data.recipientCompany || '').trim();
+  const rawRecipientEmail = String(data.recipientEmail || '').trim();
+
+  const isBccOrMulti = Boolean(
+    data.isMultiBcc ||
+    data.isNeutral ||
+    data.isMulti ||
+    (Array.isArray(data.bccEmails) && data.bccEmails.length > 1) ||
+    (Array.isArray(data.bccEmails) && data.bccEmails.length > 0 && !rawRecipientEmail) ||
+    /\b(bcc|cco)\b/i.test(rawRecipientCompany) ||
+    /\d+\s*armador/i.test(rawRecipientCompany) ||
+    /contrapartes/i.test(rawRecipientCompany)
+  );
+
+  const isDefaultOrGeneric = !rawRecipientEmail && (
+    !rawRecipientCompany ||
+    /^(armador(\s*\/\s*destinatario)?|destinatario|selected shipowners.*)$/i.test(rawRecipientCompany) ||
+    Boolean(data.isBlindOffer)
+  );
+
+  let recipientDisplay = '';
+  if (isBccOrMulti || isDefaultOrGeneric) {
+    recipientDisplay = 'SELECTED SHIPOWNERS / TONNAGE PROVIDERS (BLIND OFFER - CHARTERER PROTECTED)';
+  } else if (rawRecipientEmail) {
+    const cleanCompany = rawRecipientCompany
+      .replace(/\s*\([^)]*\b(bcc|cco|id|uuid|[0-9a-f]{8,})\b[^)]*\)/gi, '')
+      .trim()
+      .toUpperCase() || 'ARMADOR';
+    const blindTag = data.isBlindOffer ? ' (BLIND OFFER - CHARTERER PROTECTED)' : '';
+    recipientDisplay = `${cleanCompany} <${rawRecipientEmail}>${blindTag}`;
+  } else {
+    const cleanCompany = rawRecipientCompany
+      .replace(/\s*\([^)]*\b(bcc|cco|id|uuid|[0-9a-f]{8,})\b[^)]*\)/gi, '')
+      .trim()
+      .toUpperCase() || 'ARMADOR';
+    const blindTag = data.isBlindOffer ? ' (BLIND OFFER - CHARTERER PROTECTED)' : '';
+    recipientDisplay = `${cleanCompany}${blindTag}`;
+  }
+
+  // Contact formatting (No internal IDs, default or corporate email)
+  const rawBrokerEmail =
+    (data.brokerCorporateEmail && String(data.brokerCorporateEmail).trim()) ||
+    (data.brokerCompanyEmail && String(data.brokerCompanyEmail).trim()) ||
+    (data.corporateEmail && String(data.corporateEmail).trim()) ||
+    (data.companyEmail && String(data.companyEmail).trim()) ||
+    (data.brokerEmail && String(data.brokerEmail).trim()) ||
+    (typeof brokerUserId === 'string' && brokerUserId.includes('@') ? brokerUserId.trim() : '') ||
+    getActiveBrokerCorporateEmail();
+
+  let cleanBrokerEmail = '';
+  if (rawBrokerEmail) {
+    const emailMatch = rawBrokerEmail.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    if (emailMatch) {
+      cleanBrokerEmail = emailMatch[0];
+    }
+  }
+
+  const defaultContactEmail = 'chartering@chartercorepro.com';
+  const effectiveContactEmail = cleanBrokerEmail || defaultContactEmail;
+  const contactDisplay = `SeaCharter Core PRO Broker Desk <${effectiveContactEmail}>`;
 
   const laytimeLine = (lr > 0 || dr > 0)
     ? `${lr > 0 ? `${lr.toLocaleString('en-US')} MT/D ${lPol}` : lPol} LOAD / ${dr > 0 ? `${dr.toLocaleString('en-US')} MT/D ${lPod}` : lPod} DISCH`
@@ -225,7 +282,7 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
 REF / EXPEDIENTE : ${ref}
 CORRIDOR         : ${corridor}
 ROUTE            : ${pol} -> ${pod}
-DESTINATARIO     : ${recipientDisplay}${blindTag}
+DESTINATARIO     : ${recipientDisplay}
 STATUS           : FIRM INQUIRY / OPEN ORDER
 CHARTERER        : ${chartererDisplay.toUpperCase()}
 CARGO            : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
@@ -236,7 +293,7 @@ LAYCAN           : ${laycanDisplay}
 LOADING TERMS    : ${termsDisplay.toUpperCase()}
 FREIGHT BASIS    : ${freightDisplay}
 COMMISSION       : ${commPct}% BROKERAGE COMMISSION HERE
-CONTACT          : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.slice(0, 8) : 'BROKER'}...)
+CONTACT          : ${contactDisplay}
 ==================================================
 PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 }
@@ -3350,7 +3407,7 @@ export default function BrokerDeskWorkspace() {
     }
 
     const initial = {
-      recipientCompany: `${selectedMatchingParties.length} Armadores / Contrapartes (BCC)`,
+      recipientCompany: 'SELECTED SHIPOWNERS / TONNAGE PROVIDERS (BLIND OFFER - CHARTERER PROTECTED)',
       recipientEmail: '',
       bccEmails: bccList,
       isMultiBcc: true,
