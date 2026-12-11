@@ -35145,6 +35145,28 @@ function createRouteAnchorElement(type) {
         (function initSeaCharterAccessGuard() {
             const STORAGE_KEY = 'seacharter_access_mode';
             const ROLE_LOCK_KEY = 'seacharter_account_role';
+            const PRIVILEGED_KEY = 'seacharter_is_superadmin';
+
+            if (!document.getElementById('superadmin-role-switcher-style')) {
+                const style = document.createElement('style');
+                style.id = 'superadmin-role-switcher-style';
+                style.textContent = `
+                    #app-navigation-sidebar.is-compact #superadmin-role-switcher,
+                    #app-navigation-sidebar:not(.is-expanded) #superadmin-role-switcher {
+                        display: none !important;
+                    }
+                `;
+                document.head.appendChild(style);
+            }
+
+            function isPrivilegedSession() {
+                try {
+                    if (sessionStorage.getItem(PRIVILEGED_KEY) === 'true') return true;
+                    const storedRole = sessionStorage.getItem(ROLE_LOCK_KEY);
+                    if (storedRole === 'super_admin') return true;
+                } catch (_) {}
+                return false;
+            }
 
             window.isCharterer60Mode = function() {
                 try {
@@ -35172,6 +35194,9 @@ function createRouteAnchorElement(type) {
                     const normalized = String(role || '').toLowerCase();
                     if (['owner', 'charterer', 'broker', 'super_admin'].includes(normalized)) {
                         sessionStorage.setItem(ROLE_LOCK_KEY, normalized);
+                        if (normalized === 'super_admin') {
+                            sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                        }
                     } else {
                         sessionStorage.setItem(ROLE_LOCK_KEY, 'broker');
                     }
@@ -35186,8 +35211,21 @@ function createRouteAnchorElement(type) {
                 if (!pill) return;
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
                 const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                const canSwitch = isPrivilegedSession();
 
                 pill.className = 'sidebar-role-pill hidden mb-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold tracking-wide select-none items-center justify-between transition-all';
+
+                if (canSwitch) {
+                    pill.style.cursor = 'pointer';
+                    pill.setAttribute('data-allow-charterer-60', 'true');
+                    pill.setAttribute('title', 'Selector rápido de rol (Super User / Demo)');
+                } else {
+                    pill.style.cursor = '';
+                    pill.removeAttribute('data-allow-charterer-60');
+                    pill.removeAttribute('title');
+                }
+
+                const caretHtml = canSwitch ? '<span class="text-[10px] leading-none opacity-80 ml-0.5 select-none font-bold">▾</span>' : '';
 
                 if (isMode60) {
                     pill.classList.add('border-amber-300', 'bg-amber-50', 'text-amber-900');
@@ -35196,7 +35234,10 @@ function createRouteAnchorElement(type) {
                             <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
                             <span class="truncate">Cargador • Plan 60 €</span>
                         </span>
-                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-200/70 font-mono text-amber-800 shrink-0">60€</span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-200/70 font-mono text-amber-800">60€</span>
+                            ${caretHtml}
+                        </span>
                     `;
                 } else if (accountRole === 'owner') {
                     pill.classList.add('border-indigo-200', 'bg-indigo-50/90', 'text-indigo-950');
@@ -35205,7 +35246,10 @@ function createRouteAnchorElement(type) {
                             <span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
                             <span class="truncate">Armador (OWN)</span>
                         </span>
-                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-indigo-100 font-mono text-indigo-700 shrink-0">FLOTA</span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-indigo-100 font-mono text-indigo-700">FLOTA</span>
+                            ${caretHtml}
+                        </span>
                     `;
                 } else if (accountRole === 'charterer') {
                     pill.classList.add('border-emerald-200', 'bg-emerald-50/90', 'text-emerald-950');
@@ -35214,7 +35258,22 @@ function createRouteAnchorElement(type) {
                             <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
                             <span class="truncate">Cargador (CHR)</span>
                         </span>
-                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700 shrink-0">CARGAS</span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">CARGAS</span>
+                            ${caretHtml}
+                        </span>
+                    `;
+                } else if (accountRole === 'super_admin') {
+                    pill.classList.add('border-purple-200', 'bg-purple-50/90', 'text-purple-950');
+                    pill.innerHTML = `
+                        <span class="flex items-center gap-1.5 min-w-0 truncate">
+                            <span class="w-2 h-2 rounded-full bg-purple-600 shrink-0"></span>
+                            <span class="truncate">Super User • Libre</span>
+                        </span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-purple-100 font-mono text-purple-700">ROOT</span>
+                            ${caretHtml}
+                        </span>
                     `;
                 } else {
                     pill.classList.add('border-sky-200', 'bg-sky-50/90', 'text-sky-950');
@@ -35223,10 +35282,149 @@ function createRouteAnchorElement(type) {
                             <span class="w-2 h-2 rounded-full bg-sky-600 shrink-0"></span>
                             <span class="truncate">Broker • OWN+CHR</span>
                         </span>
-                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700 shrink-0">MULTI</span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700">MULTI</span>
+                            ${caretHtml}
+                        </span>
                     `;
                 }
             };
+
+            function toggleRoleSwitcherMenu() {
+                if (!isPrivilegedSession()) return;
+                const pill = document.getElementById('sidebar-role-pill');
+                if (!pill || !pill.parentNode) return;
+
+                let menu = document.getElementById('superadmin-role-switcher');
+                if (!menu) {
+                    menu = document.createElement('div');
+                    menu.id = 'superadmin-role-switcher';
+                    menu.setAttribute('data-allow-charterer-60', 'true');
+                    menu.className = 'superadmin-role-switcher mb-2 p-2 bg-slate-900/95 text-white rounded-xl shadow-2xl border border-slate-700/80 backdrop-blur-md space-y-1 text-xs select-none';
+                    menu.style.cssText = 'position: relative; z-index: 999; margin-bottom: 0.5rem; padding: 0.5rem; background: #0f172a; color: #f8fafc; border-radius: 0.75rem; border: 1px solid #334155; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); font-size: 11px;';
+                    pill.parentNode.insertBefore(menu, pill.nextSibling);
+                } else if (menu.parentNode !== pill.parentNode || menu.previousSibling !== pill) {
+                    pill.parentNode.insertBefore(menu, pill.nextSibling);
+                }
+
+                if (!menu.classList.contains('hidden') && menu.style.display !== 'none') {
+                    menu.classList.add('hidden');
+                    menu.style.display = 'none';
+                    return;
+                }
+
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+                menu.innerHTML = `
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:4px; margin-bottom:6px; border-bottom:1px solid #1e293b;">
+                        <span style="font-size:9px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em; display:flex; align-items:center; gap:4px;">
+                            <span style="width:6px; height:6px; border-radius:50%; background:#a855f7;"></span>
+                            Simulador de Perfil / Rol
+                        </span>
+                        <button type="button" data-switcher-close="true" data-allow-charterer-60="true" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:13px; line-height:1; padding:0 2px;" title="Cerrar">&times;</button>
+                    </div>
+                    <button type="button" data-switch-role="super_admin" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'super_admin' ? '#7e22ce' : '#1e293b'}; color:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#f1f5f9'};">
+                        <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#a855f7'}; flex-shrink:0;"></span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Super User / Broker (Libre)</span>
+                        </span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'super_admin' ? '#e9d5ff' : '#c084fc'}; flex-shrink:0; margin-left:4px;">ROOT</span>
+                    </button>
+                    <button type="button" data-switch-role="owner" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'owner' ? '#4338ca' : '#1e293b'}; color:${!isMode60 && accountRole === 'owner' ? '#ffffff' : '#f1f5f9'};">
+                        <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'owner' ? '#ffffff' : '#6366f1'}; flex-shrink:0;"></span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Armador (OWN)</span>
+                        </span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'owner' ? '#c7d2fe' : '#818cf8'}; flex-shrink:0; margin-left:4px;">FLOTA</span>
+                    </button>
+                    <button type="button" data-switch-role="charterer" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'charterer' ? '#047857' : '#1e293b'}; color:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#f1f5f9'};">
+                        <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#10b981'}; flex-shrink:0;"></span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Cargador (CHR)</span>
+                        </span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">CARGAS</span>
+                    </button>
+                    <button type="button" data-switch-role="plan60" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; background:${isMode60 ? '#b45309' : '#1e293b'}; color:${isMode60 ? '#ffffff' : '#f1f5f9'};">
+                        <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            <span style="width:8px; height:8px; border-radius:50%; background:${isMode60 ? '#ffffff' : '#f59e0b'}; flex-shrink:0;"></span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Plan 60 € (🔒)</span>
+                        </span>
+                        <span style="font-size:9px; font-family:monospace; color:${isMode60 ? '#fde68a' : '#fbbf24'}; flex-shrink:0; margin-left:4px;">60€</span>
+                    </button>
+                `;
+
+                menu.classList.remove('hidden');
+                menu.style.display = 'block';
+            }
+
+            function closeRoleSwitcherMenu() {
+                const menu = document.getElementById('superadmin-role-switcher');
+                if (menu) {
+                    menu.classList.add('hidden');
+                    menu.style.display = 'none';
+                }
+            }
+
+            document.addEventListener('click', function(e) {
+                // 1. Clic en pill para desplegar el menú
+                const pill = e.target.closest('#sidebar-role-pill');
+                if (pill) {
+                    if (isPrivilegedSession()) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleRoleSwitcherMenu();
+                    }
+                    return;
+                }
+
+                // 2. Clic en botón cerrar del menú
+                if (e.target.closest('[data-switcher-close]')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeRoleSwitcherMenu();
+                    return;
+                }
+
+                // 3. Clic en alguna opción del switcher
+                const switchBtn = e.target.closest('#superadmin-role-switcher [data-switch-role]');
+                if (switchBtn) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const targetMode = switchBtn.getAttribute('data-switch-role');
+                    closeRoleSwitcherMenu();
+
+                    if (targetMode === 'super_admin') {
+                        window.setCharterer60Mode(false);
+                        window.setAccountRoleLock('super_admin');
+                    } else if (targetMode === 'owner') {
+                        window.setCharterer60Mode(false);
+                        window.setAccountRoleLock('owner');
+                    } else if (targetMode === 'charterer') {
+                        window.setCharterer60Mode(false);
+                        window.setAccountRoleLock('charterer');
+                    } else if (targetMode === 'plan60') {
+                        window.setAccountRoleLock('charterer');
+                        window.setCharterer60Mode(true);
+                    }
+                    if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                        window.applyRoleAndPlanRestrictions();
+                    }
+                    return;
+                }
+
+                // 4. Clic fuera del switcher para cerrarlo
+                const menu = document.getElementById('superadmin-role-switcher');
+                if (menu && menu.style.display !== 'none' && !menu.classList.contains('hidden') && !e.target.closest('#superadmin-role-switcher')) {
+                    closeRoleSwitcherMenu();
+                }
+            });
+
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    closeRoleSwitcherMenu();
+                }
+            });
 
             window.applyRoleAndPlanRestrictions = function() {
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
@@ -35384,28 +35582,36 @@ function createRouteAnchorElement(type) {
             // Hidratación automática no intrusiva desde la sesión autenticada
             (async function hydrateAccountRoleLock() {
                 try {
-                    if (sessionStorage.getItem(ROLE_LOCK_KEY)) {
-                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
-                            window.applyRoleAndPlanRestrictions();
-                        }
-                        return;
-                    }
                     const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
                     if (res.ok) {
                         const data = await res.json();
                         if (data?.success) {
+                            const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' || data.user?.id === '11111111-1111-1111-1111-111111111111';
                             const userRole = String(data.user?.role || '').toUpperCase();
                             const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
-                            if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
-                                window.setAccountRoleLock('super_admin');
-                            } else if (orgType === 'OWNER' || userRole === 'OWNER') {
-                                window.setAccountRoleLock('owner');
-                            } else if (orgType === 'CHARTERER' || userRole === 'CHARTERER') {
-                                window.setAccountRoleLock('charterer');
-                            } else {
-                                window.setAccountRoleLock('broker');
+                            const isSuperOrDemo = isDemoAccount || userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+
+                            if (isSuperOrDemo) {
+                                try { sessionStorage.setItem(PRIVILEGED_KEY, 'true'); } catch (_) {}
+                            }
+
+                            const currentStoredRole = sessionStorage.getItem(ROLE_LOCK_KEY);
+                            if (!currentStoredRole || (isSuperOrDemo && currentStoredRole === 'owner')) {
+                                if (isSuperOrDemo) {
+                                    window.setAccountRoleLock('super_admin');
+                                } else if (orgType === 'OWNER' || userRole === 'OWNER') {
+                                    window.setAccountRoleLock('owner');
+                                } else if (orgType === 'CHARTERER' || userRole === 'CHARTERER') {
+                                    window.setAccountRoleLock('charterer');
+                                } else {
+                                    window.setAccountRoleLock('broker');
+                                }
+                                return;
                             }
                         }
+                    }
+                    if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                        window.applyRoleAndPlanRestrictions();
                     }
                 } catch (_) {
                     // Fallback silencioso a 'broker'
@@ -35414,6 +35620,11 @@ function createRouteAnchorElement(type) {
 
             // Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 € o rol restringido
             document.addEventListener('click', function(e) {
+                // Permitir siempre la interacción con la pill o el menú de superadmin
+                if (e.target.closest('#sidebar-role-pill') || e.target.closest('#superadmin-role-switcher')) {
+                    return;
+                }
+
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
                 const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
 
