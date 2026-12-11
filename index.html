@@ -11773,14 +11773,14 @@
                     </div>
                     <button type="button" id="btn-return-broker-banner" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn shrink-0 px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
                         <i class="fa-solid fa-arrow-left text-[11px]"></i>
-                        <span>← Volver al Panel Broker</span>
+                        <span>Volver al Panel Broker</span>
                     </button>
                 </div>
 
                 <div class="flex items-center justify-between mb-4">
                     <button type="button" id="btn-return-broker-header" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn px-3 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
                         <i class="fa-solid fa-arrow-left text-[11px]"></i>
-                        <span>← Volver al Panel Broker</span>
+                        <span>Volver al Panel Broker</span>
                     </button>
                     <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center ml-auto">
                         <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">
@@ -35092,6 +35092,11 @@ function createRouteAnchorElement(type) {
             const isBroker = window.globalViewMode === 'broker' ||
                 document.body?.dataset?.globalViewMode === 'broker' ||
                 window.lastJumpedFromBrokerDesk === true;
+            const banner = document.getElementById('estimator-simulation-status-banner');
+            const isBannerVisible = !!(banner && !banner.classList.contains('hidden') && banner.style.display !== 'none');
+            const bannerBtn = document.getElementById('btn-return-broker-banner');
+            const headerBtn = document.getElementById('btn-return-broker-header');
+
             document.querySelectorAll('.return-to-broker-desk-btn').forEach(btn => {
                 if (isBroker) {
                     btn.dataset.forceVisible = 'true';
@@ -35103,6 +35108,29 @@ function createRouteAnchorElement(type) {
                     btn.style.setProperty('display', 'none', 'important');
                 }
             });
+
+            // Anti-duplicado: si el banner superior está visible, ocultar el botón del header para mostrar solo uno
+            if (isBroker) {
+                if (isBannerVisible) {
+                    if (headerBtn) {
+                        headerBtn.classList.add('hidden');
+                        headerBtn.style.setProperty('display', 'none', 'important');
+                    }
+                    if (bannerBtn) {
+                        bannerBtn.classList.remove('hidden');
+                        bannerBtn.style.setProperty('display', 'inline-flex', 'important');
+                    }
+                } else {
+                    if (headerBtn) {
+                        headerBtn.classList.remove('hidden');
+                        headerBtn.style.setProperty('display', 'inline-flex', 'important');
+                    }
+                    if (bannerBtn) {
+                        bannerBtn.classList.add('hidden');
+                        bannerBtn.style.setProperty('display', 'none', 'important');
+                    }
+                }
+            }
         }
         window.updateBrokerReturnButtonsVisibility = updateBrokerReturnButtonsVisibility;
 
