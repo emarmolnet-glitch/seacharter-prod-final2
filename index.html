@@ -11467,13 +11467,17 @@
                         onclick="toggleAdvancedModulesMenu(event)"
                         aria-controls="advanced-modules-menu"
                         aria-expanded="false"
-                        title="Herramientas Avanzadas"
-                        aria-label="Herramientas Avanzadas"
+                        title="Opciones y Herramientas Avanzadas"
+                        aria-label="Opciones y Herramientas Avanzadas"
                     >
                         <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
-                            <i class="fa-solid fa-gear text-sm" aria-hidden="true"></i>
+                            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="5" r="1.5" />
+                                <circle cx="12" cy="12" r="1.5" />
+                                <circle cx="12" cy="19" r="1.5" />
+                            </svg>
                         </div>
-                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Configuración</span></span>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Opciones</span></span>
                     </button>
                     <ul id="advanced-modules-menu" class="tools-dropdown-menu" aria-label="Herramientas Avanzadas" style="z-index: 9999 !important;"></ul>
                 </div>
@@ -11495,17 +11499,13 @@
                         class="tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
                         aria-controls="tools-dropdown-menu"
                         aria-expanded="false"
-                        title="Utilidades de Sesión"
-                        aria-label="Utilidades de Sesión"
+                        title="Configuración y Sesión"
+                        aria-label="Configuración y Sesión"
                     >
                         <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
-                            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="5" r="1.5" />
-                                <circle cx="12" cy="12" r="1.5" />
-                                <circle cx="12" cy="19" r="1.5" />
-                            </svg>
+                            <i class="fa-solid fa-gear text-sm" aria-hidden="true"></i>
                         </div>
-                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Opciones</span></span>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Configuración</span></span>
                     </button>
                     <!-- MENÚ ⋮ SOLO CON ACCIONES DE SESIÓN: GUARDAR, CARGAR Y SALIR -->
                     <ul id="tools-dropdown-menu" class="tools-dropdown-menu" aria-label="Utilidades de sesión" onclick="if (event.target.closest('button, a')) setTimeout(closeMobileSessionMenu, 0);">
