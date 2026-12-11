@@ -277,8 +277,34 @@
             || state.productoEspecifico || state.cargoProduct || state.cargo_product || '';
         const category = read('cargo-type') || cargo.cargoType || state.cargoType || '';
         const packaging = cargo.packaging ?? state.packaging ?? '';
-        const description = `${product} ${category} ${packaging}`
+        const rawDescription = `${product} ${category} ${packaging}`;
+        const description = rawDescription
             .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+        const rawVesselType = String(vesselType || '').trim();
+
+        // 1. Si el buque en sí es un Cement Carrier, mantenerlo siempre
+        if (/cement[\s_-]*carrier/i.test(rawVesselType)) {
+            return rawVesselType || 'Cement Carrier';
+        }
+
+        // 2. Cargas unitizadas / envasadas (Big Bags, Sacos, Paletizado, etc.): NO forzar Cement Carrier
+        const isUnitizedOrPackaged = /big[\s_-]*bags?|sacos?|ensacad|jumbo|palet|unitiz|envasad/i.test(description);
+        if (isUnitizedOrPackaged) {
+            return vesselType;
+        }
+
+        // 3. No sobrescribir el tipo real de un buque hidratado desde DataBridge (GENERAL CARGO, BULK CARRIER, MPP, etc.)
+        const isProtectedRealVesselType = /general\s*cargo|bulk\s*carrier|mpp|multi[\s_-]*purpose/i.test(rawVesselType)
+            || /general\s*cargo|bulk\s*carrier|mpp/i.test(String(state.vessel_type || state.vesselType || ''))
+            || state.technicalDataSource === 'VESSELS_MASTER'
+            || state.vesselClassSource === 'VESSELS_MASTER'
+            || state.masterValidated;
+
+        if (isProtectedRealVesselType) {
+            return vesselType;
+        }
+
         return /cement|semirremolque[\s_-]+neumatico/.test(description)
             ? 'Cement Carrier'
             : vesselType;
@@ -300,6 +326,7 @@
             pol: String(calcResults.pol || ''),
             pod: String(calcResults.pod || ''),
             cargoQty: Number(calcResults.cargoQty) || 0,
+            cargoProduct: String(calcResults.cargoProduct || calcResults.productoEspecifico || ''),
             cargoType: String(calcResults.cargoType || ''),
             loadRate: Number(calcResults.loadRate) || 0,
             dischargeRate: Number(calcResults.dischargeRate) || 0,

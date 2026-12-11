@@ -1622,6 +1622,118 @@ test('26. Ajustes Broker Desk: Visibilidad Pegar List en theme-light, Botón Vol
   assert.notEqual(parsedSingle[0].vessel_name, 'M');
 });
 
+test('27. Precarga Inteligente de Flete, Chips de Negociación, Propagación de Contacto y Pulido Visual', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+
+  // 1. Ausencia de tarifa 25 hardcodeada en handleOpenAddToPipeline e inicialización del formulario
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /freight_rate_usd:\s*25(?:\.0)?/,
+    'pipelineFormData no debe inicializar freight_rate_usd con 25'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /activeCargo\?\.freight_rate_usd[\s\S]*?:\s*25(?:\.0)?/,
+    'handleOpenAddToPipeline no debe asignar 25 como fallback por defecto'
+  );
+
+  // 2. Separación de tarifas Armador/Fletador en getActiveEstimationRates, chips de negociación y aviso de suelo
+  assert.match(
+    brokerDeskSource,
+    /suggestedOwnerFreight[\s\S]*?sugOwner[\s\S]*?res-sug-owner/,
+    'getActiveEstimationRates debe extraer sugOwner y res-sug-owner para suggestedOwnerFreight'
+  );
+  assert.match(
+    brokerDeskSource,
+    /suggestedChartererFreight[\s\S]*?sugCharterer[\s\S]*?res-sug-charterer/,
+    'getActiveEstimationRates debe extraer sugCharterer y res-sug-charterer para suggestedChartererFreight'
+  );
+  assert.match(
+    brokerDeskSource,
+    /return\s*\{\s*breakEven,\s*suggestedOwnerFreight,\s*suggestedChartererFreight,\s*suggestedFreight/,
+    'getActiveEstimationRates debe devolver breakEven, suggestedOwnerFreight, suggestedChartererFreight y suggestedFreight'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleOpenAddToPipeline[\s\S]*?suggestedOwnerFreight > 0/,
+    'handleOpenAddToPipeline debe precargar suggestedOwnerFreight cuando no exista freightTarget en orden activa'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Usar Break-even/,
+    'Modal Pipeline debe contener el chip Usar Break-even'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Usar Sug\. Armador/,
+    'Modal Pipeline debe contener el chip Usar Sug. Armador'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Por debajo del break-even calculado/,
+    'Modal Pipeline debe mostrar aviso comercial en ámbar cuando el flete esté por debajo del break-even'
+  );
+
+  // 3. Propagación de owner_company_id y contact_email / owner_desk_email desde Barcos Open a handleOpenAddToPipeline
+  assert.match(
+    brokerDeskSource,
+    /owner_company_id:\s*rp\.owner_company_id/,
+    'loadOpenPositionsData debe preservar owner_company_id desde DataBridge'
+  );
+  assert.match(
+    brokerDeskSource,
+    /owner_desk_email:\s*rp\.owner_desk_email/,
+    'loadOpenPositionsData debe preservar owner_desk_email desde DataBridge'
+  );
+  assert.match(
+    brokerDeskSource,
+    /contact_email:\s*rp\.owner_desk_email\s*\|\|\s*rp\.owner_fallback_email/,
+    'loadOpenPositionsData debe calcular contact_email a partir de owner_desk_email u owner_fallback_email'
+  );
+  assert.match(
+    brokerDeskSource,
+    /company_id:\s*pos\.owner_company_id/,
+    'Botón Pipeline de Barcos Open debe pasar company_id a handleOpenAddToPipeline'
+  );
+  assert.match(
+    brokerDeskSource,
+    /contact_email:\s*pos\.contact_email/,
+    'Botón Pipeline de Barcos Open debe pasar contact_email a handleOpenAddToPipeline'
+  );
+
+  // 4. Botón 'Volver al Panel Broker' en index.html sin carácter flecha '← ' redundante en el span
+  assert.match(
+    indexHtml,
+    /id="btn-return-broker-banner"[\s\S]*?<span>Volver al Panel Broker<\/span>/,
+    '#btn-return-broker-banner debe tener <span>Volver al Panel Broker</span> sin flecha en el span'
+  );
+  assert.match(
+    indexHtml,
+    /id="btn-return-broker-header"[\s\S]*?<span>Volver al Panel Broker<\/span>/,
+    '#btn-return-broker-header debe tener <span>Volver al Panel Broker</span> sin flecha en el span'
+  );
+  assert.doesNotMatch(
+    indexHtml,
+    /id="btn-return-broker-(?:banner|header)"[\s\S]*?<span>←\s*Volver al Panel Broker<\/span>/,
+    'Ningún botón Volver al Panel Broker debe contener doble flecha con ← en el span'
+  );
+
+  // 5. Lógica anti-duplicado en updateBrokerReturnButtonsVisibility frente a estimator-simulation-status-banner
+  assert.match(
+    indexHtml,
+    /estimator-simulation-status-banner[\s\S]*?headerBtn\.classList\.add\(['"]hidden['"]\)/,
+    'updateBrokerReturnButtonsVisibility debe ocultar el botón del header si el banner superior está visible'
+  );
+
+  // 6. Actualización del aviso de Resumen de Operación al confirmar buque en handleSimularViaje
+  assert.match(
+    brokerDeskSource,
+    /Operación calculada con buque confirmado:[\s\S]*?currentVesselName/,
+    'handleSimularViaje debe actualizar el aviso del Módulo 6 al haber buque confirmado'
+  );
+});
+
 
 
 

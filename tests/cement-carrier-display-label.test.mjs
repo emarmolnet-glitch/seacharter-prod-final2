@@ -12,7 +12,6 @@ test('cement display label detects product, bridge aliases and pneumatic packagi
   for (const cargo of [
     { productoEspecifico: 'Cemento a granel' },
     { cargoProduct: 'CEMENTO A GRANEL' },
-    { cargo_product: 'Big Bags (Minerales/Cemento)' },
     { cargoType: 'Cemento a granel' },
     { packaging: 'Semirremolque neumático' },
   ]) {
@@ -20,6 +19,13 @@ test('cement display label detects product, bridge aliases and pneumatic packagi
     assert.equal(engine.getVesselTypeDisplayLabel('Mini Bulker', cargo), 'Cement Carrier');
     assert.equal(JSON.stringify(cargo), snapshot);
   }
+  // Big Bags (envasado) no debe forzar Cement Carrier
+  assert.equal(engine.getVesselTypeDisplayLabel('Mini Bulker', { cargo_product: 'Big Bags (Minerales/Cemento)' }), 'Mini Bulker');
+  // Buque real General Cargo / Bulk Carrier / MPP no debe sobrescribirse
+  assert.equal(engine.getVesselTypeDisplayLabel('General Cargo', { cargoProduct: 'Cemento a granel' }), 'General Cargo');
+  assert.equal(engine.getVesselTypeDisplayLabel('BULK CARRIER', { cargoProduct: 'Cemento a granel' }), 'BULK CARRIER');
+  assert.equal(engine.getVesselTypeDisplayLabel('MPP', { cargoProduct: 'Cemento a granel' }), 'MPP');
+  assert.equal(engine.getVesselTypeDisplayLabel('Cement Carrier', { cargoProduct: 'Cemento a granel' }), 'Cement Carrier');
   assert.equal(engine.getVesselTypeDisplayLabel('Mini Bulker', { cargoProduct: 'Trigo' }), 'Mini Bulker');
 });
 

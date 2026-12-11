@@ -454,7 +454,7 @@ export default function BrokerDeskWorkspace() {
     laytime_pod: 'SHINC',
     laycan_start: '',
     laycan_end: '',
-    freight_rate_usd: 25.0,
+    freight_rate_usd: '',
     rate_basis: 'PER_MT',
     commission_pct: 1.25,
     status: 'INDICATION',
@@ -764,6 +764,10 @@ export default function BrokerDeskWorkspace() {
           openDateTo: (rp.open_date_to || rp.openDateTo) ? String(rp.open_date_to || rp.openDateTo).slice(0, 10) : '',
           shipowner_name: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
           shipownerName: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
+          owner_company_id: rp.owner_company_id ?? null,
+          owner_desk_email: rp.owner_desk_email || '',
+          owner_fallback_email: rp.owner_fallback_email || '',
+          contact_email: rp.owner_desk_email || rp.owner_fallback_email || '',
           notes: rp.notes || '',
           updatedAt: rp.updated_at || rp.updatedAt || new Date().toISOString(),
         }));
@@ -2438,6 +2442,16 @@ export default function BrokerDeskWorkspace() {
           descEl.innerHTML = `Operación calculada con buque <strong>${currentVesselName}</strong> (${effectiveDwt.toLocaleString()} DWT). Valida calados con <strong>VALIDAR POL</strong> y <strong>VALIDAR POD</strong> para auditoría final.`;
         }
       }
+      if (brokerModeFeedback) {
+        brokerModeFeedback.classList.remove('hidden');
+        brokerModeFeedback.style.display = 'flex';
+        const msgEl = brokerModeFeedback.querySelector('.broker-mode-feedback-message') || brokerModeFeedback;
+        msgEl.textContent = `Operación calculada con buque confirmado: ${currentVesselName} (${effectiveDwt.toLocaleString()} DWT). Valida calado POL/POD si sigue pendiente.`;
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.updateBrokerReturnButtonsVisibility === 'function') {
+      window.updateBrokerReturnButtonsVisibility();
     }
   };
 
@@ -2558,6 +2572,60 @@ CONTACT        : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.
 PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
   }, [brokerUserId]);
 
+  // Helper para leer métricas en memoria de la última simulación / Cerebro IA (break-even y flete sugerido)
+  const getActiveEstimationRates = useCallback(() => {
+    if (typeof window === 'undefined') {
+      return { breakEven: 0, suggestedOwnerFreight: 0, suggestedChartererFreight: 0, suggestedFreight: 0 };
+    }
+    const s = window.State || {};
+    const ler = window.lastEstimationResult || {};
+    const scStore = typeof window.SeaCharterStore?.getState === 'function' ? window.SeaCharterStore.getState() : {};
+
+    const num = (v) => {
+      if (v == null || v === '') return 0;
+      const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g, '')) : Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+
+    const domVal = (id) => {
+      const el = document.getElementById(id);
+      if (!el) return 0;
+      return num(el.value || el.innerText || el.textContent);
+    };
+
+    const breakEven = num(ler.breakEven)
+      || num(ler.break_even)
+      || num(s.breakEven)
+      || num(s.breakEvenArmador)
+      || num(s.breakEvenUnitario)
+      || num(scStore.breakEven)
+      || domVal('res-breakeven')
+      || domVal('res-cost-base-break-even')
+      || 0;
+
+    const suggestedOwnerFreight = num(ler.sugOwner)
+      || num(ler.precioObjetivoArmador)
+      || num(s.sugOwner)
+      || num(s.precioObjetivoArmador)
+      || num(scStore.sugOwner)
+      || domVal('res-sug-owner')
+      || domVal('freight-rate')
+      || 0;
+
+    const suggestedChartererFreight = num(ler.sugCharterer)
+      || num(ler.precioObjetivoFletador)
+      || num(s.sugCharterer)
+      || num(s.precioObjetivoFletador)
+      || num(scStore.sugCharterer)
+      || domVal('res-sug-charterer')
+      || domVal('freight-sell')
+      || 0;
+
+    const suggestedFreight = suggestedOwnerFreight || suggestedChartererFreight;
+
+    return { breakEven, suggestedOwnerFreight, suggestedChartererFreight, suggestedFreight };
+  }, []);
+
   // Action: Open "+ A Pipeline" Modal pre-filled
   const handleOpenAddToPipeline = (party = {}) => {
     const defaultExpiry = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 16);
@@ -2580,9 +2648,30 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       : (activeCargo?.quantity != null
         ? Number(activeCargo.quantity)
         : (activeCargo?.quantity_mt != null ? Number(activeCargo.quantity_mt) : 5000));
-    const freight = activeCargo?.freightTarget != null && activeCargo?.freightTarget !== ''
+
+    // Jerarquía real para Flete / Tarifa (USD):
+    // 1.ª prioridad — Flete Objetivo de la orden activa (activeCargo?.freightTarget): si es un número > 0, precárgalo.
+    // 2.ª prioridad — Flete Sugerido Armador (suggestedOwnerFreight) de la última simulación en Calculadora (o suggestedFreight/break-even si > 0).
+    // 3.ª prioridad — Vacío ('') si no hay ni objetivo ni simulación (nunca inventar 25).
+    const rawTargetFreight = activeCargo?.freightTarget != null && activeCargo?.freightTarget !== ''
       ? Number(activeCargo.freightTarget)
-      : (activeCargo?.freight_rate_usd != null && activeCargo?.freight_rate_usd !== '' ? Number(activeCargo.freight_rate_usd) : 25.0);
+      : (activeCargo?.freight_rate_usd != null && activeCargo?.freight_rate_usd !== '' ? Number(activeCargo.freight_rate_usd) : 0);
+
+    const { breakEven: calcBreakEven, suggestedOwnerFreight, suggestedFreight: calcSuggestedFreight } = getActiveEstimationRates();
+
+    let freight = '';
+    if (rawTargetFreight > 0) {
+      freight = rawTargetFreight;
+    } else if (suggestedOwnerFreight > 0) {
+      freight = Number(suggestedOwnerFreight.toFixed(2));
+    } else if (calcSuggestedFreight > 0) {
+      freight = Number(calcSuggestedFreight.toFixed(2));
+    } else if (calcBreakEven > 0) {
+      freight = Number(calcBreakEven.toFixed(2));
+    } else {
+      freight = '';
+    }
+
     const comm = activeCargo?.commissionPct != null && !isNaN(Number(activeCargo.commissionPct))
       ? Number(activeCargo.commissionPct)
       : 1.25;
@@ -2601,9 +2690,25 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       ? String(activeCargo.cancellingAt).slice(0, 10)
       : (activeCargo?.laycan_end ? String(activeCargo.laycan_end).slice(0, 10) : '');
 
+    // Resolución de EMAIL DE CONTACTO:
+    // Prioridad: party.contact_email || party.effective_email || party.desk_email || party.owner_desk_email || party.email || party.counterparty_email || ''
+    // Si aún viene vacío pero existe company_id o company_name, fallback al effective_email del armador en matchingShipowners
+    let counterpartyEmail = party.contact_email || party.effective_email || party.desk_email || party.owner_desk_email || party.email || party.counterparty_email || '';
+    if (!counterpartyEmail && (party.company_id || party.company_name || party.counterparty_name)) {
+      const matchingShipowners = matchingResults?.shipowners || [];
+      const matchOwner = matchingShipowners.find((s) =>
+        (party.company_id && (s.company_id === party.company_id || s.id === party.company_id)) ||
+        (party.company_name && s.company_name && String(s.company_name).trim().toLowerCase() === String(party.company_name).trim().toLowerCase()) ||
+        (party.counterparty_name && s.company_name && String(s.company_name).trim().toLowerCase() === String(party.counterparty_name).trim().toLowerCase())
+      );
+      if (matchOwner) {
+        counterpartyEmail = matchOwner.effective_email || matchOwner.desk_email || matchOwner.owner_desk_email || matchOwner.email || '';
+      }
+    }
+
     setPipelineFormData({
       counterparty_name: party.company_name || party.custom_name || party.counterparty_name || '',
-      counterparty_email: party.effective_email || party.resolved_email || party.email || party.counterparty_email || '',
+      counterparty_email: counterpartyEmail,
       company_id: party.company_id || null,
       load_port: pol,
       discharge_port: pod,
@@ -3852,6 +3957,8 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                                 dwt: vDwt,
                                 company_name: owner || '',
                                 counterparty_name: owner || '',
+                                company_id: pos.owner_company_id || null,
+                                contact_email: pos.contact_email || pos.owner_desk_email || pos.owner_fallback_email || '',
                                 load_port: openP,
                               });
                             }}
@@ -4968,10 +5075,61 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     step="0.01"
                     value={pipelineFormData.freight_rate_usd}
                     onChange={(e) =>
-                      setPipelineFormData({ ...pipelineFormData, freight_rate_usd: Number(e.target.value) })
+                      setPipelineFormData({
+                        ...pipelineFormData,
+                        freight_rate_usd: e.target.value === '' ? '' : Number(e.target.value),
+                      })
                     }
+                    placeholder="Ideas invited"
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold font-mono"
                   />
+                  {(() => {
+                    const { breakEven: calcBreakEven, suggestedOwnerFreight, suggestedFreight: calcSuggestedFreight } = getActiveEstimationRates();
+                    const ownerRate = suggestedOwnerFreight || calcSuggestedFreight;
+                    const currentFreight = Number(pipelineFormData.freight_rate_usd);
+                    const isBelowBreakEven = pipelineFormData.rate_basis === 'PER_MT' && currentFreight > 0 && calcBreakEven > 0 && currentFreight < calcBreakEven;
+                    return (
+                      <>
+                        {(calcBreakEven > 0 || ownerRate > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            {calcBreakEven > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPipelineFormData({
+                                    ...pipelineFormData,
+                                    freight_rate_usd: Number(calcBreakEven.toFixed(2)),
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition cursor-pointer"
+                              >
+                                Usar Break-even (${Number(calcBreakEven).toFixed(2)})
+                              </button>
+                            )}
+                            {ownerRate > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPipelineFormData({
+                                    ...pipelineFormData,
+                                    freight_rate_usd: Number(ownerRate.toFixed(2)),
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+                              >
+                                Usar Sug. Armador (${Number(ownerRate).toFixed(2)})
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {isBelowBreakEven && (
+                          <div className="mt-1.5 px-2 py-1 rounded bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-medium leading-tight">
+                            ⚠️ Por debajo del break-even calculado (${Number(calcBreakEven).toFixed(2)}/MT) · Diferencia: -${(calcBreakEven - currentFreight).toFixed(2)}/MT
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
