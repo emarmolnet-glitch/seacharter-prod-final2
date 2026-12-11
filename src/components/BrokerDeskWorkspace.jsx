@@ -20,6 +20,8 @@ import {
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
+  enrichBrokerOpenPositionAis,
+  computeBallastEstimateToPol,
   parsePositionListText,
   getLocalBrokerOpenPositions,
   saveLocalBrokerOpenPosition,
@@ -34,12 +36,71 @@ import {
 } from '../services/dataBridgeBrokerService.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 
+export function formatAisRelativeTime(dateString) {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 0) return 'recién';
+  const diffMinutes = Math.floor(diffMs / (1000 * 60));
+  if (diffMinutes < 1) return 'hace <1m';
+  if (diffMinutes < 60) return `hace ${diffMinutes}m`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `hace ${diffHours}h`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `hace ${diffDays}d`;
+}
+
+export function resolvePortCoordinates(query) {
+  if (!query || typeof query !== 'string') return null;
+  const norm = normalizePortText(query);
+  if (!norm) return null;
+
+  if (typeof window !== 'undefined' && window.PORT_DB) {
+    for (const [key, data] of Object.entries(window.PORT_DB)) {
+      const normKey = normalizePortText(key);
+      if (normKey === norm || normKey.includes(norm) || norm.includes(normKey)) {
+        if (data && data.lat != null && data.lon != null) {
+          return { lat: Number(data.lat), lon: Number(data.lon), name: key, label: key };
+        }
+      }
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.PORT_INTELLIGENCE_DB) {
+    for (const [key, data] of Object.entries(window.PORT_INTELLIGENCE_DB)) {
+      const normKey = normalizePortText(key);
+      if (normKey === norm || normKey.includes(norm) || norm.includes(normKey)) {
+        const baseName = normKey.split(' ')[0];
+        const match = KNOWN_PORT_MAP[norm] || KNOWN_PORT_MAP[baseName];
+        if (match && match.lat != null && match.lon != null) {
+          return { lat: Number(match.lat), lon: Number(match.lon), name: key, label: key };
+        }
+        if (data && data.lat != null && data.lon != null) {
+          return { lat: Number(data.lat), lon: Number(data.lon), name: key, label: key };
+        }
+      }
+    }
+  }
+
+  for (const [key, item] of Object.entries(KNOWN_PORT_MAP)) {
+    if (norm === key || norm.includes(key) || key.includes(norm)) {
+      if (item && item.lat != null && item.lon != null) {
+        return { lat: Number(item.lat), lon: Number(item.lon), name: item.placeName || item.label || key, label: item.label || key };
+      }
+    }
+  }
+
+  return null;
+}
+
 export {
   normalizePortText,
   KNOWN_PORT_MAP,
   suggestCorridorFromCountry,
   resolvePortCountrySync,
-  searchPortCatalogWithCountry
+  searchPortCatalogWithCountry,
+  computeBallastEstimateToPol
 };
 
 const CORRIDORS = [
@@ -208,6 +269,7 @@ export default function BrokerDeskWorkspace() {
   const [openDateFrom, setOpenDateFrom] = useState('');
   const [openDateTo, setOpenDateTo] = useState('');
   const [openSearchQuery, setOpenSearchQuery] = useState('');
+  const [enrichingAisId, setEnrichingAisId] = useState(null);
 
   // State: Modales de Barcos Open
   const [openPositionModalOpen, setOpenPositionModalOpen] = useState(false);
@@ -770,6 +832,12 @@ export default function BrokerDeskWorkspace() {
           contact_email: rp.owner_desk_email || rp.owner_fallback_email || '',
           notes: rp.notes || '',
           updatedAt: rp.updated_at || rp.updatedAt || new Date().toISOString(),
+          ais_lat: rp.ais_lat !== undefined && rp.ais_lat !== null && rp.ais_lat !== '' ? Number(rp.ais_lat) : (rp.aisLat !== undefined && rp.aisLat !== null && rp.aisLat !== '' ? Number(rp.aisLat) : null),
+          ais_lon: rp.ais_lon !== undefined && rp.ais_lon !== null && rp.ais_lon !== '' ? Number(rp.ais_lon) : (rp.aisLon !== undefined && rp.aisLon !== null && rp.aisLon !== '' ? Number(rp.aisLon) : null),
+          ais_speed_knots: rp.ais_speed_knots !== undefined && rp.ais_speed_knots !== null && rp.ais_speed_knots !== '' ? Number(rp.ais_speed_knots) : (rp.aisSpeedKnots !== undefined && rp.aisSpeedKnots !== null && rp.aisSpeedKnots !== '' ? Number(rp.aisSpeedKnots) : null),
+          ais_heading: rp.ais_heading !== undefined && rp.ais_heading !== null && rp.ais_heading !== '' ? Number(rp.ais_heading) : (rp.aisHeading !== undefined && rp.aisHeading !== null && rp.aisHeading !== '' ? Number(rp.aisHeading) : null),
+          ais_status: rp.ais_status || rp.aisStatus || null,
+          ais_updated_at: rp.ais_updated_at || rp.aisUpdatedAt || null,
         }));
 
         // Sincronizar estado y caché local con lo que realmente existe en Neon
@@ -1231,6 +1299,57 @@ export default function BrokerDeskWorkspace() {
     showNotice(`Posición de "${pos.vessel_name || pos.vesselName}" eliminada`);
   };
 
+  const handleEnrichOpenPositionAis = async (pos) => {
+    if (!pos || !pos.id) return;
+    setEnrichingAisId(pos.id);
+    try {
+      const res = await enrichBrokerOpenPositionAis(pos.id, brokerUserId);
+      if (res && res.position) {
+        const pData = res.position;
+        const updatedPos = {
+          ...pos,
+          ...pData,
+          ais_lat: pData.ais_lat !== undefined && pData.ais_lat !== null && pData.ais_lat !== '' ? Number(pData.ais_lat) : (pData.aisLat != null ? Number(pData.aisLat) : null),
+          ais_lon: pData.ais_lon !== undefined && pData.ais_lon !== null && pData.ais_lon !== '' ? Number(pData.ais_lon) : (pData.aisLon != null ? Number(pData.aisLon) : null),
+          ais_speed_knots: pData.ais_speed_knots !== undefined && pData.ais_speed_knots !== null && pData.ais_speed_knots !== '' ? Number(pData.ais_speed_knots) : (pData.aisSpeedKnots != null ? Number(pData.aisSpeedKnots) : null),
+          ais_heading: pData.ais_heading !== undefined && pData.ais_heading !== null && pData.ais_heading !== '' ? Number(pData.ais_heading) : (pData.aisHeading != null ? Number(pData.aisHeading) : null),
+          ais_status: pData.ais_status || pData.aisStatus || null,
+          ais_updated_at: pData.ais_updated_at || pData.aisUpdatedAt || new Date().toISOString(),
+        };
+
+        setOpenPositions((prev) => {
+          const next = prev.map((p) => (String(p.id) === String(pos.id) ? updatedPos : p));
+          try {
+            const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+            if (storage) {
+              storage.setItem(`seacharter_broker_open_positions_${brokerUserId}`, JSON.stringify(next));
+            }
+          } catch (_) {}
+          return next;
+        });
+
+        const isLive = res.source === 'live' || res.cached === false;
+        const sourceNotice = isLive ? 'AIS actualizado en vivo' : 'AIS actualizado desde caché';
+        showNotice(`${sourceNotice} (${updatedPos.vessel_name || updatedPos.vesselName || 'Buque'})`, 'success');
+      } else if (res?.code === 'AIS_NOT_FOUND' || res?.status === 'AIS_NOT_FOUND' || res?.error === 'AIS_NOT_FOUND' || res?.found === false) {
+        showNotice(`Sin señal AIS reciente para "${pos.vessel_name || pos.vesselName || 'Buque'}"`, 'info');
+      } else if (res?.error) {
+        showNotice(`Aviso AIS: ${res.error}`, 'info');
+      } else {
+        showNotice(`Consulta AIS completada para "${pos.vessel_name || pos.vesselName || 'Buque'}"`, 'info');
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Error enriching open position AIS:', err);
+      if (err.message && err.message.includes('AIS_NOT_FOUND')) {
+        showNotice(`Sin señal AIS reciente para "${pos.vessel_name || pos.vesselName || 'Buque'}"`, 'info');
+      } else {
+        showNotice(`Aviso AIS: ${err.message || 'No se pudo consultar el servicio AIS'}`, 'info');
+      }
+    } finally {
+      setEnrichingAisId(null);
+    }
+  };
+
   const handleSubmitImportPositionList = async (e) => {
     e.preventDefault();
     if (!rawPositionListText.trim()) {
@@ -1310,6 +1429,16 @@ export default function BrokerDeskWorkspace() {
 
     showNotice(`Simulando viaje con ${vName} (${vDwt ? `${Number(vDwt).toLocaleString()} DWT` : 'DWT N/D'}) en Calculadora`);
   };
+
+  // Orden activa y POL para cómputo de lastre hacia Barcos Open
+  const activeOrderForOpen = selectedCargo || brokerOrders[0] || null;
+  const activeOrderPolName = activeOrderForOpen?.polName || activeOrderForOpen?.loadPort || activeOrderForOpen?.load_port || '';
+  const activeOrderPolCoords = useMemo(() => {
+    if (activeOrderForOpen && activeOrderForOpen.polLat != null && activeOrderForOpen.polLon != null) {
+      return { lat: Number(activeOrderForOpen.polLat), lon: Number(activeOrderForOpen.polLon), name: activeOrderPolName };
+    }
+    return resolvePortCoordinates(activeOrderPolName);
+  }, [activeOrderForOpen, activeOrderPolName]);
 
   // Filtrado reactivo de Barcos Open
   const filteredOpenPositions = useMemo(() => {
@@ -3197,11 +3326,21 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
           className={`px-4 py-2 text-xs font-bold flex items-center justify-between border-b shadow-xs transition-all ${
             actionNotice.type === 'error'
               ? 'bg-rose-50 text-rose-800 border-rose-300'
+              : actionNotice.type === 'info'
+              ? 'bg-sky-50 text-sky-800 border-sky-300'
               : 'bg-emerald-50 text-emerald-800 border-emerald-300'
           }`}
         >
           <div className="flex items-center gap-2">
-            <i className={actionNotice.type === 'error' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check'}></i>
+            <i
+              className={
+                actionNotice.type === 'error'
+                  ? 'fa-solid fa-triangle-exclamation'
+                  : actionNotice.type === 'info'
+                  ? 'fa-solid fa-circle-info text-sky-600'
+                  : 'fa-solid fa-circle-check'
+              }
+            ></i>
             <span>{actionNotice.text}</span>
           </div>
           <button type="button" onClick={() => setActionNotice(null)} className="text-slate-500 hover:text-slate-800">
@@ -3859,6 +3998,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                       ? (String(rawDates).includes('T') ? String(rawDates).slice(0, 10) : String(rawDates))
                       : (dateFromNorm ? `${dateFromNorm}${dateToNorm ? ` · ${dateToNorm}` : ''}` : '');
                     const owner = pos.shipowner_name || pos.shipownerName || '';
+                    const ballastEstimate = computeBallastEstimateToPol(pos, activeOrderPolCoords);
 
                     return (
                       <div
@@ -3919,6 +4059,41 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                           )}
                         </div>
 
+                        {/* Franja AIS Compacta (tema claro, sin bg-slate-800/900) */}
+                        {pos.ais_lat != null && pos.ais_lon != null ? (
+                          <div className="flex items-center justify-between flex-wrap gap-1.5 text-[10px] bg-emerald-50/70 border border-emerald-200/80 px-2 py-1 rounded-lg text-emerald-900">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold text-[9px] border border-emerald-300">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                <span>{pos.ais_status || 'AIS Live'}</span>
+                              </span>
+                              {pos.ais_speed_knots != null && !isNaN(Number(pos.ais_speed_knots)) && (
+                                <span className="font-semibold text-emerald-950">
+                                  {Number(pos.ais_speed_knots).toFixed(1)} kn
+                                </span>
+                              )}
+                              {pos.ais_updated_at && (
+                                <span className="text-emerald-700 text-[9px]">
+                                  {formatAisRelativeTime(pos.ais_updated_at)}
+                                </span>
+                              )}
+                            </div>
+                            {ballastEstimate && (
+                              <div className="text-[10px] font-medium text-emerald-800 flex items-center gap-1 ml-auto">
+                                <i className="fa-solid fa-route text-[9px] text-emerald-600"></i>
+                                <span>
+                                  ~{ballastEstimate.distanceNm.toLocaleString()} NM a {activeOrderPolName || 'POL'} · ~{ballastEstimate.ballastDays} d lastre
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1 text-[10px] text-slate-400 italic px-1 py-0.5">
+                            <i className="fa-solid fa-satellite-dish text-[9px] text-slate-300"></i>
+                            <span>Sin señal AIS registrada</span>
+                          </div>
+                        )}
+
                         {/* Armador & Notas */}
                         {(owner || pos.notes) && (
                           <div className="text-[11px] text-slate-600 space-y-0.5">
@@ -3946,6 +4121,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                           >
                             <i className="fa-solid fa-calculator text-[10px]"></i>
                             <span>Simular con este barco</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleEnrichOpenPositionAis(pos)}
+                            disabled={enrichingAisId === pos.id}
+                            className="py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
+                            title="Consultar y enriquecer posición AIS en vivo o caché"
+                          >
+                            <i className={`fa-solid fa-satellite-dish ${enrichingAisId === pos.id ? 'fa-spin text-emerald-600' : ''} text-[10px]`}></i>
+                            <span>AIS</span>
                           </button>
 
                           <button
