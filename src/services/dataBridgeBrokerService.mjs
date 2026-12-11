@@ -157,6 +157,16 @@ export async function fetchBrokerMatch(params = {}) {
   const podName = params.podName ?? params.pod_name;
   if (podName) query.set('podName', podName);
 
+  const polLat = params.polLat ?? params.pol_lat;
+  if (polLat != null && polLat !== '' && Number.isFinite(Number(polLat))) {
+    query.set('polLat', String(Number(polLat)));
+  }
+
+  const polLon = params.polLon ?? params.pol_lon;
+  if (polLon != null && polLon !== '' && Number.isFinite(Number(polLon))) {
+    query.set('polLon', String(Number(polLon)));
+  }
+
   query.set('limit', String(params.limit || 40));
 
   const url = `${origin}/api/broker-match?${query.toString()}`;
