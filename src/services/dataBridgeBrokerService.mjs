@@ -992,6 +992,89 @@ export async function deleteBrokerOpenPosition(positionId, brokerUserId) {
 }
 
 /**
+ * POST /api/broker-open-positions
+ * Action: 'enrich_ais'
+ * Enriches an open vessel position with hybrid AIS data (cache or live provider).
+ */
+export async function enrichBrokerOpenPositionAis(positionId, brokerUserId, { forceRefresh = false } = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const targetId = positionId != null && typeof positionId === 'object' ? (positionId.id || positionId.positionId) : positionId;
+
+  if (!targetId) {
+    throw new Error('Position ID is required to enrich open position with AIS');
+  }
+
+  const payload = {
+    action: 'enrich_ais',
+    id: targetId,
+    brokerUserId: effectiveUserId,
+    forceRefresh: Boolean(forceRefresh),
+  };
+
+  const url = `${origin}/api/broker-open-positions`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors',
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error enriching open position with AIS: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Helper to compute ballast distance and estimated days from open vessel AIS position to POL coordinates.
+ * Haversine great-circle distance * 1.18 maritime routing factor.
+ * Days = distanceNm / (speedKnots * 24) where speedKnots defaults to 10.5 if < 5 knots.
+ */
+export function computeBallastEstimateToPol(pos, polCoords) {
+  if (!pos || pos.ais_lat == null || pos.ais_lon == null) return null;
+  const lat1 = Number(pos.ais_lat);
+  const lon1 = Number(pos.ais_lon);
+  if (!Number.isFinite(lat1) || !Number.isFinite(lon1)) return null;
+
+  let lat2 = null;
+  let lon2 = null;
+  if (polCoords) {
+    if (Array.isArray(polCoords) && polCoords.length >= 2) {
+      lat2 = Number(polCoords[0]);
+      lon2 = Number(polCoords[1]);
+    } else if (typeof polCoords === 'object') {
+      lat2 = polCoords.lat != null ? Number(polCoords.lat) : (polCoords.latitude != null ? Number(polCoords.latitude) : null);
+      lon2 = polCoords.lon != null ? Number(polCoords.lon) : (polCoords.lng != null ? Number(polCoords.lng) : (polCoords.longitude != null ? Number(polCoords.longitude) : null));
+    }
+  }
+  if (!Number.isFinite(lat2) || !Number.isFinite(lon2)) return null;
+
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const greatCircleNm = 3440.065 * c;
+  const distanceNm = Math.round(greatCircleNm * 1.18);
+
+  const rawSpeed = Number(pos.ais_speed_knots);
+  const speed = (!isNaN(rawSpeed) && rawSpeed >= 5) ? rawSpeed : 10.5;
+
+  const ballastDays = Number((distanceNm / (speed * 24)).toFixed(1));
+
+  return {
+    distanceNm,
+    speed,
+    speedKnots: speed,
+    ballastDays,
+  };
+}
+
+/**
  * Parser for maritime position list text lines
  * Example line: M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC
  */
@@ -1153,6 +1236,12 @@ export function saveLocalBrokerOpenPosition(brokerUserIdOrPos, maybePos) {
     shipownerName: String(pos.shipowner_name || pos.shipownerName || pos.armador || '').trim(),
     notes: String(pos.notes || '').trim(),
     updatedAt: new Date().toISOString(),
+    ais_lat: pos.ais_lat !== undefined && pos.ais_lat !== null && pos.ais_lat !== '' ? Number(pos.ais_lat) : (pos.aisLat != null ? Number(pos.aisLat) : null),
+    ais_lon: pos.ais_lon !== undefined && pos.ais_lon !== null && pos.ais_lon !== '' ? Number(pos.ais_lon) : (pos.aisLon != null ? Number(pos.aisLon) : null),
+    ais_speed_knots: pos.ais_speed_knots !== undefined && pos.ais_speed_knots !== null && pos.ais_speed_knots !== '' ? Number(pos.ais_speed_knots) : (pos.aisSpeedKnots != null ? Number(pos.aisSpeedKnots) : null),
+    ais_heading: pos.ais_heading !== undefined && pos.ais_heading !== null && pos.ais_heading !== '' ? Number(pos.ais_heading) : (pos.aisHeading != null ? Number(pos.aisHeading) : null),
+    ais_status: pos.ais_status || pos.aisStatus || null,
+    ais_updated_at: pos.ais_updated_at || pos.aisUpdatedAt || null,
   };
 
   const existingIdx = currentPositions.findIndex((p) => String(p.id) === posId);
@@ -1405,6 +1494,8 @@ export default {
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
+  enrichBrokerOpenPositionAis,
+  computeBallastEstimateToPol,
   parsePositionListText,
   getLocalBrokerOpenPositions,
   saveLocalBrokerOpenPosition,

@@ -22,6 +22,8 @@ import brokerService, {
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
+  enrichBrokerOpenPositionAis,
+  computeBallastEstimateToPol,
   parsePositionListText,
   getLocalBrokerOpenPositions,
   saveLocalBrokerOpenPosition,
@@ -1732,6 +1734,95 @@ test('27. Precarga Inteligente de Flete, Chips de Negociación, Propagación de 
     /Operación calculada con buque confirmado:[\s\S]*?currentVesselName/,
     'handleSimularViaje debe actualizar el aviso del Módulo 6 al haber buque confirmado'
   );
+});
+
+test('28. Enriquecimiento AIS Híbrido en Barcos Open (DataBridge y BrokerDeskWorkspace)', async () => {
+  // 1. Exportación y llamada de enrichBrokerOpenPositionAis
+  assert.equal(typeof enrichBrokerOpenPositionAis, 'function', 'enrichBrokerOpenPositionAis debe estar exportada como función nombrada');
+  assert.equal(typeof brokerService.enrichBrokerOpenPositionAis, 'function', 'enrichBrokerOpenPositionAis debe estar en default export');
+
+  // Mock global fetch para verificar la llamada POST a /api/broker-open-positions con action: 'enrich_ais'
+  const originalFetch = globalThis.fetch;
+  let capturedCall = null;
+  globalThis.fetch = async (url, options) => {
+    capturedCall = { url: String(url), options };
+    return {
+      ok: true,
+      json: async () => ({
+        success: true,
+        source: 'live',
+        cached: false,
+        position: {
+          id: 'pos_test_123',
+          vessel_name: 'MV NORDIC STAR',
+          ais_lat: 36.1234,
+          ais_lon: -5.3456,
+          ais_speed_knots: 11.2,
+          ais_heading: 85,
+          ais_status: 'Underway Using Engine',
+          ais_updated_at: new Date().toISOString()
+        }
+      })
+    };
+  };
+
+  try {
+    const res = await enrichBrokerOpenPositionAis('pos_test_123', 'broker_user_456', { forceRefresh: true });
+    assert.ok(capturedCall, 'fetch debe haberse ejecutado');
+    assert.ok(capturedCall.url.includes('/api/broker-open-positions'), 'La URL debe ser /api/broker-open-positions');
+    assert.equal(capturedCall.options.method, 'POST');
+    assert.equal(capturedCall.options.mode, 'cors');
+    const body = JSON.parse(capturedCall.options.body);
+    assert.equal(body.action, 'enrich_ais');
+    assert.equal(body.id, 'pos_test_123');
+    assert.equal(body.brokerUserId, 'broker_user_456');
+    assert.equal(body.forceRefresh, true);
+    assert.equal(res.success, true);
+    assert.equal(res.position.ais_speed_knots, 11.2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 2. Helper computeBallastEstimateToPol
+  assert.equal(typeof computeBallastEstimateToPol, 'function', 'computeBallastEstimateToPol debe ser una función');
+  // Prueba con pos con velocidad >= 5
+  const estimateHighSpeed = computeBallastEstimateToPol(
+    { ais_lat: 36.0, ais_lon: -5.0, ais_speed_knots: 12.0 },
+    { lat: 36.75, lon: 5.08 }
+  );
+  assert.ok(estimateHighSpeed, 'Debe calcular estimación de lastre');
+  assert.ok(estimateHighSpeed.distanceNm > 0, 'distanceNm debe ser mayor que 0');
+  assert.equal(estimateHighSpeed.speedKnots, 12.0);
+  assert.ok(estimateHighSpeed.ballastDays > 0, 'ballastDays debe ser positivo');
+
+  // Prueba con velocidad baja (< 5 nudos) -> debe usar fallback 10.5 nudos
+  const estimateLowSpeed = computeBallastEstimateToPol(
+    { ais_lat: 36.0, ais_lon: -5.0, ais_speed_knots: 1.5 },
+    { lat: 36.75, lon: 5.08 }
+  );
+  assert.equal(estimateLowSpeed.speedKnots, 10.5, 'Debe usar fallback de 10.5 kn cuando la velocidad AIS es < 5 kn');
+
+  // 3. Inspección de código fuente en src/components/BrokerDeskWorkspace.jsx
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Preservación de los 6 campos ais_* en loadOpenPositionsData
+  assert.match(brokerDeskSource, /ais_lat:\s*rp\.ais_lat/, 'loadOpenPositionsData debe preservar ais_lat');
+  assert.match(brokerDeskSource, /ais_lon:\s*rp\.ais_lon/, 'loadOpenPositionsData debe preservar ais_lon');
+  assert.match(brokerDeskSource, /ais_speed_knots:\s*rp\.ais_speed_knots/, 'loadOpenPositionsData debe preservar ais_speed_knots');
+  assert.match(brokerDeskSource, /ais_heading:\s*rp\.ais_heading/, 'loadOpenPositionsData debe preservar ais_heading');
+  assert.match(brokerDeskSource, /ais_status:\s*rp\.ais_status/, 'loadOpenPositionsData debe preservar ais_status');
+  assert.match(brokerDeskSource, /ais_updated_at:\s*rp\.ais_updated_at/, 'loadOpenPositionsData debe preservar ais_updated_at');
+
+  // Presencia del botón compacto AIS con fa-satellite-dish en las tarjetas de Barcos Open
+  assert.match(brokerDeskSource, /fa-satellite-dish/, 'Las tarjetas de Barcos Open deben incluir el icono fa-satellite-dish');
+  assert.match(brokerDeskSource, /handleEnrichOpenPositionAis/, 'El botón AIS debe invocar handleEnrichOpenPositionAis');
+  assert.match(brokerDeskSource, /enrichingAisId/, 'Debe utilizar el estado de carga enrichingAisId');
+  assert.match(brokerDeskSource, /Sin señal AIS registrada/, 'Debe mostrar texto discreto cuando no hay señal AIS');
+  assert.match(brokerDeskSource, /bg-emerald-50/, 'El botón y franja deben usar tema claro bg-emerald-50');
+
+  // Verificación de ausencia de fondos oscuros tipo slate-800/900 en la franja AIS
+  assert.doesNotMatch(brokerDeskSource, /bg-slate-800[^"']*?fa-satellite-dish/, 'No debe usar bg-slate-800 en la sección AIS');
+  assert.doesNotMatch(brokerDeskSource, /bg-slate-900[^"']*?fa-satellite-dish/, 'No debe usar bg-slate-900 en la sección AIS');
 });
 
 
