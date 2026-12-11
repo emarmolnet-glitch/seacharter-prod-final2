@@ -94,6 +94,153 @@ export function resolvePortCoordinates(query) {
   return null;
 }
 
+export function computeKpisFromFixtures(fixturesList) {
+  const list = Array.isArray(fixturesList) ? fixturesList : [];
+  let activeCount = 0;
+  let fixedCount = 0;
+  let expiringSoonCount = 0;
+  let pipelineCommUsd = 0;
+  let fixedCommUsd = 0;
+
+  const now = Date.now();
+
+  list.forEach((f) => {
+    if (!f) return;
+    const qty = Number(f.quantity_mt) || 0;
+    const rate = Number(f.freight_rate_usd) || 0;
+    const commPct = f.commission_pct != null && !isNaN(Number(f.commission_pct)) ? Number(f.commission_pct) : 1.25;
+    const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
+      ? Number(f.estimated_comm_usd)
+      : (qty * rate * (commPct / 100));
+
+    const status = String(f.status || '').toUpperCase();
+
+    if (status === 'FIXED') {
+      fixedCount += 1;
+      fixedCommUsd += commUsd;
+    } else if (status !== 'FAILED' && status !== 'CLOSED') {
+      activeCount += 1;
+      pipelineCommUsd += commUsd;
+
+      if (f.offer_expires_at) {
+        const target = new Date(f.offer_expires_at).getTime();
+        const diffHours = (target - now) / (1000 * 60 * 60);
+        if (diffHours > 0 && diffHours <= 24) {
+          expiringSoonCount += 1;
+        }
+      }
+    }
+  });
+
+  return {
+    activeCount,
+    fixedCount,
+    expiringSoonCount,
+    pipelineCommUsd,
+    fixedCommUsd,
+  };
+}
+
+export function getFixtureStatusBadge(status) {
+  switch (String(status || '').toUpperCase()) {
+    case 'INDICATION':
+      return { id: 'INDICATION', label: 'Indicación', style: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'FIRM_OFFER':
+      return { id: 'FIRM_OFFER', label: 'Oferta Firme', style: 'bg-amber-50 text-amber-800 border-amber-200' };
+    case 'COUNTER':
+      return { id: 'COUNTER', label: 'Contraoferta', style: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'ON_SUBS':
+      return { id: 'ON_SUBS', label: 'On Subs', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    case 'FIXED':
+      return { id: 'FIXED', label: 'Fixed', style: 'bg-emerald-50 text-emerald-800 border-emerald-300' };
+    case 'FAILED':
+      return { id: 'FAILED', label: 'Failed', style: 'bg-rose-50 text-rose-700 border-rose-200' };
+    default:
+      return { id: status || 'PENDING', label: status || 'Pendiente', style: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+}
+
+export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
+  const chartererDisplay = data.isBlindOffer
+    ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER - BLIND OFFER)'
+    : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
+
+  let baseTerms = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1';
+  baseTerms = baseTerms.replace(/\s*-\s*[\d.,]+\s*MT\/D[\s\S]*/i, '').trim();
+
+  const lr = Number(data.loadRateMtDay) || 0;
+  const dr = Number(data.dischargeRateMtDay) || 0;
+  const lPol = (data.laytimePol || 'SHINC').trim().toUpperCase();
+  const lPod = (data.laytimePod || 'SHINC').trim().toUpperCase();
+
+  let termsDisplay = baseTerms;
+  if (lr > 0 && dr > 0) {
+    termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD / ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+  } else if (lr > 0) {
+    termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD`;
+  } else if (dr > 0) {
+    termsDisplay = `${baseTerms} - ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+  } else if (!termsDisplay.includes('REVERSIBLE')) {
+    termsDisplay = `${termsDisplay} - REVERSIBLE LAYTIME`;
+  }
+
+  const qtyNum = Number(data.quantityMt) || 0;
+  const qtyDisplay = qtyNum > 0 ? `${qtyNum.toLocaleString('en-US')} MT (MOLOO 5%)` : 'TBN MT';
+  const commPct = data.commissionPct != null && !isNaN(Number(data.commissionPct)) ? data.commissionPct : 1.25;
+
+  const pol = (data.loadPort || '1 SP MED').toUpperCase();
+  const pod = (data.dischargePort || '1 SP SPAIN MED').toUpperCase();
+  const corridor = (data.corridor || 'MED').toUpperCase();
+  const ref = (data.reference || (data.linkedFixtureId ? `FX-${data.linkedFixtureId}` : 'SC-CIRCULAR')).toUpperCase();
+
+  // Freight formatting: USD/MT or Ideas invited if empty
+  let freightDisplay = 'IDEAS INVITED / BEST OFFERS';
+  if (data.freightIndication && String(data.freightIndication).trim()) {
+    const raw = String(data.freightIndication).trim();
+    if (/ideas invited/i.test(raw)) {
+      freightDisplay = 'IDEAS INVITED / BEST OFFERS';
+    } else if (/usd|\$/i.test(raw)) {
+      freightDisplay = raw.toUpperCase();
+    } else if (!isNaN(Number(raw))) {
+      freightDisplay = `${raw} USD/MT FIOST`;
+    } else {
+      freightDisplay = raw.toUpperCase();
+    }
+  }
+
+  const laycanDisplay = (data.laycan || 'PROMPT / PPT').toUpperCase();
+
+  // Destinatario formatting
+  const recipientName = (data.recipientCompany || 'ARMADOR / DESTINATARIO').toUpperCase();
+  const recipientEmail = data.recipientEmail || '';
+  const recipientDisplay = recipientEmail ? `${recipientName} <${recipientEmail}>` : recipientName;
+  const blindTag = data.isBlindOffer ? ' (BLIND OFFER - CHARTERER PROTECTED)' : '';
+
+  const laytimeLine = (lr > 0 || dr > 0)
+    ? `${lr > 0 ? `${lr.toLocaleString('en-US')} MT/D ${lPol}` : lPol} LOAD / ${dr > 0 ? `${dr.toLocaleString('en-US')} MT/D ${lPod}` : lPod} DISCH`
+    : `${lPol} LOAD / ${lPod} DISCH`;
+
+  return `ORDER / CARGO CIRCULAR - BROKER DESK
+==================================================
+REF / EXPEDIENTE : ${ref}
+CORRIDOR         : ${corridor}
+ROUTE            : ${pol} -> ${pod}
+DESTINATARIO     : ${recipientDisplay}${blindTag}
+STATUS           : FIRM INQUIRY / OPEN ORDER
+CHARTERER        : ${chartererDisplay.toUpperCase()}
+CARGO            : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
+LOAD PORT (POL)  : ${pol}
+DISCH PORT (POD) : ${pod}
+LAYTIME POL/POD  : ${laytimeLine}
+LAYCAN           : ${laycanDisplay}
+LOADING TERMS    : ${termsDisplay.toUpperCase()}
+FREIGHT BASIS    : ${freightDisplay}
+COMMISSION       : ${commPct}% BROKERAGE COMMISSION HERE
+CONTACT          : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.slice(0, 8) : 'BROKER'}...)
+==================================================
+PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+}
+
 export {
   normalizePortText,
   KNOWN_PORT_MAP,
@@ -548,9 +695,15 @@ export default function BrokerDeskWorkspace() {
     commissionPct: 1.25,
     chartererName: '',
     isBlindOffer: false,
+    corridor: 'MED',
+    reference: '',
+    linkedFixtureId: null,
+    currentStatus: 'INDICATION',
+    vesselName: 'TBN',
   });
   const [circularText, setCircularText] = useState('');
   const [copyFeedback, setCopyFeedback] = useState('');
+  const [isSavingPipelineStatus, setIsSavingPipelineStatus] = useState(false);
 
   // State: Contact Modal (Create / Edit)
   const [contactModalOpen, setContactModalOpen] = useState(false);
@@ -582,14 +735,9 @@ export default function BrokerDeskWorkspace() {
     try {
       const res = await getBrokerFixtures(userIdOverride || brokerUserId);
       if (res?.success) {
-        setKpis(res.kpis || {
-          activeCount: 0,
-          fixedCount: 0,
-          expiringSoonCount: 0,
-          pipelineCommUsd: 0,
-          fixedCommUsd: 0,
-        });
-        setFixtures(Array.isArray(res.fixtures) ? res.fixtures : []);
+        const loadedFixtures = Array.isArray(res.fixtures) ? res.fixtures : [];
+        setFixtures(loadedFixtures);
+        setKpis(computeKpisFromFixtures(loadedFixtures));
       }
     } catch (err) {
       console.warn('[BrokerDesk] Notice fetching fixtures:', err);
@@ -2604,7 +2752,9 @@ export default function BrokerDeskWorkspace() {
       const dischargeRate = selectedCargo.dischargeRateMtDay || '';
       const laytimePol = selectedCargo.laytimePol || 'SHINC';
       const laytimePod = selectedCargo.laytimePod || 'SHINC';
-      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod };
+      const corridor = selectedCargo.corridor || 'MED';
+      const reference = selectedCargo.id ? `ORD-${selectedCargo.id}` : '';
+      return { pol, pod, cargo, qty, laycan, terms, freight, freightRaw: selectedCargo.freightTarget, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod, corridor, reference };
     }
 
     const activeFixture = fixtures.find((f) => !['FIXED', 'FAILED'].includes(f.status));
@@ -2622,6 +2772,8 @@ export default function BrokerDeskWorkspace() {
         : 'IDEAS INVITED / BEST OFFERS';
       const comm = activeFixture.commission_pct != null ? Number(activeFixture.commission_pct) : 1.25;
       const charterer = activeFixture.counterparty_name || '';
+      const corridor = activeFixture.corridor || 'MED';
+      const reference = activeFixture.id ? `FX-${activeFixture.id}` : '';
 
       let loadRate = activeFixture.load_rate_mt_day ?? activeFixture.loadRateMtDay ?? '';
       let dischargeRate = activeFixture.discharge_rate_mt_day ?? activeFixture.dischargeRateMtDay ?? '';
@@ -2636,7 +2788,7 @@ export default function BrokerDeskWorkspace() {
           if (laytimePod === 'SHINC' && match[4]) laytimePod = match[4].trim().toUpperCase();
         }
       }
-      return { pol, pod, cargo, qty, laycan, terms, freight, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod };
+      return { pol, pod, cargo, qty, laycan, terms, freight, freightRaw: activeFixture.freight_rate_usd, comm, charterer, loadRate, dischargeRate, laytimePol, laytimePod, corridor, reference };
     }
 
     return {
@@ -2647,58 +2799,21 @@ export default function BrokerDeskWorkspace() {
       laycan: 'Prompt / PPT',
       terms: 'FIOS BSS 1/1',
       freight: 'IDEAS INVITED / BEST OFFERS',
+      freightRaw: '',
       comm: 1.25,
       charterer: '',
       loadRate: '',
       dischargeRate: '',
       laytimePol: 'SHINC',
       laytimePod: 'SHINC',
+      corridor: 'MED',
+      reference: '',
     };
   }, [selectedCargo, fixtures]);
 
   // Build standard maritime circular template text
   const buildTemplateCircularText = useCallback((data) => {
-    const chartererDisplay = data.isBlindOffer
-      ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER)'
-      : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
-
-    let baseTerms = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1';
-    baseTerms = baseTerms.replace(/\s*-\s*[\d.,]+\s*MT\/D[\s\S]*/i, '').trim();
-
-    const lr = Number(data.loadRateMtDay) || 0;
-    const dr = Number(data.dischargeRateMtDay) || 0;
-    const lPol = (data.laytimePol || 'SHINC').trim().toUpperCase();
-    const lPod = (data.laytimePod || 'SHINC').trim().toUpperCase();
-
-    let termsDisplay = baseTerms;
-    if (lr > 0 && dr > 0) {
-      termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD / ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
-    } else if (lr > 0) {
-      termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD`;
-    } else if (dr > 0) {
-      termsDisplay = `${baseTerms} - ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
-    } else if (!termsDisplay.includes('REVERSIBLE')) {
-      termsDisplay = `${termsDisplay} - REVERSIBLE LAYTIME`;
-    }
-
-    const qtyNum = Number(data.quantityMt) || 0;
-    const qtyDisplay = qtyNum > 0 ? `${qtyNum.toLocaleString()} MT (MOLOO 5%)` : 'TBN MT';
-    const commPct = data.commissionPct != null && !isNaN(Number(data.commissionPct)) ? data.commissionPct : 1.25;
-
-    return `ORDER / CARGO CIRCULAR - BROKER DESK
-==================================================
-STATUS         : FIRM INQUIRY / OPEN ORDER
-CHARTERER      : ${chartererDisplay.toUpperCase()}
-CARGO          : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
-LOAD PORT      : ${(data.loadPort || '1 SP MED').toUpperCase()}
-DISCHARGE PORT : ${(data.dischargePort || '1 SP SPAIN MED').toUpperCase()}
-LAYCAN         : ${(data.laycan || 'PROMPT / PPT').toUpperCase()}
-LOADING TERMS  : ${termsDisplay.toUpperCase()}
-FREIGHT BASIS  : ${(data.freightIndication || 'IDEAS INVITED / BEST OFFERS').toUpperCase()}
-COMMISSION     : ${commPct}% BROKERAGE COMMISSION HERE
-CONTACT        : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.slice(0, 8) : 'BROKER'}...)
-==================================================
-PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+    return buildMaritimeCircularText(data, brokerUserId);
   }, [brokerUserId]);
 
   // Helper para leer métricas en memoria de la última simulación / Cerebro IA (break-even y flete sugerido)
@@ -2899,6 +3014,13 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       if (res?.success) {
         showNotice(`Fixture #${res.fixture?.id || ''} añadido al Pipeline con éxito`);
         setPipelineModalOpen(false);
+        if (res.fixture) {
+          setFixtures((prev) => {
+            const updated = [res.fixture, ...prev];
+            setKpis(computeKpisFromFixtures(updated));
+            return updated;
+          });
+        }
         loadFixturesData();
       }
     } catch (err) {
@@ -2909,6 +3031,13 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
   // Quick Change Status on Fixture Card
   const handleQuickStatusChange = async (fixtureId, newStatus) => {
+    // Actualización optimista de fixtures y KPIs
+    setFixtures((prev) => {
+      const updated = prev.map((f) => (f.id === fixtureId ? { ...f, status: newStatus } : f));
+      setKpis(computeKpisFromFixtures(updated));
+      return updated;
+    });
+
     try {
       const res = await updateBrokerFixture({
         id: fixtureId,
@@ -2916,12 +3045,15 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
         status: newStatus,
       });
       if (res?.success) {
-        showNotice(`Estado de Fixture actualizado a ${newStatus}`);
+        const statusObj = FIXTURE_STATUSES.find((s) => s.id === newStatus);
+        const statusLabel = statusObj?.label || newStatus;
+        showNotice(`Estado de Fixture actualizado a ${statusLabel}`);
         loadFixturesData();
       }
     } catch (err) {
       console.error('[BrokerDesk] Error updating status:', err);
       showNotice(err.message || 'Error al actualizar el estado', 'error');
+      loadFixturesData();
     }
   };
 
@@ -2996,6 +3128,23 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
         showNotice(`Fixture #${editingFixture.id} actualizado con éxito`);
         setEditFixtureModalOpen(false);
         setEditingFixture(null);
+        setFixtures((prev) => {
+          const updated = prev.map((f) => {
+            if (f.id === editingFixture.id) {
+              const q = Number(editingFixture.quantity_mt) || 0;
+              const rate = Number(editingFixture.freight_rate_usd) || 0;
+              const comm = Number(editingFixture.commission_pct) || 1.25;
+              return {
+                ...f,
+                ...editingFixture,
+                estimated_comm_usd: q * rate * (comm / 100),
+              };
+            }
+            return f;
+          });
+          setKpis(computeKpisFromFixtures(updated));
+          return updated;
+        });
         loadFixturesData();
       }
     } catch (err) {
@@ -3013,6 +3162,11 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       const res = await deleteBrokerFixture(fixture.id, brokerUserId);
       if (res?.success) {
         showNotice(`Fixture #${fixture.id} eliminado`);
+        setFixtures((prev) => {
+          const updated = prev.filter((f) => f.id !== fixture.id);
+          setKpis(computeKpisFromFixtures(updated));
+          return updated;
+        });
         loadFixturesData();
       }
     } catch (err) {
@@ -3021,31 +3175,87 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
     }
   };
 
-  // Action: Open Circular Modal (Single)
+  // Action: Open Circular Modal (Single from Contact or Pipeline Fixture)
   const handleOpenCircular = (party = {}) => {
     const candidate = resolveCandidateCargoData();
-    const company = party.company_name || party.custom_name || 'Armador';
-    const email = party.effective_email || party.resolved_email || party.email || '';
+    const company = party.counterparty_name || party.company_name || party.custom_name || candidate.charterer || 'Armador';
+    const email = party.counterparty_email || party.contact_email || party.effective_email || party.resolved_email || party.email || '';
+
+    const pol = party.load_port || party.loadPort || candidate.pol;
+    const pod = party.discharge_port || party.dischargePort || candidate.pod;
+    const cargo = party.cargo_type || party.cargoType || candidate.cargo;
+    const qty = (party.quantity_mt != null && party.quantity_mt !== '')
+      ? Number(party.quantity_mt)
+      : candidate.qty;
+    const corridor = party.corridor || candidate.corridor || 'MED';
+    const ref = party.id
+      ? `FX-${party.id}`
+      : (candidate.reference || `SC-BRK-${Date.now().toString().slice(-4)}`);
+
+    const rawFreight = (party.freight_rate_usd != null && party.freight_rate_usd !== '')
+      ? party.freight_rate_usd
+      : candidate.freightRaw;
+
+    let freightIndication = '';
+    if (rawFreight != null && rawFreight !== '' && Number(rawFreight) > 0) {
+      freightIndication = `${Number(rawFreight)} USD/MT`;
+    } else if (typeof rawFreight === 'string' && rawFreight.trim() && !/ideas invited/i.test(rawFreight)) {
+      freightIndication = rawFreight;
+    } else if (candidate.freight && !/ideas invited/i.test(candidate.freight)) {
+      freightIndication = candidate.freight;
+    } else {
+      freightIndication = 'Ideas invited';
+    }
+
+    const comm = (party.commission_pct != null && party.commission_pct !== '')
+      ? Number(party.commission_pct)
+      : candidate.comm;
+
+    let laycan = 'Prompt / PPT';
+    if (party.laycan_start || party.laydays_start_at) {
+      const start = String(party.laycan_start || party.laydays_start_at).slice(0, 10);
+      const end = (party.laycan_end || party.cancelling_at)
+        ? String(party.laycan_end || party.cancelling_at).slice(0, 10)
+        : '';
+      laycan = end ? `${start} - ${end}` : start;
+    } else if (candidate.laycan) {
+      laycan = candidate.laycan;
+    }
+
+    const lr = party.load_rate_mt_day ?? party.loadRateMtDay ?? candidate.loadRate ?? '';
+    const dr = party.discharge_rate_mt_day ?? party.dischargeRateMtDay ?? candidate.dischargeRate ?? '';
+    const layPol = party.laytime_pol || party.laytimePol || candidate.laytimePol || 'SHINC';
+    const layPod = party.laytime_pod || party.laytimePod || candidate.laytimePod || 'SHINC';
+    const terms = party.loading_terms || party.loadingTerms || candidate.terms || 'FIOS BSS 1/1';
+    const isBlind = Boolean(party.is_blind_offer);
+    const charterer = party.charterer_name || candidate.charterer || '';
+    const linkedFixtureId = party.id && (party.counterparty_name || party.status) ? party.id : null;
+    const vesselName = party.vessel_name || 'TBN';
 
     const initial = {
       recipientCompany: company,
       recipientEmail: email,
       bccEmails: email ? [email] : [],
       isMultiBcc: false,
-      loadPort: candidate.pol,
-      dischargePort: candidate.pod,
-      cargoType: candidate.cargo,
-      quantityMt: candidate.qty,
-      loadRateMtDay: candidate.loadRate || '',
-      dischargeRateMtDay: candidate.dischargeRate || '',
-      laytimePol: candidate.laytimePol || 'SHINC',
-      laytimePod: candidate.laytimePod || 'SHINC',
-      laycan: candidate.laycan,
-      loadingTerms: candidate.terms,
-      freightIndication: candidate.freight,
-      commissionPct: candidate.comm,
-      chartererName: candidate.charterer,
-      isBlindOffer: false,
+      loadPort: pol,
+      dischargePort: pod,
+      cargoType: cargo,
+      quantityMt: qty,
+      loadRateMtDay: lr,
+      dischargeRateMtDay: dr,
+      laytimePol: layPol,
+      laytimePod: layPod,
+      laycan,
+      loadingTerms: terms,
+      freightIndication,
+      commissionPct: comm,
+      chartererName: charterer,
+      isBlindOffer: isBlind,
+      corridor,
+      reference: ref,
+      linkedFixtureId,
+      currentStatus: party.status || 'INDICATION',
+      vesselName,
     };
 
     setCircularData(initial);
@@ -3054,12 +3264,90 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
     setCircularModalOpen(true);
   };
 
+  // Actualizar o registrar en Pipeline desde la Circular
+  const handleSetPipelineStatusFromCircular = async (newStatus) => {
+    setIsSavingPipelineStatus(true);
+    try {
+      if (circularData.linkedFixtureId) {
+        const res = await updateBrokerFixture({
+          id: circularData.linkedFixtureId,
+          broker_user_id: brokerUserId,
+          status: newStatus,
+        });
+        if (res?.success) {
+          const statusObj = FIXTURE_STATUSES.find((s) => s.id === newStatus);
+          const statusLabel = statusObj?.label || newStatus;
+          showNotice(`Fixture #${circularData.linkedFixtureId} actualizado a ${statusLabel} en Pipeline`);
+          setCircularData((prev) => ({ ...prev, currentStatus: newStatus }));
+          setFixtures((prev) => {
+            const updated = prev.map((f) => (f.id === circularData.linkedFixtureId ? { ...f, status: newStatus } : f));
+            setKpis(computeKpisFromFixtures(updated));
+            return updated;
+          });
+          loadFixturesData();
+        }
+      } else {
+        const freightNum = parseFloat(String(circularData.freightIndication).replace(/[^0-9.]/g, '')) || 0;
+        const res = await createBrokerFixture({
+          broker_user_id: brokerUserId,
+          counterparty_name: circularData.recipientCompany || 'Armador',
+          counterparty_email: circularData.recipientEmail || '',
+          load_port: circularData.loadPort || '1 SP Med',
+          discharge_port: circularData.dischargePort || '1 SP Spain Med',
+          vessel_name: circularData.vesselName || 'TBN',
+          cargo_type: circularData.cargoType || 'Dry Bulk',
+          quantity_mt: Number(circularData.quantityMt) || 5000,
+          rate_basis: 'PER_MT',
+          freight_rate_usd: freightNum,
+          commission_pct: Number(circularData.commissionPct) || 1.25,
+          load_rate_mt_day: circularData.loadRateMtDay || null,
+          discharge_rate_mt_day: circularData.dischargeRateMtDay || null,
+          laytime_pol: circularData.laytimePol || 'SHINC',
+          laytime_pod: circularData.laytimePod || 'SHINC',
+          status: newStatus,
+          is_blind_offer: circularData.isBlindOffer,
+          notes: `Circular enviada: ${circularData.loadPort} -> ${circularData.dischargePort} | ${newStatus}`,
+        });
+        if (res?.success && res.fixture) {
+          const statusObj = FIXTURE_STATUSES.find((s) => s.id === newStatus);
+          const statusLabel = statusObj?.label || newStatus;
+          showNotice(`Operación registrada en Pipeline como ${statusLabel} (Fixture #${res.fixture.id})`);
+          setCircularData((prev) => ({
+            ...prev,
+            linkedFixtureId: res.fixture.id,
+            currentStatus: newStatus,
+          }));
+          setFixtures((prev) => {
+            const updated = [res.fixture, ...prev];
+            setKpis(computeKpisFromFixtures(updated));
+            return updated;
+          });
+          loadFixturesData();
+        }
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error saving pipeline status from circular:', err);
+      showNotice(err.message || 'Error al actualizar estado en Pipeline', 'error');
+    } finally {
+      setIsSavingPipelineStatus(false);
+    }
+  };
+
   // Action: Open Multi Circular (BCC)
   const handleOpenMultiCircular = () => {
     const candidate = resolveCandidateCargoData();
     const bccList = selectedMatchingParties
       .map((p) => p.effective_email || p.email)
       .filter(Boolean);
+
+    let freightIndication = '';
+    if (candidate.freightRaw != null && candidate.freightRaw !== '' && Number(candidate.freightRaw) > 0) {
+      freightIndication = `${Number(candidate.freightRaw)} USD/MT`;
+    } else if (typeof candidate.freight === 'string' && candidate.freight.trim() && !/ideas invited/i.test(candidate.freight)) {
+      freightIndication = candidate.freight;
+    } else {
+      freightIndication = 'Ideas invited';
+    }
 
     const initial = {
       recipientCompany: `${selectedMatchingParties.length} Armadores / Contrapartes (BCC)`,
@@ -3076,10 +3364,15 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       laytimePod: candidate.laytimePod || 'SHINC',
       laycan: candidate.laycan,
       loadingTerms: candidate.terms,
-      freightIndication: candidate.freight,
+      freightIndication,
       commissionPct: candidate.comm,
       chartererName: candidate.charterer,
       isBlindOffer: false,
+      corridor: candidate.corridor || 'MED',
+      reference: candidate.reference || `REF-${Date.now().toString().slice(-6)}`,
+      linkedFixtureId: null,
+      currentStatus: 'INDICATION',
+      vesselName: 'TBN',
     };
 
     setCircularData(initial);
@@ -3109,12 +3402,17 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
     return circularText || buildTemplateCircularText(circularData);
   };
 
-  const handleCopyCircular = async (format) => {
+  const handleCopyCircular = async (format = 'Portapapeles') => {
     const text = circularText || buildTemplateCircularText(circularData);
     try {
       await navigator.clipboard.writeText(text);
-      setCopyFeedback(`¡Copiado para ${format}! Listo para pegar`);
+      if (format === 'Portapapeles' || format === 'General') {
+        setCopyFeedback('Copiada al portapapeles');
+      } else {
+        setCopyFeedback(`¡Copiado para ${format}! Listo para pegar`);
+      }
       setTimeout(() => setCopyFeedback(''), 3000);
+      showNotice('Circular copiada al portapapeles');
     } catch (_) {
       setCopyFeedback('No se pudo copiar automáticamente');
     }
@@ -3133,7 +3431,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
   const handleMailtoCircular = () => {
     const text = circularText || buildTemplateCircularText(circularData);
-    const subject = encodeURIComponent(`ORDER: ${circularData.quantityMt} MT ${circularData.cargoType} | ${circularData.loadPort} -> ${circularData.dischargePort}`);
+    const subject = encodeURIComponent(`ORDER: ${circularData.quantityMt || 5000} MT ${circularData.cargoType || 'CARGO'} | ${circularData.loadPort || 'POL'} -> ${circularData.dischargePort || 'POD'}`);
     const body = encodeURIComponent(text);
 
     if (circularData.isMultiBcc && circularData.bccEmails?.length > 0) {
@@ -4925,11 +5223,23 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                         : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
-                    {/* Fila 1: Ruta, Insignia BLIND y Contraparte */}
+                    {/* Fila 1: Ruta, Insignia de Fase, Insignia BLIND, Contraparte y Buque */}
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="flex-1 min-w-0">
                         <div className="font-black text-xs text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
                           <span>{f.load_port} &rarr; {f.discharge_port}</span>
+                          {/* Insignia de Fase Actual */}
+                          {(() => {
+                            const badge = getFixtureStatusBadge(f.status);
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${badge.style}`}
+                                title={`Fase actual: ${badge.label}`}
+                              >
+                                {badge.label}
+                              </span>
+                            );
+                          })()}
                           {/* Badge BLIND si la oferta es ciega */}
                           {f.is_blind_offer && (
                             <span
@@ -4941,12 +5251,29 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5 mt-0.5">
-                          <span>{f.counterparty_name}</span>
-                          {f.vessel_name && (
-                            <span className="text-[10px] font-mono text-slate-500">
-                              (M/V {f.vessel_name})
-                            </span>
+
+                        {/* Contraparte y Buque (o TBN) */}
+                        <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5 mt-1 flex-wrap">
+                          <span className="font-bold text-slate-900">{f.counterparty_name}</span>
+                          <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
+                            M/V {f.vessel_name ? f.vessel_name : 'TBN'}
+                          </span>
+                        </div>
+
+                        {/* Email de contacto con mailto directo */}
+                        <div className="mt-0.5">
+                          {f.counterparty_email ? (
+                            <a
+                              href={`mailto:${f.counterparty_email}`}
+                              className="text-[10px] text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-mono truncate max-w-[240px]"
+                              title={`Enviar correo a ${f.counterparty_email}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <i className="fa-regular fa-envelope text-[9px] text-slate-400"></i>
+                              <span className="truncate">{f.counterparty_email}</span>
+                            </a>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 italic">Sin email registrado</span>
                           )}
                         </div>
                       </div>
@@ -4954,7 +5281,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                       {/* Comisión Calculada (USD) */}
                       <div className="text-right shrink-0">
                         <div className="text-sm font-black text-emerald-700 font-mono">
-                          {formatCurrency(f.estimated_comm_usd)}
+                          {formatCurrency(f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0 ? f.estimated_comm_usd : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100)))}
                         </div>
                         <div className="text-[9px] text-slate-400 font-semibold">
                           Comisión ({f.commission_pct || 1.25}%)
@@ -4966,11 +5293,11 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                     <div className="flex items-center justify-between text-[11px] flex-wrap gap-2 text-slate-600 bg-slate-50/80 rounded-lg p-1.5 border border-slate-100">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-slate-800">
-                          {Number(f.quantity_mt || 0).toLocaleString()} MT
+                          {f.cargo_type ? `${f.cargo_type} · ` : ''}{Number(f.quantity_mt || 0).toLocaleString()} MT
                         </span>
                         <span>·</span>
                         <span className="font-bold text-sky-800 font-mono">
-                          ${f.freight_rate_usd} {f.rate_basis || 'PER_MT'}
+                          ${f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : 0} {f.rate_basis || 'USD/MT'}
                         </span>
                       </div>
 
@@ -4997,26 +5324,71 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                       </p>
                     )}
 
-                    {/* Fila 3: Acciones Directas (Cambio de Estado, Edición y Eliminar) */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                      {/* Selector rápido de estado */}
-                      <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-slate-400">Fase:</span>
-                        <select
-                          value={f.status}
-                          onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
-                          className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                        >
-                          {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
+                    {/* Fila 3: Acciones Directas (Cambio de Estado, Circular, Edición y Eliminar) */}
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                      {/* Selector rápido y acciones rápidas de transición */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-400">Fase:</span>
+                          <select
+                            value={f.status}
+                            onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
+                            className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                          >
+                            {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Botones de acción rápida para avanzar fase directamente */}
+                        {f.status === 'INDICATION' && (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center gap-1"
+                            title="Avanzar a Oferta Firme"
+                          >
+                            <span>&rarr; Firme</span>
+                          </button>
+                        )}
+                        {f.status === 'FIRM_OFFER' && (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center gap-1"
+                            title="Avanzar a On Subs"
+                          >
+                            <span>&rarr; On Subs</span>
+                          </button>
+                        )}
+                        {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center gap-1"
+                            title="Marcar como Fixed (Operación cerrada)"
+                          >
+                            <i className="fa-solid fa-check text-[8px]"></i>
+                            <span>Fixed</span>
+                          </button>
+                        )}
                       </div>
 
-                      {/* Botones Edición Rápida y Eliminar */}
+                      {/* Botones Circular, Editar y Eliminar */}
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCircular(f)}
+                          className="px-2 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
+                          title="Generar circular desde esta operación del Pipeline"
+                        >
+                          <i className="fa-solid fa-bullhorn text-[9px]"></i>
+                          <span>Circular</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => handleOpenEditFixture(f)}
@@ -6136,6 +6508,59 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 </label>
               </div>
 
+              {/* Registro / Actualización en Pipeline */}
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs">
+                    <i className="fa-solid fa-timeline"></i>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-800">
+                      {circularData.linkedFixtureId
+                        ? `Operación en Pipeline (#${circularData.linkedFixtureId}):`
+                        : 'Seguimiento en Pipeline:'}
+                    </span>
+                    <p className="text-[10px] text-slate-500">
+                      {circularData.linkedFixtureId
+                        ? 'Actualiza el estado de la negociación vinculada'
+                        : 'Registra esta circular como una nueva negociación en el Pipeline'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSavingPipelineStatus}
+                    onClick={() => handleSetPipelineStatusFromCircular('INDICATION')}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer flex items-center gap-1 shadow-2xs ${
+                      circularData.currentStatus === 'INDICATION'
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white hover:bg-blue-50 text-blue-700 border-blue-200'
+                    }`}
+                    title="Registrar o actualizar como fase Indicación"
+                  >
+                    <i className="fa-solid fa-circle-dot text-[8px]"></i>
+                    <span>Indicación</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSavingPipelineStatus}
+                    onClick={() => handleSetPipelineStatusFromCircular('FIRM_OFFER')}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer flex items-center gap-1 shadow-2xs ${
+                      circularData.currentStatus === 'FIRM_OFFER'
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-white hover:bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                    title="Registrar o actualizar como Oferta Firme"
+                  >
+                    <i className="fa-solid fa-bolt text-[8px]"></i>
+                    <span>Oferta Firme</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Detalle Destinatarios BCC si aplica */}
               {circularData.isMultiBcc && circularData.bccEmails?.length > 0 && (
                 <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px]">
@@ -6350,6 +6775,16 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
                 <button
                   type="button"
+                  onClick={() => handleCopyCircular('Portapapeles')}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
+                  title="Copiar circular estructurada al portapapeles"
+                >
+                  <i className="fa-regular fa-copy"></i>
+                  <span>Copiar Circular</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleCopyCircular('WhatsApp')}
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
                 >
@@ -6369,10 +6804,11 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                 <button
                   type="button"
                   onClick={handleMailtoCircular}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
+                  title="Abrir cliente de correo pre-rellenando to, subject y body"
                 >
                   <i className="fa-solid fa-paper-plane"></i>
-                  <span>{circularData.isMultiBcc ? 'Abrir mailto: (BCC)' : 'Abrir mailto:'}</span>
+                  <span>{circularData.isMultiBcc ? 'Abrir en Correo (mailto: BCC)' : 'Abrir en Correo (mailto:)'}</span>
                 </button>
               </div>
             </div>

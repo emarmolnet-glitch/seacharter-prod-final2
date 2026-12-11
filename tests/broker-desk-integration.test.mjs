@@ -27,7 +27,10 @@ import brokerService, {
   parsePositionListText,
   getLocalBrokerOpenPositions,
   saveLocalBrokerOpenPosition,
-  deleteLocalBrokerOpenPosition
+  deleteLocalBrokerOpenPosition,
+  computeKpisFromFixtures,
+  getFixtureStatusBadge,
+  buildMaritimeCircularText
 } from '../src/services/dataBridgeBrokerService.mjs';
 
 test('1. DataBridge Broker Service: Origin, Headers y User ID', () => {
@@ -1823,6 +1826,139 @@ test('28. Enriquecimiento AIS Híbrido en Barcos Open (DataBridge y BrokerDeskWo
   // Verificación de ausencia de fondos oscuros tipo slate-800/900 en la franja AIS
   assert.doesNotMatch(brokerDeskSource, /bg-slate-800[^"']*?fa-satellite-dish/, 'No debe usar bg-slate-800 en la sección AIS');
   assert.doesNotMatch(brokerDeskSource, /bg-slate-900[^"']*?fa-satellite-dish/, 'No debe usar bg-slate-900 en la sección AIS');
+});
+
+test('29. Generación de Circular Marítima Estructurada con datos clave y fallback Ideas Invited', () => {
+  // 1. Circular completa con tarifa, plancha, referencia y destinatario
+  const circularFull = buildMaritimeCircularText({
+    loadPort: 'Castellon',
+    dischargePort: 'Casablanca',
+    cargoType: 'Fertilizer in bulk',
+    quantityMt: 6500,
+    loadRateMtDay: 2500,
+    dischargeRateMtDay: 2000,
+    laytimePol: 'SHINC',
+    laytimePod: 'SHEX',
+    laycan: '15-20 Jan 2026',
+    freightIndication: '28.5 USD/MT',
+    commissionPct: 1.25,
+    recipientCompany: 'Naviera Med Bulk S.A.',
+    recipientEmail: 'chartering@navmed.com',
+    corridor: 'MED',
+    reference: 'FX-789',
+    isBlindOffer: false,
+  }, 'broker_usr_01');
+
+  assert.ok(circularFull.includes('ORDER / CARGO CIRCULAR - BROKER DESK'), 'Debe incluir cabecera estándar de circular');
+  assert.ok(circularFull.includes('REF / EXPEDIENTE : FX-789'), 'Debe incluir referencia / expediente');
+  assert.ok(circularFull.includes('CORRIDOR         : MED'), 'Debe incluir corredor');
+  assert.ok(circularFull.includes('ROUTE            : CASTELLON -> CASABLANCA'), 'Debe incluir ruta POL -> POD');
+  assert.ok(circularFull.includes('DESTINATARIO     : NAVIERA MED BULK S.A. <chartering@navmed.com>'), 'Debe incluir destinatario con nombre y correo');
+  assert.ok(circularFull.includes('CARGO            : FERTILIZER IN BULK, 6,500 MT'), 'Debe incluir tipo de carga y cantidad formateada MT');
+  assert.ok(circularFull.includes('LOAD PORT (POL)  : CASTELLON'), 'Debe incluir POL');
+  assert.ok(circularFull.includes('DISCH PORT (POD) : CASABLANCA'), 'Debe incluir POD');
+  assert.ok(circularFull.includes('LAYTIME POL/POD  : 2,500 MT/D SHINC LOAD / 2,000 MT/D SHEX DISCH'), 'Debe incluir ritmos y condiciones de plancha');
+  assert.ok(circularFull.includes('LAYCAN           : 15-20 JAN 2026'), 'Debe incluir ventana laycan');
+  assert.ok(circularFull.includes('FREIGHT BASIS    : 28.5 USD/MT'), 'Debe incluir tarifa formateada');
+  assert.ok(circularFull.includes('COMMISSION       : 1.25% BROKERAGE COMMISSION HERE'), 'Debe incluir comisión broker');
+
+  // 2. Circular sin tarifa definida -> debe formatear automáticamente como "IDEAS INVITED / BEST OFFERS"
+  const circularIdeas = buildMaritimeCircularText({
+    loadPort: 'Barcelona',
+    dischargePort: 'Genoa',
+    cargoType: 'Wheat in bulk',
+    quantityMt: 5000,
+    freightIndication: '',
+    recipientCompany: 'Genoa Shipping',
+  }, 'broker_usr_01');
+
+  assert.ok(circularIdeas.includes('FREIGHT BASIS    : IDEAS INVITED / BEST OFFERS'), 'Debe formatear como Ideas invited cuando no hay tarifa');
+  assert.ok(circularIdeas.includes('ROUTE            : BARCELONA -> GENOA'), 'Debe incluir ruta Barcelona -> Genoa');
+
+  // 3. Circular en modalidad Blind Offer -> oculta cargador y añade advertencia protegida
+  const circularBlind = buildMaritimeCircularText({
+    loadPort: 'Valencia',
+    dischargePort: 'Alger',
+    chartererName: 'Direct Private Shipper Corp',
+    isBlindOffer: true,
+  });
+
+  assert.ok(circularBlind.includes('FIRST CLASS DIRECT PRINCIPALS'), 'Blind offer debe sustituir cliente por FIRST CLASS DIRECT PRINCIPALS');
+  assert.doesNotMatch(circularBlind, /Direct Private Shipper Corp/, 'Blind offer NO debe filtrar el nombre privado del cargador');
+  assert.ok(circularBlind.includes('BLIND OFFER - CHARTERER PROTECTED'), 'Blind offer debe indicar la condición en destinatario');
+});
+
+test('30. Controles de Envío de Circulares y Seguimiento del Pipeline en tema claro', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Controles para copiar circular y abrir correo en el modal
+  assert.match(brokerDeskSource, /Copiar Circular/, 'Modal debe incluir botón visible "Copiar Circular"');
+  assert.match(brokerDeskSource, /Copiada al portapapeles/, 'Debe proveer feedback visual "Copiada al portapapeles"');
+  assert.match(brokerDeskSource, /Abrir en Correo \(mailto:\)/, 'Modal debe incluir botón visible "Abrir en Correo (mailto:)"');
+  assert.match(brokerDeskSource, /mailto:\$\{to\}\?subject=\$\{subject\}&body=\$\{body\}/, 'mailto debe pre-rellenar to, subject y body');
+
+  // 2. Transición y registro de estado en Pipeline desde la circular
+  assert.match(brokerDeskSource, /handleSetPipelineStatusFromCircular\(['"]INDICATION['"]\)/, 'Debe permitir marcar/registrar como Indicación desde la circular');
+  assert.match(brokerDeskSource, /handleSetPipelineStatusFromCircular\(['"]FIRM_OFFER['"]\)/, 'Debe permitir marcar/registrar como Oferta Firme desde la circular');
+
+  // 3. Tarjeta compacta del Pipeline en tema claro con todos los campos requeridos
+  assert.match(brokerDeskSource, /f\.counterparty_email/, 'Tarjeta de fixture debe mostrar email de contraparte');
+  assert.match(brokerDeskSource, /M\/V \{f\.vessel_name \? f\.vessel_name : 'TBN'\}/, 'Tarjeta debe mostrar buque o TBN');
+  assert.match(brokerDeskSource, /getFixtureStatusBadge\(f\.status\)/, 'Tarjeta debe calcular e incluir la insignia de fase actual');
+  assert.match(brokerDeskSource, /handleOpenCircular\(f\)/, 'Tarjeta del Pipeline debe incluir botón para generar circular desde el fixture');
+  assert.match(brokerDeskSource, /handleQuickStatusChange\(f\.id,\s*['"]FIRM_OFFER['"]\)/, 'Tarjeta debe ofrecer acción rápida para avanzar a Oferta Firme');
+  assert.match(brokerDeskSource, /handleQuickStatusChange\(f\.id,\s*['"]ON_SUBS['"]\)/, 'Tarjeta debe ofrecer acción rápida para avanzar a On Subs');
+  assert.match(brokerDeskSource, /handleQuickStatusChange\(f\.id,\s*['"]FIXED['"]\)/, 'Tarjeta debe ofrecer acción rápida para avanzar a Fixed');
+
+  // 4. Verificación estricta de tema claro (sin clases bg-slate-800 ni bg-slate-900 en controles de pipeline ni circular)
+  assert.doesNotMatch(brokerDeskSource, /<button[^>]*?bg-slate-800/, 'No debe usar bg-slate-800 en ningún botón');
+  assert.doesNotMatch(brokerDeskSource, /<button[^>]*?bg-slate-900/, 'No debe usar bg-slate-900 en ningún botón');
+  assert.doesNotMatch(brokerDeskSource, /<select[^>]*?bg-slate-800/, 'No debe usar bg-slate-800 en selectores');
+  assert.doesNotMatch(brokerDeskSource, /<select[^>]*?bg-slate-900/, 'No debe usar bg-slate-900 en selectores');
+  assert.doesNotMatch(brokerDeskSource, /<textarea[^>]*?bg-slate-800/, 'No debe usar bg-slate-800 en el textarea');
+  assert.doesNotMatch(brokerDeskSource, /<textarea[^>]*?bg-slate-900/, 'No debe usar bg-slate-900 en el textarea');
+
+  // 5. Verificación de cálculo reactivo de KPIs al transicionar a FIXED o actualizar datos
+  const mockFixtures = [
+    {
+      id: 1,
+      status: 'INDICATION',
+      quantity_mt: 5000,
+      freight_rate_usd: 30,
+      commission_pct: 1.25,
+      estimated_comm_usd: 1875,
+    },
+    {
+      id: 2,
+      status: 'FIRM_OFFER',
+      quantity_mt: 10000,
+      freight_rate_usd: 25,
+      commission_pct: 1.25,
+      estimated_comm_usd: 3125,
+    }
+  ];
+
+  const initialKpis = computeKpisFromFixtures(mockFixtures);
+  assert.equal(initialKpis.activeCount, 2, 'Deben haber 2 operaciones activas');
+  assert.equal(initialKpis.fixedCount, 0, 'No debe haber fixtures Fixed');
+  assert.equal(initialKpis.pipelineCommUsd, 5000, 'Comisión en pipeline debe ser 1875 + 3125 = 5000');
+  assert.equal(initialKpis.fixedCommUsd, 0, 'Comisión cerrada debe ser 0');
+
+  // Pasar fixture 1 a FIXED:
+  const updatedFixtures = mockFixtures.map(f => f.id === 1 ? { ...f, status: 'FIXED' } : f);
+  const fixedKpis = computeKpisFromFixtures(updatedFixtures);
+  assert.equal(fixedKpis.activeCount, 1, 'Operaciones activas debe reducirse a 1');
+  assert.equal(fixedKpis.fixedCount, 1, 'Fixtures Fixed debe ser 1');
+  assert.equal(fixedKpis.pipelineCommUsd, 3125, 'Comisión en pipeline debe actualizarse a 3125');
+  assert.equal(fixedKpis.fixedCommUsd, 1875, 'Comisión cerrada debe actualizarse a 1875');
+
+  // Insignias de fase correctas
+  assert.equal(getFixtureStatusBadge('INDICATION').label, 'Indicación');
+  assert.equal(getFixtureStatusBadge('FIRM_OFFER').label, 'Oferta Firme');
+  assert.equal(getFixtureStatusBadge('COUNTER').label, 'Contraoferta');
+  assert.equal(getFixtureStatusBadge('ON_SUBS').label, 'On Subs');
+  assert.equal(getFixtureStatusBadge('FIXED').label, 'Fixed');
+  assert.equal(getFixtureStatusBadge('FAILED').label, 'Failed');
 });
 
 

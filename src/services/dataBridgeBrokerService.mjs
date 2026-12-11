@@ -1469,6 +1469,153 @@ export const searchPortCatalogWithCountry = async (query) => {
   return results.slice(0, 8);
 };
 
+export function computeKpisFromFixtures(fixturesList) {
+  const list = Array.isArray(fixturesList) ? fixturesList : [];
+  let activeCount = 0;
+  let fixedCount = 0;
+  let expiringSoonCount = 0;
+  let pipelineCommUsd = 0;
+  let fixedCommUsd = 0;
+
+  const now = Date.now();
+
+  list.forEach((f) => {
+    if (!f) return;
+    const qty = Number(f.quantity_mt) || 0;
+    const rate = Number(f.freight_rate_usd) || 0;
+    const commPct = f.commission_pct != null && !isNaN(Number(f.commission_pct)) ? Number(f.commission_pct) : 1.25;
+    const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
+      ? Number(f.estimated_comm_usd)
+      : (qty * rate * (commPct / 100));
+
+    const status = String(f.status || '').toUpperCase();
+
+    if (status === 'FIXED') {
+      fixedCount += 1;
+      fixedCommUsd += commUsd;
+    } else if (status !== 'FAILED' && status !== 'CLOSED') {
+      activeCount += 1;
+      pipelineCommUsd += commUsd;
+
+      if (f.offer_expires_at) {
+        const target = new Date(f.offer_expires_at).getTime();
+        const diffHours = (target - now) / (1000 * 60 * 60);
+        if (diffHours > 0 && diffHours <= 24) {
+          expiringSoonCount += 1;
+        }
+      }
+    }
+  });
+
+  return {
+    activeCount,
+    fixedCount,
+    expiringSoonCount,
+    pipelineCommUsd,
+    fixedCommUsd,
+  };
+}
+
+export function getFixtureStatusBadge(status) {
+  switch (String(status || '').toUpperCase()) {
+    case 'INDICATION':
+      return { id: 'INDICATION', label: 'Indicación', style: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'FIRM_OFFER':
+      return { id: 'FIRM_OFFER', label: 'Oferta Firme', style: 'bg-amber-50 text-amber-800 border-amber-200' };
+    case 'COUNTER':
+      return { id: 'COUNTER', label: 'Contraoferta', style: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'ON_SUBS':
+      return { id: 'ON_SUBS', label: 'On Subs', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+    case 'FIXED':
+      return { id: 'FIXED', label: 'Fixed', style: 'bg-emerald-50 text-emerald-800 border-emerald-300' };
+    case 'FAILED':
+      return { id: 'FAILED', label: 'Failed', style: 'bg-rose-50 text-rose-700 border-rose-200' };
+    default:
+      return { id: status || 'PENDING', label: status || 'Pendiente', style: 'bg-slate-50 text-slate-700 border-slate-200' };
+  }
+}
+
+export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
+  const chartererDisplay = data.isBlindOffer
+    ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER - BLIND OFFER)'
+    : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
+
+  let baseTerms = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1';
+  baseTerms = baseTerms.replace(/\s*-\s*[\d.,]+\s*MT\/D[\s\S]*/i, '').trim();
+
+  const lr = Number(data.loadRateMtDay) || 0;
+  const dr = Number(data.dischargeRateMtDay) || 0;
+  const lPol = (data.laytimePol || 'SHINC').trim().toUpperCase();
+  const lPod = (data.laytimePod || 'SHINC').trim().toUpperCase();
+
+  let termsDisplay = baseTerms;
+  if (lr > 0 && dr > 0) {
+    termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD / ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+  } else if (lr > 0) {
+    termsDisplay = `${baseTerms} - ${lr.toLocaleString('en-US')} MT/D ${lPol} LOAD`;
+  } else if (dr > 0) {
+    termsDisplay = `${baseTerms} - ${dr.toLocaleString('en-US')} MT/D ${lPod} DISCH`;
+  } else if (!termsDisplay.includes('REVERSIBLE')) {
+    termsDisplay = `${termsDisplay} - REVERSIBLE LAYTIME`;
+  }
+
+  const qtyNum = Number(data.quantityMt) || 0;
+  const qtyDisplay = qtyNum > 0 ? `${qtyNum.toLocaleString('en-US')} MT (MOLOO 5%)` : 'TBN MT';
+  const commPct = data.commissionPct != null && !isNaN(Number(data.commissionPct)) ? data.commissionPct : 1.25;
+
+  const pol = (data.loadPort || '1 SP MED').toUpperCase();
+  const pod = (data.dischargePort || '1 SP SPAIN MED').toUpperCase();
+  const corridor = (data.corridor || 'MED').toUpperCase();
+  const ref = (data.reference || (data.linkedFixtureId ? `FX-${data.linkedFixtureId}` : 'SC-CIRCULAR')).toUpperCase();
+
+  // Freight formatting: USD/MT or Ideas invited if empty
+  let freightDisplay = 'IDEAS INVITED / BEST OFFERS';
+  if (data.freightIndication && String(data.freightIndication).trim()) {
+    const raw = String(data.freightIndication).trim();
+    if (/ideas invited/i.test(raw)) {
+      freightDisplay = 'IDEAS INVITED / BEST OFFERS';
+    } else if (/usd|\$/i.test(raw)) {
+      freightDisplay = raw.toUpperCase();
+    } else if (!isNaN(Number(raw))) {
+      freightDisplay = `${raw} USD/MT FIOST`;
+    } else {
+      freightDisplay = raw.toUpperCase();
+    }
+  }
+
+  const laycanDisplay = (data.laycan || 'PROMPT / PPT').toUpperCase();
+
+  // Destinatario formatting
+  const recipientName = (data.recipientCompany || 'ARMADOR / DESTINATARIO').toUpperCase();
+  const recipientEmail = data.recipientEmail || '';
+  const recipientDisplay = recipientEmail ? `${recipientName} <${recipientEmail}>` : recipientName;
+  const blindTag = data.isBlindOffer ? ' (BLIND OFFER - CHARTERER PROTECTED)' : '';
+
+  const laytimeLine = (lr > 0 || dr > 0)
+    ? `${lr > 0 ? `${lr.toLocaleString('en-US')} MT/D ${lPol}` : lPol} LOAD / ${dr > 0 ? `${dr.toLocaleString('en-US')} MT/D ${lPod}` : lPod} DISCH`
+    : `${lPol} LOAD / ${lPod} DISCH`;
+
+  return `ORDER / CARGO CIRCULAR - BROKER DESK
+==================================================
+REF / EXPEDIENTE : ${ref}
+CORRIDOR         : ${corridor}
+ROUTE            : ${pol} -> ${pod}
+DESTINATARIO     : ${recipientDisplay}${blindTag}
+STATUS           : FIRM INQUIRY / OPEN ORDER
+CHARTERER        : ${chartererDisplay.toUpperCase()}
+CARGO            : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
+LOAD PORT (POL)  : ${pol}
+DISCH PORT (POD) : ${pod}
+LAYTIME POL/POD  : ${laytimeLine}
+LAYCAN           : ${laycanDisplay}
+LOADING TERMS    : ${termsDisplay.toUpperCase()}
+FREIGHT BASIS    : ${freightDisplay}
+COMMISSION       : ${commPct}% BROKERAGE COMMISSION HERE
+CONTACT          : SeaCharter Core PRO Broker Desk (${brokerUserId ? brokerUserId.slice(0, 8) : 'BROKER'}...)
+==================================================
+PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
+}
+
 export default {
   extractOrigin,
   resolveDataBridgeOrigin,
@@ -1505,4 +1652,7 @@ export default {
   suggestCorridorFromCountry,
   resolvePortCountrySync,
   searchPortCatalogWithCountry,
+  computeKpisFromFixtures,
+  getFixtureStatusBadge,
+  buildMaritimeCircularText,
 };
