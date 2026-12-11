@@ -1031,13 +1031,14 @@ export function parsePositionListText(rawText) {
     // Normalize open port name (remove trailing noise)
     openPort = openPort.replace(/\s+(?:DWT|PPT|PROMPT|OWNERS?|BULK|GEARED).*$/i, '').trim();
 
-    // Vessel name
+    // Vessel name: normalizar y retirar prefijos marítimos antes de dividir la línea por "/"
+    const cleanLine = line.replace(/^\s*(?:M\s*[/.]\s*V\.?|MV\b\.?|M\s*[/.]\s*T\.?|MT\b\.?|S\s*[/.]\s*S\.?|SS\b\.?)\s*/i, '').trim();
     let vesselName = '';
-    const nameMatch = line.match(/^(?:M\/?V\.?\s+|M\/T\s+|SS\s+)?([A-Za-z0-9\s.'-]+?)(?:\s*[-/,]\s*|\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN))/i);
+    const nameMatch = cleanLine.match(/^([A-Za-z0-9\s.'-]+?)(?:\s*[-/,]\s*|\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN))/i);
     if (nameMatch && nameMatch[1]) {
-      vesselName = nameMatch[0].replace(/\s*[-/,]\s*$/, '').replace(/\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN).*$/i, '').trim();
+      vesselName = nameMatch[1].replace(/\s*[-/,]\s*$/, '').replace(/\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN).*$/i, '').trim();
     } else {
-      const parts = line.split(/[-/,]/);
+      const parts = cleanLine.split(/[-/,]/);
       if (parts[0]) vesselName = parts[0].trim();
     }
 
