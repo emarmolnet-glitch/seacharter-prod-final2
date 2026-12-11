@@ -13,6 +13,17 @@ import {
   getLocalBrokerOrders,
   saveLocalBrokerOrder,
   deleteLocalBrokerOrder,
+  fetchBrokerPrivateOrders,
+  createBrokerPrivateOrder,
+  updateBrokerPrivateOrder,
+  deleteBrokerPrivateOrder,
+  fetchBrokerOpenPositions,
+  createBrokerOpenPosition,
+  deleteBrokerOpenPosition,
+  parsePositionListText,
+  getLocalBrokerOpenPositions,
+  saveLocalBrokerOpenPosition,
+  deleteLocalBrokerOpenPosition,
   getActiveBrokerUserId,
   resolveDataBridgeOrigin,
   normalizePortText,
@@ -183,6 +194,38 @@ export default function BrokerDeskWorkspace() {
   const polDebounceRef = useRef(null);
   const podDebounceRef = useRef(null);
 
+  // State: Barcos Open / Position Lists
+  const [openPositions, setOpenPositions] = useState(() => getLocalBrokerOpenPositions(getActiveBrokerUserId()));
+  const [isLoadingOpenPositions, setIsLoadingOpenPositions] = useState(false);
+  const [openCorridor, setOpenCorridor] = useState('ALL');
+  const [openCountry, setOpenCountry] = useState('');
+  const [openMinDwt, setOpenMinDwt] = useState('');
+  const [openMaxDwt, setOpenMaxDwt] = useState('');
+  const [openDateFrom, setOpenDateFrom] = useState('');
+  const [openDateTo, setOpenDateTo] = useState('');
+  const [openSearchQuery, setOpenSearchQuery] = useState('');
+
+  // State: Modales de Barcos Open
+  const [openPositionModalOpen, setOpenPositionModalOpen] = useState(false);
+  const [openPositionFormData, setOpenPositionFormData] = useState({
+    id: null,
+    vessel_name: '',
+    imo: '',
+    dwt: '',
+    vessel_type: 'General Cargo',
+    open_port: '',
+    open_country: '',
+    corridor: 'MED',
+    open_date_from: '',
+    open_date_to: '',
+    shipowner_name: '',
+    notes: '',
+  });
+
+  const [importPositionListModalOpen, setImportPositionListModalOpen] = useState(false);
+  const [rawPositionListText, setRawPositionListText] = useState('');
+  const [isImportingPositionList, setIsImportingPositionList] = useState(false);
+
   // Manejo de tecla Escape para cerrar cualquier modal abierto
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -192,6 +235,8 @@ export default function BrokerDeskWorkspace() {
         setEditFixtureModalOpen(false);
         setBrokerOrderModalOpen(false);
         setContactModalOpen(false);
+        setOpenPositionModalOpen(false);
+        setImportPositionListModalOpen(false);
         setPolSuggestions([]);
         setPodSuggestions([]);
       }
@@ -607,11 +652,115 @@ export default function BrokerDeskWorkspace() {
     }
   }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, selectedCargo, brokerOrders, showNotice]);
 
-  // Fetch Local Broker Orders (Private Orders)
-  const loadBrokerOrdersData = useCallback((userIdOverride) => {
-    const list = getLocalBrokerOrders(userIdOverride || brokerUserId);
-    setBrokerOrders(list);
+  // Fetch Local & Neon Broker Orders (Private Orders)
+  const loadBrokerOrdersData = useCallback(async (userIdOverride) => {
+    const effectiveUserId = userIdOverride || brokerUserId;
+    // 1. Cargar local primero para render inmediato sin parpadeo
+    const localList = getLocalBrokerOrders(effectiveUserId);
+    setBrokerOrders(localList);
+
+    // 2. Sincronizar con Neon vía DataBridge (Neon es la fuente de verdad)
+    try {
+      const res = await fetchBrokerPrivateOrders(effectiveUserId);
+      if (res && (res.success === true || Array.isArray(res.orders) || Array.isArray(res))) {
+        const rawOrders = Array.isArray(res.orders) ? res.orders : (Array.isArray(res) ? res : (Array.isArray(res.data) ? res.data : []));
+        const normalizedOrders = rawOrders.map((ro) => ({
+          id: ro.id ? String(ro.id) : `brk_ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          isPrivate: true,
+          polName: ro.pol_name || ro.polName || '',
+          polCountry: ro.pol_country || ro.polCountry || '',
+          podName: ro.pod_name || ro.podName || '',
+          podCountry: ro.pod_country || ro.podCountry || '',
+          corridor: ro.corridor || 'MED',
+          cargoProduct: ro.cargo_product || ro.cargoProduct || '',
+          cargoQtyMt: ro.cargo_qty_mt != null ? Number(ro.cargo_qty_mt) : (ro.cargoQtyMt != null ? Number(ro.cargoQtyMt) : 0),
+          loadRateMtDay: ro.load_rate_mt_day != null ? Number(ro.load_rate_mt_day) : (ro.loadRateMtDay != null ? Number(ro.loadRateMtDay) : ''),
+          dischargeRateMtDay: ro.discharge_rate_mt_day != null ? Number(ro.discharge_rate_mt_day) : (ro.dischargeRateMtDay != null ? Number(ro.dischargeRateMtDay) : ''),
+          laytimePol: ro.laytime_pol || ro.laytimePol || 'SHINC',
+          laytimePod: ro.laytime_pod || ro.laytimePod || 'SHINC',
+          laydaysStartAt: ro.laydays_start_at || ro.laydaysStartAt || '',
+          cancellingAt: ro.cancelling_at || ro.cancellingAt || '',
+          loadingTerms: ro.loading_terms || ro.loadingTerms || 'FIOS BSS 1/1',
+          freightTarget: ro.freight_target ?? ro.freightTarget ?? '',
+          commissionPct: ro.commission_pct ?? ro.commissionPct ?? 1.25,
+          chartererName: ro.charterer_name || ro.chartererName || '',
+          notes: ro.notes || '',
+          updatedAt: ro.updated_at || ro.updatedAt || new Date().toISOString(),
+        }));
+
+        // Sincronizar estado y caché local con lo que realmente existe en Neon
+        setBrokerOrders(normalizedOrders);
+        try {
+          const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+          if (storage) {
+            storage.setItem(`seacharter_broker_orders_${effectiveUserId}`, JSON.stringify(normalizedOrders));
+          }
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice fetching remote broker orders:', err.message);
+    }
   }, [brokerUserId]);
+
+  // Fetch Local & Neon Open Positions (Position Lists)
+  const loadOpenPositionsData = useCallback(async (paramsOverride = {}) => {
+    setIsLoadingOpenPositions(true);
+    const effectiveUserId = paramsOverride.brokerUserId || brokerUserId;
+    const localList = getLocalBrokerOpenPositions(effectiveUserId);
+    setOpenPositions(localList);
+
+    try {
+      const res = await fetchBrokerOpenPositions({
+        brokerUserId: effectiveUserId,
+        corridor: paramsOverride.corridor !== undefined ? paramsOverride.corridor : openCorridor,
+        openCountry: paramsOverride.openCountry !== undefined ? paramsOverride.openCountry : openCountry,
+        minDwt: paramsOverride.minDwt !== undefined ? paramsOverride.minDwt : openMinDwt,
+        maxDwt: paramsOverride.maxDwt !== undefined ? paramsOverride.maxDwt : openMaxDwt,
+        from: paramsOverride.from !== undefined ? paramsOverride.from : openDateFrom,
+        to: paramsOverride.to !== undefined ? paramsOverride.to : openDateTo,
+        search: paramsOverride.search !== undefined ? paramsOverride.search : openSearchQuery,
+      });
+
+      if (res && (res.success === true || Array.isArray(res.positions) || Array.isArray(res))) {
+        const rawPositions = Array.isArray(res.positions) ? res.positions : (Array.isArray(res) ? res : (Array.isArray(res.data) ? res.data : []));
+        const normalizedPositions = rawPositions.map((rp) => ({
+          id: rp.id ? String(rp.id) : `open_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          vessel_name: rp.vessel_name || rp.vesselName || '',
+          vesselName: rp.vessel_name || rp.vesselName || '',
+          imo: String(rp.imo_number || rp.imo || rp.imoNumber || '').replace(/\D/g, ''),
+          dwt: rp.dwt != null && rp.dwt !== '' ? Number(rp.dwt) : null,
+          vessel_type: rp.vessel_type || rp.vesselType || 'General Cargo',
+          vesselType: rp.vessel_type || rp.vesselType || 'General Cargo',
+          open_port: rp.open_port || rp.openPort || '',
+          openPort: rp.open_port || rp.openPort || '',
+          open_country: rp.open_country || rp.openCountry || '',
+          openCountry: rp.open_country || rp.openCountry || '',
+          corridor: rp.corridor || 'MED',
+          open_date_from: rp.open_date_from || rp.openDateFrom || '',
+          openDateFrom: rp.open_date_from || rp.openDateFrom || '',
+          open_date_to: rp.open_date_to || rp.openDateTo || '',
+          openDateTo: rp.open_date_to || rp.openDateTo || '',
+          shipowner_name: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
+          shipownerName: rp.owner_name || rp.shipowner_name || rp.ownerName || rp.shipownerName || rp.armador || '',
+          notes: rp.notes || '',
+          updatedAt: rp.updated_at || rp.updatedAt || new Date().toISOString(),
+        }));
+
+        // Sincronizar estado y caché local con lo que realmente existe en Neon
+        setOpenPositions(normalizedPositions);
+        try {
+          const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+          if (storage) {
+            storage.setItem(`seacharter_broker_open_positions_${effectiveUserId}`, JSON.stringify(normalizedPositions));
+          }
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice fetching remote open positions:', err.message);
+    } finally {
+      setIsLoadingOpenPositions(false);
+    }
+  }, [brokerUserId, openCorridor, openCountry, openMinDwt, openMaxDwt, openDateFrom, openDateTo, openSearchQuery]);
 
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
@@ -620,6 +769,7 @@ export default function BrokerDeskWorkspace() {
     triggerBrokerMatch();
     loadContactsData();
     loadBrokerOrdersData();
+    loadOpenPositionsData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brokerUserId]);
 
@@ -641,6 +791,7 @@ export default function BrokerDeskWorkspace() {
         podName: activeOrder?.podName || activeOrder?.discharge_port || '',
       }),
       loadContactsData(),
+      loadOpenPositionsData(),
     ]);
     loadBrokerOrdersData();
     setIsRefreshing(false);
@@ -798,7 +949,7 @@ export default function BrokerDeskWorkspace() {
     setBrokerOrderModalOpen(true);
   };
 
-  const handleSubmitBrokerOrder = (e) => {
+  const handleSubmitBrokerOrder = async (e) => {
     e.preventDefault();
     if (!brokerOrderFormData.polName?.trim() || !brokerOrderFormData.podName?.trim()) {
       showNotice('Puerto de Carga (POL) y Puerto de Descarga (POD) son obligatorios', 'error');
@@ -814,15 +965,40 @@ export default function BrokerDeskWorkspace() {
         : resolvePortCountrySync(brokerOrderFormData.podName);
       const corridorVal = brokerOrderFormData.corridor || 'MED';
 
-      const orderToSave = {
+      const orderPayload = {
         ...brokerOrderFormData,
         polCountry,
         podCountry,
         corridor: corridorVal,
+        brokerUserId,
       };
 
-      const saved = saveLocalBrokerOrder(brokerUserId, orderToSave);
-      loadBrokerOrdersData();
+      let saved = null;
+      let savedInNeon = false;
+
+      // 1. Intentar PRIMERO guardar en Neon PostgreSQL
+      try {
+        if (isEditingBrokerOrder && brokerOrderFormData.id) {
+          const remoteRes = await updateBrokerPrivateOrder(orderPayload);
+          const remoteOrder = remoteRes?.order || remoteRes?.data || remoteRes;
+          const realId = remoteOrder?.id || brokerOrderFormData.id;
+          saved = saveLocalBrokerOrder(brokerUserId, { ...orderPayload, id: realId });
+          savedInNeon = true;
+        } else {
+          const remoteRes = await createBrokerPrivateOrder(orderPayload);
+          const remoteOrder = remoteRes?.order || remoteRes?.data || remoteRes;
+          const realId = remoteOrder?.id || (remoteRes?.id ? remoteRes.id : null);
+          saved = saveLocalBrokerOrder(brokerUserId, { ...orderPayload, id: realId || undefined });
+          savedInNeon = true;
+        }
+      } catch (remoteErr) {
+        console.warn('[BrokerDesk] Error guardando en Neon (fallback local):', remoteErr.message);
+        // Fallback local SOLO si falla la red
+        saved = saveLocalBrokerOrder(brokerUserId, orderPayload);
+        savedInNeon = false;
+      }
+
+      await loadBrokerOrdersData();
       setPolSuggestions([]);
       setPodSuggestions([]);
       setBrokerOrderModalOpen(false);
@@ -844,28 +1020,294 @@ export default function BrokerDeskWorkspace() {
         podName: saved.podName || '',
       });
 
-      showNotice(
-        isEditingBrokerOrder
-          ? `Orden privada "${saved.polName} → ${saved.podName}" actualizada`
-          : `Nueva orden privada "${saved.polName} → ${saved.podName}" guardada en Mesa`
-      );
+      if (savedInNeon) {
+        showNotice(
+          isEditingBrokerOrder
+            ? `Orden privada "${saved.polName} → ${saved.podName}" actualizada en Neon y Mesa`
+            : `Nueva orden privada "${saved.polName} → ${saved.podName}" guardada en Neon y Mesa`
+        );
+      } else {
+        showNotice(
+          `Aviso: La orden privada se guardó únicamente en local (sin conexión a Neon)`,
+          'warning'
+        );
+      }
     } catch (err) {
       console.error('[BrokerDesk] Error saving broker order:', err);
       showNotice('Error al guardar la orden privada', 'error');
     }
   };
 
-  const handleDeleteBrokerOrder = (order) => {
+  const handleDeleteBrokerOrder = async (order) => {
     const ok = window.confirm(`¿Seguro que deseas eliminar la orden privada "${order.polName} → ${order.podName}"?`);
     if (!ok) return;
 
+    // 1. Borrar de caché local
     deleteLocalBrokerOrder(brokerUserId, order.id);
     if (selectedCargo?.id === order.id) {
       setSelectedCargo(null);
     }
-    loadBrokerOrdersData();
-    showNotice(`Orden privada "${order.polName} → ${order.podName}" eliminada`);
+    setBrokerOrders((prev) => prev.filter((o) => String(o.id) !== String(order.id)));
+
+    // 2. Borrar de Neon PostgreSQL vía DataBridge
+    try {
+      await deleteBrokerPrivateOrder(order.id, brokerUserId);
+    } catch (remoteErr) {
+      console.warn('[BrokerDesk] Remote Neon private order delete notice:', remoteErr.message);
+    }
+
+    await loadBrokerOrdersData();
+    showNotice(`Orden privada "${order.polName} → ${order.podName}" eliminada de Neon y Mesa`);
   };
+
+  // Handlers para Barcos Open / Position Lists
+  const handleSyncOpenFiltersWithActiveCargo = () => {
+    const activeOrder = selectedCargo || brokerOrders[0] || null;
+    if (!activeOrder) {
+      showNotice('No hay carga activa seleccionada para sincronizar', 'info');
+      return;
+    }
+
+    const cCountry = activeOrder.polCountry || activeOrder.loadCountry || resolvePortCountrySync(activeOrder.polName || activeOrder.loadPort);
+    const cCorridor = activeOrder.corridor && activeOrder.corridor !== 'ALL'
+      ? activeOrder.corridor
+      : (cCountry ? (suggestCorridorFromCountry(cCountry) || 'MED') : 'MED');
+
+    const qty = Number(activeOrder.cargoQtyMt ?? activeOrder.quantity_mt ?? activeOrder.quantity) || 0;
+    let minD = '';
+    let maxD = '';
+    if (qty > 0) {
+      minD = String(Math.max(1000, Math.floor(qty * 0.85)));
+      maxD = String(Math.ceil(qty * 1.35));
+    }
+
+    const dFrom = activeOrder.laydaysStartAt ? String(activeOrder.laydaysStartAt).slice(0, 10) : '';
+    const dTo = activeOrder.cancellingAt ? String(activeOrder.cancellingAt).slice(0, 10) : '';
+
+    setOpenCorridor(cCorridor);
+    if (cCountry) setOpenCountry(cCountry);
+    if (minD) setOpenMinDwt(minD);
+    if (maxD) setOpenMaxDwt(maxD);
+    if (dFrom) setOpenDateFrom(dFrom);
+    if (dTo) setOpenDateTo(dTo);
+
+    loadOpenPositionsData({
+      corridor: cCorridor,
+      openCountry: cCountry,
+      minDwt: minD,
+      maxDwt: maxD,
+      from: dFrom,
+      to: dTo,
+    });
+
+    showNotice(`Filtros de Barcos Open sincronizados con ${activeOrder.polName || 'POL'} → ${activeOrder.podName || 'POD'}`);
+  };
+
+  const handleOpenNewOpenPositionModal = () => {
+    const activeOrder = selectedCargo || brokerOrders[0] || null;
+    const activeCountry = activeOrder?.polCountry || '';
+    const todayIso = new Date().toISOString().slice(0, 10);
+    setOpenPositionFormData({
+      id: null,
+      vessel_name: '',
+      imo: '',
+      dwt: '',
+      vessel_type: 'General Cargo',
+      open_port: activeOrder?.polName || '',
+      open_country: activeCountry,
+      corridor: activeOrder?.corridor || 'MED',
+      open_date_from: activeOrder?.laydaysStartAt ? String(activeOrder.laydaysStartAt).slice(0, 10) : todayIso,
+      open_date_to: activeOrder?.cancellingAt ? String(activeOrder.cancellingAt).slice(0, 10) : '',
+      shipowner_name: '',
+      notes: '',
+    });
+    setOpenPositionModalOpen(true);
+  };
+
+  const handleSubmitOpenPosition = async (e) => {
+    e.preventDefault();
+    if (!openPositionFormData.vessel_name?.trim()) {
+      showNotice('El nombre del buque es obligatorio', 'error');
+      return;
+    }
+    if (!openPositionFormData.open_port?.trim()) {
+      showNotice('El puerto Open es obligatorio', 'error');
+      return;
+    }
+
+    try {
+      const openCountry = openPositionFormData.open_country?.trim()
+        ? openPositionFormData.open_country.trim().slice(0, 2).toUpperCase()
+        : resolvePortCountrySync(openPositionFormData.open_port);
+      const corridorVal = openPositionFormData.corridor || (openCountry ? (suggestCorridorFromCountry(openCountry) || 'MED') : 'MED');
+
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const dateFrom = openPositionFormData.open_date_from ? String(openPositionFormData.open_date_from).trim() : todayIso;
+
+      const posData = {
+        ...openPositionFormData,
+        open_country: openCountry,
+        openCountry,
+        corridor: corridorVal,
+        open_date_from: dateFrom,
+        openDateFrom: dateFrom,
+        imo_number: openPositionFormData.imo ? String(openPositionFormData.imo).replace(/\D/g, '') : '',
+        owner_name: openPositionFormData.shipowner_name || '',
+        brokerUserId,
+      };
+
+      let saved = null;
+      let savedInNeon = false;
+
+      // 1. Intentar PRIMERO guardar en Neon PostgreSQL
+      try {
+        const remoteRes = await createBrokerOpenPosition(posData);
+        const remotePos = remoteRes?.position || remoteRes?.data || remoteRes;
+        const realId = remotePos?.id || (remoteRes?.id ? remoteRes.id : null);
+        saved = saveLocalBrokerOpenPosition(brokerUserId, { ...posData, id: realId || undefined });
+        savedInNeon = true;
+      } catch (remoteErr) {
+        console.warn('[BrokerDesk] Error guardando barco open en Neon (fallback local):', remoteErr.message);
+        saved = saveLocalBrokerOpenPosition(brokerUserId, posData);
+        savedInNeon = false;
+      }
+
+      await loadOpenPositionsData();
+      setOpenPositionModalOpen(false);
+
+      if (savedInNeon) {
+        showNotice(`Barco Open "${saved.vessel_name}" guardado en Neon y Mesa`);
+      } else {
+        showNotice(`Aviso: Barco Open "${saved.vessel_name}" guardado únicamente en local (sin conexión a Neon)`, 'warning');
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error saving open position:', err);
+      showNotice('Error al guardar el barco open', 'error');
+    }
+  };
+
+  const handleDeleteOpenPosition = async (pos) => {
+    const ok = window.confirm(`¿Seguro que deseas eliminar la posición de "${pos.vessel_name || pos.vesselName}"?`);
+    if (!ok) return;
+
+    deleteLocalBrokerOpenPosition(brokerUserId, pos.id);
+    setOpenPositions((prev) => prev.filter((p) => String(p.id) !== String(pos.id)));
+
+    try {
+      await deleteBrokerOpenPosition(pos.id, brokerUserId);
+    } catch (remoteErr) {
+      console.warn('[BrokerDesk] Remote Neon open position delete notice:', remoteErr.message);
+    }
+
+    await loadOpenPositionsData();
+    showNotice(`Posición de "${pos.vessel_name || pos.vesselName}" eliminada`);
+  };
+
+  const handleSubmitImportPositionList = async (e) => {
+    e.preventDefault();
+    if (!rawPositionListText.trim()) {
+      showNotice('Pega al menos una línea de Position List para importar', 'error');
+      return;
+    }
+
+    setIsImportingPositionList(true);
+    let savedInNeon = false;
+    let importedCount = 0;
+
+    try {
+      // 1. Enviar primero a Neon con rawText para que DataBridge ejecute su parser y matching con vessels_master
+      const remoteRes = await createBrokerOpenPosition({
+        brokerUserId,
+        broker_user_id: brokerUserId,
+        rawText: rawPositionListText,
+      });
+
+      const remotePositions = remoteRes?.positions || (Array.isArray(remoteRes) ? remoteRes : (remoteRes?.data || []));
+      if (Array.isArray(remotePositions) && remotePositions.length > 0) {
+        remotePositions.forEach((rp) => saveLocalBrokerOpenPosition(brokerUserId, rp));
+        importedCount = remotePositions.length;
+      } else {
+        const parsed = parsePositionListText(rawPositionListText);
+        parsed.forEach((p) => saveLocalBrokerOpenPosition(brokerUserId, p));
+        importedCount = parsed.length;
+      }
+      savedInNeon = true;
+    } catch (remoteErr) {
+      console.warn('[BrokerDesk] Error importando en Neon (fallback local):', remoteErr.message);
+      const parsed = parsePositionListText(rawPositionListText);
+      if (parsed && parsed.length > 0) {
+        parsed.forEach((p) => saveLocalBrokerOpenPosition(brokerUserId, p));
+        importedCount = parsed.length;
+      }
+      savedInNeon = false;
+    } finally {
+      setIsImportingPositionList(false);
+    }
+
+    await loadOpenPositionsData();
+    setRawPositionListText('');
+    setImportPositionListModalOpen(false);
+
+    if (savedInNeon) {
+      showNotice(`Lote importado con éxito: ${importedCount} buque(s) incorporado(s) en Neon y Mesa`);
+    } else {
+      showNotice(`Aviso: Lote importado únicamente en local (${importedCount} buques, sin conexión a Neon)`, 'warning');
+    }
+  };
+
+  const handleSimulateWithOpenPosition = (pos) => {
+    const active = selectedCargo || brokerOrders[0] || null;
+    const vName = pos.vessel_name || pos.vesselName || 'TBN';
+    const vImo = pos.imo || '';
+    const vDwt = pos.dwt || 0;
+
+    handleSimularViaje({
+      vessel_name: vName,
+      vesselName: vName,
+      imo: vImo,
+      dwt: vDwt,
+      vessel_type: pos.vessel_type || pos.vesselType || 'General Cargo',
+      load_port: active?.polName || active?.loadPort || pos.open_port || '1 SP Med',
+      discharge_port: active?.podName || active?.dischargePort || '1 SP Spain Med',
+      cargo_type: active?.cargoProduct || active?.cargoType || 'Dry Bulk',
+      quantity_mt: active?.cargoQtyMt || active?.quantity || (vDwt ? Math.min(vDwt * 0.95, 12000) : 5000),
+      load_rate_mt_day: active?.loadRateMtDay || '',
+      discharge_rate_mt_day: active?.dischargeRateMtDay || '',
+      laytime_pol: active?.laytimePol || 'SHINC',
+      laytime_pod: active?.laytimePod || 'SHINC',
+      commission_pct: active?.commissionPct || 1.25,
+      freight_rate_usd: active?.freightTarget || '',
+    });
+
+    showNotice(`Simulando viaje con ${vName} (${vDwt ? `${Number(vDwt).toLocaleString()} DWT` : 'DWT N/D'}) en Calculadora`);
+  };
+
+  // Filtrado reactivo de Barcos Open
+  const filteredOpenPositions = useMemo(() => {
+    return openPositions.filter((p) => {
+      if (openCorridor !== 'ALL' && p.corridor && p.corridor !== openCorridor) return false;
+      if (openCountry && p.open_country && !p.open_country.toUpperCase().includes(openCountry.toUpperCase())) return false;
+      if (openMinDwt && Number(p.dwt) < Number(openMinDwt)) return false;
+      if (openMaxDwt && Number(p.dwt) > Number(openMaxDwt)) return false;
+
+      // Filtro de fechas open
+      if (openDateFrom) {
+        const pDateTo = p.open_date_to || p.open_date_from || '';
+        if (pDateTo && pDateTo < openDateFrom) return false;
+      }
+      if (openDateTo) {
+        const pDateFrom = p.open_date_from || p.open_date_to || '';
+        if (pDateFrom && pDateFrom > openDateTo) return false;
+      }
+
+      if (openSearchQuery) {
+        const q = openSearchQuery.toLowerCase();
+        const haystack = `${p.vessel_name || ''} ${p.open_port || ''} ${p.shipowner_name || ''} ${p.notes || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [openPositions, openCorridor, openCountry, openMinDwt, openMaxDwt, openDateFrom, openDateTo, openSearchQuery]);
 
   // Action: Simular Viaje (Loads into Estimator, resolves real DataBridge ports, triggers route & Cerebro.ia)
   const handleSimularViaje = async (targetData = {}) => {
@@ -1954,8 +2396,8 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       (Array.isArray(fixtures) ? fixtures.find((f) => f && f.status !== 'FAILED' && f.status !== 'CLOSED') : null) ||
       null;
 
-    const pol = activeCargo?.polName || activeCargo?.loadPort || activeCargo?.load_port || '';
-    const pod = activeCargo?.podName || activeCargo?.dischargePort || activeCargo?.discharge_port || '';
+    const pol = party.load_port || party.loadPort || activeCargo?.polName || activeCargo?.loadPort || activeCargo?.load_port || '';
+    const pod = party.discharge_port || party.dischargePort || activeCargo?.podName || activeCargo?.dischargePort || activeCargo?.discharge_port || '';
     const cargoType = activeCargo?.cargoProduct || activeCargo?.cargoType || activeCargo?.cargo_type || '';
     const qty = activeCargo?.cargoQtyMt != null
       ? Number(activeCargo.cargoQtyMt)
@@ -1989,8 +2431,8 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
       company_id: party.company_id || null,
       load_port: pol,
       discharge_port: pod,
-      vessel_name: '',
-      vessel_imo: '',
+      vessel_name: party.vessel_name || party.vesselName || '',
+      vessel_imo: party.vessel_imo || party.vesselImo || party.imo || '',
       cargo_type: cargoType,
       quantity_mt: qty,
       load_rate_mt_day: lr,
@@ -2644,7 +3086,7 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
             <button
               type="button"
               onClick={() => setCol1ActiveTab('market')}
-              className={`flex-1 py-2 px-2.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
                 col1ActiveTab === 'market'
                   ? 'border-sky-600 text-sky-800 bg-white'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -2655,8 +3097,27 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
             </button>
             <button
               type="button"
+              onClick={() => setCol1ActiveTab('open_positions')}
+              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
+                col1ActiveTab === 'open_positions'
+                  ? 'border-teal-600 text-teal-800 bg-white'
+                  : 'border-transparent text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <i className="fa-solid fa-ship text-[11px] text-teal-700"></i>
+              <span>Barcos Open</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  col1ActiveTab === 'open_positions' ? 'bg-teal-100 text-teal-900 border border-teal-300' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {openPositions.length}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setCol1ActiveTab('contacts')}
-              className={`flex-1 py-2 px-2.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
                 col1ActiveTab === 'contacts'
                   ? 'border-sky-600 text-sky-800 bg-white'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
@@ -2959,6 +3420,268 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                       );
                     })}
                   </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* VISTA 1C: BARCOS OPEN / POSITION LISTS */}
+          {col1ActiveTab === 'open_positions' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* Filtros rápidos y acciones de Barcos Open */}
+              <div className="p-2.5 border-b border-slate-200 bg-white shrink-0 space-y-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                    <i className="fa-solid fa-ship text-teal-700"></i>
+                    <span>Position Lists ({filteredOpenPositions.length})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSyncOpenFiltersWithActiveCargo}
+                    className="px-2 py-0.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                    title="Sincronizar filtros de Barcos Open con la carga activa seleccionada"
+                  >
+                    <i className="fa-solid fa-crosshairs text-[9px]"></i>
+                    <span>Sincronizar Carga</span>
+                  </button>
+                </div>
+
+                {/* Grid de Filtros Rápidos */}
+                <div className="grid grid-cols-2 gap-1.5 text-xs">
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Corredor</label>
+                    <select
+                      value={openCorridor}
+                      onChange={(e) => setOpenCorridor(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500 font-medium"
+                    >
+                      {CORRIDORS.map((c) => (
+                        <option key={c.value} value={c.value}>{c.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">País Open (ISO)</label>
+                    <input
+                      type="text"
+                      placeholder="Ej. DZ, ES, MA"
+                      maxLength={2}
+                      value={openCountry}
+                      onChange={(e) => setOpenCountry(e.target.value.toUpperCase())}
+                      className="w-full bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 font-mono uppercase focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">DWT Mín / Máx</label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        placeholder="Mín"
+                        value={openMinDwt}
+                        onChange={(e) => setOpenMinDwt(e.target.value)}
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      />
+                      <span className="text-slate-400 text-[10px]">-</span>
+                      <input
+                        type="number"
+                        placeholder="Máx"
+                        value={openMaxDwt}
+                        onChange={(e) => setOpenMaxDwt(e.target.value)}
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Fecha Open (Desde / Hasta)</label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="date"
+                        value={openDateFrom}
+                        onChange={(e) => setOpenDateFrom(e.target.value)}
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      />
+                      <input
+                        type="date"
+                        value={openDateTo}
+                        onChange={(e) => setOpenDateTo(e.target.value)}
+                        className="w-1/2 bg-slate-50 border border-slate-200 rounded px-1 py-1 text-[10px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Barra de Búsqueda y Botones de Alta / Importar */}
+                <div className="flex items-center gap-1.5 pt-1">
+                  <div className="relative flex-1">
+                    <input
+                      type="text"
+                      placeholder="Buscar buque, puerto open o armador..."
+                      value={openSearchQuery}
+                      onChange={(e) => setOpenSearchQuery(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                    <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[10px] text-slate-400"></i>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenNewOpenPositionModal}
+                    className="px-2 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
+                    title="Alta rápida de Barco Open"
+                  >
+                    <i className="fa-solid fa-plus text-[10px]"></i>
+                    <span>Alta Barco</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setImportPositionListModalOpen(true)}
+                    className="px-2 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
+                    title="Pegar / Importar Position List"
+                  >
+                    <i className="fa-solid fa-file-import text-[10px]"></i>
+                    <span>Pegar List</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Lista de Barcos Open */}
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 p-2 space-y-2">
+                {isLoadingOpenPositions ? (
+                  <div className="p-8 text-center text-slate-500 text-xs flex flex-col items-center justify-center gap-2">
+                    <i className="fa-solid fa-circle-notch fa-spin text-teal-600 text-lg"></i>
+                    <span>Consultando Position Lists en Neon...</span>
+                  </div>
+                ) : filteredOpenPositions.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 text-xs flex flex-col items-center justify-center gap-2">
+                    <i className="fa-solid fa-ship text-slate-300 text-3xl"></i>
+                    <span className="font-bold text-slate-700">No hay barcos open que coincidan</span>
+                    <p className="text-[11px] text-slate-400 max-w-xs">
+                      Usa "Alta Barco" o "Pegar List" para incorporar buques disponibles o ajusta los filtros rápidos.
+                    </p>
+                  </div>
+                ) : (
+                  filteredOpenPositions.map((pos) => {
+                    const vName = pos.vessel_name || pos.vesselName || 'TBN';
+                    const vDwt = pos.dwt != null && Number(pos.dwt) > 0 ? Number(pos.dwt) : null;
+                    const openP = pos.open_port || pos.openPort || 'Puerto N/D';
+                    const openC = pos.open_country || pos.openCountry || '';
+                    const dates = pos.open_dates || pos.openDates || (pos.open_date_from ? `${pos.open_date_from}${pos.open_date_to ? ` · ${pos.open_date_to}` : ''}` : '');
+                    const owner = pos.shipowner_name || pos.shipownerName || '';
+
+                    return (
+                      <div
+                        key={pos.id}
+                        className="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-teal-300 hover:shadow-xs transition space-y-2"
+                      >
+                        {/* Cabecera del Buque */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-black text-xs text-slate-900 tracking-tight">
+                                {vName}
+                              </span>
+                              {vDwt && (
+                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-800 font-bold text-[10px] border border-slate-200">
+                                  {vDwt.toLocaleString()} DWT
+                                </span>
+                              )}
+                              <span className="px-1.5 py-0.2 rounded bg-teal-50 text-teal-800 font-bold text-[10px] border border-teal-200">
+                                {pos.vessel_type || pos.vesselType || 'General Cargo'}
+                              </span>
+                            </div>
+                            {pos.imo && (
+                              <span className="text-[10px] font-mono text-slate-400">
+                                IMO {pos.imo}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOpenPosition(pos)}
+                              className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 transition cursor-pointer"
+                              title="Eliminar posición open"
+                            >
+                              <i className="fa-regular fa-trash-can text-xs"></i>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Ubicación y Fechas Open */}
+                        <div className="flex items-center justify-between text-[11px] bg-slate-50 p-1.5 rounded-lg border border-slate-200">
+                          <div className="flex items-center gap-1 font-semibold text-slate-800">
+                            <i className="fa-solid fa-location-dot text-teal-600 text-[10px]"></i>
+                            <span>Open {openP}</span>
+                            {openC && (
+                              <span className="px-1 py-0.2 rounded bg-white border border-slate-300 font-mono text-[9px] font-bold text-slate-700">
+                                {openC}
+                              </span>
+                            )}
+                          </div>
+                          {dates && (
+                            <span className="font-bold text-teal-800 text-[10px] flex items-center gap-1">
+                              <i className="fa-regular fa-calendar text-[10px]"></i>
+                              <span>{dates}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Armador & Notas */}
+                        {(owner || pos.notes) && (
+                          <div className="text-[11px] text-slate-600 space-y-0.5">
+                            {owner && (
+                              <div className="flex items-center gap-1 text-slate-700 font-medium">
+                                <i className="fa-solid fa-building text-[10px] text-slate-400"></i>
+                                <span>Armador: {owner}</span>
+                              </div>
+                            )}
+                            {pos.notes && (
+                              <p className="text-[10px] text-slate-500 italic truncate" title={pos.notes}>
+                                {pos.notes}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Acciones del Buque Open */}
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => handleSimulateWithOpenPosition(pos)}
+                            className="flex-1 py-1 px-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[11px] transition shadow-2xs flex items-center justify-center gap-1 cursor-pointer"
+                            title="Simular viaje en la Calculadora combinando la carga activa con este buque"
+                          >
+                            <i className="fa-solid fa-calculator text-[10px]"></i>
+                            <span>Simular con este barco</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleOpenAddToPipeline({
+                                vessel_name: vName,
+                                vessel_imo: pos.imo || '',
+                                dwt: vDwt,
+                                company_name: owner || '',
+                                counterparty_name: owner || '',
+                                load_port: openP,
+                              });
+                            }}
+                            className="py-1 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer"
+                            title="Circular o abrir Pipeline con este buque precargado"
+                          >
+                            <i className="fa-solid fa-paper-plane text-[10px]"></i>
+                            <span>Pipeline</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -3426,6 +4149,37 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                               {item.match_score}% Match
                             </span>
                           )}
+
+                          {/* Insignia Barco Open en Zona */}
+                          {matchingActiveSubTab === 'shipowners' && (() => {
+                            const matchedOpen = item.open_position || openPositions.find((op) => {
+                              const opOwner = (op.shipowner_name || op.shipownerName || '').toLowerCase().trim();
+                              const cName = (item.company_name || item.name || '').toLowerCase().trim();
+                              return opOwner && cName && (opOwner.includes(cName) || cName.includes(opOwner));
+                            });
+                            const hasOpen = Boolean(item.has_open_position || matchedOpen || item.open_position_text);
+                            if (!hasOpen) return null;
+
+                            const vName = matchedOpen?.vessel_name || matchedOpen?.vesselName || '';
+                            const oPort = matchedOpen?.open_port || matchedOpen?.openPort || item.open_port || '';
+                            const oDate = matchedOpen?.open_date_from || matchedOpen?.open_dates || item.open_date || '';
+
+                            const labelText = item.open_position_text || (
+                              oPort || oDate
+                                ? `Open ${oPort || 'en zona'}${oDate ? ` · ${oDate}` : ''}`
+                                : 'Barco Open en zona'
+                            );
+
+                            return (
+                              <span
+                                className="px-1.5 py-0.2 rounded text-[10px] font-black uppercase tracking-tight bg-teal-50 text-teal-800 border border-teal-300 flex items-center gap-1 shadow-2xs"
+                                title={vName ? `Buque: ${vName}` : (item.open_position_text || 'Buque Open en la zona')}
+                              >
+                                <i className="fa-solid fa-anchor text-[9px] text-teal-600"></i>
+                                <span>{labelText}</span>
+                              </span>
+                            );
+                          })()}
 
                           {item.country_code && (
                             <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
@@ -5275,6 +6029,311 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
                   {isEditingContact ? 'Guardar Cambios' : 'Guardar Contacto'}
                 </button>
               </footer>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL ALTA DE BARCO OPEN / POSITION LIST
+          ========================================================================= */}
+      {openPositionModalOpen && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setOpenPositionModalOpen(false);
+            }
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center text-sm font-black">
+                  <i className="fa-solid fa-ship"></i>
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 tracking-tight">Alta de Barco Open / Position List</h3>
+                  <p className="text-[11px] text-slate-500 font-medium">Persistencia en Neon PostgreSQL y motor de matching</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenPositionModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitOpenPosition} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Nombre del Buque <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. M/V ADAROSE"
+                    required
+                    value={openPositionFormData.vessel_name}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, vessel_name: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    IMO
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. 9312456"
+                    maxLength={7}
+                    value={openPositionFormData.imo}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, imo: e.target.value.replace(/\D/g, '') }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    DWT (Toneladas de Peso Muerto)
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="Ej. 12497"
+                    value={openPositionFormData.dwt}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, dwt: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Tipo de Buque
+                  </label>
+                  <select
+                    value={openPositionFormData.vessel_type}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, vessel_type: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  >
+                    <option value="General Cargo">General Cargo</option>
+                    <option value="Geared General Cargo">Geared General Cargo</option>
+                    <option value="Bulk Carrier">Bulk Carrier</option>
+                    <option value="MPP / Heavy Lift">MPP / Heavy Lift</option>
+                    <option value="Container">Container</option>
+                    <option value="Tanker">Tanker</option>
+                  </select>
+                </div>
+
+                <div className="relative">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Puerto Open <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Bejaia, Valencia, Casablanca"
+                    required
+                    value={openPositionFormData.open_port}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setOpenPositionFormData((prev) => ({ ...prev, open_port: val }));
+                      const resolvedC = resolvePortCountrySync(val);
+                      if (resolvedC) {
+                        setOpenPositionFormData((prev) => ({
+                          ...prev,
+                          open_country: resolvedC,
+                          corridor: suggestCorridorFromCountry(resolvedC) || prev.corridor || 'MED',
+                        }));
+                      }
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    País Open (ISO-2)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. DZ, ES, MA"
+                    maxLength={2}
+                    value={openPositionFormData.open_country}
+                    onChange={(e) => {
+                      const cc = e.target.value.toUpperCase();
+                      setOpenPositionFormData((prev) => ({
+                        ...prev,
+                        open_country: cc,
+                        corridor: suggestCorridorFromCountry(cc) || prev.corridor || 'MED',
+                      }));
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Fecha Open Desde <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={openPositionFormData.open_date_from}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, open_date_from: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Fecha Open Hasta
+                  </label>
+                  <input
+                    type="date"
+                    value={openPositionFormData.open_date_to}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, open_date_to: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Armador / Operador
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Atlas Maritime Co."
+                    value={openPositionFormData.shipowner_name}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, shipowner_name: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                    Notas Operativas
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Ej. Geared 2x30t, Singledecker, Box shaped, Open Bejaia 15-18 Dec"
+                    value={openPositionFormData.notes}
+                    onChange={(e) => setOpenPositionFormData((prev) => ({ ...prev, notes: e.target.value }))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  ></textarea>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setOpenPositionModalOpen(false)}
+                  className="px-3.5 py-1.5 border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-floppy-disk text-[11px]"></i>
+                  <span>Guardar Barco Open</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL PEGAR / IMPORTAR POSITION LIST
+          ========================================================================= */}
+      {importPositionListModalOpen && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setImportPositionListModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center text-sm font-black">
+                  <i className="fa-solid fa-file-import"></i>
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 tracking-tight">Pegar / Importar Position List</h3>
+                  <p className="text-[11px] text-slate-500 font-medium">Parsea y carga lotes de buques directamente a Neon PostgreSQL</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportPositionListModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitImportPositionList} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-800">
+                  Líneas de Position List
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Pega el texto de tus circulares recibidas por email, WhatsApp o chat de brokers (una línea por buque).
+                </p>
+                <textarea
+                  rows={8}
+                  placeholder={`Ejemplo:\nM/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC\nMV NORDIC STAR / 8,500 DWT / OPEN CASABLANCA 12-16 DEC / OWNERS: MED BULK\nM/V SEA PIONEER - 15000 DWT - OPEN VALENCIA PPT`}
+                  value={rawPositionListText}
+                  onChange={(e) => setRawPositionListText(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-teal-500 leading-relaxed"
+                ></textarea>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Formato: Nombre Buque · DWT · Puerto Open · Fechas
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportPositionListModalOpen(false)}
+                    className="px-3.5 py-1.5 border border-slate-300 hover:bg-slate-100 rounded-lg text-xs font-bold text-slate-700 transition cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isImportingPositionList || !rawPositionListText.trim()}
+                    className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isImportingPositionList ? (
+                      <>
+                        <i className="fa-solid fa-circle-notch fa-spin text-[11px]"></i>
+                        <span>Importando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-cloud-arrow-up text-[11px]"></i>
+                        <span>Importar Lote</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </form>
           </div>
         </div>

@@ -637,6 +637,564 @@ export function deleteLocalBrokerOrder(brokerUserIdOrOrderId, maybeOrderId) {
   return { success: true, deletedId: targetId };
 }
 
+/**
+ * GET /api/broker-private-orders?brokerUserId=...
+ * Fetches active private orders from Neon PostgreSQL via DataBridge.
+ */
+export async function fetchBrokerPrivateOrders(brokerUserId) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const query = new URLSearchParams();
+  if (effectiveUserId) query.set('brokerUserId', effectiveUserId);
+
+  const url = `${origin}/api/broker-private-orders?${query.toString()}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: buildDataBridgeHeaders(),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error fetching broker private orders: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * POST /api/broker-private-orders
+ * Creates a private order in Neon PostgreSQL via DataBridge.
+ */
+export async function createBrokerPrivateOrder(orderData = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = orderData.broker_user_id || orderData.brokerUserId || getActiveBrokerUserId();
+
+  const polCountry = orderData.polCountry
+    ? String(orderData.polCountry).trim().slice(0, 2).toUpperCase()
+    : (orderData.pol_country ? String(orderData.pol_country).trim().slice(0, 2).toUpperCase() : '');
+  const podCountry = orderData.podCountry
+    ? String(orderData.podCountry).trim().slice(0, 2).toUpperCase()
+    : (orderData.pod_country ? String(orderData.pod_country).trim().slice(0, 2).toUpperCase() : '');
+
+  const loadRate = orderData.loadRateMtDay ?? orderData.load_rate_mt_day;
+  const dischargeRate = orderData.dischargeRateMtDay ?? orderData.discharge_rate_mt_day;
+  const laytimePol = orderData.laytimePol || orderData.laytime_pol || 'SHINC';
+  const laytimePod = orderData.laytimePod || orderData.laytime_pod || 'SHINC';
+
+  const payload = {
+    id: orderData.id,
+    broker_user_id: effectiveUserId,
+    brokerUserId: effectiveUserId,
+    is_private: true,
+    isPrivate: true,
+    pol_name: orderData.polName || orderData.pol_name || '',
+    polName: orderData.polName || orderData.pol_name || '',
+    pol_country: polCountry,
+    polCountry: polCountry,
+    pod_name: orderData.podName || orderData.pod_name || '',
+    podName: orderData.podName || orderData.pod_name || '',
+    pod_country: podCountry,
+    podCountry: podCountry,
+    corridor: orderData.corridor || 'MED',
+    cargo_product: orderData.cargoProduct || orderData.cargo_product || '',
+    cargoProduct: orderData.cargoProduct || orderData.cargo_product || '',
+    cargo_qty_mt: orderData.cargoQtyMt != null && orderData.cargoQtyMt !== '' ? Number(orderData.cargoQtyMt) : (orderData.cargo_qty_mt != null && orderData.cargo_qty_mt !== '' ? Number(orderData.cargo_qty_mt) : null),
+    cargoQtyMt: orderData.cargoQtyMt != null && orderData.cargoQtyMt !== '' ? Number(orderData.cargoQtyMt) : (orderData.cargo_qty_mt != null && orderData.cargo_qty_mt !== '' ? Number(orderData.cargo_qty_mt) : null),
+    load_rate_mt_day: loadRate != null && loadRate !== '' && !isNaN(Number(loadRate)) ? Number(loadRate) : null,
+    loadRateMtDay: loadRate != null && loadRate !== '' && !isNaN(Number(loadRate)) ? Number(loadRate) : null,
+    discharge_rate_mt_day: dischargeRate != null && dischargeRate !== '' && !isNaN(Number(dischargeRate)) ? Number(dischargeRate) : null,
+    dischargeRateMtDay: dischargeRate != null && dischargeRate !== '' && !isNaN(Number(dischargeRate)) ? Number(dischargeRate) : null,
+    laytime_pol: laytimePol ? String(laytimePol).trim().toUpperCase() : 'SHINC',
+    laytimePol: laytimePol ? String(laytimePol).trim().toUpperCase() : 'SHINC',
+    laytime_pod: laytimePod ? String(laytimePod).trim().toUpperCase() : 'SHINC',
+    laytimePod: laytimePod ? String(laytimePod).trim().toUpperCase() : 'SHINC',
+    laydays_start_at: orderData.laydaysStartAt || orderData.laydays_start_at || '',
+    laydaysStartAt: orderData.laydaysStartAt || orderData.laydays_start_at || '',
+    cancelling_at: orderData.cancellingAt || orderData.cancelling_at || '',
+    cancellingAt: orderData.cancellingAt || orderData.cancelling_at || '',
+    loading_terms: orderData.loadingTerms || orderData.loading_terms || 'FIOS BSS 1/1',
+    loadingTerms: orderData.loadingTerms || orderData.loading_terms || 'FIOS BSS 1/1',
+    freight_target: orderData.freightTarget != null && orderData.freightTarget !== '' ? Number(orderData.freightTarget) : (orderData.freight_target != null && orderData.freight_target !== '' ? Number(orderData.freight_target) : null),
+    freightTarget: orderData.freightTarget != null && orderData.freightTarget !== '' ? Number(orderData.freightTarget) : (orderData.freight_target != null && orderData.freight_target !== '' ? Number(orderData.freight_target) : null),
+    commission_pct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
+    commissionPct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
+    charterer_name: orderData.chartererName || orderData.charterer_name || '',
+    chartererName: orderData.chartererName || orderData.charterer_name || '',
+    notes: orderData.notes || '',
+  };
+
+  const url = `${origin}/api/broker-private-orders`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error creating broker private order: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * PATCH /api/broker-private-orders
+ * Updates a private order in Neon PostgreSQL via DataBridge.
+ */
+export async function updateBrokerPrivateOrder(orderData = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = orderData.broker_user_id || orderData.brokerUserId || getActiveBrokerUserId();
+
+  const polCountry = orderData.polCountry
+    ? String(orderData.polCountry).trim().slice(0, 2).toUpperCase()
+    : (orderData.pol_country ? String(orderData.pol_country).trim().slice(0, 2).toUpperCase() : '');
+  const podCountry = orderData.podCountry
+    ? String(orderData.podCountry).trim().slice(0, 2).toUpperCase()
+    : (orderData.pod_country ? String(orderData.pod_country).trim().slice(0, 2).toUpperCase() : '');
+
+  const loadRate = orderData.loadRateMtDay ?? orderData.load_rate_mt_day;
+  const dischargeRate = orderData.dischargeRateMtDay ?? orderData.discharge_rate_mt_day;
+  const laytimePol = orderData.laytimePol || orderData.laytime_pol || 'SHINC';
+  const laytimePod = orderData.laytimePod || orderData.laytime_pod || 'SHINC';
+
+  const payload = {
+    id: orderData.id,
+    broker_user_id: effectiveUserId,
+    brokerUserId: effectiveUserId,
+    is_private: true,
+    isPrivate: true,
+    pol_name: orderData.polName || orderData.pol_name || '',
+    polName: orderData.polName || orderData.pol_name || '',
+    pol_country: polCountry,
+    polCountry: polCountry,
+    pod_name: orderData.podName || orderData.pod_name || '',
+    podName: orderData.podName || orderData.pod_name || '',
+    pod_country: podCountry,
+    podCountry: podCountry,
+    corridor: orderData.corridor || 'MED',
+    cargo_product: orderData.cargoProduct || orderData.cargo_product || '',
+    cargoProduct: orderData.cargoProduct || orderData.cargo_product || '',
+    cargo_qty_mt: orderData.cargoQtyMt != null && orderData.cargoQtyMt !== '' ? Number(orderData.cargoQtyMt) : (orderData.cargo_qty_mt != null && orderData.cargo_qty_mt !== '' ? Number(orderData.cargo_qty_mt) : null),
+    cargoQtyMt: orderData.cargoQtyMt != null && orderData.cargoQtyMt !== '' ? Number(orderData.cargoQtyMt) : (orderData.cargo_qty_mt != null && orderData.cargo_qty_mt !== '' ? Number(orderData.cargo_qty_mt) : null),
+    load_rate_mt_day: loadRate != null && loadRate !== '' && !isNaN(Number(loadRate)) ? Number(loadRate) : null,
+    loadRateMtDay: loadRate != null && loadRate !== '' && !isNaN(Number(loadRate)) ? Number(loadRate) : null,
+    discharge_rate_mt_day: dischargeRate != null && dischargeRate !== '' && !isNaN(Number(dischargeRate)) ? Number(dischargeRate) : null,
+    dischargeRateMtDay: dischargeRate != null && dischargeRate !== '' && !isNaN(Number(dischargeRate)) ? Number(dischargeRate) : null,
+    laytime_pol: laytimePol ? String(laytimePol).trim().toUpperCase() : 'SHINC',
+    laytimePol: laytimePol ? String(laytimePol).trim().toUpperCase() : 'SHINC',
+    laytime_pod: laytimePod ? String(laytimePod).trim().toUpperCase() : 'SHINC',
+    laytimePod: laytimePod ? String(laytimePod).trim().toUpperCase() : 'SHINC',
+    laydays_start_at: orderData.laydaysStartAt || orderData.laydays_start_at || '',
+    laydaysStartAt: orderData.laydaysStartAt || orderData.laydays_start_at || '',
+    cancelling_at: orderData.cancellingAt || orderData.cancelling_at || '',
+    cancellingAt: orderData.cancellingAt || orderData.cancelling_at || '',
+    loading_terms: orderData.loadingTerms || orderData.loading_terms || 'FIOS BSS 1/1',
+    loadingTerms: orderData.loadingTerms || orderData.loading_terms || 'FIOS BSS 1/1',
+    freight_target: orderData.freightTarget != null && orderData.freightTarget !== '' ? Number(orderData.freightTarget) : (orderData.freight_target != null && orderData.freight_target !== '' ? Number(orderData.freight_target) : null),
+    freightTarget: orderData.freightTarget != null && orderData.freightTarget !== '' ? Number(orderData.freightTarget) : (orderData.freight_target != null && orderData.freight_target !== '' ? Number(orderData.freight_target) : null),
+    commission_pct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
+    commissionPct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
+    charterer_name: orderData.chartererName || orderData.charterer_name || '',
+    chartererName: orderData.chartererName || orderData.charterer_name || '',
+    notes: orderData.notes || '',
+  };
+
+  const url = `${origin}/api/broker-private-orders`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error updating broker private order: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * DELETE /api/broker-private-orders?orderId=...&brokerUserId=...
+ * Deletes a private order from Neon PostgreSQL via DataBridge.
+ */
+export async function deleteBrokerPrivateOrder(orderId, brokerUserId) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const targetId = orderId != null && typeof orderId === 'object' ? (orderId.id || orderId.orderId) : orderId;
+
+  if (!targetId) {
+    throw new Error('Order ID is required to delete private order');
+  }
+
+  const query = new URLSearchParams();
+  if (effectiveUserId) query.set('brokerUserId', effectiveUserId);
+  query.set('id', String(targetId));
+  query.set('orderId', String(targetId));
+
+  const url = `${origin}/api/broker-private-orders?${query.toString()}`;
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify({ id: targetId, orderId: targetId, brokerUserId: effectiveUserId }),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error deleting broker private order: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * GET /api/broker-open-positions?brokerUserId=...&corridor=...&openCountry=...&minDwt=...&maxDwt=...
+ * Fetches open vessels (position lists) from Neon PostgreSQL via DataBridge.
+ */
+export async function fetchBrokerOpenPositions(params = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = params.brokerUserId || params.broker_user_id || getActiveBrokerUserId();
+  const query = new URLSearchParams();
+
+  if (effectiveUserId) query.set('brokerUserId', effectiveUserId);
+  if (params.corridor && params.corridor !== 'ALL') query.set('corridor', params.corridor);
+  if (params.openCountry || params.open_country) query.set('openCountry', (params.openCountry || params.open_country).toUpperCase());
+  if (params.minDwt != null && params.minDwt !== '') query.set('minDwt', String(params.minDwt));
+  if (params.maxDwt != null && params.maxDwt !== '') query.set('maxDwt', String(params.maxDwt));
+  if (params.openDateFrom || params.open_date_from || params.from) query.set('from', params.openDateFrom || params.open_date_from || params.from);
+  if (params.openDateTo || params.open_date_to || params.to) query.set('to', params.openDateTo || params.open_date_to || params.to);
+  if (params.search) query.set('search', params.search);
+
+  const url = `${origin}/api/broker-open-positions?${query.toString()}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: buildDataBridgeHeaders(),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error fetching broker open positions: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * POST /api/broker-open-positions
+ * Creates one open vessel position or a batch of positions (or rawText) in Neon PostgreSQL via DataBridge.
+ */
+export async function createBrokerOpenPosition(positionData = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = positionData.brokerUserId || positionData.broker_user_id || getActiveBrokerUserId();
+
+  let payload;
+  if (typeof positionData.rawText === 'string') {
+    payload = {
+      brokerUserId: effectiveUserId,
+      broker_user_id: effectiveUserId,
+      rawText: positionData.rawText,
+    };
+  } else if (Array.isArray(positionData.positions)) {
+    payload = {
+      brokerUserId: effectiveUserId,
+      broker_user_id: effectiveUserId,
+      positions: positionData.positions,
+    };
+  } else {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dateFrom = positionData.open_date_from || positionData.openDateFrom || todayIso;
+    const imoNorm = positionData.imo_number ? String(positionData.imo_number).replace(/\D/g, '') : (positionData.imo ? String(positionData.imo).replace(/\D/g, '') : '');
+    const ownerNorm = positionData.owner_name || positionData.ownerName || positionData.shipowner_name || positionData.shipownerName || positionData.armador || '';
+
+    payload = {
+      id: positionData.id,
+      brokerUserId: effectiveUserId,
+      broker_user_id: effectiveUserId,
+      vessel_name: positionData.vessel_name || positionData.vesselName || '',
+      vesselName: positionData.vessel_name || positionData.vesselName || '',
+      imo: imoNorm,
+      imo_number: imoNorm,
+      imoNumber: imoNorm,
+      dwt: positionData.dwt != null && positionData.dwt !== '' ? Number(positionData.dwt) : null,
+      vessel_type: positionData.vessel_type || positionData.vesselType || 'General Cargo',
+      vesselType: positionData.vessel_type || positionData.vesselType || 'General Cargo',
+      open_port: positionData.open_port || positionData.openPort || '',
+      openPort: positionData.open_port || positionData.openPort || '',
+      open_country: positionData.open_country ? String(positionData.open_country).toUpperCase() : (positionData.openCountry ? String(positionData.openCountry).toUpperCase() : ''),
+      openCountry: positionData.open_country ? String(positionData.open_country).toUpperCase() : (positionData.openCountry ? String(positionData.openCountry).toUpperCase() : ''),
+      open_date_from: dateFrom,
+      openDateFrom: dateFrom,
+      open_date_to: positionData.open_date_to || positionData.openDateTo || '',
+      openDateTo: positionData.open_date_to || positionData.openDateTo || '',
+      shipowner_name: ownerNorm,
+      shipownerName: ownerNorm,
+      owner_name: ownerNorm,
+      ownerName: ownerNorm,
+      notes: positionData.notes || '',
+      corridor: positionData.corridor || 'MED',
+    };
+  }
+
+  const url = `${origin}/api/broker-open-positions`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error creating broker open position: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * DELETE /api/broker-open-positions?positionId=...&brokerUserId=...
+ * Deletes an open vessel position from Neon PostgreSQL via DataBridge.
+ */
+export async function deleteBrokerOpenPosition(positionId, brokerUserId) {
+  const origin = resolveDataBridgeOrigin();
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const targetId = positionId != null && typeof positionId === 'object' ? (positionId.id || positionId.positionId) : positionId;
+
+  if (!targetId) {
+    throw new Error('Position ID is required to delete open position');
+  }
+
+  const query = new URLSearchParams();
+  if (effectiveUserId) query.set('brokerUserId', effectiveUserId);
+  query.set('id', String(targetId));
+  query.set('positionId', String(targetId));
+
+  const url = `${origin}/api/broker-open-positions?${query.toString()}`;
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify({ id: targetId, positionId: targetId, brokerUserId: effectiveUserId }),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error deleting broker open position: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Parser for maritime position list text lines
+ * Example line: M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC
+ */
+export function parsePositionListText(rawText) {
+  if (!rawText || typeof rawText !== 'string') return [];
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const results = [];
+
+  for (const line of lines) {
+    if (/^(?:good\s+day|please\s+propose|open\s+tonnage|position\s+list|prompt\s+vessels|regards|broker)/i.test(line)) {
+      continue;
+    }
+
+    // DWT
+    let dwt = null;
+    const dwtMatch = line.match(/(?:(?:DWT|DWAT)\s*[:=]?\s*(\d{1,3}(?:[.,]\d{3})*|\d+)|\b(\d{1,3}(?:[.,]\d{3})*|\d+)\s*(?:DWT|DWAT|TS\s*DWT|MT\s*DWT)\b)/i);
+    if (dwtMatch) {
+      const rawNum = dwtMatch[1] || dwtMatch[2];
+      dwt = Number(rawNum.replace(/[.,]/g, ''));
+    }
+
+    // Open port and dates
+    let openPort = '';
+    let openDates = '';
+    let openDateFrom = '';
+    let openDateTo = '';
+
+    const openMatch = line.match(/\b(?:OPEN|OPN)\s+([A-Za-z\s]+?)(?:\s+(\d{1,2}(?:\s*[-–/]\s*\d{1,2})?\s*(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|ENE|ABR|AGO|DIC|[A-Za-z]{3,})|\d{1,2}\/\d{1,2}(?:\s*[-–]\s*\d{1,2}\/\d{1,2})?|\d{4}-\d{2}-\d{2}|PPT|PROMPT)|\s*[-/,]|\s*$)/i);
+    if (openMatch) {
+      openPort = openMatch[1].trim();
+      if (openMatch[2]) openDates = openMatch[2].trim();
+    } else {
+      const openSimple = line.match(/\b(?:OPEN|OPN)\s+([A-Za-z\s]+)/i);
+      if (openSimple) openPort = openSimple[1].trim();
+    }
+
+    // Normalize open port name (remove trailing noise)
+    openPort = openPort.replace(/\s+(?:DWT|PPT|PROMPT|OWNERS?|BULK|GEARED).*$/i, '').trim();
+
+    // Vessel name
+    let vesselName = '';
+    const nameMatch = line.match(/^(?:M\/?V\.?\s+|M\/T\s+|SS\s+)?([A-Za-z0-9\s.'-]+?)(?:\s*[-/,]\s*|\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN))/i);
+    if (nameMatch && nameMatch[1]) {
+      vesselName = nameMatch[0].replace(/\s*[-/,]\s*$/, '').replace(/\s+(?:DWT|\d+[\d,.]*\s*DWT|OPEN|OPN).*$/i, '').trim();
+    } else {
+      const parts = line.split(/[-/,]/);
+      if (parts[0]) vesselName = parts[0].trim();
+    }
+
+    // Shipowner
+    let shipowner = '';
+    const ownerMatch = line.match(/\b(?:OWNERS?|OWN|CHRTR?|ACCOUNT)\s*[:=]\s*([^/,;\-]+)/i);
+    if (ownerMatch) shipowner = ownerMatch[1].trim();
+
+    // Vessel type
+    let vesselType = 'General Cargo';
+    if (/\b(?:BULK|BULKER)\b/i.test(line)) vesselType = 'Bulk Carrier';
+    else if (/\b(?:CONTAINER|FEEDER)\b/i.test(line)) vesselType = 'Container';
+    else if (/\b(?:TANKER|PRODUCT|CHEMICAL)\b/i.test(line)) vesselType = 'Tanker';
+    else if (/\b(?:MPP|MULTIPURPOSE)\b/i.test(line)) vesselType = 'MPP / Heavy Lift';
+    else if (/\b(?:GEARED)\b/i.test(line)) vesselType = 'Geared General Cargo';
+
+    // Resolve country and corridor from open port
+    const openCountry = openPort ? resolvePortCountrySync(openPort) : '';
+    const corridor = openCountry ? (suggestCorridorFromCountry(openCountry) || 'MED') : 'MED';
+
+    if (vesselName) {
+      results.push({
+        id: `open_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        vessel_name: vesselName,
+        vesselName,
+        imo: '',
+        dwt,
+        open_port: openPort,
+        openPort,
+        open_country: openCountry,
+        openCountry,
+        corridor,
+        open_dates: openDates,
+        openDates,
+        open_date_from: openDateFrom || openDates,
+        openDateFrom: openDateFrom || openDates,
+        open_date_to: openDateTo,
+        openDateTo,
+        shipowner_name: shipowner,
+        shipownerName: shipowner,
+        owner_name: shipowner,
+        ownerName: shipowner,
+        vessel_type: vesselType,
+        vesselType,
+        notes: line,
+        updatedAt: new Date().toISOString()
+      });
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Local cache for Open Positions (Position Lists)
+ * Devuelve [] si localStorage está vacío (cero datos mock inventados).
+ */
+export function getLocalBrokerOpenPositions(brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  try {
+    const raw = storage.getItem(`seacharter_broker_open_positions_${effectiveUserId}`);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.warn('[BrokerService] Error reading local broker open positions:', err);
+    return [];
+  }
+}
+
+export function saveLocalBrokerOpenPosition(brokerUserIdOrPos, maybePos) {
+  let effectiveUserId;
+  let pos;
+  if (typeof brokerUserIdOrPos === 'object' && brokerUserIdOrPos !== null && maybePos === undefined) {
+    pos = brokerUserIdOrPos;
+    effectiveUserId = pos.brokerUserId || getActiveBrokerUserId();
+  } else {
+    effectiveUserId = brokerUserIdOrPos || getActiveBrokerUserId();
+    pos = maybePos || {};
+  }
+  const storage = getOrdersStorage();
+  const currentPositions = getLocalBrokerOpenPositions(effectiveUserId);
+
+  const posId = pos.id ? String(pos.id) : `open_pos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const openPort = String(pos.open_port || pos.openPort || '').trim();
+  const openCountry = pos.open_country
+    ? String(pos.open_country).trim().slice(0, 2).toUpperCase()
+    : (pos.openCountry ? String(pos.openCountry).trim().slice(0, 2).toUpperCase() : resolvePortCountrySync(openPort));
+  const corridor = pos.corridor || (openCountry ? (suggestCorridorFromCountry(openCountry) || 'MED') : 'MED');
+
+  const sanitized = {
+    id: posId,
+    vessel_name: String(pos.vessel_name || pos.vesselName || '').trim(),
+    vesselName: String(pos.vessel_name || pos.vesselName || '').trim(),
+    imo: pos.imo ? String(pos.imo).replace(/\D/g, '') : '',
+    dwt: pos.dwt != null && pos.dwt !== '' && !isNaN(Number(pos.dwt)) ? Number(pos.dwt) : null,
+    vessel_type: pos.vessel_type || pos.vesselType || 'General Cargo',
+    vesselType: pos.vessel_type || pos.vesselType || 'General Cargo',
+    open_port: openPort,
+    openPort,
+    open_country: openCountry,
+    openCountry,
+    corridor,
+    open_date_from: pos.open_date_from || pos.openDateFrom || '',
+    openDateFrom: pos.open_date_from || pos.openDateFrom || '',
+    open_date_to: pos.open_date_to || pos.openDateTo || '',
+    openDateTo: pos.open_date_to || pos.openDateTo || '',
+    shipowner_name: String(pos.shipowner_name || pos.shipownerName || pos.armador || '').trim(),
+    shipownerName: String(pos.shipowner_name || pos.shipownerName || pos.armador || '').trim(),
+    notes: String(pos.notes || '').trim(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const existingIdx = currentPositions.findIndex((p) => String(p.id) === posId);
+  let updated;
+  if (existingIdx >= 0) {
+    updated = [...currentPositions];
+    updated[existingIdx] = sanitized;
+  } else {
+    updated = [sanitized, ...currentPositions];
+  }
+
+  try {
+    storage.setItem(`seacharter_broker_open_positions_${effectiveUserId}`, JSON.stringify(updated));
+  } catch (err) {
+    console.warn('[BrokerService] Error saving local open position:', err);
+  }
+
+  return sanitized;
+}
+
+export function deleteLocalBrokerOpenPosition(brokerUserIdOrPosId, maybePosId) {
+  let effectiveUserId;
+  let targetId;
+  if (maybePosId === undefined) {
+    effectiveUserId = getActiveBrokerUserId();
+    targetId = String(brokerUserIdOrPosId);
+  } else {
+    effectiveUserId = brokerUserIdOrPosId || getActiveBrokerUserId();
+    targetId = String(maybePosId);
+  }
+  const storage = getOrdersStorage();
+  const currentPositions = getLocalBrokerOpenPositions(effectiveUserId);
+
+  const filtered = currentPositions.filter((p) => String(p.id) !== targetId);
+  try {
+    storage.setItem(`seacharter_broker_open_positions_${effectiveUserId}`, JSON.stringify(filtered));
+  } catch (err) {
+    console.warn('[BrokerService] Error deleting local open position:', err);
+  }
+
+  return { success: true, deletedId: targetId };
+}
+
 // Normalizador de búsqueda de puerto (sin acentos, case-insensitive)
 export const normalizePortText = (value) => {
   return String(value || '')
@@ -839,6 +1397,17 @@ export default {
   getLocalBrokerOrders,
   saveLocalBrokerOrder,
   deleteLocalBrokerOrder,
+  fetchBrokerPrivateOrders,
+  createBrokerPrivateOrder,
+  updateBrokerPrivateOrder,
+  deleteBrokerPrivateOrder,
+  fetchBrokerOpenPositions,
+  createBrokerOpenPosition,
+  deleteBrokerOpenPosition,
+  parsePositionListText,
+  getLocalBrokerOpenPositions,
+  saveLocalBrokerOpenPosition,
+  deleteLocalBrokerOpenPosition,
   normalizePortText,
   KNOWN_PORT_MAP,
   suggestCorridorFromCountry,

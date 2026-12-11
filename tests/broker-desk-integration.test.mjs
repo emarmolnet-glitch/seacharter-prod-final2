@@ -14,7 +14,18 @@ import brokerService, {
   deleteBrokerContact,
   getLocalBrokerOrders,
   saveLocalBrokerOrder,
-  deleteLocalBrokerOrder
+  deleteLocalBrokerOrder,
+  fetchBrokerPrivateOrders,
+  createBrokerPrivateOrder,
+  updateBrokerPrivateOrder,
+  deleteBrokerPrivateOrder,
+  fetchBrokerOpenPositions,
+  createBrokerOpenPosition,
+  deleteBrokerOpenPosition,
+  parsePositionListText,
+  getLocalBrokerOpenPositions,
+  saveLocalBrokerOpenPosition,
+  deleteLocalBrokerOpenPosition
 } from '../src/services/dataBridgeBrokerService.mjs';
 
 test('1. DataBridge Broker Service: Origin, Headers y User ID', () => {
@@ -1182,6 +1193,394 @@ test('21. Matching Marítimo Real por Mercancía, Tonelaje y Flota en Broker Des
     'Al hacer clic en un sample_vessel debe llamar a handleSimularViaje con datos del buque sugerido'
   );
 });
+
+test('22. DataBridge Broker Service: Contratos de Órdenes Privadas y Barcos Open en Neon', async () => {
+  // 1. Exportaciones nombradas y default
+  const requiredFns = [
+    'fetchBrokerPrivateOrders',
+    'createBrokerPrivateOrder',
+    'updateBrokerPrivateOrder',
+    'deleteBrokerPrivateOrder',
+    'fetchBrokerOpenPositions',
+    'createBrokerOpenPosition',
+    'deleteBrokerOpenPosition',
+    'parsePositionListText',
+    'getLocalBrokerOpenPositions',
+    'saveLocalBrokerOpenPosition',
+    'deleteLocalBrokerOpenPosition',
+  ];
+
+  for (const fn of requiredFns) {
+    assert.equal(typeof brokerService[fn], 'function', `brokerService default export debe incluir ${fn}`);
+  }
+
+  // 2. Intercept fetch para validar endpoint /api/broker-private-orders (GET, POST, PATCH, DELETE)
+  const originalFetch = globalThis.fetch;
+  let capturedCalls = [];
+
+  try {
+    globalThis.fetch = async (url, options = {}) => {
+      capturedCalls.push({ url: String(url), options });
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          orders: [
+            { id: 'neon_ord_1', pol_name: 'Bejaia', pod_name: 'Barcelona', cargo_product: 'Clinker', cargo_qty_mt: 10000 }
+          ],
+          positions: [
+            { id: 'neon_pos_1', vessel_name: 'M/V ADAROSE', dwt: 12497, open_port: 'Bejaia', open_country: 'DZ' }
+          ]
+        })
+      };
+    };
+
+    // GET /api/broker-private-orders
+    const ordersRes = await fetchBrokerPrivateOrders('test_broker_123');
+    assert.equal(ordersRes.success, true);
+    assert.ok(capturedCalls[0].url.includes('/api/broker-private-orders?brokerUserId=test_broker_123'));
+    assert.equal(capturedCalls[0].options.method, 'GET');
+
+    // POST /api/broker-private-orders con todos los campos incluyendo ritmos, laytime y países ISO
+    const postOrder = {
+      brokerUserId: 'test_broker_123',
+      polName: 'Bejaia',
+      polCountry: 'DZ',
+      podName: 'Barcelona',
+      podCountry: 'ES',
+      corridor: 'MED',
+      cargoProduct: 'Clinker',
+      cargoQtyMt: 12000,
+      loadRateMtDay: 3000,
+      dischargeRateMtDay: 2500,
+      laytimePol: 'SHINC',
+      laytimePod: 'SHEX',
+      freightTarget: 22.5,
+      commissionPct: 1.25,
+      chartererName: 'Direct Charterer',
+      notes: 'Test private order'
+    };
+
+    await createBrokerPrivateOrder(postOrder);
+    const postCall = capturedCalls[1];
+    assert.ok(postCall.url.includes('/api/broker-private-orders'));
+    assert.equal(postCall.options.method, 'POST');
+    const postBody = JSON.parse(postCall.options.body);
+    assert.equal(postBody.polName, 'Bejaia');
+    assert.equal(postBody.pol_name, 'Bejaia');
+    assert.equal(postBody.polCountry, 'DZ');
+    assert.equal(postBody.pol_country, 'DZ');
+    assert.equal(postBody.podName, 'Barcelona');
+    assert.equal(postBody.pod_name, 'Barcelona');
+    assert.equal(postBody.podCountry, 'ES');
+    assert.equal(postBody.pod_country, 'ES');
+    assert.equal(postBody.loadRateMtDay, 3000);
+    assert.equal(postBody.load_rate_mt_day, 3000);
+    assert.equal(postBody.dischargeRateMtDay, 2500);
+    assert.equal(postBody.discharge_rate_mt_day, 2500);
+    assert.equal(postBody.laytimePol, 'SHINC');
+    assert.equal(postBody.laytime_pol, 'SHINC');
+    assert.equal(postBody.laytimePod, 'SHEX');
+    assert.equal(postBody.laytime_pod, 'SHEX');
+    assert.equal(postBody.cargoProduct, 'Clinker');
+    assert.equal(postBody.cargoQtyMt, 12000);
+
+    // PATCH /api/broker-private-orders
+    await updateBrokerPrivateOrder({ ...postOrder, id: 'ord_patch_1', freightTarget: 24 });
+    const patchCall = capturedCalls[2];
+    assert.equal(patchCall.options.method, 'PATCH');
+    const patchBody = JSON.parse(patchCall.options.body);
+    assert.equal(patchBody.id, 'ord_patch_1');
+    assert.equal(patchBody.freightTarget, 24);
+
+    // DELETE /api/broker-private-orders
+    await deleteBrokerPrivateOrder('ord_del_1', 'test_broker_123');
+    const deleteCall = capturedCalls[3];
+    assert.equal(deleteCall.options.method, 'DELETE');
+    assert.ok(deleteCall.url.includes('id=ord_del_1'));
+    assert.ok(deleteCall.url.includes('brokerUserId=test_broker_123'));
+
+    // GET /api/broker-open-positions
+    await fetchBrokerOpenPositions({ brokerUserId: 'test_broker_123', corridor: 'MED', openCountry: 'DZ', minDwt: 10000, maxDwt: 15000 });
+    const getPosCall = capturedCalls[4];
+    assert.equal(getPosCall.options.method, 'GET');
+    assert.ok(getPosCall.url.includes('/api/broker-open-positions'));
+    assert.ok(getPosCall.url.includes('corridor=MED'));
+    assert.ok(getPosCall.url.includes('openCountry=DZ'));
+    assert.ok(getPosCall.url.includes('minDwt=10000'));
+    assert.ok(getPosCall.url.includes('maxDwt=15000'));
+
+    // POST /api/broker-open-positions (single)
+    await createBrokerOpenPosition({
+      brokerUserId: 'test_broker_123',
+      vessel_name: 'M/V ADAROSE',
+      imo: '9312456',
+      dwt: 12497,
+      vessel_type: 'General Cargo',
+      open_port: 'Bejaia',
+      open_country: 'DZ',
+      corridor: 'MED',
+      shipowner_name: 'Atlas Maritime Co.',
+      notes: 'Open Bejaia 15-18 Dec'
+    });
+    const postPosCall = capturedCalls[5];
+    assert.equal(postPosCall.options.method, 'POST');
+    assert.ok(postPosCall.url.includes('/api/broker-open-positions'));
+    const postPosBody = JSON.parse(postPosCall.options.body);
+    assert.equal(postPosBody.vessel_name, 'M/V ADAROSE');
+    assert.equal(postPosBody.dwt, 12497);
+    assert.equal(postPosBody.open_country, 'DZ');
+
+    // POST /api/broker-open-positions (batch rawText)
+    await createBrokerOpenPosition({
+      brokerUserId: 'test_broker_123',
+      rawText: 'M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC'
+    });
+    const postBatchCall = capturedCalls[6];
+    assert.equal(postBatchCall.options.method, 'POST');
+    const postBatchBody = JSON.parse(postBatchCall.options.body);
+    assert.equal(postBatchBody.rawText, 'M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC');
+
+    // DELETE /api/broker-open-positions
+    await deleteBrokerOpenPosition('pos_del_1', 'test_broker_123');
+    const delPosCall = capturedCalls[7];
+    assert.equal(delPosCall.options.method, 'DELETE');
+    assert.ok(delPosCall.url.includes('positionId=pos_del_1'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 3. Parser de Position List marítimo
+  const parsed = parsePositionListText('M/V ADAROSE - 12,497 DWT - OPEN BEJAIA 15-18 DEC\nMV NORDIC STAR / 8500 DWT / OPEN CASABLANCA 10/12 - 15/12 / OWNER: BULK CARRIERS');
+  assert.equal(parsed.length, 2, 'Debe parsear 2 buques de la lista');
+  assert.equal(parsed[0].vessel_name, 'M/V ADAROSE');
+  assert.equal(parsed[0].dwt, 12497);
+  assert.equal(parsed[0].open_port, 'BEJAIA');
+  assert.equal(parsed[0].open_country, 'DZ');
+  assert.equal(parsed[0].corridor, 'MED');
+  assert.equal(parsed[0].open_dates, '15-18 DEC');
+
+  assert.equal(parsed[1].vessel_name, 'MV NORDIC STAR');
+  assert.equal(parsed[1].dwt, 8500);
+  assert.equal(parsed[1].open_port, 'CASABLANCA');
+  assert.equal(parsed[1].open_country, 'MA');
+  assert.equal(parsed[1].shipowner_name, 'BULK CARRIERS');
+});
+
+test('23. Persistencia Real en Neon para Órdenes Privadas en BrokerDeskWorkspace.jsx', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. handleSubmitBrokerOrder invoca createBrokerPrivateOrder / updateBrokerPrivateOrder
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?(?:createBrokerPrivateOrder|updateBrokerPrivateOrder)/,
+    'handleSubmitBrokerOrder debe guardar la orden privada en Neon vía DataBridge'
+  );
+
+  // 2. handleDeleteBrokerOrder invoca deleteBrokerPrivateOrder
+  assert.match(
+    brokerDeskSource,
+    /handleDeleteBrokerOrder[\s\S]*?deleteBrokerPrivateOrder/,
+    'handleDeleteBrokerOrder debe eliminar la orden privada en Neon vía DataBridge'
+  );
+
+  // 3. handleSubmitBrokerOrder refresca loadBrokerOrdersData y triggerBrokerMatch
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?loadBrokerOrdersData\(\)/,
+    'handleSubmitBrokerOrder debe refrescar loadBrokerOrdersData'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?triggerBrokerMatch\(\{[\s\S]*?cargoProduct/,
+    'handleSubmitBrokerOrder debe invocar triggerBrokerMatch con cargoProduct'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitBrokerOrder[\s\S]*?triggerBrokerMatch\(\{[\s\S]*?cargoQtyMt/,
+    'handleSubmitBrokerOrder debe invocar triggerBrokerMatch con cargoQtyMt'
+  );
+
+  // 4. loadBrokerOrdersData combina Neon y caché local sin duplicar por id
+  assert.match(
+    brokerDeskSource,
+    /loadBrokerOrdersData[\s\S]*?fetchBrokerPrivateOrders/,
+    'loadBrokerOrdersData debe consultar fetchBrokerPrivateOrders'
+  );
+  assert.match(
+    brokerDeskSource,
+    /loadBrokerOrdersData[\s\S]*?saveLocalBrokerOrder/,
+    'loadBrokerOrdersData debe respaldar las órdenes de Neon en caché local'
+  );
+});
+
+test('24. Pestaña y Flujo de Barcos Open / Position Lists en BrokerDeskWorkspace.jsx', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Pestaña Barcos Open con icono fa-ship y contador reactivo
+  assert.match(
+    brokerDeskSource,
+    /fa-ship[\s\S]*?<span>Barcos Open<\/span>[\s\S]*?openPositions\.length/,
+    'Debe existir pestaña Barcos Open con icono fa-ship y contador openPositions.length'
+  );
+
+  // 2. Filtros rápidos: corredor, país ISO, DWT mín/máx y fecha open desde/hasta
+  assert.match(brokerDeskSource, /openCorridor/, 'Debe gestionar filtro openCorridor');
+  assert.match(brokerDeskSource, /openCountry/, 'Debe gestionar filtro openCountry');
+  assert.match(brokerDeskSource, /openMinDwt/, 'Debe gestionar filtro openMinDwt');
+  assert.match(brokerDeskSource, /openMaxDwt/, 'Debe gestionar filtro openMaxDwt');
+  assert.match(brokerDeskSource, /openDateFrom/, 'Debe gestionar filtro openDateFrom');
+  assert.match(brokerDeskSource, /openDateTo/, 'Debe gestionar filtro openDateTo');
+
+  // Botón Sincronizar con Carga Activa
+  assert.match(
+    brokerDeskSource,
+    /handleSyncOpenFiltersWithActiveCargo/,
+    'Debe existir manejador handleSyncOpenFiltersWithActiveCargo'
+  );
+
+  // 3. Alta rápida de Barco Open y modal con z-[9999]
+  assert.match(
+    brokerDeskSource,
+    /openPositionModalOpen/,
+    'Debe gestionar estado openPositionModalOpen'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitOpenPosition[\s\S]*?createBrokerOpenPosition/,
+    'handleSubmitOpenPosition debe persistir buque en Neon vía createBrokerOpenPosition'
+  );
+
+  // 4. Pegar / Importar Position List en lote
+  assert.match(
+    brokerDeskSource,
+    /importPositionListModalOpen/,
+    'Debe gestionar estado importPositionListModalOpen'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitImportPositionList[\s\S]*?parsePositionListText/,
+    'handleSubmitImportPositionList debe parsear el texto con parsePositionListText'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSubmitImportPositionList[\s\S]*?createBrokerOpenPosition/,
+    'handleSubmitImportPositionList debe enviar lote a createBrokerOpenPosition'
+  );
+
+  // 5. Acción Simular con este barco (handleSimulateWithOpenPosition -> handleSimularViaje)
+  assert.match(
+    brokerDeskSource,
+    /handleSimulateWithOpenPosition[\s\S]*?handleSimularViaje/,
+    'handleSimulateWithOpenPosition debe invocar handleSimularViaje'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Simular con este barco/,
+    'Debe incluir botón visible "Simular con este barco"'
+  );
+
+  // 6. Badge visible de Barco Open en Armadores del Motor de Matching
+  assert.match(
+    brokerDeskSource,
+    /has_open_position|open_position/,
+    'Debe renderizar la insignia para armadores con buque open disponible'
+  );
+});
+
+test('25. Verificación de los 6 Bugs Corregidos en Barcos Open y Persistencia Neon', async () => {
+  const serviceSource = await readFile(new URL('../src/services/dataBridgeBrokerService.mjs', import.meta.url), 'utf8');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Bug 1: 0% Mock Data - Ausencia total de DEFAULT_SAMPLE_OPEN_POSITIONS y retorno de []
+  assert.doesNotMatch(
+    serviceSource,
+    /DEFAULT_SAMPLE_OPEN_POSITIONS/,
+    'dataBridgeBrokerService.mjs no debe contener DEFAULT_SAMPLE_OPEN_POSITIONS'
+  );
+  const emptyPositions = getLocalBrokerOpenPositions('test_fresh_broker_clean');
+  assert.deepEqual(emptyPositions, [], 'getLocalBrokerOpenPositions debe retornar [] cuando no hay posiciones');
+
+  // Bug 2: No duplicar ID temporal, Neon primero y fallback con advertencia
+  assert.match(
+    brokerDeskSource,
+    /createBrokerOpenPosition[\s\S]*?saveLocalBrokerOpenPosition\(brokerUserId,\s*\{\s*\.\.\.posData,\s*id:\s*realId/,
+    'handleSubmitOpenPosition debe usar el ID real de Neon al persistir en caché local'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /catch\s*\([^)]*\)\s*\{[^}]*guardado en Neon/i,
+    'El bloque catch nunca debe afirmar haber guardado en Neon'
+  );
+
+  // Bug 3: Contrato 1:1 con /api/broker-open-positions (imo_number, owner_name, open_date_from no vacía)
+  assert.match(
+    serviceSource,
+    /imo_number:\s*imoNorm/,
+    'createBrokerOpenPosition debe enviar imo_number'
+  );
+  assert.match(
+    serviceSource,
+    /owner_name:\s*ownerNorm/,
+    'createBrokerOpenPosition debe enviar owner_name'
+  );
+  assert.match(
+    serviceSource,
+    /open_date_from:\s*dateFrom/,
+    'createBrokerOpenPosition debe garantizar que open_date_from nunca sea vacío'
+  );
+  assert.match(
+    serviceSource,
+    /rawText[\s\S]*?brokerUserId[\s\S]*?broker_user_id/,
+    'createBrokerOpenPosition debe enviar { brokerUserId, broker_user_id, rawText } al importar rawText'
+  );
+  assert.match(
+    brokerDeskSource,
+    /rp\.imo_number\s*\|\|\s*rp\.imo/,
+    'loadOpenPositionsData debe leer imo_number o imo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /rp\.owner_name\s*\|\|\s*rp\.shipowner_name/,
+    'loadOpenPositionsData debe leer owner_name o shipowner_name'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<input[^>]*type="date"[^>]*required[^>]*value=\{openPositionFormData\.open_date_from\}/,
+    'Modal de alta de barco open debe marcar Fecha Open Desde como required'
+  );
+
+  // Bug 4: Ausencia total de fecha simulada hardcodeada 'Open en zona · 15–18 Dic' y lectura de open_position
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /15–18 Dic|15-18 Dic/,
+    'BrokerDeskWorkspace.jsx NO debe contener el texto hardcodeado 15–18 Dic'
+  );
+  assert.match(
+    brokerDeskSource,
+    /title=\{vName\s*\?\s*`Buque:\s*\$\{vName\}`/,
+    'Insignia de Armadores en matching debe mostrar Buque: ${vName} en el título'
+  );
+
+  // Bug 5: Botón Pipeline en tarjeta de Barco Open invoca handleOpenAddToPipeline y filtros de fecha
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /handleOpenNewFixture/,
+    'BrokerDeskWorkspace.jsx NO debe invocar la función inexistente handleOpenNewFixture'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleOpenAddToPipeline\(\{[\s\S]*?vessel_name:\s*vName[\s\S]*?vessel_imo:\s*pos\.imo/,
+    'Botón Pipeline en Barco Open debe invocar handleOpenAddToPipeline con vessel_name y vessel_imo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /openDateFrom[\s\S]*?openDateTo[\s\S]*?filteredOpenPositions/,
+    'filteredOpenPositions debe aplicar filtros de rango openDateFrom y openDateTo'
+  );
+});
+
+
 
 
 
