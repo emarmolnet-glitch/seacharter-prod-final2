@@ -13066,6 +13066,11 @@
                                         <h4 class="text-[11px] font-black text-slate-700 uppercase">Captura SOF real</h4>
                                         <p id="sof-learning-status" class="text-[11px] text-slate-500">Introduce los días reales del Statement of Facts para alimentar el promedio histórico.</p>
                                     </div>
+                                    <div class="flex items-center gap-2">
+                                        <button type="button" id="btn-sof-return-owner-mode" onclick="window.handleReturnToOwnerMode ? window.handleReturnToOwnerMode() : (typeof setGlobalViewMode === 'function' && setGlobalViewMode('owner'), typeof switchTab === 'function' && switchTab('OWNER'))" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 hover:text-indigo-600 text-xs font-bold transition shadow-xs cursor-pointer shrink-0" title="Volver al Modo Armador">
+                                            <span>← Volver al Modo Armador</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <div class="grid grid-cols-1 gap-3 text-xs md:grid-cols-5">
                                     <div>
@@ -35986,6 +35991,40 @@ function createRouteAnchorElement(type) {
             }
         }
         window.updateBrokerReturnButtonsVisibility = updateBrokerReturnButtonsVisibility;
+
+        function handleReturnToOwnerMode() {
+            const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+            const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+            if (isMode60) {
+                if (typeof window.openPlanUpgradeModal === 'function') {
+                    window.openPlanUpgradeModal('Portal del Armador');
+                } else if (typeof showToast === 'function') {
+                    showToast('Acceso restringido: Requiere suscripción Plan Armador', false, 'warning');
+                }
+                return false;
+            }
+
+            if (accountRole === 'charterer') {
+                if (typeof showToast === 'function') {
+                    showToast('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
+                }
+                return false;
+            }
+
+            if (typeof window.setGlobalViewMode === 'function') {
+                const res = window.setGlobalViewMode('owner');
+                if (res === 'charterer') return false;
+            }
+            if (document.getElementById('tracking-live-overlay')?.classList.contains('is-open')) {
+                window.closeTrackingLive?.({ restoreNavigation: false });
+            }
+            if (typeof window.switchTab === 'function') {
+                window.switchTab('OWNER');
+            }
+            return true;
+        }
+        window.handleReturnToOwnerMode = handleReturnToOwnerMode;
 
         if (typeof document !== 'undefined') {
             const restoreActiveTab = () => {
