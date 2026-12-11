@@ -76,16 +76,45 @@ export default function StatementOfFactsEditor({ events = [], onEventsChange, te
           <p className="text-xs text-slate-500 mt-1">Transcribe las interrupciones del puerto para el cálculo de deducciones de plancha.</p>
         </div>
         
-        <div className="flex gap-4 bg-slate-50 p-2.5 rounded-lg border border-slate-200 items-center shadow-sm">
-          <div className="px-2">
-            <span className="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Regla Activa</span>
-            <span className="inline-block text-xs font-mono font-bold bg-cyan-100 text-cyan-800 border border-cyan-200 px-2.5 py-0.5 rounded">
-              {terms}
-            </span>
-          </div>
-          <div className="pl-4 border-l border-slate-200 flex flex-col justify-center">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 text-right">Deducciones</span>
-            <span className="text-sm font-bold text-rose-600 text-right font-mono">{totalDeductedHours.toFixed(2)} Hrs</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            id="btn-sof-return-owner-mode"
+            onClick={() => {
+              if (typeof window !== 'undefined' && typeof window.handleReturnToOwnerMode === 'function') {
+                window.handleReturnToOwnerMode();
+              } else if (typeof window !== 'undefined') {
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                if (isMode60) {
+                  window.openPlanUpgradeModal?.('Portal del Armador');
+                  return;
+                }
+                if (accountRole === 'charterer') {
+                  window.showToast?.('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
+                  return;
+                }
+                if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
+                if (typeof window.closeTrackingLive === 'function') window.closeTrackingLive({ restoreNavigation: false });
+                if (typeof window.switchTab === 'function') window.switchTab('OWNER');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 hover:text-indigo-600 text-xs font-bold transition shadow-xs cursor-pointer print:hidden shrink-0"
+            title="Volver al Modo Armador"
+          >
+            <span>← Volver al Modo Armador</span>
+          </button>
+          <div className="flex gap-4 bg-slate-50 p-2.5 rounded-lg border border-slate-200 items-center shadow-sm">
+            <div className="px-2">
+              <span className="block text-[10px] font-semibold text-slate-500 uppercase mb-0.5">Regla Activa</span>
+              <span className="inline-block text-xs font-mono font-bold bg-cyan-100 text-cyan-800 border border-cyan-200 px-2.5 py-0.5 rounded">
+                {terms}
+              </span>
+            </div>
+            <div className="pl-4 border-l border-slate-200 flex flex-col justify-center">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 text-right">Deducciones</span>
+              <span className="text-sm font-bold text-rose-600 text-right font-mono">{totalDeductedHours.toFixed(2)} Hrs</span>
+            </div>
           </div>
         </div>
       </div>
