@@ -10737,6 +10737,217 @@
             stroke: currentColor !important;
         }
 
+        /* ========================================================= */
+        /* CUADRÍCULA 3x3 MÓDULOS CORE Y ACORDEÓN SIDEBAR            */
+        /* ========================================================= */
+        #app-navigation-sidebar.is-expanded #sidebar-role-pill {
+            display: flex !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-accordion {
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 6px;
+            background: #f8fafc;
+            margin-bottom: 4px;
+            transition: all 150ms ease;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid {
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 4px !important;
+            margin-top: 6px !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-accordion.is-collapsed #core-modules-grid {
+            display: none !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-accordion.is-collapsed #core-modules-chevron {
+            transform: rotate(-90deg);
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item,
+        #app-navigation-sidebar.is-expanded #core-modules-grid #btn-master-executive-report,
+        #app-navigation-sidebar.is-expanded #core-modules-grid #btn-stowage-h18-nav,
+        #app-navigation-sidebar.is-expanded #core-modules-grid #new-estimation-btn {
+            flex-direction: column !important;
+            justify-content: center !important;
+            align-items: center !important;
+            height: 48px !important;
+            padding: 3px 2px !important;
+            gap: 2px !important;
+            background: #ffffff !important;
+            border: 1px solid #e2e8f0 !important;
+            border-radius: 8px !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item:hover {
+            background-color: #f1f5f9 !important;
+            border-color: #cbd5e1 !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-icon {
+            width: 18px !important;
+            height: 18px !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-icon svg {
+            width: 16px !important;
+            height: 16px !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-icon i {
+            font-size: 14px !important;
+            line-height: 1 !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item .sidebar-text {
+            display: -webkit-box !important;
+            -webkit-line-clamp: 2 !important;
+            -webkit-box-orient: vertical !important;
+            margin-left: 0 !important;
+            font-size: 8.5px !important;
+            letter-spacing: -0.01em !important;
+            line-height: 1.08 !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            white-space: normal !important;
+            text-align: center !important;
+            width: 100% !important;
+            padding: 0 1px !important;
+            word-break: normal !important;
+            overflow-wrap: normal !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item[aria-current="page"],
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item.active,
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item.bg-blue-600 {
+            border: 1.5px solid #0f766e !important;
+            border-left-width: 1.5px !important;
+            background: #f0fdfa !important;
+            color: #0f766e !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item[aria-current="page"] svg,
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item.active svg,
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item.bg-blue-600 svg {
+            color: #0f766e !important;
+            stroke: #0f766e !important;
+        }
+
+        /* Ocultar badge de módulo activo cuando el acordeón está desplegado para que no recorte MÓDULOS CORE ni el contador 12 */
+        #core-modules-accordion:not(.is-collapsed) #core-modules-active-badge {
+            display: none !important;
+        }
+
+        /* Compactar botones fuera de la cuadrícula en sidebar expandido para evitar scroll vertical */
+        #app-navigation-sidebar.is-expanded .sidebar-nav-item:not(#core-modules-grid .sidebar-nav-item),
+        #app-navigation-sidebar.is-expanded #advanced-modules-btn,
+        #app-navigation-sidebar.is-expanded #mobile-session-menu-btn,
+        #app-navigation-sidebar.is-expanded #btn-sidebar-language,
+        #app-navigation-sidebar.is-expanded #btn-eye-comfort,
+        #app-navigation-sidebar.is-expanded #btn-toggle-databridge,
+        #app-navigation-sidebar.is-expanded #btn-open-land-charter {
+            height: 32px !important;
+        }
+
+        /* Modo Compacto 56px */
+        #app-navigation-sidebar.is-compact #sidebar-role-pill,
+        #app-navigation-sidebar:not(.is-expanded) #sidebar-role-pill,
+        #app-navigation-sidebar.is-compact #btn-toggle-core-modules,
+        #app-navigation-sidebar:not(.is-expanded) #btn-toggle-core-modules {
+            display: none !important;
+        }
+
+        #app-navigation-sidebar.is-compact #core-modules-accordion,
+        #app-navigation-sidebar:not(.is-expanded) #core-modules-accordion {
+            border: none !important;
+            padding: 0 !important;
+            background: transparent !important;
+            margin-bottom: 0 !important;
+        }
+
+        #app-navigation-sidebar.is-compact #core-modules-grid,
+        #app-navigation-sidebar:not(.is-expanded) #core-modules-grid {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 4px !important;
+            margin-top: 0 !important;
+        }
+
+        #app-navigation-sidebar.is-compact #core-modules-grid .sidebar-nav-item,
+        #app-navigation-sidebar:not(.is-expanded) #core-modules-grid .sidebar-nav-item {
+            height: 38px !important;
+            flex-direction: row !important;
+            justify-content: center !important;
+            align-items: center !important;
+            padding: 0 !important;
+            background: transparent !important;
+            border: 1px solid transparent !important;
+            border-radius: 0.5rem !important;
+            width: 100% !important;
+        }
+
+        /* Candado en los tiles 3x3 para body.mode-charterer-60 */
+        body.mode-charterer-60 #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item::after {
+            position: absolute !important;
+            top: 3px !important;
+            right: 4px !important;
+            bottom: auto !important;
+            margin-left: 0 !important;
+            font-size: 9px !important;
+            line-height: 1 !important;
+            pointer-events: none !important;
+        }
+
+        /* Candado por rol bloqueado [data-role-locked="true"] */
+        #global-view-mode-switch button[data-role-locked="true"] {
+            opacity: 0.55 !important;
+            cursor: not-allowed !important;
+        }
+
+        .sidebar-nav-item[data-role-locked="true"] {
+            opacity: 0.55 !important;
+            cursor: not-allowed !important;
+        }
+
+        .sidebar-nav-item[data-role-locked="true"]::after {
+            content: "🔒" !important;
+            font-size: 10px !important;
+            margin-left: auto !important;
+            opacity: 0.85 !important;
+            line-height: 1 !important;
+        }
+
+        #app-navigation-sidebar.is-compact .sidebar-nav-item[data-role-locked="true"]::after,
+        #app-navigation-sidebar:not(.is-expanded) .sidebar-nav-item[data-role-locked="true"]::after {
+            position: absolute !important;
+            right: 4px !important;
+            bottom: 3px !important;
+            margin-left: 0 !important;
+            font-size: 9px !important;
+            line-height: 1 !important;
+            pointer-events: none !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #core-modules-grid .sidebar-nav-item[data-role-locked="true"]::after {
+            position: absolute !important;
+            top: 3px !important;
+            right: 4px !important;
+            bottom: auto !important;
+            margin-left: 0 !important;
+            font-size: 9px !important;
+            pointer-events: none !important;
+        }
+
         /* Soporte RTL (Árabe): Sidebar a la derecha, Selector de Idiomas interior, Botón Toggle y Burbuja MADRE */
         html[dir="rtl"] #app-navigation-sidebar {
             border-right: none !important;
@@ -11152,6 +11363,7 @@
                 <button
                     type="button"
                     id="btn-toggle-sidebar"
+                    data-allow-charterer-60="true"
                     onclick="toggleSidebarExpandCollapse()"
                     class="sidebar-toggle-btn w-full h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors mb-2 cursor-pointer shrink-0"
                     title="Expandir menú lateral (220px)"
@@ -11187,26 +11399,6 @@
                         </div>
                         <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Reporte de Mercado</span></span>
                     </button>
-                </nav>
-
-                <!-- BOTONES DE ACCIÓN OPERATIVA (AÑADIR + E INFORME MASTER) -->
-                <div class="sidebar-action-buttons-top flex flex-col gap-1 w-full mt-1.5 pt-1.5 border-t border-slate-200 shrink-0">
-                    <button
-                        id="new-estimation-btn"
-                        type="button"
-                        onclick="window.DossierManager?.requestNewEstimation(); closeMobileSessionMenu();"
-                        class="tools-dropdown-trigger flex items-center justify-center"
-                        title="Nueva Estimación"
-                        aria-label="Nueva Estimación"
-                    >
-                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
-                            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                <line x1="12" y1="5" x2="12" y2="19" />
-                                <line x1="5" y1="12" x2="19" y2="12" />
-                            </svg>
-                        </div>
-                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Nueva Estimación</span></span>
-                    </button>
 
                     <button
                         type="button"
@@ -11239,9 +11431,29 @@
                         <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
                             <i class="fa-solid fa-boxes-stacked w-4 h-4 text-sm flex items-center justify-center text-slate-600" aria-hidden="true"></i>
                         </div>
-                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Estiba &amp; Cargo Plan (H18)</span></span>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Estiba (H18)</span></span>
                     </button>
-                </div>
+
+                    <button
+                        type="button"
+                        id="new-estimation-btn"
+                        onclick="window.DossierManager?.requestNewEstimation(); closeMobileSessionMenu();"
+                        class="tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                        title="Nueva Estimación"
+                        aria-label="Nueva Estimación"
+                    >
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="5" x2="12" y2="19" />
+                                <line x1="5" y1="12" x2="19" y2="12" />
+                            </svg>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Nueva Estim.</span></span>
+                    </button>
+                </nav>
+
+                <!-- BOTONES DE ACCIÓN OPERATIVA (OCULTO - BOTONES REUBICADOS EN CUADRÍCULA CORE) -->
+                <div class="sidebar-action-buttons-top hidden" style="display: none !important;" aria-hidden="true"></div>
             </div>
 
             <!-- PARTE INFERIOR FIJA: CONFIGURACIÓN, SESIÓN, IDIOMA Y ACCESOS DIRECTOS -->
@@ -11278,6 +11490,7 @@
                     <button
                         id="mobile-session-menu-btn"
                         type="button"
+                        data-allow-charterer-60="true"
                         onclick="toggleMobileSessionMenu(event)"
                         class="tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
                         aria-controls="tools-dropdown-menu"
@@ -11323,7 +11536,7 @@
                             </button>
                         </li>
                         <li class="tools-dropdown-item">
-                            <button onclick="exitAuditSession(); closeMobileSessionMenu();" class="tools-dropdown-action" title="Salir" aria-label="Salir">
+                            <button onclick="exitAuditSession(); closeMobileSessionMenu();" data-allow-charterer-60="true" class="tools-dropdown-action" title="Salir" aria-label="Salir">
                                 <svg class="header-utility-icon w-4 h-4 text-slate-600" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                                     <polyline points="16 17 21 12 16 7" />
@@ -11353,6 +11566,7 @@
                     <button
                         id="btn-sidebar-language"
                         type="button"
+                        data-allow-charterer-60="true"
                         onclick="toggleSidebarLanguageDropdown(event)"
                         class="sidebar-nav-item notranslate flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
                         translate="no"
@@ -11377,6 +11591,7 @@
                     <!-- Dropdown de idiomas emergente -->
                     <div
                         id="sidebar-language-dropdown"
+                        data-allow-charterer-60="true"
                         class="hidden absolute left-full bottom-0 ml-2 mb-0 w-48 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1.5 flex flex-col gap-0.5 max-h-80 overflow-y-auto notranslate"
                         translate="no"
                         role="menu"
@@ -33875,10 +34090,166 @@ function createRouteAnchorElement(type) {
             const mobileMenu = document.getElementById('mobile-module-nav-menu');
             const modules = getPrimaryNavigationModules();
             if (tabs) {
+                // Preservar nodos DOM existentes de Informe Master, Estiba H18 y Nueva Estimación para mantener referencias y listeners
+                let masterBtn = document.getElementById('btn-master-executive-report');
+                let stowageBtn = document.getElementById('btn-stowage-h18-nav');
+                let newEstimationBtn = document.getElementById('new-estimation-btn');
+
+                if (!masterBtn) {
+                    masterBtn = document.createElement('button');
+                    masterBtn.type = 'button';
+                    masterBtn.id = 'btn-master-executive-report';
+                    masterBtn.setAttribute('onclick', 'generarInformeMasterOnClick(event)');
+                    masterBtn.className = 'tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    masterBtn.setAttribute('title', 'Generar Informe Master');
+                    masterBtn.setAttribute('aria-label', 'Generar Informe Master');
+                    masterBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-slate-600">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                <path d="M14 2v6h6" />
+                                <path d="M8 13h8" />
+                                <path d="M8 17h5" />
+                                <path d="M8 9h2" />
+                            </svg>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Informe Master</span></span>
+                    `;
+                }
+
+                if (!stowageBtn) {
+                    stowageBtn = document.createElement('button');
+                    stowageBtn.type = 'button';
+                    stowageBtn.id = 'btn-stowage-h18-nav';
+                    stowageBtn.setAttribute('onclick', 'openStowagePlanH18View(event)');
+                    stowageBtn.className = 'tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    stowageBtn.setAttribute('title', 'Estiba & Cargo Plan (H18)');
+                    stowageBtn.setAttribute('aria-label', 'Estiba & Cargo Plan (H18)');
+                    stowageBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <i class="fa-solid fa-boxes-stacked w-4 h-4 text-sm flex items-center justify-center text-slate-600" aria-hidden="true"></i>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Estiba (H18)</span></span>
+                    `;
+                }
+
+                if (!newEstimationBtn) {
+                    newEstimationBtn = document.createElement('button');
+                    newEstimationBtn.type = 'button';
+                    newEstimationBtn.id = 'new-estimation-btn';
+                    newEstimationBtn.setAttribute('onclick', 'window.DossierManager?.requestNewEstimation(); closeMobileSessionMenu();');
+                    newEstimationBtn.className = 'tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    newEstimationBtn.setAttribute('title', 'Nueva Estimación');
+                    newEstimationBtn.setAttribute('aria-label', 'Nueva Estimación');
+                    newEstimationBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="5" x2="12" y2="19" />
+                                <line x1="5" y1="12" x2="19" y2="12" />
+                            </svg>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Nueva Estim.</span></span>
+                    `;
+                }
+
+                masterBtn.classList.add('sidebar-nav-item');
+                stowageBtn.classList.add('sidebar-nav-item');
+                newEstimationBtn.classList.add('sidebar-nav-item');
+
+                const masterLabel = typeof getLocalizedModuleLabel === 'function' ? getLocalizedModuleLabel('Informe Master') : 'Informe Master';
+                const stowageLabel = 'Estiba (H18)';
+                const newEstimationLabel = 'Nueva Estim.';
+                const masterTextSpan = masterBtn.querySelector('.sidebar-text span') || masterBtn.querySelector('.sidebar-text');
+                if (masterTextSpan) masterTextSpan.textContent = masterLabel;
+                const stowageTextSpan = stowageBtn.querySelector('.sidebar-text span') || stowageBtn.querySelector('.sidebar-text');
+                if (stowageTextSpan) stowageTextSpan.textContent = stowageLabel;
+                const newEstTextSpan = newEstimationBtn.querySelector('.sidebar-text span') || newEstimationBtn.querySelector('.sidebar-text');
+                if (newEstTextSpan) newEstTextSpan.textContent = newEstimationLabel;
+
+                if (masterBtn.parentNode) {
+                    masterBtn.parentNode.removeChild(masterBtn);
+                }
+                if (stowageBtn.parentNode) {
+                    stowageBtn.parentNode.removeChild(stowageBtn);
+                }
+                if (newEstimationBtn.parentNode) {
+                    newEstimationBtn.parentNode.removeChild(newEstimationBtn);
+                }
+
                 tabs.innerHTML = '';
+
+                // Pill compacta de rol activo visible solo cuando el sidebar está expandido
+                const rolePill = document.createElement('div');
+                rolePill.id = 'sidebar-role-pill';
+                rolePill.className = 'sidebar-role-pill hidden mb-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold tracking-wide select-none items-center justify-between transition-all';
+                tabs.appendChild(rolePill);
+                if (typeof window.updateSidebarRolePill === 'function') {
+                    window.updateSidebarRolePill();
+                }
+
+                // Contenedor acordeón Módulos Core
+                const accordion = document.createElement('div');
+                accordion.id = 'core-modules-accordion';
+                accordion.className = 'core-modules-accordion';
+
+                let isGridCollapsed = false;
+                try {
+                    isGridCollapsed = localStorage.getItem('seacharter_core_grid_collapsed') === 'true';
+                } catch (_) {}
+                if (isGridCollapsed) {
+                    accordion.classList.add('is-collapsed');
+                }
+
+                const grid = document.createElement('div');
+                grid.id = 'core-modules-grid';
+                grid.className = 'core-modules-grid';
+
                 modules.forEach(moduleConfig => {
-                    tabs.appendChild(createModuleButton(moduleConfig, 'primary'));
+                    grid.appendChild(createModuleButton(moduleConfig, 'primary'));
                 });
+
+                grid.appendChild(masterBtn);
+                grid.appendChild(stowageBtn);
+                grid.appendChild(newEstimationBtn);
+
+                const toggleBtn = document.createElement('button');
+                toggleBtn.type = 'button';
+                toggleBtn.id = 'btn-toggle-core-modules';
+                toggleBtn.setAttribute('data-allow-charterer-60', 'true');
+                toggleBtn.className = 'core-modules-toggle-btn w-full flex items-center justify-between py-1 px-1.5 rounded-lg text-slate-700 hover:bg-slate-200/60 transition cursor-pointer select-none';
+                toggleBtn.setAttribute('aria-expanded', String(!isGridCollapsed));
+                toggleBtn.setAttribute('aria-controls', 'core-modules-grid');
+                toggleBtn.setAttribute('title', 'Plegar / Desplegar Módulos Core');
+
+                const activeMod = PRIMARY_MODULES.find(m => m.id === (activeNavigationModuleId || 'map')) || PRIMARY_MODULES[0];
+                const activeLabel = getLocalizedModuleLabel(activeMod.label);
+
+                toggleBtn.innerHTML = `
+                    <div class="flex items-center gap-1 min-w-0">
+                        <span class="text-[10px] tracking-normal font-black uppercase text-slate-700 truncate">Módulos Core</span>
+                        <span class="text-[9px] font-bold text-slate-400 bg-slate-200 px-1 py-0.2 rounded">${grid.children.length}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span id="core-modules-active-badge" class="core-modules-active-badge max-w-[64px] text-[9px] px-1 font-bold py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 truncate">${activeLabel}</span>
+                        <svg id="core-modules-chevron" class="w-3.5 h-3.5 text-slate-500 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                    </div>
+                `;
+
+                toggleBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const willCollapse = !accordion.classList.contains('is-collapsed');
+                    accordion.classList.toggle('is-collapsed', willCollapse);
+                    toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                    try {
+                        localStorage.setItem('seacharter_core_grid_collapsed', String(willCollapse));
+                    } catch (_) {}
+                });
+
+                accordion.appendChild(toggleBtn);
+                accordion.appendChild(grid);
+                tabs.appendChild(accordion);
 
                 // Separador visual (línea vertical) y botón 💼 PROYECTOS a la derecha de AUDITORIA
                 const separator = document.createElement('div');
@@ -33981,6 +34352,10 @@ function createRouteAnchorElement(type) {
                     generateMarketReport();
                 });
                 tabs.appendChild(marketReportBtn);
+
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
             }
             if (mobileMenu) {
                 mobileMenu.innerHTML = '';
@@ -34392,6 +34767,17 @@ function createRouteAnchorElement(type) {
 
         window.userPreferences = userPreferences;
 
+        function syncCoreModulesActiveBadge(tabId) {
+            const badge = document.getElementById('core-modules-active-badge');
+            if (!badge) return;
+            const currentId = tabId || (typeof window.getActiveNavigationModuleId === 'function' && window.getActiveNavigationModuleId()) || activeNavigationModuleId || 'map';
+            const foundModule = PRIMARY_MODULES.find(m => m.id === currentId);
+            if (foundModule) {
+                badge.textContent = getLocalizedModuleLabel(foundModule.label);
+            }
+        }
+        window.syncCoreModulesActiveBadge = syncCoreModulesActiveBadge;
+
         function updateNavigationContext(tabId) {
             const isForwarders = tabId === 'FORWARDERS' || tabId === 'forwarders';
             if (!MODULE_NAVIGATION.includes(tabId) && !isForwarders) return;
@@ -34410,6 +34796,9 @@ function createRouteAnchorElement(type) {
                     }
                 });
             });
+            if (typeof syncCoreModulesActiveBadge === 'function') {
+                syncCoreModulesActiveBadge(tabId);
+            }
         }
 
         function restoreActiveViewNavigation(event) {
@@ -34755,12 +35144,179 @@ function createRouteAnchorElement(type) {
         // =========================================================================
         (function initSeaCharterAccessGuard() {
             const STORAGE_KEY = 'seacharter_access_mode';
+            const ROLE_LOCK_KEY = 'seacharter_account_role';
 
             window.isCharterer60Mode = function() {
                 try {
                     return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
                 } catch (_) {
                     return false;
+                }
+            };
+
+            window.getAccountRoleLock = function() {
+                try {
+                    const stored = sessionStorage.getItem(ROLE_LOCK_KEY);
+                    if (stored) {
+                        const normalized = String(stored).toLowerCase();
+                        if (['owner', 'charterer', 'broker', 'super_admin'].includes(normalized)) {
+                            return normalized;
+                        }
+                    }
+                } catch (_) {}
+                return 'broker';
+            };
+
+            window.setAccountRoleLock = function(role) {
+                try {
+                    const normalized = String(role || '').toLowerCase();
+                    if (['owner', 'charterer', 'broker', 'super_admin'].includes(normalized)) {
+                        sessionStorage.setItem(ROLE_LOCK_KEY, normalized);
+                    } else {
+                        sessionStorage.setItem(ROLE_LOCK_KEY, 'broker');
+                    }
+                } catch (_) {}
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
+            };
+
+            window.updateSidebarRolePill = function() {
+                const pill = document.getElementById('sidebar-role-pill');
+                if (!pill) return;
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+                pill.className = 'sidebar-role-pill hidden mb-1.5 px-2 py-1 rounded-lg border text-[10px] font-bold tracking-wide select-none items-center justify-between transition-all';
+
+                if (isMode60) {
+                    pill.classList.add('border-amber-300', 'bg-amber-50', 'text-amber-900');
+                    pill.innerHTML = `
+                        <span class="flex items-center gap-1.5 min-w-0 truncate">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+                            <span class="truncate">Cargador • Plan 60 €</span>
+                        </span>
+                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-200/70 font-mono text-amber-800 shrink-0">60€</span>
+                    `;
+                } else if (accountRole === 'owner') {
+                    pill.classList.add('border-indigo-200', 'bg-indigo-50/90', 'text-indigo-950');
+                    pill.innerHTML = `
+                        <span class="flex items-center gap-1.5 min-w-0 truncate">
+                            <span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
+                            <span class="truncate">Armador (OWN)</span>
+                        </span>
+                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-indigo-100 font-mono text-indigo-700 shrink-0">FLOTA</span>
+                    `;
+                } else if (accountRole === 'charterer') {
+                    pill.classList.add('border-emerald-200', 'bg-emerald-50/90', 'text-emerald-950');
+                    pill.innerHTML = `
+                        <span class="flex items-center gap-1.5 min-w-0 truncate">
+                            <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
+                            <span class="truncate">Cargador (CHR)</span>
+                        </span>
+                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700 shrink-0">CARGAS</span>
+                    `;
+                } else {
+                    pill.classList.add('border-sky-200', 'bg-sky-50/90', 'text-sky-950');
+                    pill.innerHTML = `
+                        <span class="flex items-center gap-1.5 min-w-0 truncate">
+                            <span class="w-2 h-2 rounded-full bg-sky-600 shrink-0"></span>
+                            <span class="truncate">Broker • OWN+CHR</span>
+                        </span>
+                        <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700 shrink-0">MULTI</span>
+                    `;
+                }
+            };
+
+            window.applyRoleAndPlanRestrictions = function() {
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+                if (typeof window.updateSidebarRolePill === 'function') {
+                    window.updateSidebarRolePill();
+                }
+
+                const btnOwn = document.getElementById('btn-view-mode-owner');
+                const btnChr = document.getElementById('btn-view-mode-charterer');
+                const btnBrk = document.getElementById('btn-view-mode-broker');
+
+                const tabOwn = document.getElementById('tab-btn-owner');
+                const tabShipper = document.getElementById('tab-btn-shipper');
+                const tabBroker = document.getElementById('tab-btn-broker');
+
+                if (isMode60) {
+                    if (window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
+                        window.setGlobalViewMode('charterer');
+                    }
+                    if (btnOwn) {
+                        btnOwn.setAttribute('data-role-locked', 'true');
+                        btnOwn.setAttribute('title', 'Plan 60 €: Rol Armador restringido. Requiere plan superior.');
+                    }
+                    if (btnBrk) {
+                        btnBrk.setAttribute('data-role-locked', 'true');
+                        btnBrk.setAttribute('title', 'Plan 60 €: Rol Broker restringido. Requiere plan superior.');
+                    }
+                    if (btnChr) {
+                        btnChr.removeAttribute('data-role-locked');
+                        btnChr.setAttribute('title', 'Vista Fletador (Charterer)');
+                    }
+                    if (tabOwn) tabOwn.setAttribute('data-role-locked', 'true');
+                    if (tabBroker) tabBroker.setAttribute('data-role-locked', 'true');
+                    if (tabShipper) tabShipper.removeAttribute('data-role-locked');
+                } else if (accountRole === 'owner') {
+                    if (window.globalViewMode !== 'owner' && typeof window.setGlobalViewMode === 'function') {
+                        window.setGlobalViewMode('owner');
+                    }
+                    if (btnOwn) {
+                        btnOwn.removeAttribute('data-role-locked');
+                        btnOwn.setAttribute('title', 'Vista Armador (Shipowner)');
+                    }
+                    if (btnChr) {
+                        btnChr.setAttribute('data-role-locked', 'true');
+                        btnChr.setAttribute('title', 'Cuenta con acceso exclusivo a rol Armador (OWN)');
+                    }
+                    if (btnBrk) {
+                        btnBrk.setAttribute('data-role-locked', 'true');
+                        btnBrk.setAttribute('title', 'Cuenta con acceso exclusivo a rol Armador (OWN)');
+                    }
+                    if (tabOwn) tabOwn.removeAttribute('data-role-locked');
+                    if (tabShipper) tabShipper.setAttribute('data-role-locked', 'true');
+                    if (tabBroker) tabBroker.setAttribute('data-role-locked', 'true');
+                } else if (accountRole === 'charterer') {
+                    if (window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
+                        window.setGlobalViewMode('charterer');
+                    }
+                    if (btnChr) {
+                        btnChr.removeAttribute('data-role-locked');
+                        btnChr.setAttribute('title', 'Vista Fletador (Charterer)');
+                    }
+                    if (btnOwn) {
+                        btnOwn.setAttribute('data-role-locked', 'true');
+                        btnOwn.setAttribute('title', 'Cuenta con acceso exclusivo a rol Cargador (CHR)');
+                    }
+                    if (btnBrk) {
+                        btnBrk.setAttribute('data-role-locked', 'true');
+                        btnBrk.setAttribute('title', 'Cuenta con acceso exclusivo a rol Cargador (CHR)');
+                    }
+                    if (tabShipper) tabShipper.removeAttribute('data-role-locked');
+                    if (tabOwn) tabOwn.setAttribute('data-role-locked', 'true');
+                    if (tabBroker) tabBroker.setAttribute('data-role-locked', 'true');
+                } else {
+                    if (btnOwn) {
+                        btnOwn.removeAttribute('data-role-locked');
+                        btnOwn.setAttribute('title', 'Vista Armador (Shipowner)');
+                    }
+                    if (btnChr) {
+                        btnChr.removeAttribute('data-role-locked');
+                        btnChr.setAttribute('title', 'Vista Fletador (Charterer)');
+                    }
+                    if (btnBrk) {
+                        btnBrk.removeAttribute('data-role-locked');
+                        btnBrk.setAttribute('title', 'Vista Broker (Intermediario)');
+                    }
+                    if (tabOwn) tabOwn.removeAttribute('data-role-locked');
+                    if (tabShipper) tabShipper.removeAttribute('data-role-locked');
+                    if (tabBroker) tabBroker.removeAttribute('data-role-locked');
                 }
             };
 
@@ -34782,6 +35338,9 @@ function createRouteAnchorElement(type) {
                 } catch (e) {
                     console.warn('[AccessGuard] Error cambiando modo de acceso:', e);
                 }
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
             };
 
             window.openPlanUpgradeModal = function(moduleLabel) {
@@ -34791,6 +35350,9 @@ function createRouteAnchorElement(type) {
             };
 
             const applyCharterer60Startup = function() {
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
                 if (!window.isCharterer60Mode?.()) return;
                 document.body?.classList.add('mode-charterer-60');
                 if (typeof switchTab === 'function') {
@@ -34810,37 +35372,117 @@ function createRouteAnchorElement(type) {
                     applyCharterer60Startup();
                 }
                 window.addEventListener('load', applyCharterer60Startup);
+            } else {
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', applyCharterer60Startup);
+                } else {
+                    applyCharterer60Startup();
+                }
+                window.addEventListener('load', applyCharterer60Startup);
             }
 
-            // Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 €
-            document.addEventListener('click', function(e) {
-                if (!window.isCharterer60Mode?.()) return;
+            // Hidratación automática no intrusiva desde la sesión autenticada
+            (async function hydrateAccountRoleLock() {
+                try {
+                    if (sessionStorage.getItem(ROLE_LOCK_KEY)) {
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        return;
+                    }
+                    const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data?.success) {
+                            const userRole = String(data.user?.role || '').toUpperCase();
+                            const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
+                            if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+                                window.setAccountRoleLock('super_admin');
+                            } else if (orgType === 'OWNER' || userRole === 'OWNER') {
+                                window.setAccountRoleLock('owner');
+                            } else if (orgType === 'CHARTERER' || userRole === 'CHARTERER') {
+                                window.setAccountRoleLock('charterer');
+                            } else {
+                                window.setAccountRoleLock('broker');
+                            }
+                        }
+                    }
+                } catch (_) {
+                    // Fallback silencioso a 'broker'
+                }
+            })();
 
-                // Permitir interacciones dentro del portal cargador, modal de upgrade o elementos marcados
-                if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('[data-allow-charterer-60]')) {
+            // Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 € o rol restringido
+            document.addEventListener('click', function(e) {
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+                // CASO A: Plan 60 €
+                if (isMode60) {
+                    // Permitir interacciones dentro del portal cargador, modal de upgrade o elementos marcados
+                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('[data-allow-charterer-60]')) {
+                        return;
+                    }
+
+                    // Intento de clic en switch de rol superior (OWN / BRK)
+                    const switchBtn = e.target.closest('#btn-view-mode-owner, #btn-view-mode-broker');
+                    if (switchBtn) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        window.openPlanUpgradeModal?.('Cambio de rol (OWN / BRK)');
+                        return;
+                    }
+
+                    const clickable = e.target.closest('button, a, [role="button"], .tab-btn, .sidebar-nav-item, #sea-assistant-toggle, .sea-assistant-fab');
+                    if (clickable) {
+                        if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER') {
+                            return;
+                        }
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        let cleanLabel = clickable.dataset?.moduleName || '';
+                        if (!cleanLabel) {
+                            if (clickable.id === 'btn-toggle-databridge' || clickable.closest('#btn-toggle-databridge')) {
+                                cleanLabel = 'DataBridge';
+                            } else if (clickable.id === 'btn-open-land-charter' || clickable.closest('#btn-open-land-charter')) {
+                                cleanLabel = 'LandCharter';
+                            } else {
+                                const rawLabel = clickable.getAttribute('aria-label') || clickable.getAttribute('title') || clickable.textContent?.trim() || 'Módulo Avanzado';
+                                cleanLabel = rawLabel.replace(/^[🔒💼🌍⏱️📦🛡️⚡🧠\s]+/, '').trim() || 'Módulo Avanzado';
+                            }
+                        }
+                        window.openPlanUpgradeModal?.(cleanLabel);
+                    }
                     return;
                 }
 
-                const clickable = e.target.closest('button, a, [role="button"], .tab-btn, .sidebar-nav-item, #sea-assistant-toggle, .sea-assistant-fab');
-                if (clickable) {
-                    if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER') {
+                // CASO B: Armador Mensual (role === 'owner')
+                if (accountRole === 'owner') {
+                    const blockedSwitch = e.target.closest('#btn-view-mode-charterer, #btn-view-mode-broker');
+                    const blockedTab = e.target.closest('#tab-btn-shipper, #tab-btn-broker');
+                    if (blockedSwitch || blockedTab) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (typeof showToast === 'function') {
+                            showToast('Cuenta con acceso exclusivo a rol Armador (OWN)', false, 'warning');
+                        }
                         return;
                     }
-                    e.preventDefault();
-                    e.stopPropagation();
+                }
 
-                    let cleanLabel = clickable.dataset?.moduleName || '';
-                    if (!cleanLabel) {
-                        if (clickable.id === 'btn-toggle-databridge' || clickable.closest('#btn-toggle-databridge')) {
-                            cleanLabel = 'DataBridge';
-                        } else if (clickable.id === 'btn-open-land-charter' || clickable.closest('#btn-open-land-charter')) {
-                            cleanLabel = 'LandCharter';
-                        } else {
-                            const rawLabel = clickable.getAttribute('aria-label') || clickable.getAttribute('title') || clickable.textContent?.trim() || 'Módulo Avanzado';
-                            cleanLabel = rawLabel.replace(/^[🔒💼🌍⏱️📦🛡️⚡🧠\s]+/, '').trim() || 'Módulo Avanzado';
+                // CASO C: Cargador Mensual (role === 'charterer')
+                if (accountRole === 'charterer') {
+                    const blockedSwitch = e.target.closest('#btn-view-mode-owner, #btn-view-mode-broker');
+                    const blockedTab = e.target.closest('#tab-btn-owner, #tab-btn-broker');
+                    if (blockedSwitch || blockedTab) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (typeof showToast === 'function') {
+                            showToast('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
                         }
+                        return;
                     }
-                    window.openPlanUpgradeModal?.(cleanLabel);
                 }
             }, true);
         })();
@@ -82836,13 +83478,45 @@ window.actualizarGrabCapacityVisibility = function() {
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
                 }
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
             }
 
             function setGlobalViewMode(mode) {
                 const next = normalizeMode(mode);
+
+                // Verificación de restricciones de plan y rol
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+                if (isMode60 && next !== 'charterer') {
+                    if (typeof window.openPlanUpgradeModal === 'function') {
+                        window.openPlanUpgradeModal('Cambio de rol (OWN / BRK)');
+                    }
+                    return 'charterer';
+                }
+
+                if (!isMode60 && accountRole === 'owner' && next !== 'owner') {
+                    if (typeof showToast === 'function') {
+                        showToast('Cuenta con acceso exclusivo a rol Armador (OWN)', false, 'warning');
+                    }
+                    return 'owner';
+                }
+
+                if (!isMode60 && accountRole === 'charterer' && next !== 'charterer') {
+                    if (typeof showToast === 'function') {
+                        showToast('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
+                    }
+                    return 'charterer';
+                }
+
                 window.globalViewMode = next;
                 try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
                 applyGlobalViewModePresentation();
+                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                    window.applyRoleAndPlanRestrictions();
+                }
 
                 const MODE_TO_PORTAL = {
                     owner: 'OWNER',
