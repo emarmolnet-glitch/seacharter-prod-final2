@@ -31,6 +31,9 @@ type VesselMasterRow = QueryResultRow & {
   validation_status?: string | null;
   audit_status?: string | null;
   audit_source?: string | null;
+  fuel_consumption_laden?: string | number | null;
+  fuel_consumption_ballast?: string | number | null;
+  port_consumption?: string | number | null;
   source_payload?: unknown;
 };
 
@@ -101,6 +104,9 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
             validation_status,
             audit_status,
             audit_source,
+            fuel_consumption_laden,
+            fuel_consumption_ballast,
+            port_consumption,
             source_payload
           FROM vessels_master
           WHERE (status = 'EN_CARTERA' OR validation_status = 'VALIDADO')
@@ -115,7 +121,25 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       const mappedVessels = (allQueryResult.rows || []).map((row) => {
         const sourcePayload = asRecord(row.source_payload);
         const metadata = asRecord(sourcePayload.MetaData || sourcePayload.metadata);
+        const h15 = asRecord(sourcePayload.h15_technical_sheet || sourcePayload.h15TechnicalSheet);
         const hasScrubber = nullableBoolean(sourcePayload.has_scrubber ?? sourcePayload.hasScrubber ?? sourcePayload.scrubber ?? metadata.HasScrubber);
+        const rawFuelLaden = row.fuel_consumption_laden
+          ?? sourcePayload.fuel_consumption_laden
+          ?? (h15.vlsfo_sea_design_mt_day ? `${h15.vlsfo_sea_design_mt_day} MT/día VLSFO${h15.vlsfo_sea_eco_mt_day ? ` (Eco: ${h15.vlsfo_sea_eco_mt_day} MT)` : ''}` : null)
+          ?? sourcePayload.cons_sea
+          ?? null;
+        const rawFuelBallast = row.fuel_consumption_ballast
+          ?? sourcePayload.fuel_consumption_ballast
+          ?? (h15.vlsfo_sea_ballast_mt_day ? `${h15.vlsfo_sea_ballast_mt_day} MT/día VLSFO` : null)
+          ?? sourcePayload.cons_ballast
+          ?? null;
+        const rawPort = row.port_consumption
+          ?? sourcePayload.port_consumption
+          ?? sourcePayload.fuel_consumption_port
+          ?? (h15.mgo_port_working_mt_day ? `${h15.mgo_port_working_mt_day} MT/día MGO${h15.mgo_port_idle_mt_day ? ` (Idle: ${h15.mgo_port_idle_mt_day} MT)` : ''}` : null)
+          ?? sourcePayload.cons_port
+          ?? null;
+
         return {
           vessel_name: row.vessel_name || sourcePayload.vessel_name || metadata.ShipName || 'Buque Data Bridge',
           vesselName: row.vessel_name || sourcePayload.vessel_name || metadata.ShipName || 'Buque Data Bridge',
@@ -137,9 +161,23 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
           loa: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
           beam_meters: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
           beam: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
-          service_speed_knots: row.service_speed_knots ?? null,
+          service_speed_knots: row.service_speed_knots ?? sourcePayload.service_speed_knots ?? h15.service_speed_knots ?? null,
           spd_ballast: row.service_speed_knots ?? sourcePayload.spd_ballast ?? null,
           spd_laden: row.service_speed_knots ?? sourcePayload.spd_laden ?? null,
+          fuel_consumption_laden: rawFuelLaden,
+          fuel_consumption_ballast: rawFuelBallast,
+          port_consumption: rawPort,
+          fuel_consumption_port: rawPort ?? sourcePayload.fuel_consumption_port ?? null,
+          cons_sea: h15.vlsfo_sea_design_mt_day ?? sourcePayload.cons_sea ?? null,
+          cons_port: h15.mgo_port_working_mt_day ?? sourcePayload.cons_port ?? null,
+          cons_ballast: h15.vlsfo_sea_ballast_mt_day ?? sourcePayload.cons_ballast ?? null,
+          h15_technical_sheet: Object.keys(h15).length > 0 ? h15 : null,
+          vlsfo_sea_design_mt_day: h15.vlsfo_sea_design_mt_day ?? null,
+          vlsfo_sea_eco_mt_day: h15.vlsfo_sea_eco_mt_day ?? null,
+          vlsfo_sea_ballast_mt_day: h15.vlsfo_sea_ballast_mt_day ?? null,
+          mgo_port_working_mt_day: h15.mgo_port_working_mt_day ?? null,
+          mgo_port_idle_mt_day: h15.mgo_port_idle_mt_day ?? null,
+          source_payload: sourcePayload,
           has_scrubber: hasScrubber,
           hasScrubber,
           audit_status: row.audit_status || null,
@@ -200,6 +238,9 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
           validation_status,
           audit_status,
           audit_source,
+          fuel_consumption_laden,
+          fuel_consumption_ballast,
+          port_consumption,
           source_payload
         FROM vessels_master
         WHERE (
@@ -236,7 +277,24 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
     const row = queryResult.rows[0];
     const sourcePayload = asRecord(row.source_payload);
     const metadata = asRecord(sourcePayload.MetaData || sourcePayload.metadata);
+    const h15 = asRecord(sourcePayload.h15_technical_sheet || sourcePayload.h15TechnicalSheet);
     const hasScrubber = nullableBoolean(sourcePayload.has_scrubber ?? sourcePayload.hasScrubber ?? sourcePayload.scrubber ?? metadata.HasScrubber);
+    const rawFuelLaden = row.fuel_consumption_laden
+      ?? sourcePayload.fuel_consumption_laden
+      ?? (h15.vlsfo_sea_design_mt_day ? `${h15.vlsfo_sea_design_mt_day} MT/día VLSFO${h15.vlsfo_sea_eco_mt_day ? ` (Eco: ${h15.vlsfo_sea_eco_mt_day} MT)` : ''}` : null)
+      ?? sourcePayload.cons_sea
+      ?? null;
+    const rawFuelBallast = row.fuel_consumption_ballast
+      ?? sourcePayload.fuel_consumption_ballast
+      ?? (h15.vlsfo_sea_ballast_mt_day ? `${h15.vlsfo_sea_ballast_mt_day} MT/día VLSFO` : null)
+      ?? sourcePayload.cons_ballast
+      ?? null;
+    const rawPort = row.port_consumption
+      ?? sourcePayload.port_consumption
+      ?? sourcePayload.fuel_consumption_port
+      ?? (h15.mgo_port_working_mt_day ? `${h15.mgo_port_working_mt_day} MT/día MGO${h15.mgo_port_idle_mt_day ? ` (Idle: ${h15.mgo_port_idle_mt_day} MT)` : ''}` : null)
+      ?? sourcePayload.cons_port
+      ?? null;
 
     let companyRow: Record<string, unknown> | null = null;
     try {
@@ -334,7 +392,7 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       net_tonnage: row.net_tonnage ?? (sourcePayload.net_tonnage as number | null) ?? (sourcePayload.nt as number | null) ?? null,
       loa_meters: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
       beam_meters: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
-      service_speed_knots: row.service_speed_knots ?? null,
+      service_speed_knots: row.service_speed_knots ?? sourcePayload.service_speed_knots ?? h15.service_speed_knots ?? null,
       has_scrubber: hasScrubber,
       hasScrubber,
       owner_manager: row.owner_manager || null,
@@ -346,8 +404,20 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       audit_source: row.audit_source,
       spd_ballast: row.service_speed_knots ?? sourcePayload.spd_ballast ?? null,
       spd_laden: row.service_speed_knots ?? sourcePayload.spd_laden ?? null,
-      cons_sea: sourcePayload.cons_sea || null,
-      cons_port: sourcePayload.cons_port || null,
+      fuel_consumption_laden: rawFuelLaden,
+      fuel_consumption_ballast: rawFuelBallast,
+      port_consumption: rawPort,
+      fuel_consumption_port: rawPort ?? sourcePayload.fuel_consumption_port ?? null,
+      cons_sea: h15.vlsfo_sea_design_mt_day ?? sourcePayload.cons_sea ?? null,
+      cons_port: h15.mgo_port_working_mt_day ?? sourcePayload.cons_port ?? null,
+      cons_ballast: h15.vlsfo_sea_ballast_mt_day ?? sourcePayload.cons_ballast ?? null,
+      h15_technical_sheet: Object.keys(h15).length > 0 ? h15 : null,
+      vlsfo_sea_design_mt_day: h15.vlsfo_sea_design_mt_day ?? null,
+      vlsfo_sea_eco_mt_day: h15.vlsfo_sea_eco_mt_day ?? null,
+      vlsfo_sea_ballast_mt_day: h15.vlsfo_sea_ballast_mt_day ?? null,
+      mgo_port_working_mt_day: h15.mgo_port_working_mt_day ?? null,
+      mgo_port_idle_mt_day: h15.mgo_port_idle_mt_day ?? null,
+      source_payload: sourcePayload,
       loa: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
       beam: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
       vessel_class: sourcePayload.vessel_class || row.vessel_type || null,

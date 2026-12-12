@@ -1491,11 +1491,11 @@
 
     function setRouteResult(result, key = DEFAULT_KEY, options = {}) {
         if (!result) return [];
+        const rawCoords = result?.coordinates || result?.ports || {};
         const ballastPort = typeof result?.portBallast === 'string'
             ? result.portBallast.trim()
-            : String(result?.ballastPortName || '').trim();
-        const hasBallastPort = ballastPort !== '' && ballastPort !== 'TBA';
-        const rawCoords = result?.coordinates || result?.ports || {};
+            : String(result?.ballastPortName || rawCoords?.ballast?.name || '').trim();
+        const hasBallastPort = (ballastPort !== '' && ballastPort !== 'TBA') || (Boolean(rawCoords?.ballast) && ballastPort !== 'TBA');
         const coordinates = hasBallastPort
             ? rawCoords
             : { ...rawCoords, ballast: null };
@@ -1514,7 +1514,8 @@
         const routes = hasBallastPort
             ? rawRoutes
             : { ...rawRoutes, ballast: null };
-        return setRouteSegments(coordinates, key, { ...options, ballastPortName: ballastPort }, routes);
+        const effectiveBallastPortName = ballastPort || rawCoords?.ballast?.name || 'LASTRE';
+        return setRouteSegments(coordinates, key, { ...options, ballastPortName: effectiveBallastPortName }, routes);
     }
 
     function isViewVisible(view) {

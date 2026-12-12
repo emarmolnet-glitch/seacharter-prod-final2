@@ -36,6 +36,8 @@ import {
   searchPortCatalogWithCountry
 } from '../services/dataBridgeBrokerService.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
+import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
+export { resolveMaritimeLegGeometry };
 
 export function formatAisRelativeTime(dateString) {
   if (!dateString) return '';
@@ -662,6 +664,7 @@ export default function BrokerDeskWorkspace() {
   const [matchingActiveSubTab, setMatchingActiveSubTab] = useState('shipowners');
   const [isLoadingMatching, setIsLoadingMatching] = useState(false);
   const [selectedMatchingParties, setSelectedMatchingParties] = useState([]);
+  const [selectedVesselByOwner, setSelectedVesselByOwner] = useState({});
 
   // Subtítulo de criterio de matching (matchMeta o flota objetivo de la carga activa)
   const matchingSubtitle = useMemo(() => {
@@ -1632,11 +1635,62 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
+  // Helper para comparar buques por IMO normalizado o nombre en mayúsculas
+  const normalizeImo = (val) => {
+    if (!val) return '';
+    const digits = String(val).replace(/\D/g, '');
+    return digits || '';
+  };
+
+  const normalizeVesselName = (name) => {
+    if (!name) return '';
+    return String(name)
+      .trim()
+      .toUpperCase()
+      .replace(/^(M\/V|MV|M\/T|MT|S\/S|SS)\s+/i, '')
+      .replace(/\s+/g, ' ');
+  };
+
+  const isSameVessel = (v1, v2) => {
+    if (!v1 || !v2) return false;
+    const imo1 = normalizeImo(v1.imo || v1.vessel_imo || v1.vesselImo || v1.imo_number);
+    const imo2 = normalizeImo(v2.imo || v2.vessel_imo || v2.vesselImo || v2.imo_number);
+    if (imo1 && imo2) {
+      return imo1 === imo2;
+    }
+    const name1 = normalizeVesselName(v1.name || v1.vessel_name || v1.vesselName);
+    const name2 = normalizeVesselName(v2.name || v2.vessel_name || v2.vesselName);
+    return Boolean(name1 && name2 && name1 === name2);
+  };
+
+  // Orden activa y POL para cómputo de lastre hacia Barcos Open
+  const activeOrderForOpen = selectedCargo || brokerOrders[0] || null;
+  const activeOrderPolName = activeOrderForOpen?.polName || activeOrderForOpen?.loadPort || activeOrderForOpen?.load_port || '';
+  const activeOrderPolCoords = useMemo(() => {
+    if (activeOrderForOpen && activeOrderForOpen.polLat != null && activeOrderForOpen.polLon != null) {
+      return { lat: Number(activeOrderForOpen.polLat), lon: Number(activeOrderForOpen.polLon), name: activeOrderPolName };
+    }
+    return resolvePortCoordinates(activeOrderPolName);
+  }, [activeOrderForOpen, activeOrderPolName]);
+
   const handleSimulateWithOpenPosition = (pos) => {
     const active = selectedCargo || brokerOrders[0] || null;
     const vName = pos.vessel_name || pos.vesselName || 'TBN';
     const vImo = pos.imo || '';
     const vDwt = pos.dwt || 0;
+    const ballastEstimate = computeBallastEstimateToPol(pos, activeOrderPolCoords);
+    const ballastDist = ballastEstimate?.distanceNm
+      || (pos.ais_distance_nm != null ? Number(pos.ais_distance_nm) : undefined)
+      || (pos.distance_nm != null ? Number(pos.distance_nm) : undefined);
+    const ballastSpeed = (pos.ballast_speed != null && Number(pos.ballast_speed) > 0)
+      ? Number(pos.ballast_speed)
+      : ((pos.spd_ballast != null && Number(pos.spd_ballast) > 0)
+        ? Number(pos.spd_ballast)
+        : ((pos.speed_ballast != null && Number(pos.speed_ballast) > 0)
+          ? Number(pos.speed_ballast)
+          : ((pos.ais_speed_knots != null && Number(pos.ais_speed_knots) > 5)
+            ? Number(pos.ais_speed_knots)
+            : 11.5)));
 
     handleSimularViaje({
       vessel_name: vName,
@@ -1654,20 +1708,17 @@ export default function BrokerDeskWorkspace() {
       laytime_pod: active?.laytimePod || 'SHINC',
       commission_pct: active?.commissionPct || 1.25,
       freight_rate_usd: active?.freightTarget || '',
+      ballast_distance_nm: ballastDist,
+      ballast_speed_knots: ballastSpeed,
+      ballast_port_name: pos.open_port || '',
+      ballast_vessel_label: vName,
+      ballast_origin: pos.open_port || '',
+      ballast_lat: pos.ais_lat != null ? Number(pos.ais_lat) : undefined,
+      ballast_lng: pos.ais_lon != null ? Number(pos.ais_lon) : (pos.ais_lng != null ? Number(pos.ais_lng) : undefined),
     });
 
     showNotice(`Simulando viaje con ${vName} (${vDwt ? `${Number(vDwt).toLocaleString()} DWT` : 'DWT N/D'}) en Calculadora`);
   };
-
-  // Orden activa y POL para cómputo de lastre hacia Barcos Open
-  const activeOrderForOpen = selectedCargo || brokerOrders[0] || null;
-  const activeOrderPolName = activeOrderForOpen?.polName || activeOrderForOpen?.loadPort || activeOrderForOpen?.load_port || '';
-  const activeOrderPolCoords = useMemo(() => {
-    if (activeOrderForOpen && activeOrderForOpen.polLat != null && activeOrderForOpen.polLon != null) {
-      return { lat: Number(activeOrderForOpen.polLat), lon: Number(activeOrderForOpen.polLon), name: activeOrderPolName };
-    }
-    return resolvePortCoordinates(activeOrderPolName);
-  }, [activeOrderForOpen, activeOrderPolName]);
 
   // Filtrado reactivo de Barcos Open
   const filteredOpenPositions = useMemo(() => {
@@ -2496,6 +2547,119 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
+    // Inyección de parámetros de lastre (Ballast Leg) si provienen de Matching / Barco Open
+    if (targetData.ballast_distance_nm && Number(targetData.ballast_distance_nm) > 0) {
+      const bDist = Number(targetData.ballast_distance_nm);
+      const distBallastInput = document.getElementById('dist-ballast');
+      if (distBallastInput) {
+        distBallastInput.value = String(bDist);
+        dispatchInputAndChange(distBallastInput);
+      }
+      if (typeof window !== 'undefined' && window.VoyageDraftStore?.setState) {
+        window.VoyageDraftStore.setState((prev) => ({
+          ...prev,
+          draft: {
+            ...(prev?.draft || {}),
+            ballastDistanceNm: bDist,
+            ballastDistanceSource: 'broker_matching'
+          }
+        }));
+      } else if (typeof window !== 'undefined' && window.VoyageDraftStore?.getState) {
+        const currentDraft = window.VoyageDraftStore.getState()?.draft || {};
+        currentDraft.ballastDistanceNm = bDist;
+        currentDraft.ballastDistanceSource = 'broker_matching';
+      }
+      if (typeof window !== 'undefined' && window.State) {
+        window.State.distBallast = bDist;
+      }
+
+      if (targetData.ballast_speed_knots && Number(targetData.ballast_speed_knots) > 0) {
+        const bSpeed = Number(targetData.ballast_speed_knots);
+        const spdBallastInput = document.getElementById('spd-ballast');
+        if (spdBallastInput) {
+          spdBallastInput.value = String(bSpeed);
+          dispatchInputAndChange(spdBallastInput);
+        }
+        if (typeof window !== 'undefined' && window.State) {
+          window.State.spdBallast = bSpeed;
+        }
+      }
+
+      const consBallastInput = document.getElementById('cons-ballast');
+      if (consBallastInput) {
+        if (targetData.cons_ballast && Number(targetData.cons_ballast) > 0) {
+          consBallastInput.value = String(targetData.cons_ballast);
+        } else if (typeof window !== 'undefined' && window.State?.activeVesselRealConsumptions) {
+          const isFull = window.State?.navigationStrategy === 'full';
+          const r = window.State.activeVesselRealConsumptions;
+          const rBal = isFull ? (r.ballastFullMt ?? r.ballastEcoMt) : (r.ballastEcoMt ?? r.ballastFullMt);
+          if (rBal != null) consBallastInput.value = String(rBal);
+        } else {
+          const consSeaVal = Number(document.getElementById('cons-sea')?.value) || 0;
+          if (consSeaVal > 0) {
+            consBallastInput.value = (consSeaVal * 0.88).toFixed(1);
+          }
+        }
+        dispatchInputAndChange(consBallastInput);
+      }
+
+      // Puerto de Lastre: SOLO escribir si es un puerto real reconocido, NUNCA nombre de buque
+      const portBallastInput = document.getElementById('port-ballast');
+      const mapPortBallastInput = document.getElementById('map-port-ballast');
+      const realBallastPort = (targetData.ballast_port_name && String(targetData.ballast_port_name).trim()) ? String(targetData.ballast_port_name).trim() : '';
+      if (portBallastInput) {
+        portBallastInput.value = realBallastPort;
+        dispatchInputAndChange(portBallastInput);
+      }
+      if (mapPortBallastInput) {
+        mapPortBallastInput.value = realBallastPort;
+      }
+      if (typeof window !== 'undefined' && window.State) {
+        window.State.portBallast = realBallastPort;
+      }
+    } else {
+      // RESETEAR LASTRE si no hay distancia de lastre para evitar arrastrar simulaciones previas
+      const distBallastInput = document.getElementById('dist-ballast');
+      if (distBallastInput) {
+        distBallastInput.value = '0';
+        dispatchInputAndChange(distBallastInput);
+      }
+      const consBallastInput = document.getElementById('cons-ballast');
+      if (consBallastInput) {
+        consBallastInput.value = '';
+        dispatchInputAndChange(consBallastInput);
+      }
+      const portBallastInput = document.getElementById('port-ballast');
+      if (portBallastInput) {
+        portBallastInput.value = '';
+        dispatchInputAndChange(portBallastInput);
+      }
+      const mapPortBallastInput = document.getElementById('map-port-ballast');
+      if (mapPortBallastInput) {
+        mapPortBallastInput.value = '';
+      }
+      if (typeof window !== 'undefined') {
+        if (window.VoyageDraftStore?.setState) {
+          window.VoyageDraftStore.setState((prev) => ({
+            ...prev,
+            draft: {
+              ...(prev?.draft || {}),
+              ballastDistanceNm: 0,
+              ballastDistanceSource: ''
+            }
+          }));
+        } else if (window.VoyageDraftStore?.getState) {
+          const currentDraft = window.VoyageDraftStore.getState()?.draft || {};
+          currentDraft.ballastDistanceNm = 0;
+          currentDraft.ballastDistanceSource = '';
+        }
+        if (window.State) {
+          window.State.distBallast = 0;
+          window.State.portBallast = '';
+        }
+      }
+    }
+
     // Cálculo Haversine de respaldo para asegurar distancias si aún no se han rellenado
     let effectiveDistanceNm = Number(document.getElementById('dist-laden')?.value) || 0;
     if (resolvedPol && resolvedPod && Number.isFinite(resolvedPol.lat) && Number.isFinite(resolvedPod.lat)) {
@@ -2527,21 +2691,71 @@ export default function BrokerDeskWorkspace() {
     // Sincronización explícita del tramo y derrota navegada para el Globo 3D
     if (resolvedPol && resolvedPod && Number.isFinite(resolvedPol.lat) && Number.isFinite(resolvedPod.lat)) {
       const finalDistNm = effectiveDistanceNm || Number(document.getElementById('dist-laden')?.value) || 972;
+      const hasBallastLeg = (targetData.ballast_lat != null && targetData.ballast_lng != null);
+      const realBallastPort = (targetData.ballast_port_name && String(targetData.ballast_port_name).trim()) ? String(targetData.ballast_port_name).trim() : '';
+      const ballastMarkerLabel = realBallastPort || targetData.ballast_vessel_label || targetData.vessel_name || 'Posición Buque';
+      // Preservar o resolver la derrota marítima real para no sobrescribir con líneas rectas de 2 puntos
+      const existingStateRoutes = (typeof window !== 'undefined' && window.State?.routeGeometry?.routes) ? window.State.routeGeometry.routes : null;
+      const existingBallastCoords = existingStateRoutes?.ballast?.coordinates;
+      const existingLadenCoords = existingStateRoutes?.laden?.coordinates;
+
+      let realBallastRoute = (Array.isArray(existingBallastCoords) && existingBallastCoords.length > 2)
+        ? existingStateRoutes.ballast
+        : null;
+      let realLadenRoute = (Array.isArray(existingLadenCoords) && existingLadenCoords.length > 2)
+        ? existingStateRoutes.laden
+        : null;
+
+      if (!realLadenRoute) {
+        realLadenRoute = await resolveMaritimeLegGeometry(resolvedPol, resolvedPod).catch(() => null);
+      }
+      if (hasBallastLeg && !realBallastRoute) {
+        realBallastRoute = await resolveMaritimeLegGeometry(
+          { lat: Number(targetData.ballast_lat), lon: Number(targetData.ballast_lng), name: ballastMarkerLabel },
+          resolvedPol
+        ).catch(() => null);
+      }
+
+      const ballastCoords = realBallastRoute?.coordinates?.length > 2
+        ? realBallastRoute.coordinates
+        : (hasBallastLeg ? [[Number(targetData.ballast_lat), Number(targetData.ballast_lng)], [resolvedPol.lat, resolvedPol.lon]] : null);
+
+      const ladenCoords = realLadenRoute?.coordinates?.length > 2
+        ? realLadenRoute.coordinates
+        : [[resolvedPol.lat, resolvedPol.lon], [resolvedPod.lat, resolvedPod.lon]];
+
+      const ballastDistFinal = (realBallastRoute?.distanceNm && realBallastRoute.distanceNm > 0)
+        ? realBallastRoute.distanceNm
+        : ((hasBallastLeg && targetData.ballast_distance_nm > 0) ? Math.round(targetData.ballast_distance_nm) : 0);
+
+      const ladenDistFinal = (realLadenRoute?.distanceNm && realLadenRoute.distanceNm > 0)
+        ? realLadenRoute.distanceNm
+        : finalDistNm;
+
       const simulatedRoute = {
         pol: finalPolLabel,
         pod: finalPodLabel,
-        portBallast: '',
+        portBallast: realBallastPort,
         coordinates: {
+          ballast: hasBallastLeg ? {
+            lat: Number(targetData.ballast_lat),
+            lon: Number(targetData.ballast_lng),
+            name: ballastMarkerLabel
+          } : null,
           pol: { lat: resolvedPol.lat, lon: resolvedPol.lon, name: finalPolLabel },
           pod: { lat: resolvedPod.lat, lon: resolvedPod.lon, name: finalPodLabel }
         },
+        distBallast: ballastDistFinal,
+        distLaden: ladenDistFinal,
+        totalMiles: ballastDistFinal + ladenDistFinal,
         routes: {
+          ballast: hasBallastLeg ? {
+            distanceNm: ballastDistFinal,
+            coordinates: ballastCoords
+          } : null,
           laden: {
-            distanceNm: finalDistNm,
-            coordinates: [
-              [resolvedPol.lat, resolvedPol.lon],
-              [resolvedPod.lat, resolvedPod.lon]
-            ]
+            distanceNm: ladenDistFinal,
+            coordinates: ladenCoords
           }
         }
       };
@@ -2549,8 +2763,8 @@ export default function BrokerDeskWorkspace() {
       if (typeof window !== 'undefined') {
         if (!window.State) window.State = {};
         window.State.routeGeometry = simulatedRoute;
-        window.State.distLaden = finalDistNm;
-        window.State.totalMiles = finalDistNm;
+        window.State.distLaden = ladenDistFinal;
+        window.State.totalMiles = (Number(document.getElementById('dist-ballast')?.value) || 0) + ladenDistFinal;
         window.State.pol = finalPolLabel;
         window.State.pod = finalPodLabel;
         window.State.polLat = resolvedPol.lat;
@@ -2558,19 +2772,28 @@ export default function BrokerDeskWorkspace() {
         window.State.podLat = resolvedPod.lat;
         window.State.podLon = resolvedPod.lon;
 
+        const ballastPathPoints = (hasBallastLeg && ballastCoords)
+          ? ballastCoords.map(pt => Array.isArray(pt) ? { lat: Number(pt[0]), lng: Number(pt[1]) } : { lat: Number(pt.lat), lng: Number(pt.lng ?? pt.lon) })
+          : [];
+        const ladenPathPoints = ladenCoords.map(pt => Array.isArray(pt) ? { lat: Number(pt[0]), lng: Number(pt[1]) } : { lat: Number(pt.lat), lng: Number(pt.lng ?? pt.lon) });
+
         if (!window.GlobalStore) window.GlobalStore = {};
         window.GlobalStore.globeRouteState = {
           ports: {
-            ballast: null,
+            ballast: hasBallastLeg ? {
+              lat: Number(targetData.ballast_lat),
+              lon: Number(targetData.ballast_lng),
+              name: ballastMarkerLabel
+            } : null,
             pol: { lat: resolvedPol.lat, lon: resolvedPol.lon, name: finalPolLabel },
             pod: { lat: resolvedPod.lat, lon: resolvedPod.lon, name: finalPodLabel }
           },
-          ballastPortName: '',
-          routeTypes: ['laden'],
-          paths: [[
-            { lat: resolvedPol.lat, lng: resolvedPol.lon },
-            { lat: resolvedPod.lat, lng: resolvedPod.lon }
-          ]]
+          ballastPortName: ballastMarkerLabel,
+          routeTypes: hasBallastLeg ? ['ballast', 'laden'] : ['laden'],
+          paths: [
+            ...(hasBallastLeg && ballastPathPoints.length > 0 ? [ballastPathPoints] : []),
+            ladenPathPoints
+          ]
         };
 
         if (typeof window.applyRouteServiceResult === 'function') {
@@ -2811,6 +3034,263 @@ export default function BrokerDeskWorkspace() {
     if (typeof window !== 'undefined' && typeof window.updateBrokerReturnButtonsVisibility === 'function') {
       window.updateBrokerReturnButtonsVisibility();
     }
+    if (typeof window !== 'undefined' && typeof window.runEngine === 'function') {
+      window.runEngine();
+    }
+  };
+
+  // Cache en memoria para almacenar las coordenadas AIS recuperadas on-demand y no repetir peticiones
+  const vesselAisCoordinatesCache = useRef(new Map());
+
+  // Resolver coordenadas AIS en vivo/caché on-demand para buques seleccionados
+  const resolveVesselLiveAisCoords = useCallback(async (vesselIdentifier, imo) => {
+    const cleanImo = String(imo || '').replace(/\D/g, '');
+    const cleanName = String(vesselIdentifier || '').trim();
+    const cacheKey = (cleanImo && cleanImo.length === 7) ? `imo_${cleanImo}` : `name_${cleanName.toUpperCase()}`;
+
+    if (vesselAisCoordinatesCache.current.has(cacheKey)) {
+      return vesselAisCoordinatesCache.current.get(cacheKey);
+    }
+
+    const query = (cleanImo && cleanImo.length === 7) ? cleanImo : cleanName;
+    if (!query) return null;
+
+    const dataBridgeOrigin = resolveDataBridgeOrigin();
+
+    // 1. Endpoint AIS / Live Profile de buques (/api/v1/vessel/live-profile)
+    try {
+      const liveProfileRes = await fetch(`/api/v1/vessel/live-profile?q=${encodeURIComponent(query)}`);
+      if (liveProfileRes.ok) {
+        const payload = await liveProfileRes.json().catch(() => ({}));
+        const v = payload?.vessel;
+        const vLat = v?.lat ?? v?.latitude ?? v?.position?.lat ?? v?.position?.latitude;
+        const vLon = v?.lon ?? v?.lng ?? v?.longitude ?? v?.position?.lon ?? v?.position?.lng ?? v?.position?.longitude;
+        if (vLat != null && vLon != null && !isNaN(Number(vLat)) && !isNaN(Number(vLon))) {
+          const result = { lat: Number(vLat), lon: Number(vLon), lng: Number(vLon), source: '/api/v1/vessel/live-profile' };
+          vesselAisCoordinatesCache.current.set(cacheKey, result);
+          if (cleanName) vesselAisCoordinatesCache.current.set(`name_${cleanName.toUpperCase()}`, result);
+          if (cleanImo) vesselAisCoordinatesCache.current.set(`imo_${cleanImo}`, result);
+          return result;
+        }
+      }
+    } catch (_) {}
+
+    // 2. Buscador de buques de DataBridge (remoto y local: /api/databridge-vessel-search)
+    const searchEndpoints = [
+      `${dataBridgeOrigin}/api/databridge-vessel-search?q=${encodeURIComponent(query)}`,
+      `/api/databridge-vessel-search?q=${encodeURIComponent(query)}`,
+    ];
+
+    for (const endpoint of searchEndpoints) {
+      try {
+        const searchRes = await fetch(endpoint, {
+          headers: buildDataBridgeHeaders(),
+        });
+        if (searchRes.ok) {
+          const payload = await searchRes.json().catch(() => ({}));
+          const rawList = Array.isArray(payload?.data) ? payload.data : (Array.isArray(payload?.vessels) ? payload.vessels : (payload?.vessel ? [payload.vessel] : []));
+          const matched = rawList.find(item => {
+            const itemImo = String(item.imo || item.imo_number || '').replace(/\D/g, '');
+            const itemName = String(item.vesselName || item.vessel_name || item.name || '').toUpperCase().trim();
+            if (cleanImo && itemImo === cleanImo) return true;
+            if (cleanName && itemName === cleanName.toUpperCase()) return true;
+            return false;
+          }) || rawList[0];
+
+          if (matched) {
+            const mLat = matched.lat ?? matched.latitude ?? matched.position?.lat ?? matched.ais_lat;
+            const mLon = matched.lon ?? matched.lng ?? matched.longitude ?? matched.position?.lon ?? matched.position?.lng ?? matched.ais_lon;
+            if (mLat != null && mLon != null && !isNaN(Number(mLat)) && !isNaN(Number(mLon))) {
+              const result = { lat: Number(mLat), lon: Number(mLon), lng: Number(mLon), source: '/api/databridge-vessel-search' };
+              vesselAisCoordinatesCache.current.set(cacheKey, result);
+              if (cleanName) vesselAisCoordinatesCache.current.set(`name_${cleanName.toUpperCase()}`, result);
+              if (cleanImo) vesselAisCoordinatesCache.current.set(`imo_${cleanImo}`, result);
+              return result;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3. Ficha de buque por IMO (/api/vessel/{imo})
+    if (cleanImo && cleanImo.length === 7) {
+      try {
+        const imoRes = await fetch(`/api/vessel/${encodeURIComponent(cleanImo)}`);
+        if (imoRes.ok) {
+          const payload = await imoRes.json().catch(() => ({}));
+          const v = payload?.vessel;
+          const vLat = v?.lat ?? v?.latitude ?? v?.position?.lat;
+          const vLon = v?.lon ?? v?.lng ?? v?.longitude ?? v?.position?.lon ?? v?.position?.lng;
+          if (vLat != null && vLon != null && !isNaN(Number(vLat)) && !isNaN(Number(vLon))) {
+            const result = { lat: Number(vLat), lon: Number(vLon), lng: Number(vLon), source: `/api/vessel/${cleanImo}` };
+            vesselAisCoordinatesCache.current.set(cacheKey, result);
+            if (cleanName) vesselAisCoordinatesCache.current.set(`name_${cleanName.toUpperCase()}`, result);
+            if (cleanImo) vesselAisCoordinatesCache.current.set(`imo_${cleanImo}`, result);
+            return result;
+          }
+        }
+      } catch (_) {}
+    }
+
+    return null;
+  }, []);
+
+  // Handler para localizar buques en el visor cartográfico (Mapa) y trazar derrota ballast -> POL -> POD
+  const handleLocateVesselOnMap = async (vesselPayload = {}) => {
+    let {
+      vesselName,
+      imo,
+      lat,
+      lng,
+      openPort,
+      polName,
+      podName,
+      polCoords,
+      podCoords,
+      hasAis
+    } = vesselPayload;
+
+    let hasVesselCoords = lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0);
+
+    // Si no tiene coordenadas directas pero viene marcado con AIS o tiene nombre/IMO, resolver on-demand
+    if (!hasVesselCoords && (hasAis || imo || vesselName)) {
+      showNotice(`Consultando telemetría AIS para ${vesselName || 'el buque'}...`, 'info');
+      const resolvedAis = await resolveVesselLiveAisCoords(vesselName, imo);
+      if (resolvedAis && resolvedAis.lat != null && resolvedAis.lon != null) {
+        lat = resolvedAis.lat;
+        lng = resolvedAis.lon;
+        hasVesselCoords = true;
+      }
+    }
+
+    if (!hasVesselCoords && openPort) {
+      const resolvedOpen = resolvePortCoordinates(openPort);
+      if (resolvedOpen && resolvedOpen.lat != null && resolvedOpen.lon != null) {
+        lat = resolvedOpen.lat;
+        lng = resolvedOpen.lon;
+        hasVesselCoords = true;
+      }
+    }
+
+    if (!hasVesselCoords) {
+      showNotice(`"${vesselName || 'El buque'}" no tiene posición AIS registrada para localizar en mapa`, 'warning');
+      return;
+    }
+
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+
+    const activeOrder = selectedCargo || brokerOrders[0] || null;
+    const effectivePolName = polName || activeOrder?.polName || activeOrder?.loadPort || activeOrder?.load_port || '';
+    const effectivePodName = podName || activeOrder?.podName || activeOrder?.dischargePort || activeOrder?.discharge_port || '';
+
+    let effectivePolCoords = polCoords;
+    if (!effectivePolCoords && effectivePolName) {
+      const resolvedPol = resolvePortCoordinates(effectivePolName);
+      if (resolvedPol && resolvedPol.lat != null && resolvedPol.lon != null) {
+        effectivePolCoords = { lat: Number(resolvedPol.lat), lng: Number(resolvedPol.lon), lon: Number(resolvedPol.lon), name: effectivePolName };
+      }
+    }
+
+    let effectivePodCoords = podCoords;
+    if (!effectivePodCoords && effectivePodName) {
+      const resolvedPod = resolvePortCoordinates(effectivePodName);
+      if (resolvedPod && resolvedPod.lat != null && resolvedPod.lon != null) {
+        effectivePodCoords = { lat: Number(resolvedPod.lat), lng: Number(resolvedPod.lon), lon: Number(resolvedPod.lon), name: effectivePodName };
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.lastLocatedFromBrokerDesk = true;
+      window.lastJumpedFromBrokerDesk = true;
+      if (typeof window.switchTab === 'function') {
+        window.switchTab('map');
+      }
+      if (typeof window.updateBrokerReturnButtonsVisibility === 'function') {
+        window.updateBrokerReturnButtonsVisibility();
+      }
+    }
+
+    await new Promise((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => setTimeout(resolve, 80));
+      } else {
+        setTimeout(resolve, 100);
+      }
+    });
+
+    const vLabel = vesselName || openPort || 'Buque';
+
+    if (effectivePolCoords) {
+      const portsConfig = {
+        ballast: { lat: numLat, lng: numLng, lon: numLng, name: vLabel },
+        pol: effectivePolCoords,
+        pod: effectivePodCoords || null
+      };
+
+      // Cálculo en paralelo de las derrotas marítimas reales (evitando cruzar tierra y pasando por estrechos)
+      let ballastRoute = null;
+      let ladenRoute = null;
+      try {
+        [ballastRoute, ladenRoute] = await Promise.all([
+          resolveMaritimeLegGeometry(
+            { lat: numLat, lon: numLng, name: vLabel },
+            effectivePolCoords
+          ).catch((e) => {
+            console.warn('[BrokerDesk] Aviso al resolver derrota ballast:', e);
+            return null;
+          }),
+          effectivePodCoords ? resolveMaritimeLegGeometry(
+            effectivePolCoords,
+            effectivePodCoords
+          ).catch((e) => {
+            console.warn('[BrokerDesk] Aviso al resolver derrota laden:', e);
+            return null;
+          }) : Promise.resolve(null)
+        ]);
+      } catch (routingErr) {
+        console.warn('[BrokerDesk] Aviso al calcular derrotas marítimas:', routingErr);
+      }
+
+      if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.setRouteSegments === 'function') {
+        try {
+          window.GlobalFleetGlobe.setRouteSegments(
+            portsConfig,
+            undefined,
+            { ballastPortName: vLabel, focus: true },
+            { ballast: ballastRoute, laden: ladenRoute }
+          );
+          const vesselMarker = {
+            name: vLabel,
+            imo: imo || '',
+            lat: numLat,
+            lon: numLng,
+            latitude: numLat,
+            longitude: numLng
+          };
+          if (typeof window.GlobalFleetGlobe.selectVessel === 'function') {
+            window.GlobalFleetGlobe.selectVessel(vesselMarker);
+          } else if (typeof window.GlobalFleetGlobe.focusActiveVessel === 'function') {
+            window.GlobalFleetGlobe.focusActiveVessel(vesselMarker);
+          }
+        } catch (globeErr) {
+          console.warn('[BrokerDesk] Aviso al trazar ruta en el globo:', globeErr);
+        }
+      }
+    } else {
+      if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.focusCoordinates === 'function') {
+        try {
+          window.GlobalFleetGlobe.focusCoordinates(numLat, numLng, 'map', 0.45, 900, { isVesselFocus: true });
+          if (window.GlobalFleetGlobe.getInstance('main')) {
+            window.GlobalFleetGlobe.focusCoordinates(numLat, numLng, 'main', 0.45, 900, { isVesselFocus: true });
+          }
+        } catch (focusErr) {
+          console.warn('[BrokerDesk] Aviso al enfocar coordenadas en globo:', focusErr);
+        }
+      }
+    }
+
+    showNotice(`Localizando buque ${vLabel} en el visor cartográfico`, 'info');
   };
 
   // Helper para resolver datos de carga candidatos para la Circular Marítima
@@ -4504,6 +4984,26 @@ export default function BrokerDeskWorkspace() {
 
                           <button
                             type="button"
+                            onClick={() => {
+                              handleLocateVesselOnMap({
+                                vesselName: vName,
+                                imo: pos.imo,
+                                lat: pos.ais_lat,
+                                lng: pos.ais_lon != null ? pos.ais_lon : pos.ais_lng,
+                                openPort: pos.open_port,
+                                polName: activeOrderPolName,
+                                polCoords: activeOrderPolCoords
+                              });
+                            }}
+                            className="py-1 px-2 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                            title="Localizar buque en el Mapa y trazar derrota hasta POL"
+                          >
+                            <i className="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i>
+                            <span>Localizar</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => handleEnrichOpenPositionAis(pos)}
                             disabled={enrichingAisId === pos.id}
                             className="py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
@@ -5184,86 +5684,310 @@ export default function BrokerDeskWorkspace() {
                       )}
 
                       {/* Flota Compatible, Match Reasons y Buques Ejemplo (Armadores) */}
-                      {matchingActiveSubTab === 'shipowners' && Number(item.matching_vessels_count) > 0 && (
-                        <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
-                          <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
-                            <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
-                            <span>
-                              {item.matching_vessels_count} {Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}
-                              {(item.matching_dwt_min || item.matching_dwt_max) && (
-                                <span className="font-semibold text-slate-600">
-                                  {' · '}
-                                  {item.matching_dwt_min && item.matching_dwt_max
-                                    ? `${Number(item.matching_dwt_min).toLocaleString('de-DE')}–${Number(item.matching_dwt_max).toLocaleString('de-DE')} DWT`
-                                    : `${Number(item.matching_dwt_min || item.matching_dwt_max).toLocaleString('de-DE')} DWT`}
-                                </span>
-                              )}
-                            </span>
+                      {matchingActiveSubTab === 'shipowners' && (() => {
+                        const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                        const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                        const aisV = item.ais_nearest_vessel;
 
-                            {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
-                              <div className="flex items-center gap-1 flex-wrap ml-1">
-                                {item.match_reasons.map((reason, rIdx) => (
-                                  <span
-                                    key={rIdx}
-                                    className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
-                                  >
-                                    {reason}
+                        // Si hay buque AIS, ver si ya coincide con alguno de la flota sugerida
+                        const aisInSamples = Boolean(aisV && rawSampleVessels.some((sv) => isSameVessel(sv, aisV)));
+
+                        const selectableVessels = [];
+                        if (aisV && !aisInSamples) {
+                          const aisLat = aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat;
+                          const aisLon = aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon;
+                          selectableVessels.push({
+                            ...aisV,
+                            name: aisV.vessel_name || aisV.vesselName || aisV.name || 'Buque AIS',
+                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name || 'Buque AIS',
+                            imo: aisV.imo || aisV.imo_number || aisV.vessel_imo || '',
+                            dwt: aisV.dwt || aisV.vessel_dwt || 0,
+                            has_ais: true,
+                            distance_nm: aisV.distance_nm ?? aisV.distanceNm ?? aisV.distance,
+                            speed_knots: aisV.speed_knots,
+                            lat: aisLat,
+                            lng: aisLon,
+                            lon: aisLon,
+                            latitude: aisLat,
+                            longitude: aisLon,
+                          });
+                        }
+
+                        rawSampleVessels.forEach((sv) => {
+                          const isThisAis = Boolean(aisV && isSameVessel(sv, aisV));
+                          const fallbackAisLat = isThisAis ? (aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat) : undefined;
+                          const fallbackAisLon = isThisAis ? (aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon) : undefined;
+                          const svLat = sv.lat ?? sv.latitude ?? sv.ais_lat ?? sv.last_lat ?? sv.position?.lat ?? fallbackAisLat;
+                          const svLon = sv.lon ?? sv.lng ?? sv.longitude ?? sv.ais_lon ?? sv.ais_lng ?? sv.last_lon ?? sv.position?.lon ?? fallbackAisLon;
+                          selectableVessels.push({
+                            ...sv,
+                            name: sv.name || sv.vessel_name || sv.vesselName || 'M/V BUQUE',
+                            vessel_name: sv.name || sv.vessel_name || sv.vesselName || 'M/V BUQUE',
+                            imo: sv.imo || sv.vessel_imo || sv.vesselImo || sv.imo_number || '',
+                            dwt: sv.dwt || sv.vessel_dwt || sv.vesselDwt || 0,
+                            has_ais: Boolean(isThisAis || sv.has_ais || (svLat != null && svLon != null)),
+                            distance_nm: sv.distance_nm ?? sv.distanceNm ?? (isThisAis ? (aisV.distance_nm ?? aisV.distanceNm ?? aisV.distance) : undefined),
+                            speed_knots: sv.speed_knots ?? (isThisAis ? aisV.speed_knots : undefined),
+                            lat: svLat,
+                            lng: svLon,
+                            lon: svLon,
+                            latitude: svLat,
+                            longitude: svLon,
+                          });
+                        });
+
+                        const activeSelectedVessel = selectedVesselByOwner[ownerKey] || selectableVessels[0] || (aisV ? {
+                          ...aisV,
+                          name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                          vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                          imo: aisV.imo || aisV.imo_number || '',
+                          dwt: aisV.dwt || 0,
+                          has_ais: true,
+                          lat: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
+                          lng: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                          lon: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                          latitude: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
+                          longitude: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                        } : null);
+
+                        if (selectableVessels.length === 0 && Number(item.matching_vessels_count) <= 0) {
+                          return null;
+                        }
+
+                        return (
+                          <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
+                            <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
+                              <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
+                              <span>
+                                {item.matching_vessels_count ? `${item.matching_vessels_count} ${Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}` : 'Flota disponible'}
+                                {(item.matching_dwt_min || item.matching_dwt_max) && (
+                                  <span className="font-semibold text-slate-600">
+                                    {' · '}
+                                    {item.matching_dwt_min && item.matching_dwt_max
+                                      ? `${Number(item.matching_dwt_min).toLocaleString('de-DE')}–${Number(item.matching_dwt_max).toLocaleString('de-DE')} DWT`
+                                      : `${Number(item.matching_dwt_min || item.matching_dwt_max).toLocaleString('de-DE')} DWT`}
                                   </span>
-                                ))}
+                                )}
+                              </span>
+
+                              {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
+                                <div className="flex items-center gap-1 flex-wrap ml-1">
+                                  {item.match_reasons.map((reason, rIdx) => (
+                                    <span
+                                      key={rIdx}
+                                      className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
+                                    >
+                                      {reason}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Chips Compactos y Clicables de Sample Vessels / Flota Sugerida */}
+                            {selectableVessels.length > 0 && (
+                              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
+                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
+                                {selectableVessels.map((vessel, vIdx) => {
+                                  const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
+                                  const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
+                                  const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
+                                  const isSelected = Boolean(activeSelectedVessel && isSameVessel(vessel, activeSelectedVessel));
+                                  const hasAisSignal = Boolean(vessel.has_ais || (aisV && isSameVessel(vessel, aisV)));
+                                  const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
+
+                                  return (
+                                    <button
+                                      key={vessel.imo || vessel.id || vIdx}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedVesselByOwner((prev) => ({
+                                          ...prev,
+                                          [ownerKey]: vessel
+                                        }));
+                                      }}
+                                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition cursor-pointer shadow-2xs ${
+                                        isSelected
+                                          ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold shadow-xs ring-1 ring-indigo-300'
+                                          : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300'
+                                      }`}
+                                      title={`Seleccionar ${vName}${vImo ? ` (IMO ${vImo})` : ''} para operaciones`}
+                                    >
+                                      {isSelected ? (
+                                        <i className="fa-solid fa-check text-[9px] text-indigo-600"></i>
+                                      ) : (
+                                        <i className="fa-solid fa-anchor text-[9px] text-slate-400"></i>
+                                      )}
+                                      <span>{chipLabel}</span>
+                                      {hasAisSignal && (
+                                        <span className="px-1 py-0.2 rounded text-[8px] font-black bg-sky-100 text-sky-800 border border-sky-300 uppercase tracking-wider ml-0.5">
+                                          AIS
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
                           </div>
-
-                          {/* Chips Compactos y Clicables de Sample Vessels */}
-                          {Array.isArray(item.sample_vessels) && item.sample_vessels.length > 0 && (
-                            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
-                              {item.sample_vessels.map((vessel, vIdx) => {
-                                const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
-                                const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
-                                const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
-                                const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
-
-                                return (
-                                  <button
-                                    key={vessel.imo || vessel.id || vIdx}
-                                    type="button"
-                                    onClick={() => {
-                                      const activeOrder = selectedCargo || brokerOrders[0] || {};
-                                      handleSimularViaje({
-                                        ...activeOrder,
-                                        counterparty: item.company_name,
-                                        vessel_name: vName,
-                                        imo: vImo,
-                                        dwt: vDwt,
-                                      });
-                                    }}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-800 border border-slate-200 hover:border-sky-300 text-[10px] font-semibold transition cursor-pointer group shadow-2xs"
-                                    title={`Simular con ${vName}${vImo ? ` (IMO ${vImo})` : ''} en el Estimador`}
-                                  >
-                                    <i className="fa-solid fa-anchor text-[9px] text-slate-400 group-hover:text-sky-600"></i>
-                                    <span>{chipLabel}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Botones de Acción en 1 Clic */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
+                        {matchingActiveSubTab === 'shipowners' && (() => {
+                          const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                          const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                          const aisV = item.ais_nearest_vessel;
+                          const activeSelectedVessel = selectedVesselByOwner[ownerKey] || (aisV ? {
+                            ...aisV,
+                            name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                            imo: aisV.imo || aisV.imo_number || '',
+                            dwt: aisV.dwt || 0,
+                            has_ais: true,
+                          } : (rawSampleVessels[0] || null));
+
+                          if (!activeSelectedVessel) return null;
+
+                          return (
+                            <div
+                              className="flex items-center gap-1 text-[10px] text-slate-500 font-medium mr-auto truncate max-w-[210px]"
+                              title={`Buque seleccionado: ${activeSelectedVessel.name || activeSelectedVessel.vessel_name || 'Buque'}${activeSelectedVessel.dwt ? ` (${Number(activeSelectedVessel.dwt).toLocaleString('de-DE')} DWT)` : ''}`}
+                            >
+                              <i className="fa-solid fa-ship text-[9px] text-indigo-500 shrink-0"></i>
+                              <span className="truncate">
+                                <span className="text-slate-400 font-normal">Buque:</span>{' '}
+                                <strong className="text-slate-700 font-semibold">{activeSelectedVessel.name || activeSelectedVessel.vessel_name || 'Buque'}</strong>
+                                {activeSelectedVessel.dwt ? ` (${Number(activeSelectedVessel.dwt).toLocaleString('de-DE')} DWT)` : ''}
+                              </span>
+                            </div>
+                          );
+                        })()}
+
+                        {matchingActiveSubTab === 'shipowners' && (() => {
+                          const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                          const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                          const aisV = item.ais_nearest_vessel;
+                          const selectedV = selectedVesselByOwner[ownerKey] || (aisV ? {
+                            ...aisV,
+                            name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                            imo: aisV.imo || aisV.imo_number || '',
+                            dwt: aisV.dwt || 0,
+                            has_ais: true,
+                          } : (rawSampleVessels[0] || null));
+
+                          const matchesAis = Boolean(item.ais_nearest_vessel && selectedV && isSameVessel(selectedV, item.ais_nearest_vessel));
+                          const aisSource = matchesAis ? item.ais_nearest_vessel : null;
+
+                          const lat = selectedV ? (selectedV.lat ?? selectedV.latitude ?? selectedV.ais_lat ?? selectedV.last_lat ?? selectedV.position?.lat
+                            ?? aisSource?.lat ?? aisSource?.latitude ?? aisSource?.ais_lat ?? aisSource?.last_lat ?? aisSource?.position?.lat) : undefined;
+                          const lng = selectedV ? (selectedV.lon ?? selectedV.lng ?? selectedV.longitude ?? selectedV.ais_lon ?? selectedV.ais_lng ?? selectedV.last_lon ?? selectedV.position?.lon
+                            ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude ?? aisSource?.ais_lon ?? aisSource?.ais_lng ?? aisSource?.last_lon ?? aisSource?.position?.lon) : undefined;
+                          const openPort = selectedV ? (selectedV.open_port || selectedV.openPort || '') : '';
+
+                          const hasCoords = lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0);
+                          const isLocatable = hasCoords || Boolean(openPort) || Boolean(selectedV?.has_ais) || matchesAis;
+
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!selectedV) {
+                                  showNotice('No hay ningún buque seleccionado para este armador', 'warning');
+                                  return;
+                                }
+                                const vName = selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'Buque';
+                                const vImo = selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number;
+
+                                if (!isLocatable) {
+                                  showNotice(`"${vName}" no tiene posición AIS registrada para localizar en mapa`, 'warning');
+                                  return;
+                                }
+
+                                const activeOrder = selectedCargo || brokerOrders[0] || {};
+                                handleLocateVesselOnMap({
+                                  vesselName: vName,
+                                  imo: vImo,
+                                  lat,
+                                  lng,
+                                  openPort,
+                                  hasAis: Boolean(selectedV?.has_ais || matchesAis),
+                                  polName: activeOrder.polName || activeOrder.load_port || activeOrder.loadPort,
+                                  podName: activeOrder.podName || activeOrder.discharge_port || activeOrder.dischargePort,
+                                });
+                              }}
+                              className={`px-2 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs ${
+                                isLocatable ? 'opacity-100' : 'opacity-50'
+                              }`}
+                              title={isLocatable ? 'Localizar buque en el Mapa y trazar derrota hasta POL' : 'Este buque no tiene señal AIS registrada'}
+                            >
+                              <i className="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i>
+                              <span>Localizar</span>
+                            </button>
+                          );
+                        })()}
+
                         <button
                           type="button"
                           onClick={() => {
                             const activeOrder = selectedCargo || brokerOrders[0] || {};
+                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                            const aisV = item.ais_nearest_vessel;
+                            const selectedV = selectedVesselByOwner[ownerKey] || (aisV ? {
+                              ...aisV,
+                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              imo: aisV.imo || aisV.imo_number || '',
+                              dwt: aisV.dwt || 0,
+                              has_ais: true,
+                            } : (rawSampleVessels[0] || null));
+
+                            const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
+                            const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
+                            const vDwt = selectedV ? (selectedV.dwt || selectedV.vessel_dwt || selectedV.vesselDwt || 0) : 0;
+
+                            const matchesAis = Boolean(selectedV && item.ais_nearest_vessel && isSameVessel(selectedV, item.ais_nearest_vessel));
+                            const aisSource = matchesAis ? item.ais_nearest_vessel : null;
+
+                            const ownDist = selectedV?.distance_nm ?? selectedV?.distanceNm ?? selectedV?.ballast_distance_nm;
+                            const aisDist = aisSource?.distance_nm ?? aisSource?.distanceNm ?? aisSource?.distance;
+                            const effectiveDist = (ownDist != null && !isNaN(Number(ownDist)) && Number(ownDist) > 0)
+                              ? Number(ownDist)
+                              : ((aisDist != null && !isNaN(Number(aisDist)) && Number(aisDist) > 0) ? Number(aisDist) : 0);
+
+                            const ownSpeed = selectedV?.speed_knots ?? selectedV?.ballast_speed;
+                            const aisSpeed = Number(aisSource?.speed_knots);
+                            const effectiveSpeed = (ownSpeed != null && Number(ownSpeed) > 0)
+                              ? Number(ownSpeed)
+                              : ((aisSpeed > 5) ? aisSpeed : 11.5);
+
+                            const effectiveLat = selectedV?.lat ?? selectedV?.latitude ?? aisSource?.lat ?? aisSource?.latitude;
+                            const effectiveLng = selectedV?.lon ?? selectedV?.lng ?? selectedV?.longitude ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude;
+
                             handleSimularViaje({
                               ...activeOrder,
                               counterparty: item.company_name,
+                              vessel_name: vName,
+                              imo: vImo,
+                              dwt: vDwt,
+                              ballast_distance_nm: effectiveDist > 0 ? effectiveDist : 0,
+                              ...(effectiveDist > 0 ? {
+                                ballast_speed_knots: effectiveSpeed,
+                                ballast_vessel_label: vName,
+                                ballast_port_name: selectedV?.open_port || selectedV?.openPort || '',
+                                ballast_lat: effectiveLat != null ? Number(effectiveLat) : undefined,
+                                ballast_lng: effectiveLng != null ? Number(effectiveLng) : undefined,
+                              } : {
+                                ballast_port_name: '',
+                                ballast_vessel_label: vName,
+                              })
                             });
                           }}
                           className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
-                          title="Precargar puertos y tonelaje en el Estimador"
+                          title="Precargar puertos y tonelaje en el Estimador con el buque seleccionado"
                         >
                           <i className="fa-solid fa-calculator text-slate-500"></i>
                           <span>Simular Viaje</span>

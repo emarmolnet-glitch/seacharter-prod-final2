@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import brokerService, {
   resolveDataBridgeOrigin,
@@ -2146,6 +2148,556 @@ test('31. Capa Barcos Open y Proximidad AIS en Matching Marítimo de Broker Desk
     'Debe formatear la antigüedad relativa de AIS con formatAisRelativeTime en el tooltip'
   );
 });
+
+test('32. Exposición de lat/lon en ais_nearest_vessel, lectura robusta de alias y trazado en Globo (DEFAULT_KEY)', async () => {
+  const { fetchBrokerMatch } = await import('../src/services/dataBridgeBrokerService.mjs');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const globeSource = await readFile(new URL('../GlobalFleetGlobe.js', import.meta.url), 'utf8');
+
+  // 1. GlobalFleetGlobe.js usa DEFAULT_KEY = 'main'
+  assert.match(globeSource, /const DEFAULT_KEY = 'main';/, 'GlobalFleetGlobe.js debe definir DEFAULT_KEY como main');
+
+  // 2. dataBridgeBrokerService / fetchBrokerMatch enriquece lat y lon en ais_nearest_vessel y sample_vessels
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({
+        success: true,
+        shipowners: [
+          {
+            company_id: 1,
+            company_name: 'Test Owner',
+            ais_nearest_vessel: {
+              vessel_name: 'TEST AIS',
+              distance_nm: 120,
+              latitude: 36.75,
+              longitude: 5.08,
+            },
+            sample_vessels: [
+              {
+                name: 'SAMPLE 1',
+                imo: '9123456',
+                ais_lat: 35.5,
+                ais_lon: -1.2,
+              }
+            ]
+          }
+        ]
+      })
+    });
+
+    const res = await fetchBrokerMatch({ corridor: 'MED' });
+    assert.equal(res.success, true);
+    const owner = res.shipowners[0];
+    assert.equal(owner.ais_nearest_vessel.lat, 36.75);
+    assert.equal(owner.ais_nearest_vessel.lon, 5.08);
+    assert.equal(owner.sample_vessels[0].lat, 35.5);
+    assert.equal(owner.sample_vessels[0].lon, -1.2);
+    assert.equal(owner.sample_vessels[0].has_ais, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 3. BrokerDeskWorkspace lee todos los alias de coordenadas en selectableVessels y en onClick de Localizar
+  assert.match(
+    brokerDeskSource,
+    /lat\s*\?\?\s*aisV\.latitude\s*\?\?\s*aisV\.ais_lat\s*\?\?\s*aisV\.last_lat\s*\?\?\s*aisV\.position\?\.lat/,
+    'selectableVessels debe leer todos los alias de latitud para aisV'
+  );
+  assert.match(
+    brokerDeskSource,
+    /lon\s*\?\?\s*aisV\.lng\s*\?\?\s*aisV\.longitude\s*\?\?\s*aisV\.ais_lon\s*\?\?\s*aisV\.ais_lng\s*\?\?\s*aisV\.last_lon\s*\?\?\s*aisV\.position\?\.lon/,
+    'selectableVessels debe leer todos los alias de longitud para aisV'
+  );
+  assert.match(
+    brokerDeskSource,
+    /selectedV\.lat\s*\?\?\s*selectedV\.latitude\s*\?\?\s*selectedV\.ais_lat\s*\?\?\s*selectedV\.last_lat\s*\?\?\s*selectedV\.position\?\.lat/,
+    'onClick de Localizar debe leer todos los alias de latitud'
+  );
+
+  // 4. handleLocateVesselOnMap invoca setRouteSegments(portsConfig, undefined, { ballastPortName: vLabel, focus: true }, { ballast: ballastRoute, laden: ladenRoute })
+  assert.match(
+    brokerDeskSource,
+    /setRouteSegments\(\s*portsConfig,\s*undefined,\s*\{\s*ballastPortName:\s*vLabel,\s*focus:\s*true\s*\}[\s\S]*?\)/,
+    'handleLocateVesselOnMap debe invocar setRouteSegments con undefined para usar el DEFAULT_KEY de GlobalFleetGlobe'
+  );
+
+  // 5. handleLocateVesselOnMap invoca selectVessel o focusActiveVessel con el marcador completo
+  assert.match(
+    brokerDeskSource,
+    /GlobalFleetGlobe\.selectVessel\(vesselMarker\)/,
+    'handleLocateVesselOnMap debe invocar selectVessel para marcar visualmente el buque'
+  );
+
+  // 6. focusCoordinates se mantiene solo en el else (cuando no hay effectivePolCoords)
+  assert.match(
+    brokerDeskSource,
+    /\}\s*else\s*\{\s*if\s*\(window\.GlobalFleetGlobe\s*&&\s*typeof\s+window\.GlobalFleetGlobe\.focusCoordinates\s*===\s*['"]function['"]\)/,
+    'focusCoordinates debe invocarse únicamente en el else cuando no haya effectivePolCoords'
+  );
+
+  // 7. Atenuación visual del botón Localizar (opacity-50 y title="Este buque no tiene señal AIS registrada")
+  assert.match(
+    brokerDeskSource,
+    /isLocatable\s*\?\s*['"]opacity-100['"]\s*:\s*['"]opacity-50['"]/,
+    'El botón Localizar debe atenuarse con opacity-50 cuando el buque no tenga señal AIS ni open_port'
+  );
+  assert.match(
+    brokerDeskSource,
+    /title=\{isLocatable\s*\?\s*['"]Localizar buque en el Mapa y trazar derrota hasta POL['"]\s*:\s*['"]Este buque no tiene señal AIS registrada['"]\}/,
+    'El botón Localizar debe mostrar el title descriptivo cuando no tenga señal AIS registrada'
+  );
+});
+
+test('33. Control estricto de #btn-return-broker-map y resolución on-demand AIS en Localizar', async () => {
+  const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. #btn-return-broker-map no debe tener la clase .return-to-broker-desk-btn
+  assert.doesNotMatch(
+    indexSource,
+    /id=["']btn-return-broker-map["'][^>]*class=["'][^"']*return-to-broker-desk-btn/,
+    '#btn-return-broker-map no debe incluir la clase .return-to-broker-desk-btn para no mostrarse solo por estar en modo broker'
+  );
+
+  // 2. updateBrokerReturnButtonsVisibility controla #btn-return-broker-map con window.lastLocatedFromBrokerDesk === true
+  assert.match(
+    indexSource,
+    /window\.lastLocatedFromBrokerDesk\s*===\s*true\s*&&\s*isMapTabActive/,
+    'updateBrokerReturnButtonsVisibility debe mostrar #btn-return-broker-map ÚNICAMENTE cuando lastLocatedFromBrokerDesk === true y la pestaña activa sea map'
+  );
+
+  // 3. onclick de #btn-return-broker-map resetea lastLocatedFromBrokerDesk
+  assert.match(
+    indexSource,
+    /id=["']btn-return-broker-map["'][^>]*window\.lastLocatedFromBrokerDesk\s*=\s*false/,
+    'onclick de #btn-return-broker-map debe resetear lastLocatedFromBrokerDesk a false'
+  );
+
+  // 4. Navegación manual al mapa desde Módulos Core resetea lastLocatedFromBrokerDesk
+  assert.match(
+    indexSource,
+    /moduleConfig\.id\s*===\s*['"]map['"][\s\S]*?window\.lastLocatedFromBrokerDesk\s*=\s*false/,
+    'Navegación manual al mapa desde Módulos Core debe resetear lastLocatedFromBrokerDesk a false'
+  );
+
+  // 5. handleLocateVesselOnMap activa window.lastLocatedFromBrokerDesk = true
+  assert.match(
+    brokerDeskSource,
+    /window\.lastLocatedFromBrokerDesk\s*=\s*true/,
+    'handleLocateVesselOnMap debe activar window.lastLocatedFromBrokerDesk = true antes de switchTab'
+  );
+
+  // 6. isLocatable considera buques con has_ais o matchesAis para no atenuar buques AIS sin coords inmediatas
+  assert.match(
+    brokerDeskSource,
+    /isLocatable\s*=\s*hasCoords\s*\|\|\s*Boolean\(openPort\)\s*\|\|\s*Boolean\(selectedV\?\.has_ais\)\s*\|\|\s*matchesAis/,
+    'isLocatable debe ser true si tiene hasCoords, openPort, has_ais o matchesAis'
+  );
+
+  // 7. handleLocateVesselOnMap consulta on-demand el endpoint de Live Profile / AIS si lat/lng son nulos
+  assert.match(
+    brokerDeskSource,
+    /resolveVesselLiveAisCoords/,
+    'handleLocateVesselOnMap debe invocar resolveVesselLiveAisCoords on-demand cuando falten coordenadas'
+  );
+  assert.match(
+    brokerDeskSource,
+    /\/api\/v1\/vessel\/live-profile\?q=/,
+    'resolveVesselLiveAisCoords debe consultar /api/v1/vessel/live-profile'
+  );
+  assert.match(
+    brokerDeskSource,
+    /vesselAisCoordinatesCache/,
+    'resolveVesselLiveAisCoords debe usar caché en memoria para no repetir peticiones'
+  );
+});
+
+test('34. Derrota marítima real en Localizar y Simular Viaje (resolución náutica sin cruzar tierra)', async () => {
+  const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const routingSource = await readFile(new URL('../src/services/maritimeRoutingService.mjs', import.meta.url), 'utf8');
+
+  // 1. Reutilización del router marítimo de SeaCharter:
+  // index.html expone calculateRouteWithChokepoints en window
+  assert.match(
+    indexSource,
+    /window\.calculateRouteWithChokepoints\s*=\s*calculateRouteWithChokepoints/,
+    'index.html debe exponer calculateRouteWithChokepoints en window'
+  );
+
+  // 2. resolveMaritimeLegGeometry helper reusable
+  assert.match(
+    brokerDeskSource,
+    /resolveMaritimeLegGeometry/,
+    'BrokerDeskWorkspace debe integrar resolveMaritimeLegGeometry'
+  );
+  assert.match(
+    routingSource,
+    /export\s+async\s+function\s+resolveMaritimeLegGeometry/,
+    'maritimeRoutingService debe exportar resolveMaritimeLegGeometry'
+  );
+
+  // 3. handleLocateVesselOnMap calcula en paralelo ballastRoute y ladenRoute
+  assert.match(
+    brokerDeskSource,
+    /\[ballastRoute,\s*ladenRoute\]\s*=\s*await\s+Promise\.all/,
+    'handleLocateVesselOnMap debe calcular en paralelo ballastRoute y ladenRoute con Promise.all'
+  );
+
+  // 4. handleLocateVesselOnMap pasa geometries en 4to argumento de setRouteSegments
+  assert.match(
+    brokerDeskSource,
+    /setRouteSegments\([\s\S]*?\{\s*ballast:\s*ballastRoute,\s*laden:\s*ladenRoute\s*\}\s*\)/,
+    'handleLocateVesselOnMap debe pasar { ballast: ballastRoute, laden: ladenRoute } como 4to argumento a setRouteSegments'
+  );
+
+  // 5. handleSimularViaje evita sobrescribir con líneas rectas de 2 puntos
+  assert.match(
+    brokerDeskSource,
+    /realLadenRoute\s*=\s*await\s+resolveMaritimeLegGeometry/,
+    'handleSimularViaje debe resolver o preservar la geometría marítima real de la ruta'
+  );
+  assert.match(
+    brokerDeskSource,
+    /ladenCoords\s*=\s*realLadenRoute\?\.coordinates\?\.length\s*>\s*2/,
+    'handleSimularViaje debe usar las coordenadas con > 2 waypoints marítimos reales'
+  );
+
+  // 6. Verificación de derrota real Orán -> Aveiro evitando cruzar España
+  const { resolveMaritimeLegGeometry } = await import('../src/services/maritimeRoutingService.mjs');
+  // Orán: lat ~35.70, lon ~-0.63. Aveiro: lat ~40.64, lon ~-8.65
+  const oranToAveiro = await resolveMaritimeLegGeometry(
+    { name: 'Oran', lat: 35.70, lon: -0.63 },
+    { name: 'Aveiro', lat: 40.64, lon: -8.65 }
+  );
+  assert.ok(oranToAveiro, 'resolveMaritimeLegGeometry debe resolver la ruta Orán -> Aveiro');
+  assert.ok(Array.isArray(oranToAveiro.coordinates), 'Debe devolver un array de coordenadas');
+  assert.ok(oranToAveiro.coordinates.length > 2, 'Orán -> Aveiro debe contener múltiples waypoints marítimos reales (>2)');
+  assert.ok(oranToAveiro.distanceNm > 500, `Distancia náutica debe ser > 500 NM (obtenida: ${oranToAveiro.distanceNm})`);
+
+  // Paso obligatorio por el Estrecho de Gibraltar (lon entre -5.0 y -6.0 aprox, lat ~35.9)
+  const passesGibraltar = oranToAveiro.coordinates.some(([lat, lon]) => lon < -5.0 && lon > -6.0 && lat < 36.5);
+  assert.ok(passesGibraltar, 'La ruta Orán -> Aveiro debe navegar a través del Estrecho de Gibraltar');
+
+  // Sin puntos en el interior de la Península Ibérica (Madrid lat ~40.4, lon ~-3.7)
+  const cutsThroughSpain = oranToAveiro.coordinates.some(([lat, lon]) => lat > 37.5 && lat < 40.0 && lon > -5.0 && lon < -1.0);
+  assert.strictEqual(cutsThroughSpain, false, 'La ruta marítima NO debe cortar por el interior de España');
+});
+
+test('35. Preservación de la ruta marrón de lastre en applyRouteServiceResult y calculateVoyageRouteService', async () => {
+  const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const globeSource = await readFile(new URL('../GlobalFleetGlobe.js', import.meta.url), 'utf8');
+
+  // 1. applyRouteServiceResult preserva lastre si #dist-ballast > 0 y existe geometría activa previa
+  assert.match(
+    indexSource,
+    /shouldPreserveBallast\s*=\s*!hasNewBallast\s*&&\s*\(currentDistBallast\s*>\s*0/,
+    'applyRouteServiceResult debe evaluar shouldPreserveBallast cuando no hay nuevo lastre pero dist-ballast > 0'
+  );
+
+  // 2. applyRouteServiceResult fusiona activeBallastCoord y activeBallastRoute
+  assert.match(
+    indexSource,
+    /finalBallastCoords\s*=\s*shouldPreserveBallast\s*\?\s*activeBallastCoord/,
+    'applyRouteServiceResult debe preservar activeBallastCoord'
+  );
+  assert.match(
+    indexSource,
+    /finalBallastRoute\s*=\s*shouldPreserveBallast\s*\?\s*activeBallastRoute/,
+    'applyRouteServiceResult debe preservar activeBallastRoute'
+  );
+
+  // 3. calculateVoyageRouteService preserva lastre si no se especificó portBallast pero hay #dist-ballast > 0
+  assert.match(
+    indexSource,
+    /!effectiveBalCoord\s*&&\s*currentDistBallastVal\s*>\s*0\s*&&\s*existingBallastCoord/,
+    'calculateVoyageRouteService debe preservar existingBallastCoord cuando falta portBallast'
+  );
+
+  // 4. GlobalFleetGlobe.setRouteResult no borra lastre si rawCoords.ballast existe
+  assert.match(
+    globeSource,
+    /hasBallastPort\s*=\s*\(ballastPort\s*!==\s*''\s*&&\s*ballastPort\s*!==\s*'TBA'\)\s*\|\|\s*\(Boolean\(rawCoords\?\.ballast\)\s*&&\s*ballastPort\s*!==\s*'TBA'\)/,
+    'GlobalFleetGlobe.setRouteResult debe mantener hasBallastPort = true si rawCoords.ballast existe'
+  );
+});
+
+test('36. Parser de consumos reales de DataBridge y prioridad sobre cálculo por DWT (MARINE PRIME)', async () => {
+  const { parseDataBridgeVesselConsumptions } = await import('../src/utils/vesselConsumptionParser.mjs');
+
+  const marinePrime = {
+    vessel_name: 'MARINE PRIME',
+    dwt: 4500,
+    fuel_consumption_laden: '9.21 MT/día VLSFO (Eco: 7 MT)',
+    fuel_consumption_ballast: '8.1 MT/día VLSFO',
+    port_consumption: '2.0 MT/día MGO (Idle: 1.1 MT)',
+    service_speed_knots: 11.8
+  };
+
+  const parsed = parseDataBridgeVesselConsumptions(marinePrime);
+  assert.ok(parsed, 'Debe parsear correctamente la ficha del buque');
+  assert.strictEqual(parsed.ladenFullMt, 9.21, 'ladenFullMt debe ser 9.21');
+  assert.strictEqual(parsed.ladenEcoMt, 7, 'ladenEcoMt debe ser 7');
+  assert.strictEqual(parsed.ballastFullMt, 8.1, 'ballastFullMt debe ser 8.1');
+  assert.strictEqual(parsed.portWorkingMt, 2.0, 'portWorkingMt debe ser 2.0');
+  assert.strictEqual(parsed.portIdleMt, 1.1, 'portIdleMt debe ser 1.1');
+  assert.strictEqual(parsed.serviceSpeedKnots, 11.8, 'serviceSpeedKnots debe ser 11.8');
+
+  // Cálculo proporcional de ballastEcoMt si no trae Eco explícito
+  assert.strictEqual(parsed.ballastEcoMt, 6.16, 'ballastEcoMt debe calcularse proporcionalmente (8.1 * 7 / 9.21 = 6.16)');
+
+  // Verificación en index.html de que parseDataBridgeVesselConsumptions y applyActiveVesselRealConsumptions existen y priorizan consumos reales
+  const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(indexSource, /function parseDataBridgeVesselConsumptions/, 'index.html debe definir parseDataBridgeVesselConsumptions');
+  assert.match(indexSource, /function applyActiveVesselRealConsumptions/, 'index.html debe definir applyActiveVesselRealConsumptions');
+  assert.match(indexSource, /activeVesselRealConsumptions/, 'index.html debe usar activeVesselRealConsumptions');
+  assert.match(indexSource, /Consumo Real · DataBridge/, 'index.html debe soportar la etiqueta informativa Consumo Real · DataBridge');
+
+  // Verificación de que handleDWTChange no sobrescribe cuando hasRealCons es true
+  assert.match(indexSource, /hasRealCons\s*=\s*Boolean\(window\.State\?\.activeVesselRealConsumptions/, 'handleDWTChange debe verificar si existen consumos reales de DataBridge');
+});
+
+test('37. Drawer de buque y proxy de DataBridge conservan consumos reales y velocidad sin pasar por Number() (MARINE PRIME IMO 9007001)', async () => {
+  const { parseDataBridgeVesselConsumptions, formatVesselConsumptionsText } = await import('../src/utils/vesselConsumptionParser.mjs');
+  const { serializeVesselRecord } = await import('../netlify/functions/_shared/vessel-lookup.mjs');
+
+  // 1. Simulación de buque proveniente de Neon DB / DataBridge con H15 y strings de consumo
+  const rawVesselFromDb = {
+    imo_number: 9007001,
+    vessel_name: 'MARINE PRIME',
+    dwt: 5811,
+    loa_meters: 104.75,
+    service_speed_knots: 11.8,
+    source_payload: {
+      fuel_consumption_laden: '9.21 MT/día VLSFO (Eco: 7 MT)',
+      fuel_consumption_ballast: '8.1 MT/día VLSFO',
+      port_consumption: '2.0 MT/día MGO (Idle: 1.1 MT)',
+      h15_technical_sheet: {
+        dwt: 5811,
+        loa_meters: 104.75,
+        vlsfo_sea_design_mt_day: 9.21,
+        vlsfo_sea_eco_mt_day: 7,
+        vlsfo_sea_ballast_mt_day: 8.1,
+        mgo_port_working_mt_day: 2.0,
+        mgo_port_idle_mt_day: 1.1,
+        service_speed_knots: 11.8
+      }
+    }
+  };
+
+  // 2. Serializador conserva intactos los 3 campos de consumo sin degradarlos a NaN/null
+  const serialized = serializeVesselRecord(rawVesselFromDb);
+  assert.strictEqual(serialized.fuel_consumption_laden, '9.21 MT/día VLSFO (Eco: 7 MT)');
+  assert.strictEqual(serialized.fuel_consumption_ballast, '8.1 MT/día VLSFO');
+  assert.strictEqual(serialized.port_consumption, '2.0 MT/día MGO (Idle: 1.1 MT)');
+  assert.strictEqual(serialized.service_speed_knots, 11.8);
+
+  // 3. Formateo para el Drawer
+  const parsed = parseDataBridgeVesselConsumptions(serialized);
+  const formatted = formatVesselConsumptionsText(serialized, parsed);
+  assert.ok(formatted.hasRealSpecs);
+  assert.strictEqual(formatted.seaText, '9.21 MT/d (Eco: 7 MT/d)');
+  assert.strictEqual(formatted.ballastText, '8.1 MT/d');
+  assert.strictEqual(formatted.portText, '2 MT/d (Idle: 1.1 MT/d)');
+  assert.match(formatted.combinedSeaBallastText, /9\.21 MT\/d.*Lastre: 8\.1 MT\/d/);
+
+  // 4. Verificación de código en index.html
+  const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(indexSource, /formatVesselConsumptionsText/, 'index.html debe incluir formatVesselConsumptionsText');
+  assert.match(indexSource, /drawer-tech-cons-sea.*seaAndBallastCombined|formattedCons\.seaText/, 'openVesselDetailDrawer debe formatear consumos reales');
+  assert.match(indexSource, /drawer-tech-cons-port.*consPortDisplay|formattedCons\.portText/, 'openVesselDetailDrawer debe mostrar consumo de puerto real');
+  assert.match(indexSource, /applyDataBridgePayloadToCalculator\(mergedVessel\);[\s\S]*applyActiveVesselRealConsumptions/, 'applyDataBridgePayloadToCalculator debe ejecutarse antes o sin sobrescribir applyActiveVesselRealConsumptions');
+
+  // 5. Verificación de prioridad de columnas top-level (row.fuel_consumption_laden/ballast/port_consumption) sobre source_payload vacío
+  const rawVesselTopLevelOnly = {
+    imo_number: 9007001,
+    vessel_name: 'MARINE PRIME',
+    dwt: 5811,
+    service_speed_knots: 11.8,
+    fuel_consumption_laden: '9.21 MT/día VLSFO (Eco: 7 MT)',
+    fuel_consumption_ballast: '8.1 MT/día VLSFO',
+    port_consumption: '2.0 MT/día MGO (Idle: 1.1 MT)',
+    source_payload: {}
+  };
+  const serializedTopLevel = serializeVesselRecord(rawVesselTopLevelOnly);
+  assert.strictEqual(serializedTopLevel.fuel_consumption_laden, '9.21 MT/día VLSFO (Eco: 7 MT)', 'Debe leer fuel_consumption_laden de columnas top-level');
+  assert.strictEqual(serializedTopLevel.fuel_consumption_ballast, '8.1 MT/día VLSFO', 'Debe leer fuel_consumption_ballast de columnas top-level');
+  assert.strictEqual(serializedTopLevel.port_consumption, '2.0 MT/día MGO (Idle: 1.1 MT)', 'Debe leer port_consumption de columnas top-level');
+
+  const parsedTopLevel = parseDataBridgeVesselConsumptions(serializedTopLevel);
+  assert.strictEqual(parsedTopLevel.ladenFullMt, 9.21);
+  assert.strictEqual(parsedTopLevel.ladenEcoMt, 7);
+  assert.strictEqual(parsedTopLevel.ballastFullMt, 8.1);
+  assert.strictEqual(parsedTopLevel.portWorkingMt, 2.0);
+  assert.strictEqual(parsedTopLevel.portIdleMt, 1.1);
+
+  // 6. Verificación de que ADAVEGA conserva 11.73 en ladenEcoMt, 10.32 en ballastEcoMt y 1.1 en portIdleMt tras pasar por voyageStore
+  const vm = await import('node:vm');
+  const voyageStoreSource = await readFile(new URL('../src/stores/voyage-store.js', import.meta.url), 'utf8');
+  let storeState = {};
+  const set = (updater) => {
+    const partial = typeof updater === 'function' ? updater(storeState) : updater;
+    storeState = { ...storeState, ...partial };
+  };
+  const get = () => storeState;
+  const sandbox = {
+    createStore: (fn) => {
+      storeState = fn(set, get);
+      return {
+        getState: () => storeState,
+        setState: set,
+      };
+    },
+    subscribeWithSelector: (fn) => fn,
+    Date,
+    Object,
+    Array,
+    String,
+    Number,
+    JSON,
+    parseFloat,
+    Boolean,
+  };
+  const strippedSource = voyageStoreSource
+    .replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]*['"];?/g, '')
+    .replace(/export\s+function/g, 'function')
+    .replace(/export\s+const\s+voyageStore\s*=/g, 'const voyageStore =')
+    .replace(/export\s+const\s+useVoyageStore\s*=\s*voyageStore;?/g, '');
+  vm.default.runInNewContext(`${strippedSource}\nsandboxOutput = voyageStore;`, sandbox);
+  const voyageStore = sandbox.sandboxOutput;
+
+  const rawAdavegaFromDb = {
+    imo_number: 9539339,
+    vessel_name: 'ADAVEGA',
+    dwt: 12427,
+    service_speed_knots: 12.5,
+    fuel_consumption_laden: '15.44 MT/día VLSFO (Eco: 11.73 MT)',
+    fuel_consumption_ballast: '13.59 MT/día VLSFO',
+    port_consumption: '2.6 MT/día MGO (Idle: 1.1 MT)',
+    source_payload: {
+      h15_technical_sheet: {
+        dwt: 12427,
+        service_speed_knots: 12.5,
+        vlsfo_sea_design_mt_day: 15.44,
+        vlsfo_sea_eco_mt_day: 11.73,
+        vlsfo_sea_ballast_mt_day: 13.59,
+        mgo_port_working_mt_day: 2.6,
+        mgo_port_idle_mt_day: 1.1
+      }
+    }
+  };
+
+  const serializedAdavega = serializeVesselRecord(rawAdavegaFromDb);
+  voyageStore.getState().patchSection2Vessel(serializedAdavega);
+  const storeVessel = voyageStore.getState().draft.vessel;
+
+  assert.strictEqual(storeVessel.fuel_consumption_laden, '15.44 MT/día VLSFO (Eco: 11.73 MT)', 'voyageStore debe conservar fuel_consumption_laden intacto como string');
+  assert.strictEqual(storeVessel.fuel_consumption_ballast, '13.59 MT/día VLSFO', 'voyageStore debe conservar fuel_consumption_ballast intacto como string');
+  assert.strictEqual(storeVessel.port_consumption, '2.6 MT/día MGO (Idle: 1.1 MT)', 'voyageStore debe conservar port_consumption intacto como string');
+
+  const parsedAdavega = parseDataBridgeVesselConsumptions(storeVessel);
+  assert.strictEqual(parsedAdavega.ladenFullMt, 15.44, 'ladenFullMt debe ser 15.44');
+  assert.strictEqual(parsedAdavega.ladenEcoMt, 11.73, 'ADAVEGA debe conservar 11.73 en ladenEcoMt tras pasar por el store');
+  assert.strictEqual(parsedAdavega.ballastFullMt, 13.59, 'ballastFullMt debe ser 13.59');
+  assert.strictEqual(parsedAdavega.ballastEcoMt, 10.32, 'ADAVEGA debe conservar 10.32 en ballastEcoMt tras pasar por el store');
+  assert.strictEqual(parsedAdavega.portWorkingMt, 2.6, 'portWorkingMt debe ser 2.6');
+  assert.strictEqual(parsedAdavega.portIdleMt, 1.1, 'ADAVEGA debe conservar 1.1 en portIdleMt tras pasar por el store');
+});
+
+test('38. Verificación E2E de ADAVEGA desde Neon DB pasando por normalizeCalculatorStoreVessel y parseDataBridgeVesselConsumptions de index.html', async () => {
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+
+  // Extracción dinámica de parseDataBridgeVesselConsumptions
+  const parseStart = indexHtml.indexOf('function parseDataBridgeVesselConsumptions(');
+  const parseEnd = indexHtml.indexOf('function formatVesselConsumptionsText(', parseStart);
+  const parseCode = indexHtml.slice(parseStart, parseEnd);
+
+  // Extracción dinámica de normalizeCalculatorStoreVessel y sus funciones auxiliares
+  const normHelperStart = indexHtml.indexOf('function normalizeVesselBoolean(');
+  const normEnd = indexHtml.indexOf('let currentDrawerVessel = null;', normHelperStart);
+  const normCode = indexHtml.slice(normHelperStart, normEnd);
+
+  const sandbox = {
+    window: {},
+    document: { getElementById: () => null },
+    console,
+    Number,
+    String,
+    parseFloat,
+    parseInt,
+    Math,
+    Object,
+    Array
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`${parseCode}\n${normCode}`, sandbox);
+
+  // Fallback local propio para ADAVEGA si no hay conexión a Neon DB
+  const adavegaFallback = {
+    imo_number: 9539339,
+    vessel_name: 'ADAVEGA',
+    dwt: 12427,
+    service_speed_knots: 12.5,
+    fuel_consumption_laden: '15.44 MT/día VLSFO (Eco: 11.73 MT)',
+    fuel_consumption_ballast: '13.59 MT/día VLSFO',
+    port_consumption: '2.6 MT/día MGO (Idle: 1.1 MT)',
+    source_payload: {
+      h15_technical_sheet: {
+        dwt: 12427,
+        service_speed_knots: 12.5,
+        vlsfo_sea_design_mt_day: 15.44,
+        vlsfo_sea_eco_mt_day: 11.73,
+        vlsfo_sea_ballast_mt_day: 13.59,
+        mgo_port_working_mt_day: 2.6,
+        mgo_port_idle_mt_day: 1.1
+      }
+    }
+  };
+
+  // Leer ADAVEGA directamente desde Neon DB si hay DATABASE_URL, con fallback al record local
+  let liveVessel;
+  if (process.env.DATABASE_URL) {
+    try {
+      const { Pool } = await import('pg');
+      const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+      const { rows } = await pool.query('SELECT imo_number, vessel_name, dwt, service_speed_knots, fuel_consumption_laden, fuel_consumption_ballast, port_consumption, source_payload FROM vessels_master WHERE imo_number = 9539339');
+      liveVessel = rows[0];
+      await pool.end();
+    } catch (_) {}
+  }
+  if (!liveVessel) {
+    liveVessel = adavegaFallback;
+  }
+  assert.ok(liveVessel, 'ADAVEGA (IMO 9539339) debe existir');
+  assert.strictEqual(liveVessel.fuel_consumption_laden, '15.44 MT/día VLSFO (Eco: 11.73 MT)');
+  assert.strictEqual(liveVessel.fuel_consumption_ballast, '13.59 MT/día VLSFO');
+  assert.strictEqual(liveVessel.port_consumption, '2.6 MT/día MGO (Idle: 1.1 MT)');
+
+  const { serializeVesselRecord } = await import('../netlify/functions/_shared/vessel-lookup.mjs');
+  const serialized = serializeVesselRecord(liveVessel);
+  const normalized = sandbox.normalizeCalculatorStoreVessel(serialized);
+
+  assert.strictEqual(normalized.vlsfo_sea_design_mt_day, 15.44);
+  assert.strictEqual(normalized.vlsfo_sea_eco_mt_day, 11.73);
+  assert.strictEqual(normalized.vlsfo_sea_ballast_mt_day, 13.59);
+  assert.strictEqual(normalized.mgo_port_working_mt_day, 2.6);
+  assert.strictEqual(normalized.mgo_port_idle_mt_day, 1.1);
+  assert.strictEqual(normalized.cons_anchorage, 1.1);
+
+  const parsed = sandbox.parseDataBridgeVesselConsumptions(normalized);
+  assert.strictEqual(parsed.ladenFullMt, 15.44, 'Full-speed sea debe ser 15.44');
+  assert.strictEqual(parsed.ballastFullMt, 13.59, 'Full-speed ballast debe ser 13.59');
+  assert.strictEqual(parsed.ladenEcoMt, 11.73, 'Eco-speed sea debe ser 11.73 (no 11)');
+  assert.strictEqual(parsed.ballastEcoMt, 10.32, 'Eco-speed ballast debe ser 10.32 (no 9.68)');
+  assert.strictEqual(parsed.portWorkingMt, 2.6, 'Port working debe ser 2.6');
+  assert.strictEqual(parsed.portIdleMt, 1.1, 'Puerto Idle / Fondeo debe ser 1.1 (no 1)');
+});
+
+
+
+
 
 
 

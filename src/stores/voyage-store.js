@@ -30,7 +30,11 @@ const EMPTY_DRAFT = Object.freeze({
     draft_meters: null,
     fuel_consumption_laden: null,
     fuel_consumption_ballast: null,
+    port_consumption: null,
     fuel_consumption_port: null,
+    cons_sea: null,
+    cons_ballast: null,
+    cons_port: null,
     service_speed_knots: null,
     speed_laden: null,
     speed_ballast: null,
@@ -126,9 +130,40 @@ function normalizeVessel(vessel) {
     const loaMeters = cleanNonNegativeNumber(vessel.loa_meters ?? vessel.loa ?? vessel.loaMeters ?? vessel.LOA);
     const beamMeters = cleanNonNegativeNumber(vessel.beam_meters ?? vessel.beam ?? vessel.beamMeters ?? vessel.Beam);
     const draftMeters = cleanNonNegativeNumber(vessel.draft_meters ?? vessel.draft ?? vessel.draftMeters ?? vessel.Draft);
-    const fuelConsumptionLaden = cleanNonNegativeNumber(vessel.fuel_consumption_laden ?? vessel.cons_sea ?? vessel.consSea ?? vessel.fuelConsumptionLaden);
-    const fuelConsumptionBallast = cleanNonNegativeNumber(vessel.fuel_consumption_ballast ?? vessel.cons_ballast ?? vessel.consBallast ?? vessel.fuelConsumptionBallast ?? fuelConsumptionLaden);
-    const fuelConsumptionPort = cleanNonNegativeNumber(vessel.fuel_consumption_port ?? vessel.cons_port ?? vessel.consPort ?? vessel.fuelConsumptionPort);
+    const rawFuelLaden = vessel.fuel_consumption_laden ?? vessel.cons_sea ?? vessel.consSea ?? vessel.fuelConsumptionLaden ?? null;
+    const rawFuelBallast = vessel.fuel_consumption_ballast ?? vessel.cons_ballast ?? vessel.consBallast ?? vessel.fuelConsumptionBallast ?? null;
+    const rawFuelPort = vessel.port_consumption ?? vessel.fuel_consumption_port ?? vessel.cons_port ?? vessel.consPort ?? vessel.fuelConsumptionPort ?? null;
+
+    const parseNum = (val) => {
+      if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val : null;
+      if (typeof val === 'string') {
+        const match = val.split('(')[0].match(/(\d+(?:[.,]\d+)?)/);
+        if (match) {
+          const n = parseFloat(match[1].replace(',', '.'));
+          return Number.isFinite(n) && n >= 0 ? n : null;
+        }
+      }
+      return null;
+    };
+
+    const numSea = cleanNonNegativeNumber(vessel.cons_sea ?? vessel.consSea ?? vessel.fuelConsumptionLaden)
+      ?? parseNum(vessel.fuel_consumption_laden)
+      ?? parseNum(rawFuelLaden);
+
+    const numBallast = cleanNonNegativeNumber(vessel.cons_ballast ?? vessel.consBallast ?? vessel.fuelConsumptionBallast)
+      ?? parseNum(vessel.fuel_consumption_ballast)
+      ?? parseNum(rawFuelBallast)
+      ?? numSea;
+
+    const numPort = cleanNonNegativeNumber(vessel.cons_port ?? vessel.consPort ?? vessel.fuelConsumptionPort)
+      ?? parseNum(vessel.port_consumption ?? vessel.fuel_consumption_port)
+      ?? parseNum(rawFuelPort);
+
+    const cleanStr = (val) => (typeof val === 'string' && val.trim() ? val.trim() : (val !== undefined && val !== null ? val : null));
+    const strFuelLaden = cleanStr(vessel.fuel_consumption_laden) ?? cleanStr(rawFuelLaden);
+    const strFuelBallast = cleanStr(vessel.fuel_consumption_ballast) ?? cleanStr(rawFuelBallast);
+    const strPort = cleanStr(vessel.port_consumption) ?? cleanStr(vessel.fuel_consumption_port) ?? cleanStr(rawFuelPort);
+
     const speedLaden = cleanNonNegativeNumber(vessel.spd_laden ?? vessel.speed_laden ?? vessel.speedLaden ?? speedKnots);
     const speedBallast = cleanNonNegativeNumber(vessel.spd_ballast ?? vessel.speed_ballast ?? vessel.speedBallast ?? speedKnots);
     const ownerManager = cleanText(vessel.owner_manager ?? vessel.ownerManager ?? vessel.gestor ?? vessel.manager);
@@ -157,12 +192,13 @@ function normalizeVessel(vessel) {
         spd_laden: speedLaden,
         speed_ballast: speedBallast,
         spd_ballast: speedBallast,
-        fuel_consumption_laden: fuelConsumptionLaden,
-        fuel_consumption_ballast: fuelConsumptionBallast,
-        fuel_consumption_port: fuelConsumptionPort,
-        cons_sea: fuelConsumptionLaden,
-        cons_ballast: fuelConsumptionBallast,
-        cons_port: fuelConsumptionPort,
+        fuel_consumption_laden: strFuelLaden ?? numSea,
+        fuel_consumption_ballast: strFuelBallast ?? numBallast,
+        port_consumption: strPort ?? numPort,
+        fuel_consumption_port: strPort ?? numPort,
+        cons_sea: numSea,
+        cons_ballast: numBallast,
+        cons_port: numPort,
         owner_manager: ownerManager,
         vessel_class: vesselClass,
         commercial_class: vesselClass,
@@ -171,6 +207,8 @@ function normalizeVessel(vessel) {
         latitude: Number.isFinite(latitude) ? latitude : null,
         longitude: Number.isFinite(longitude) ? longitude : null,
         positionUpdatedAt: cleanText(vessel.positionUpdatedAt || vessel.position_updated_at || vessel.timestamp || vessel.updatedAt) || null,
+        h15_technical_sheet: vessel.h15_technical_sheet || vessel.h15TechnicalSheet || vessel.source_payload?.h15_technical_sheet || vessel.sourcePayload?.h15_technical_sheet || null,
+        source_payload: vessel.source_payload || vessel.sourcePayload || null,
     };
 }
 
@@ -367,6 +405,7 @@ export const voyageStore = createStore(subscribeWithSelector((set, get) => ({
         const raw = vesselData && typeof vesselData === 'object' ? vesselData : {};
         const normalizedVessel = normalizeVessel(raw) || {};
         const existingVessel = current.draft.vessel || {};
+        const cleanStr = (val) => (typeof val === 'string' && val.trim() ? val.trim() : (val !== undefined && val !== null ? val : null));
         const updatedVessel = {
             ...existingVessel,
             name: normalizedVessel.name || existingVessel.name || cleanText(raw.vesselName || raw.vessel_name || raw.name || raw.nombre),
@@ -383,9 +422,29 @@ export const voyageStore = createStore(subscribeWithSelector((set, get) => ({
             service_speed_knots: cleanNonNegativeNumber(raw.service_speed_knots ?? raw.serviceSpeedKnots ?? raw.speedKnots ?? raw.speed) ?? (existingVessel.service_speed_knots ?? existingVessel.speedKnots ?? null),
             speed_laden: cleanNonNegativeNumber(raw.spd_laden ?? raw.speed_laden ?? raw.speedLaden ?? raw.service_speed_knots ?? raw.serviceSpeedKnots) ?? (existingVessel.speed_laden ?? null),
             speed_ballast: cleanNonNegativeNumber(raw.spd_ballast ?? raw.speed_ballast ?? raw.speedBallast ?? raw.service_speed_knots ?? raw.serviceSpeedKnots) ?? (existingVessel.speed_ballast ?? null),
-            fuel_consumption_laden: cleanNonNegativeNumber(raw.fuel_consumption_laden ?? raw.cons_sea ?? raw.consSea ?? raw.fuelConsumptionLaden) ?? (existingVessel.fuel_consumption_laden ?? null),
-            fuel_consumption_ballast: cleanNonNegativeNumber(raw.fuel_consumption_ballast ?? raw.cons_ballast ?? raw.consBallast ?? raw.fuelConsumptionBallast ?? raw.fuel_consumption_laden ?? raw.cons_sea ?? raw.consSea) ?? (existingVessel.fuel_consumption_ballast ?? null),
-            fuel_consumption_port: cleanNonNegativeNumber(raw.fuel_consumption_port ?? raw.cons_port ?? raw.consPort ?? raw.fuelConsumptionPort) ?? (existingVessel.fuel_consumption_port ?? null),
+            fuel_consumption_laden: cleanStr(raw.fuel_consumption_laden)
+                ?? normalizedVessel.fuel_consumption_laden
+                ?? existingVessel.fuel_consumption_laden
+                ?? null,
+            fuel_consumption_ballast: cleanStr(raw.fuel_consumption_ballast)
+                ?? normalizedVessel.fuel_consumption_ballast
+                ?? existingVessel.fuel_consumption_ballast
+                ?? null,
+            port_consumption: cleanStr(raw.port_consumption ?? raw.fuel_consumption_port)
+                ?? normalizedVessel.port_consumption
+                ?? normalizedVessel.fuel_consumption_port
+                ?? existingVessel.port_consumption
+                ?? existingVessel.fuel_consumption_port
+                ?? null,
+            fuel_consumption_port: cleanStr(raw.fuel_consumption_port ?? raw.port_consumption)
+                ?? normalizedVessel.fuel_consumption_port
+                ?? normalizedVessel.port_consumption
+                ?? existingVessel.fuel_consumption_port
+                ?? existingVessel.port_consumption
+                ?? null,
+            cons_sea: normalizedVessel.cons_sea ?? cleanNonNegativeNumber(raw.cons_sea ?? raw.consSea ?? raw.fuelConsumptionLaden) ?? (existingVessel.cons_sea ?? null),
+            cons_ballast: normalizedVessel.cons_ballast ?? cleanNonNegativeNumber(raw.cons_ballast ?? raw.consBallast ?? raw.fuelConsumptionBallast) ?? (existingVessel.cons_ballast ?? null),
+            cons_port: normalizedVessel.cons_port ?? cleanNonNegativeNumber(raw.cons_port ?? raw.consPort ?? raw.fuelConsumptionPort) ?? (existingVessel.cons_port ?? null),
             gt: normalizedVessel.gt || existingVessel.gt || cleanNumber(raw.gt ?? raw.grossTonnage ?? raw.gross_tonnage),
             gross_tonnage: cleanNumber(raw.gross_tonnage ?? raw.grossTonnage ?? raw.gt ?? existingVessel.gross_tonnage ?? existingVessel.gt),
             net_tonnage: cleanNumber(raw.net_tonnage ?? raw.netTonnage ?? raw.nt ?? existingVessel.net_tonnage),
@@ -399,6 +458,8 @@ export const voyageStore = createStore(subscribeWithSelector((set, get) => ({
             latitude: normalizedVessel.latitude ?? existingVessel.latitude ?? null,
             longitude: normalizedVessel.longitude ?? existingVessel.longitude ?? null,
             positionUpdatedAt: normalizedVessel.positionUpdatedAt || existingVessel.positionUpdatedAt || new Date().toISOString(),
+            h15_technical_sheet: raw.h15_technical_sheet || raw.h15TechnicalSheet || raw.source_payload?.h15_technical_sheet || raw.sourcePayload?.h15_technical_sheet || existingVessel.h15_technical_sheet || null,
+            source_payload: raw.source_payload || raw.sourcePayload || existingVessel.source_payload || null,
         };
         const nextDwt = updatedVessel.dwt || current.draft.dwt;
         const nextDraft = {
@@ -410,7 +471,11 @@ export const voyageStore = createStore(subscribeWithSelector((set, get) => ({
             draft_meters: updatedVessel.draft_meters ?? updatedVessel.draft ?? current.draft.draft_meters,
             fuel_consumption_laden: updatedVessel.fuel_consumption_laden ?? current.draft.fuel_consumption_laden,
             fuel_consumption_ballast: updatedVessel.fuel_consumption_ballast ?? current.draft.fuel_consumption_ballast,
-            fuel_consumption_port: updatedVessel.fuel_consumption_port ?? current.draft.fuel_consumption_port,
+            port_consumption: updatedVessel.port_consumption ?? updatedVessel.fuel_consumption_port ?? current.draft.port_consumption ?? current.draft.fuel_consumption_port,
+            fuel_consumption_port: updatedVessel.fuel_consumption_port ?? updatedVessel.port_consumption ?? current.draft.fuel_consumption_port ?? current.draft.port_consumption,
+            cons_sea: updatedVessel.cons_sea ?? current.draft.cons_sea,
+            cons_ballast: updatedVessel.cons_ballast ?? current.draft.cons_ballast,
+            cons_port: updatedVessel.cons_port ?? current.draft.cons_port,
             service_speed_knots: updatedVessel.service_speed_knots ?? updatedVessel.speedKnots ?? current.draft.service_speed_knots,
             speed_laden: updatedVessel.speed_laden ?? current.draft.speed_laden,
             speed_ballast: updatedVessel.speed_ballast ?? current.draft.speed_ballast,
