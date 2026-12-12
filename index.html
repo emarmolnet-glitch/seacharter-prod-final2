@@ -209,6 +209,37 @@
             0%, 100% { opacity: 1; border-color: #4f46e5; box-shadow: 0 0 10px #4f46e5; }
             50% { opacity: .7; border-color: transparent; box-shadow: none; }
         }
+        @keyframes pulse-validate-green {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7), 0 0 15px rgba(16, 185, 129, 0.4);
+                border-color: #34d399;
+                transform: scale(1);
+            }
+            50% {
+                box-shadow: 0 0 0 8px rgba(52, 211, 153, 0), 0 0 22px rgba(52, 211, 153, 0.85);
+                border-color: #6ee7b7;
+                transform: scale(1.02);
+            }
+        }
+        .btn-validate-pulse-green {
+            background: linear-gradient(135deg, #059669 0%, #10b981 50%, #34d399 100%) !important;
+            border: 1.5px solid #6ee7b7 !important;
+            color: #ffffff !important;
+            animation: pulse-validate-green 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite !important;
+            box-shadow: 0 0 15px rgba(52, 211, 153, 0.6) !important;
+        }
+        .btn-validate-clean {
+            background: linear-gradient(135deg, #1e293b 0%, #334155 100%) !important;
+            border: 1px solid #475569 !important;
+            color: #cbd5e1 !important;
+            box-shadow: none !important;
+            animation: none !important;
+        }
+        .btn-validate-clean:hover {
+            background: linear-gradient(135deg, #334155 0%, #475569 100%) !important;
+            color: #ffffff !important;
+            border-color: #64748b !important;
+        }
     </style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12024,7 +12055,7 @@
                                 <p class="text-emerald-700 text-sm font-medium ml-6">Ruta: <span id="exec-pol" class="font-bold text-emerald-900">N/D</span> ➔ <span id="exec-pod" class="font-bold text-emerald-900">N/D</span></p>
                             </div>
                             <div class="flex flex-col gap-2 sm:shrink-0 sm:items-stretch">
-                                <button id="btn-validate-section2-executive" type="button" data-master-validation-action onclick="handleMasterValidationAndCalculate(event)" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-blue-700 bg-gradient-to-r from-blue-700 to-indigo-700 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:from-blue-600 hover:to-indigo-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-wait disabled:opacity-70" aria-live="polite">
+                                <button id="btn-validate-section2-executive" type="button" data-master-validation-action onclick="handleMasterValidationAndCalculate(event)" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-bold uppercase tracking-wider shadow-sm transition focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:cursor-wait disabled:opacity-70 btn-validate-pulse-green" aria-live="polite">
                                     <i class="fa-solid fa-calculator" aria-hidden="true"></i>
                                     <span>Validar Especificaciones / Calcular</span>
                                 </button>
@@ -12288,7 +12319,7 @@
                             NOTICE: THIS VESSEL IS NOT COMPATIBLE DUE TO EXCESS WEIGHT.
                         </div>
                         
-                        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-4">
                             <div class="input-group">
                                 <label class="flex items-center min-h-[28px]">
                                     <span id="label-vessel-name-real">Nombre del Buque</span>
@@ -12336,6 +12367,10 @@
                                 </div>
                             </div>
                             <div class="input-group">
+                                <label id="label-spd-laden" class="flex items-center min-h-[28px]">Velocidad Carga (Knts)</label>
+                                <input type="number" id="spd-laden" class="input-gc" value="10.5" step="any" oninput="markSpeedManualOverride(this)">
+                            </div>
+                            <div class="input-group">
                                 <label id="label-cons-ballast" class="flex items-center min-h-[28px]">Consumo Lastre (MT/d)</label>
                                 <input type="number" id="cons-ballast" class="input-gc" placeholder="Auto ~88% mar" step="any" oninput="runEngine()">
                             </div>
@@ -12374,13 +12409,6 @@
                             <div class="flex-1 flex items-center bg-white border border-gray-300 rounded px-2 py-1 h-9 shadow-sm">
                                 <span class="text-[10px] font-bold text-slate-500 mr-1 uppercase tracking-wider whitespace-nowrap">AÑO:</span>
                                 <input type="number" id="vessel-identity-year" class="w-full text-right text-xs text-slate-800 bg-transparent focus:outline-none" value="" placeholder="-" aria-label="Año de construcción" min="1800" max="2100" step="1" oninput="handleManualVesselUpdate('year_built', this.value)">
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
-                            <div class="input-group">
-                                <label id="label-spd-laden" class="flex items-center min-h-[28px]">Velocidad Carga (Knts)</label>
-                                <input type="number" id="spd-laden" class="input-gc" value="10.5" step="any" oninput="markSpeedManualOverride(this)">
                             </div>
                         </div>
 
@@ -12802,7 +12830,7 @@
 
                         <!-- Confirmation / Validation Button for Section 2 -->
                         <div class="mt-5 flex justify-end pt-3 border-t border-slate-800/80">
-                            <button id="btn-validate-section2" type="button" data-master-validation-action onclick="handleMasterValidationAndCalculate(event)" class="w-full md:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs uppercase tracking-wider px-6 py-3 rounded-lg shadow-lg hover:shadow-indigo-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait disabled:opacity-70" aria-live="polite">
+                            <button id="btn-validate-section2" type="button" data-master-validation-action onclick="handleMasterValidationAndCalculate(event)" class="w-full md:w-auto font-bold text-xs uppercase tracking-wider px-6 py-3 rounded-lg shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait disabled:opacity-70 btn-validate-pulse-green" aria-live="polite">
                                 <i class="fa-solid fa-calculator text-sm"></i>
                                 <span>Validar Especificaciones / Calcular</span>
                             </button>
@@ -14287,7 +14315,7 @@
                     </div>
 
                     <!-- 5. Simulador de Negociación -->
-                    <div id="charterer-negotiation-simulator" class="collapsible-section overflow-hidden rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm no-print" data-collapsible-section data-default-open="true">
+                    <div id="charterer-negotiation-simulator" class="collapsible-section overflow-hidden rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm no-print" data-collapsible-section data-default-open="false">
                         <div class="collapsible-section-header flex justify-between items-center mb-4 border-b border-slate-200 pb-2">
                             <h2 id="negotiation-simulator-title" class="text-sm font-bold uppercase text-slate-950">
                                 <i class="fa-solid fa-comments-dollar mr-2 text-cyan-600"></i> 10. SIMULADOR DE NEGOCIACIÓN Y CONTRAOFERTAS
@@ -22647,6 +22675,17 @@
                 SeaCharterStore.set(readRouteStateFromCalculator());
                 syncGlobalStateToForms();
                 if (!restoring && typeof calculateAdjustedEtaAndDays === 'function') calculateAdjustedEtaAndDays();
+                const sec10 = document.getElementById('charterer-negotiation-simulator');
+                if (sec10) {
+                    delete sec10.dataset.userManuallyOpened;
+                    if (sec10.collapsibleSection) {
+                        sec10.collapsibleSection.isOpen = false;
+                        sec10.collapsibleSection.update();
+                    }
+                }
+                if (typeof setSection2ValidationPending === 'function') {
+                    setSection2ValidationPending(true);
+                }
                 if (!silent && typeof showToast === 'function') showToast('Nueva estimación iniciada en estado cero.');
                 return nextActiveReference;
             });
@@ -37276,12 +37315,52 @@ function createRouteAnchorElement(type) {
             setInputValue('dist-total', finalDistBallast + (Number(result.distLaden) || 0));
 
             const rawResultBallastPort = typeof result?.portBallast === 'string' ? result.portBallast.trim() : '';
-            const finalBallastPort = shouldPreserveBallast
-                ? activeBallastName
-                : (rawResultBallastPort || String(result?.coordinates?.ballast?.name || '').trim());
-            const finalBallastCoords = shouldPreserveBallast
+            const existingInputBallast = String(document.getElementById('port-ballast')?.value || '').trim();
+
+            // Separar estrictamente la etiqueta visual del globo (ballastMarkerLabel) del puerto real (#port-ballast)
+            const currentVesselName = String(
+                document.getElementById('nombre-buque-calculadora')?.value
+                || window.State?.vesselName
+                || window.activeVessel?.vessel_name
+                || window.activeVessel?.name
+                || ''
+            ).trim().toUpperCase();
+
+            const isAisOrVesselName = (name) => {
+                if (!name || typeof name !== 'string') return false;
+                const trimmed = name.trim();
+                if (!trimmed) return false;
+                const upper = trimmed.toUpperCase();
+                if (currentVesselName && currentVesselName !== 'TBN' && (upper === currentVesselName || upper.includes(currentVesselName))) return true;
+                return upper.includes('(AIS)') || upper.includes('POSICION AIS') || upper.includes('POSICIÓN AIS') || upper.startsWith('POSICIÓN') || upper.startsWith('POSICION') || upper === 'AIS TARGET';
+            };
+
+            const ballastMarkerLabel = String(
+                result?.ballastMarkerLabel
+                || result?.coordinates?.ballast?.markerLabel
+                || result?.coordinates?.ballast?.name
+                || window.GlobalStore?.globeRouteState?.ballastMarkerLabel
+                || window.GlobalStore?.globeRouteState?.ballastPortName
+                || (activeBallastCoord?.name ? String(activeBallastCoord.name) : '')
+                || ''
+            ).trim();
+
+            let finalBallastPort = '';
+            if (rawResultBallastPort && !isAisOrVesselName(rawResultBallastPort) && rawResultBallastPort !== 'TBA') {
+                finalBallastPort = rawResultBallastPort;
+            } else if (existingInputBallast && !isAisOrVesselName(existingInputBallast)) {
+                finalBallastPort = existingInputBallast;
+            } else if (shouldPreserveBallast && activeBallastName && !isAisOrVesselName(activeBallastName)) {
+                finalBallastPort = activeBallastName;
+            }
+
+            const rawBallastCoords = shouldPreserveBallast
                 ? activeBallastCoord
                 : (rawResultBallastPort !== 'TBA' && result?.coordinates?.ballast ? result.coordinates.ballast : null);
+            const finalBallastCoords = rawBallastCoords ? {
+                ...rawBallastCoords,
+                name: ballastMarkerLabel || finalBallastPort || 'Lastre'
+            } : null;
             const finalBallastRoute = shouldPreserveBallast
                 ? activeBallastRoute
                 : result?.routes?.ballast;
@@ -37289,6 +37368,7 @@ function createRouteAnchorElement(type) {
             const mergedResult = {
                 ...result,
                 portBallast: finalBallastPort,
+                ballastMarkerLabel: ballastMarkerLabel || finalBallastPort,
                 distBallast: finalDistBallast,
                 totalMiles: finalDistBallast + (Number(result.distLaden) || 0),
                 coordinates: {
@@ -37337,7 +37417,7 @@ function createRouteAnchorElement(type) {
             const routePaths = [];
             if (finalBallastCoords && polCoords && ballastPathCoords.length > 1) {
                 ballastPathCoords.routeType = 'ballast';
-                ballastPathCoords.ballastPortName = finalBallastPort;
+                ballastPathCoords.ballastPortName = ballastMarkerLabel || finalBallastPort;
                 routePaths.push(ballastPathCoords);
             }
             if (polCoords && podCoords && ladenPathCoords.length > 1) {
@@ -37347,7 +37427,8 @@ function createRouteAnchorElement(type) {
             if (routePaths.length > 0) {
                 window.GlobalStore.globeRouteState = {
                     ports: { ballast: finalDistBallast === 0 ? null : finalBallastCoords, pol: polCoords, pod: podCoords },
-                    ballastPortName: finalDistBallast === 0 ? '' : finalBallastPort,
+                    ballastPortName: finalDistBallast === 0 ? '' : (ballastMarkerLabel || finalBallastPort),
+                    ballastMarkerLabel: finalDistBallast === 0 ? '' : (ballastMarkerLabel || finalBallastPort),
                     routeTypes: routePaths.map((p) => p.routeType || 'laden'),
                     paths: routePaths.map((p) => p.map((pt) => ({ ...pt })))
                 };
@@ -37355,6 +37436,7 @@ function createRouteAnchorElement(type) {
                 if (window.GlobalStore?.globeRouteState?.ports) {
                     window.GlobalStore.globeRouteState.ports.ballast = null;
                     window.GlobalStore.globeRouteState.ballastPortName = '';
+                    window.GlobalStore.globeRouteState.ballastMarkerLabel = '';
                 }
             }
 
@@ -38179,6 +38261,13 @@ function createRouteAnchorElement(type) {
             bind() {
                 this.header.addEventListener('click', () => {
                     this.isOpen = !this.isOpen;
+                    if (this.root.id === 'charterer-negotiation-simulator') {
+                        if (this.isOpen) {
+                            this.root.dataset.userManuallyOpened = 'true';
+                        } else {
+                            delete this.root.dataset.userManuallyOpened;
+                        }
+                    }
                     this.update();
                     if (typeof window.GlobalFleetGlobe?.resize === 'function') {
                         window.GlobalFleetGlobe.resize('main');
@@ -39377,6 +39466,9 @@ function createRouteAnchorElement(type) {
         function updateSection2LocalState(id, value) {
             if (id) {
                 window.section2LocalState[id] = value;
+                if (typeof setSection2ValidationPending === 'function') {
+                    setSection2ValidationPending(true);
+                }
             }
         }
         window.updateSection2LocalState = updateSection2LocalState;
@@ -39613,6 +39705,25 @@ function createRouteAnchorElement(type) {
         window.validarYCalcularSeccion2 = validarYCalcularSeccion2;
 
         let isCalculatingMaster = false;
+        let isSection2ValidationPending = true;
+
+        function setSection2ValidationPending(isPending = true) {
+            isSection2ValidationPending = isPending;
+            if (typeof window !== 'undefined') window.isSection2ValidationPending = isPending;
+            const buttons = document.querySelectorAll('[data-master-validation-action]');
+            buttons.forEach((button) => {
+                if (isPending) {
+                    button.classList.add('btn-validate-pulse-green');
+                    button.classList.remove('btn-validate-clean');
+                    button.setAttribute('title', 'Hay cambios pendientes de cálculo. Pulsa para validar especificaciones y calcular.');
+                } else {
+                    button.classList.remove('btn-validate-pulse-green');
+                    button.classList.add('btn-validate-clean');
+                    button.setAttribute('title', 'Especificaciones validadas y cálculo actualizado.');
+                }
+            });
+        }
+        window.setSection2ValidationPending = setSection2ValidationPending;
 
         function setMasterCalculationLoading(isLoading) {
             const buttons = document.querySelectorAll('[data-master-validation-action]');
@@ -39623,6 +39734,15 @@ function createRouteAnchorElement(type) {
                 button.innerHTML = isLoading
                     ? '<i class="fa-solid fa-spinner fa-spin text-sm"></i><span>Calculando operación completa...</span>'
                     : button.dataset.defaultContent;
+                if (!isLoading) {
+                    if (isSection2ValidationPending) {
+                        button.classList.add('btn-validate-pulse-green');
+                        button.classList.remove('btn-validate-clean');
+                    } else {
+                        button.classList.remove('btn-validate-pulse-green');
+                        button.classList.add('btn-validate-clean');
+                    }
+                }
             });
         }
 
@@ -39797,6 +39917,7 @@ function createRouteAnchorElement(type) {
                     }
                 }
                 calculationSucceeded = true;
+                setSection2ValidationPending(false);
                 if (typeof window !== 'undefined') {
                     if (window.BrokerModeManager) {
                         window.BrokerModeManager.setHasBaseCalculation(true);
@@ -39835,6 +39956,21 @@ function createRouteAnchorElement(type) {
             }
         }
         window.handleMasterValidationAndCalculate = handleMasterValidationAndCalculate;
+
+        if (typeof document !== 'undefined') {
+            const setupSec2ValidationListeners = () => {
+                const sec2 = document.getElementById('vessel-header-title')?.closest('.collapsible-section');
+                if (sec2) {
+                    sec2.addEventListener('input', () => setSection2ValidationPending(true));
+                    sec2.addEventListener('change', () => setSection2ValidationPending(true));
+                }
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', setupSec2ValidationListeners);
+            } else {
+                setupSec2ValidationListeners();
+            }
+        }
 
         function parseDataBridgeVesselConsumptions(vessel) {
             if (!vessel || typeof vessel !== 'object') return null;
@@ -42168,6 +42304,9 @@ function createRouteAnchorElement(type) {
             dwtInput?.dispatchEvent(new Event('input', { bubbles: true }));
             if (typeof handleDWTChange === 'function' && resolvedDwt > 0) handleDWTChange(true, false);
             if (typeof refreshVesselCompatibilityWarning === 'function') refreshVesselCompatibilityWarning();
+            if (typeof setSection2ValidationPending === 'function') {
+                setSection2ValidationPending(true);
+            }
             return vessel;
         }
         window.applyResolvedVesselToCalculator = applyResolvedVesselToCalculator;
@@ -42553,6 +42692,9 @@ function createRouteAnchorElement(type) {
             setVesselProfileCompletenessBadge(completeness);
             vessel.profileCompleteness = completeness;
             vessel.profileStatus = completeness.complete ? 'COMPLETE' : 'PARTIAL';
+            if (typeof setSection2ValidationPending === 'function') {
+                setSection2ValidationPending(true);
+            }
             return vessel;
         }
 
@@ -42806,6 +42948,9 @@ function createRouteAnchorElement(type) {
             }
             if (typeof syncCalculatorAndMatching === 'function') {
                 syncCalculatorAndMatching('calculator');
+            }
+            if (typeof setSection2ValidationPending === 'function') {
+                setSection2ValidationPending(true);
             }
 
             return merged;
@@ -84232,6 +84377,12 @@ window.actualizarGrabCapacityVisibility = function() {
                 btnTech.classList.remove('text-slate-500');
                 btnExec.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
                 btnExec.classList.add('text-slate-500');
+
+                const sec10 = document.getElementById('charterer-negotiation-simulator');
+                if (sec10 && sec10.dataset.userManuallyOpened !== 'true' && sec10.collapsibleSection) {
+                    sec10.collapsibleSection.isOpen = false;
+                    sec10.collapsibleSection.update();
+                }
             }
 
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
