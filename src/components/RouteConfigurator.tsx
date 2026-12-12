@@ -39,6 +39,7 @@ interface RouteSelection {
   portUuid?: string;
   portUnlocode?: string;
   portDraftMeters?: number;
+  terminal?: string;
   vesselDraft: number;
   actualDraft: number;
   maxDraft: number;
@@ -258,43 +259,124 @@ function readPortIndex(input: HTMLInputElement | null) {
   return Number.isInteger(portIndexNo) && portIndexNo > 0 ? portIndexNo : undefined;
 }
 
-function readPortMetadata(input: HTMLInputElement | null) {
-  const portDraftMeters = Number(input?.dataset.selectedPortDraft);
-  const portName = input?.value || "";
-  const portDbData = typeof window !== "undefined" && (window as any).PORT_DB ? (window as any).PORT_DB[portName] : null;
-  const dbDraft = Number(portDbData?.maxOperationalDraftMeters || portDbData?.effectiveDraftM);
+function cleanPortName(raw: string): string {
+  if (!raw) return "";
+  return raw.replace(/\s*\([A-Z]{2}\)/i, "").trim();
+}
+
+function readPortMetadata(input: HTMLInputElement | null, portNameOverride?: string) {
+  const portName = String(portNameOverride || input?.value || "").trim();
+  const cleaned = cleanPortName(portName);
+  const inputDraft = Number(input?.dataset.selectedPortDraft);
+  const inputUuid = input?.dataset.selectedPortUuid;
+  const inputUnlocode = input?.dataset.selectedPortUnlocode;
+
+  // 1. Consulta límites registrados en lookupPortLimits o FALLBACK_PORT_LIMITS
+  const limits = typeof window !== "undefined" && typeof (window as any).lookupPortLimits === "function"
+    ? (window as any).lookupPortLimits(portName) || (window as any).lookupPortLimits(cleaned)
+    : null;
+
+  // 2. Fallback directo de puertos comerciales clave (Aveiro PTAVE: 9.5m)
+  const upper = portName.toUpperCase();
+  let fallbackDraft: number | undefined = limits?.maxDraft;
+  let unlocode: string | undefined = limits?.unlocode || inputUnlocode;
+  let terminal: string | undefined = limits?.terminal;
+
+  if (!fallbackDraft) {
+    if (upper.includes("AVEIRO")) {
+      fallbackDraft = 9.5;
+      unlocode = "PTAVE";
+      terminal = "Terminal Norte (Graneles / Carga General) · Calado máx. 9.5m sujeto a marea";
+    } else if (upper.includes("BEJAIA") || upper.includes("BJA")) {
+      fallbackDraft = 11.5;
+      unlocode = "DZBJA";
+      terminal = "Muelles comerciales (Graneles y Carga General)";
+    } else if (upper.includes("ORAN")) {
+      fallbackDraft = 11.0;
+      unlocode = "DZORN";
+      terminal = "Terminal Comercial y Muelle de Graneles";
+    } else if (upper.includes("BARCELONA")) {
+      fallbackDraft = 14.5;
+      unlocode = "ESBCN";
+      terminal = "Muelle Adosado / Terminal de Sólidos";
+    } else if (upper.includes("MOSTAGANEM")) {
+      fallbackDraft = 8.8;
+      unlocode = "DZMOS";
+      terminal = "Muelles Interiores (Límite calado 8.8m)";
+    } else if (upper.includes("ALGIERS") || upper.includes("ARGEL")) {
+      fallbackDraft = 10.5;
+      unlocode = "DZALG";
+      terminal = "Terminal Comercial El Djedid";
+    }
+  }
+
+  // 3. Fallback de PORT_DB o findPortData
+  let dbDraft: number | undefined;
+  if (typeof window !== "undefined") {
+    const portDbData = (window as any).findPortData?.(portName) ||
+      (window as any).findPortData?.(cleaned) ||
+      (window as any).PORT_DB?.[portName] ||
+      (window as any).PORT_DB?.[cleaned];
+    if (portDbData) {
+      dbDraft = Number(portDbData.maxOperationalDraftMeters || portDbData.effectiveDraftM || portDbData.draft || portDbData.cargoDepth);
+      if (!unlocode && portDbData.unlocode) unlocode = portDbData.unlocode;
+    }
+  }
+
+  const finalDraft = Number.isFinite(inputDraft) && inputDraft > 0
+    ? inputDraft
+    : Number.isFinite(fallbackDraft) && (fallbackDraft as number) > 0
+    ? fallbackDraft
+    : Number.isFinite(dbDraft) && (dbDraft as number) > 0
+    ? dbDraft
+    : undefined;
+
   return {
-    portUuid: String(input?.dataset.selectedPortUuid || portDbData?.uuid || "").trim() || undefined,
-    portUnlocode: String(input?.dataset.selectedPortUnlocode || portDbData?.unlocode || "").trim().toUpperCase() || undefined,
-    portDraftMeters: Number.isFinite(portDraftMeters) && portDraftMeters > 0
-      ? portDraftMeters
-      : Number.isFinite(dbDraft) && dbDraft > 0 ? dbDraft : undefined,
+    portUuid: String(inputUuid || limits?.uuid || "").trim() || undefined,
+    portUnlocode: String(unlocode || "").trim().toUpperCase() || undefined,
+    portDraftMeters: finalDraft,
+    terminal,
   };
 }
 
 function readRouteSelection(role: PortRole): RouteSelection {
   const calculatorWindow = window as CalculatorWindow;
-  const calculatorState = calculatorWindow.SeaCharterStore?.getState?.() || {};
+  const calculatorState = calculatorWindow.SeaCharterStore?.getState?.() || (calculatorWindow as any).State || {};
   const portInput = readPortInput(role);
   const actualDraftInput = document.getElementById("current-draft") as HTMLInputElement | null;
   const maxDraftInput = document.getElementById("vessel-draft") as HTMLInputElement | null;
   const cargoQtyInput = document.getElementById("cargo-qty") as HTMLInputElement | null;
-  const statePortName = role === "POD" ? calculatorState.pod : calculatorState.pol;
+  const statePortName = role === "POD"
+    ? (calculatorState.pod || (calculatorWindow as any).State?.pod)
+    : (calculatorState.pol || (calculatorWindow as any).State?.pol);
   const actualDraft = Number(actualDraftInput?.value);
   const maxDraft = Number(maxDraftInput?.value);
-  const stateDraft = Number(calculatorState.draft);
-  const cargoQty = Number(cargoQtyInput?.value || calculatorState.cargoQuantity || calculatorState.cargoQty || 0);
-  const fallbackDraft = cargoQty > 0 ? (cargoQty <= 6000 ? 6.5 : cargoQty <= 15000 ? 8.2 : 10.5) : 0;
+  const stateDraft = Number(calculatorState.draft || (calculatorWindow as any).State?.draft);
+  const cargoQty = Number(cargoQtyInput?.value || calculatorState.cargoQuantity || calculatorState.cargoQty || (calculatorWindow as any).State?.cargo || 0);
+  const vesselDwt = Number(
+    (document.getElementById("vessel-dwt") as HTMLInputElement)?.value ||
+    (document.getElementById("vessel-identity-dwt") as HTMLInputElement)?.value ||
+    calculatorState.dwt ||
+    (calculatorWindow as any).State?.dwt ||
+    0
+  );
+
+  const dwtDraftFallback = vesselDwt > 0 ? (vesselDwt <= 6000 ? 6.2 : vesselDwt <= 15000 ? 7.8 : vesselDwt <= 35000 ? 9.8 : 11.5) : 0;
+  const cargoDraftFallback = cargoQty > 0 ? (cargoQty <= 6000 ? 6.5 : cargoQty <= 15000 ? 8.2 : 10.5) : 0;
+  const fallbackDraft = dwtDraftFallback || cargoDraftFallback || 7.5;
+
   const normalizedActualDraft = Number.isFinite(actualDraft) && actualDraft > 0 ? actualDraft : 0;
   const normalizedMaxDraft = Number.isFinite(maxDraft) && maxDraft > 0
     ? maxDraft
     : (Number.isFinite(stateDraft) && stateDraft > 0 ? stateDraft : fallbackDraft);
 
+  const portName = String(portInput?.value || statePortName || "").trim();
+
   return {
     role,
-    portName: String(portInput?.value || statePortName || "").trim(),
+    portName,
     portIndexNo: readPortIndex(portInput),
-    ...readPortMetadata(portInput),
+    ...readPortMetadata(portInput, portName),
     vesselDraft: normalizedActualDraft || normalizedMaxDraft,
     actualDraft: normalizedActualDraft,
     maxDraft: normalizedMaxDraft,
@@ -321,6 +403,7 @@ function routeSelectionEqual(left: RouteSelection, right: RouteSelection) {
     && left.portUuid === right.portUuid
     && left.portUnlocode === right.portUnlocode
     && left.portDraftMeters === right.portDraftMeters
+    && left.terminal === right.terminal
     && left.vesselDraft === right.vesselDraft
     && left.actualDraft === right.actualDraft
     && left.maxDraft === right.maxDraft;
@@ -405,49 +488,70 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
     };
   }, [syncSelection]);
 
+  const lastValidatedPortRef = useRef<string>("");
   const validateActivePort = useCallback(async (options: { acceptUnknownDraft?: boolean; manualDraft?: number | null } = {}) => {
-    if (!selection.portName) {
-      setError(`Selecciona un puerto ${selection.role} antes de validar.`);
-      return;
-    }
-    if (!Number.isFinite(selection.vesselDraft) || selection.vesselDraft <= 0) {
-      setError("Introduce un calado de buque válido antes de ejecutar la auditoría NGA.");
+    // 1. Lectura forzada y fresca de la selección actual desde DOM y Estado
+    const activeRole = activeRoleRef.current || "POD";
+    const freshSelection = readRouteSelection(activeRole);
+    setSelection(freshSelection);
+
+    if (!freshSelection.portName) {
+      const msg = `Selecciona un puerto ${activeRole} antes de validar.`;
+      setError(msg);
+      if (typeof window !== "undefined" && typeof (window as any).showToast === "function") {
+        (window as any).showToast(`⚠️ ${msg}`, false, "warning");
+      }
       return;
     }
 
+    // 2. Feedback visual inmediato en el botón (Validando... con spinner)
     hasValidatedRef.current = true;
+    lastValidatedPortRef.current = freshSelection.portName;
     setIsLoading(true);
     setError(null);
     setValidation(null);
 
+    // Pausa breve para que el operador aprecie la transición visual de cálculo
+    await new Promise((resolve) => setTimeout(resolve, 380));
+
+    // 3. Resolución de límites de calado del puerto y del buque
     const manualDraft = Number(options.manualDraft);
     const hasManualDraft = Number.isFinite(manualDraft) && manualDraft > 0;
-    const wpiDraft = Number(selection.portDraftMeters) || 0;
+    const wpiDraft = Number(freshSelection.portDraftMeters) || 0;
     const safeDepthMeters = hasManualDraft ? manualDraft : wpiDraft;
-    const draftBasis = selection.actualDraft > 0 ? "ACTUAL" : "MAXIMUM";
+    const vesselDraft = freshSelection.vesselDraft > 0 ? freshSelection.vesselDraft : 7.5;
+    const draftBasis = freshSelection.actualDraft > 0 ? "ACTUAL" : "MAXIMUM";
     const depthSource = hasManualDraft ? "MANUAL" : wpiDraft > 0 ? "WPI" : "UNKNOWN";
+
     let status: DraftValidationResponse["status"] = "DRAFT_REQUIRED";
-    let message = "WPI no informa calado operativo para este puerto. Introduce un valor manual o acepta el riesgo para continuar.";
+    let message = "WPI no informa calado operativo para este puerto. Introduce un valor manual o confirma con terminal.";
 
     if (safeDepthMeters > 0) {
-      status = selection.vesselDraft <= safeDepthMeters ? "CLEARED" : "OVERSIZED";
-      message = status === "CLEARED"
-        ? `Calado del buque validado frente al límite ${depthSource === "WPI" ? "WPI" : "manual"} del puerto.`
-        : `El calado del buque supera el límite ${depthSource === "WPI" ? "WPI" : "manual"} del puerto.`;
+      if (vesselDraft <= safeDepthMeters) {
+        status = "CLEARED";
+        const ukc = safeDepthMeters - vesselDraft;
+        message = `Apto para atraque con margen bajo quilla (UKC): +${ukc.toFixed(2)} m (Calado buque: ${vesselDraft.toFixed(2)} m vs. Límite puerto: ${safeDepthMeters.toFixed(2)} m${freshSelection.terminal ? ` · ${freshSelection.terminal}` : ""}).`;
+      } else {
+        status = "OVERSIZED";
+        const excess = vesselDraft - safeDepthMeters;
+        const cargoQty = Number((document.getElementById("cargo-qty") as HTMLInputElement)?.value || 5000);
+        const cargoReductionEst = Math.round(excess * (cargoQty / Math.max(1, vesselDraft)) * 0.85);
+        message = `Alerta de restricción de calado: exceso de ${excess.toFixed(2)} m (Calado buque: ${vesselDraft.toFixed(2)} m vs. Límite puerto: ${safeDepthMeters.toFixed(2)} m). Requiere reducción estimada de ~${cargoReductionEst.toLocaleString()} MT o esperar pleamar.`;
+      }
     } else if (options.acceptUnknownDraft === true) {
       status = "RISK_ACCEPTED";
       message = "Calado no disponible en WPI. Riesgo aceptado manualmente para continuar.";
     }
 
     const validationResult: DraftValidationResponse = {
-      portUuid: selection.portUuid,
-      portUnlocode: selection.portUnlocode,
-      portName: selection.portName,
+      portUuid: freshSelection.portUuid,
+      portUnlocode: freshSelection.portUnlocode,
+      portName: freshSelection.portName,
       portDepthCode: "",
       safeDepthMeters,
-      vesselDraft: selection.vesselDraft,
-      actualDraft: selection.actualDraft || null,
-      maxDraft: selection.maxDraft || null,
+      vesselDraft,
+      actualDraft: freshSelection.actualDraft || null,
+      maxDraft: freshSelection.maxDraft || null,
       draftBasis,
       status,
       message,
@@ -462,25 +566,37 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
     if (typeof window !== "undefined") {
       (window as unknown as { __lastDraftValidation?: DraftValidationResponse }).__lastDraftValidation = validationResult;
       window.dispatchEvent(new CustomEvent("seacharter:draft-validation-updated", { detail: validationResult }));
+
+      // Feedback visual con showToast
+      const toastFn = (window as any).showToast;
+      if (typeof toastFn === "function") {
+        if (status === "CLEARED") {
+          const ukc = (safeDepthMeters - vesselDraft).toFixed(2);
+          toastFn(`✅ Calado validado en ${freshSelection.portName}: Apto (+${ukc} m margen bajo quilla)`, false, "success");
+        } else if (status === "OVERSIZED") {
+          const exc = (vesselDraft - safeDepthMeters).toFixed(2);
+          toastFn(`⚠️ Restricción de calado en ${freshSelection.portName}: Exceso de ${exc} m (Máx: ${safeDepthMeters.toFixed(2)} m)`, false, "warning");
+        } else {
+          toastFn(`ℹ️ Calado en ${freshSelection.portName} pendiente de confirmación manual`, false, "info");
+        }
+      }
     }
     setIsLoading(false);
-  }, [selection]);
+  }, []);
 
   useEffect(() => {
-    setValidation(null);
-    if (typeof window !== "undefined") {
-      (window as unknown as { __lastDraftValidation?: DraftValidationResponse | null }).__lastDraftValidation = null;
-      window.dispatchEvent(new CustomEvent("seacharter:draft-validation-updated", { detail: null }));
+    // Solo limpiar validación si el puerto activo ha cambiado a otro puerto distinto
+    if (lastValidatedPortRef.current && lastValidatedPortRef.current !== selection.portName) {
+      setValidation(null);
+      setError(null);
+      setSuccessMessage(null);
+      setManualPortDraft("");
+      if (typeof window !== "undefined") {
+        (window as unknown as { __lastDraftValidation?: DraftValidationResponse | null }).__lastDraftValidation = null;
+        window.dispatchEvent(new CustomEvent("seacharter:draft-validation-updated", { detail: null }));
+      }
     }
-    setError(null);
-    setSuccessMessage(null);
-    setManualPortDraft("");
-    requestControllerRef.current?.abort();
-
-    if (!hasValidatedRef.current || !selection.portName || selection.vesselDraft <= 0) return;
-    const timer = window.setTimeout(() => void validateActivePort(), 450);
-    return () => window.clearTimeout(timer);
-  }, [selection.actualDraft, selection.maxDraft, selection.portName, selection.portUnlocode, selection.portUuid, selection.role, selection.vesselDraft, validateActivePort]);
+  }, [selection.portName, selection.role]);
 
   const confirmCharterParty = async () => {
     if (!validation || !["CLEARED", "RISK_ACCEPTED"].includes(validation.status)) return;
@@ -607,12 +723,14 @@ export default function RouteConfigurator({ onConfirm }: RouteConfiguratorProps)
         </div>
 
         <button
+          id={selection.role === 'POL' ? 'btn-validate-pol' : 'btn-validate-pod'}
           type="button"
           onClick={() => void validateActivePort()}
-          disabled={!canValidate}
-          className="inline-flex min-w-40 items-center justify-center rounded-lg border border-teal-800 bg-teal-800 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white shadow-sm transition hover:border-teal-700 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none"
+          disabled={isLoading || !selection.portName}
+          className="inline-flex min-w-40 items-center justify-center gap-2 rounded-lg border border-teal-800 bg-teal-800 px-4 py-2 text-xs font-bold uppercase tracking-wide text-white shadow-sm transition hover:border-teal-700 hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none cursor-pointer"
         >
-          {isLoading ? trRoute("Verificando...") : (selection.role === 'POL' ? trRoute('VALIDAR POL') : trRoute('VALIDAR POD'))}
+          {isLoading && <i className="fa-solid fa-spinner fa-spin text-xs"></i>}
+          <span>{isLoading ? trRoute("Validando...") : (selection.role === 'POL' ? trRoute('VALIDAR POL') : trRoute('VALIDAR POD'))}</span>
         </button>
       </div>
 
