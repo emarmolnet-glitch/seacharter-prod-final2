@@ -1647,18 +1647,30 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
   const corridor = (data.corridor || 'MED').toUpperCase();
   const ref = (data.reference || (data.linkedFixtureId ? `FX-${data.linkedFixtureId}` : 'SC-CIRCULAR')).toUpperCase();
 
-  // Freight formatting: USD/MT or Ideas invited if empty
-  let freightDisplay = 'IDEAS INVITED / BEST OFFERS';
-  if (data.freightIndication && String(data.freightIndication).trim()) {
-    const raw = String(data.freightIndication).trim();
-    if (/ideas invited/i.test(raw)) {
-      freightDisplay = 'IDEAS INVITED / BEST OFFERS';
-    } else if (/usd|\$/i.test(raw)) {
-      freightDisplay = raw.toUpperCase();
-    } else if (!isNaN(Number(raw))) {
-      freightDisplay = `${raw} USD/MT FIOST`;
+  // Freight formatting: Con Indicación (TRY USD XX.XX/MT o USD XX.XX/MT FIRM) vs Invite Owners' Best
+  let freightDisplay = 'INVITE OWNERS\' BEST';
+  const isInviteMode = data.freightMode === 'INVITE_BEST';
+
+  if (isInviteMode) {
+    freightDisplay = 'INVITE OWNERS\' BEST';
+  } else {
+    const raw = data.freightIndication != null ? String(data.freightIndication).trim() : '';
+    const num = parseFloat(raw.replace(',', '.').replace(/[^0-9.]/g, ''));
+    if (Number.isFinite(num) && num > 0) {
+      const formattedRate = num.toFixed(2);
+      if (data.currentStatus === 'FIRM_OFFER') {
+        freightDisplay = `USD ${formattedRate}/MT FIRM`;
+      } else {
+        freightDisplay = `TRY USD ${formattedRate}/MT`;
+      }
+    } else if (raw && !/invite owners/i.test(raw) && !/ideas invited/i.test(raw)) {
+      if (data.currentStatus === 'FIRM_OFFER') {
+        freightDisplay = `${raw.toUpperCase()} FIRM`;
+      } else {
+        freightDisplay = raw.toUpperCase().startsWith('TRY') ? raw.toUpperCase() : `TRY ${raw.toUpperCase()}`;
+      }
     } else {
-      freightDisplay = raw.toUpperCase();
+      freightDisplay = 'INVITE OWNERS\' BEST';
     }
   }
 

@@ -196,18 +196,30 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
   const corridor = (data.corridor || 'MED').toUpperCase();
   const ref = (data.reference || (data.linkedFixtureId ? `FX-${data.linkedFixtureId}` : 'SC-CIRCULAR')).toUpperCase();
 
-  // Freight formatting: USD/MT or Ideas invited if empty
-  let freightDisplay = 'IDEAS INVITED / BEST OFFERS';
-  if (data.freightIndication && String(data.freightIndication).trim()) {
-    const raw = String(data.freightIndication).trim();
-    if (/ideas invited/i.test(raw)) {
-      freightDisplay = 'IDEAS INVITED / BEST OFFERS';
-    } else if (/usd|\$/i.test(raw)) {
-      freightDisplay = raw.toUpperCase();
-    } else if (!isNaN(Number(raw))) {
-      freightDisplay = `${raw} USD/MT FIOST`;
+  // Freight formatting: Con Indicación (TRY USD XX.XX/MT o USD XX.XX/MT FIRM) vs Invite Owners' Best
+  let freightDisplay = 'INVITE OWNERS\' BEST';
+  const isInviteMode = data.freightMode === 'INVITE_BEST';
+
+  if (isInviteMode) {
+    freightDisplay = 'INVITE OWNERS\' BEST';
+  } else {
+    const raw = data.freightIndication != null ? String(data.freightIndication).trim() : '';
+    const num = parseFloat(raw.replace(',', '.').replace(/[^0-9.]/g, ''));
+    if (Number.isFinite(num) && num > 0) {
+      const formattedRate = num.toFixed(2);
+      if (data.currentStatus === 'FIRM_OFFER') {
+        freightDisplay = `USD ${formattedRate}/MT FIRM`;
+      } else {
+        freightDisplay = `TRY USD ${formattedRate}/MT`;
+      }
+    } else if (raw && !/invite owners/i.test(raw) && !/ideas invited/i.test(raw)) {
+      if (data.currentStatus === 'FIRM_OFFER') {
+        freightDisplay = `${raw.toUpperCase()} FIRM`;
+      } else {
+        freightDisplay = raw.toUpperCase().startsWith('TRY') ? raw.toUpperCase() : `TRY ${raw.toUpperCase()}`;
+      }
     } else {
-      freightDisplay = raw.toUpperCase();
+      freightDisplay = 'INVITE OWNERS\' BEST';
     }
   }
 
@@ -395,6 +407,284 @@ function getRoleBadge(role) {
   }
 }
 
+// =========================================================================
+// HELPER: LECTURA REACTIVA DEL ESTADO DEL ESTIMADOR / MOTOR DE CÁLCULO
+// =========================================================================
+function readLiveEstimationState() {
+  if (typeof window === 'undefined') {
+    return {
+      pol: '',
+      pod: '',
+      distLaden: 0,
+      distTotal: 0,
+      portBallast: '',
+      distBallast: 0,
+      vesselName: '',
+      dwt: 0,
+      spdLaden: 0,
+      spdBallast: 0,
+      consSea: 0,
+      consPort: 0,
+      isDataBridge: false,
+      pdaPol: 0,
+      pdaPod: 0,
+      totalPortExpenses: 0,
+      priceSea: 0,
+      pricePort: 0,
+      cargoQty: 0,
+      cargoType: '',
+      charterPartyStandard: 'GENCON',
+      loadRate: 0,
+      dischRate: 0,
+      laydays: '',
+      cancelling: '',
+      laydaysFree: 0,
+      demurrageRate: 0,
+      freightRate: 0,
+      freightSell: 0,
+      commPct: 0,
+      breakEven: 0,
+      sugOwner: 0,
+      sugCharterer: 0,
+      totalDays: 0,
+      daysLaden: 0,
+      daysBallast: 0,
+      daysPort: 0,
+      marginDays: 0,
+      tceDaily: 0,
+      tceTarget: 13000,
+      tceSpread: 0,
+      effectiveBuyRate: 0,
+      effectiveSellRate: 0,
+      brokerCommUsd: 0,
+      grossSpreadPerMt: 0,
+      commPerMt: 0,
+      netMarginPerMt: 0,
+      netProfitCharterer: 0,
+      netProfitOwner: 0,
+      hasWeatherRisk: false,
+      hasDemurrageRisk: false,
+      hasBallastRisk: false,
+      activeReference: 'VY-SPOT'
+    };
+  }
+
+  const s = window.State || {};
+  const scStore = typeof window.SeaCharterStore?.getState === 'function' ? window.SeaCharterStore.getState() : {};
+  const ler = window.lastEstimationResult || {};
+
+  const num = (v) => {
+    if (v == null || v === '') return 0;
+    const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g, '')) : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const domVal = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return '';
+    return String(el.value != null ? el.value : (el.innerText || el.textContent || '')).trim();
+  };
+
+  const domNum = (id) => num(domVal(id));
+
+  // 1. Ruta y Lastre
+  const pol = s.pol || scStore.pol || domVal('port-pol') || '';
+  const pod = s.pod || scStore.pod || domVal('port-pod') || '';
+  const distLaden = num(s.distLaden) || num(scStore.distLaden) || domNum('dist-laden') || 0;
+  const distTotal = num(s.totalMiles) || num(scStore.totalMiles) || domNum('dist-total') || distLaden;
+  const portBallast = s.portBallast || scStore.portBallast || domVal('port-ballast') || '';
+  const distBallast = num(s.distBallast) || num(scStore.distBallast) || domNum('dist-ballast') || 0;
+
+  // 2. Buque
+  const vesselName = s.vessel || scStore.vessel || domVal('vessel-search') || domVal('vessel-name') || '';
+  const dwt = num(s.dwt) || num(scStore.dwt) || domNum('vessel-dwt') || domNum('vessel-identity-dwt') || 0;
+  const spdLaden = num(s.spdLaden) || num(scStore.spdLaden) || domNum('spd-laden') || 0;
+  const spdBallast = num(s.spdBallast) || num(scStore.spdBallast) || domNum('spd-ballast') || 0;
+  const consSea = num(s.consSea) || num(scStore.consSea) || domNum('cons-sea') || 0;
+  const consPort = num(s.consPort) || num(scStore.consPort) || domNum('cons-port') || 0;
+  const isDataBridge = Boolean(
+    s.nplDataOrigin === 'DataBridge' ||
+    s.dataBridgeVessel ||
+    domVal('cons-sea-source-label').toLowerCase().includes('databridge') ||
+    domVal('vessel-badge').toLowerCase().includes('live') ||
+    domVal('vessel-badge').toLowerCase().includes('databridge')
+  );
+
+  // 3. Costes Portuarios y Búnker
+  const pdaPol = num(s.pdaPol) || num(scStore.pdaPol) || domNum('pda-pol') || 0;
+  const pdaPod = num(s.pdaPod) || num(scStore.pdaPod) || domNum('pda-pod') || 0;
+  const totalPortExpenses = num(s.costPda) || num(s.gastos_puerto?.totalPortCost) || domNum('res-cost-pda') || (pdaPol + pdaPod);
+  const priceSea = num(s.priceSea) || num(scStore.priceSea) || domNum('price-sea') || num(s.priceIfo) || domNum('price-ifo') || 0;
+  const pricePort = num(s.pricePort) || num(scStore.pricePort) || domNum('price-port') || 0;
+
+  // 4. Condiciones Comerciales
+  const cargoQty = num(s.cargo) || num(s.cargoQuantity) || num(scStore.cargo) || domNum('cargo-qty') || 0;
+  const cargoType = s.cargoType || scStore.cargoType || domVal('cargo-type') || '';
+  const charterPartyStandard = s.charterPartyStandard || scStore.charterPartyStandard || domVal('charter-party-standard') || 'GENCON';
+  const loadRate = num(s.loadRate) || num(scStore.loadRate) || domNum('rate-load') || 0;
+  const dischRate = num(s.dischRate) || num(s.dischargeRate) || num(scStore.dischRate) || domNum('rate-disch') || 0;
+  const laydays = s.laydays || s.laycanDate || domVal('gc-laycan-date') || domVal('asb-laycan-date') || '';
+  const cancelling = s.cancelling || s.cancellingDate || domVal('gc-cancel-date') || domVal('asb-cancel-date') || '';
+  const laydaysFree = domNum('laycan-dias-libres') || 0;
+  const demurrageRate = num(s.demurrage) || num(scStore.demurrage) || domNum('demurrage-rate') || 0;
+  const freightRate = num(s.freightRate) || num(scStore.freightRate) || domNum('freight-rate') || 0;
+  const freightSell = num(s.freightSell) || num(scStore.freightSell) || domNum('freight-sell') || 0;
+  const commPct = num(s.commPct) || num(scStore.commPct) || domNum('comm-pct') || 0;
+
+  // Resultados de Motor
+  const breakEven = num(ler.breakEven) || num(s.breakEven) || num(s.breakEvenArmador) || domNum('res-breakeven') || domNum('res-cost-base-break-even') || 0;
+  const sugOwner = num(ler.sugOwner) || num(s.sugOwner) || domNum('res-sug-owner') || freightRate;
+  const sugCharterer = num(ler.sugCharterer) || num(s.sugCharterer) || domNum('res-sug-charterer') || freightSell;
+
+  // Días
+  const totalDays = num(s.totalDays) || domNum('res-days-total') || 0;
+  const daysLaden = domNum('res-days-laden') || (distLaden > 0 && spdLaden > 0 ? distLaden / (spdLaden * 24) : 0);
+  const daysBallast = domNum('res-days-ballast') || (distBallast > 0 && spdBallast > 0 ? distBallast / (spdBallast * 24) : 0);
+  const daysPort = domNum('res-days-port') || 0;
+  const marginDays = num(s.daysMargin) || domNum('res-days-margin') || 0;
+
+  // TCE
+  let tceDaily = num(s.tceOwner) || 0;
+  if (!tceDaily) {
+    const tceLabelText = domVal('res-tce-label');
+    const match = tceLabelText.match(/TCE Obtenido:\s*\$?([0-9,]+)/i);
+    if (match) tceDaily = num(match[1]);
+  }
+  const tceTarget = domNum('inverse-tce-target') || 13000;
+  const tceSpread = tceDaily > 0 ? (tceDaily - tceTarget) : 0;
+
+  // Precios y Arbitraje
+  const effectiveBuyRate = freightRate > 0 ? freightRate : (sugOwner > 0 ? sugOwner : breakEven);
+  const effectiveSellRate = freightSell > 0 ? freightSell : (sugCharterer > 0 ? sugCharterer : effectiveBuyRate);
+  const effectiveVolume = cargoQty > 0 ? cargoQty : (dwt > 0 ? dwt : 1);
+  const brokerCommUsd = (effectiveSellRate * effectiveVolume * (commPct / 100));
+  const grossSpreadPerMt = effectiveSellRate - effectiveBuyRate;
+  const commPerMt = effectiveSellRate * (commPct / 100);
+  const netMarginPerMt = grossSpreadPerMt - commPerMt;
+  const netProfitCharterer = num(s.netProfitCharterer) || domNum('res-net-profit') || (netMarginPerMt * effectiveVolume);
+  const netProfitOwner = num(s.netProfitOwner) || domNum('res-net-profit-owner') || 0;
+
+  // Alertas
+  const hasWeatherRisk = marginDays > 0 || domNum('factor-clima') > 0 || domNum('factor-clima-pod') > 0;
+  const demurrageAlertEl = typeof document !== 'undefined' ? document.getElementById('demurrage-exposure-alert') : null;
+  const hasDemurrageRisk = Boolean(demurrageAlertEl && !demurrageAlertEl.classList.contains('hidden'));
+  const hasBallastRisk = distBallast > 0 && distLaden > 0 && (distBallast > distLaden * 0.4);
+
+  return {
+    pol,
+    pod,
+    distLaden,
+    distTotal,
+    portBallast,
+    distBallast,
+    vesselName,
+    dwt,
+    spdLaden,
+    spdBallast,
+    consSea,
+    consPort,
+    isDataBridge,
+    pdaPol,
+    pdaPod,
+    totalPortExpenses,
+    priceSea,
+    pricePort,
+    cargoQty,
+    cargoType,
+    charterPartyStandard,
+    loadRate,
+    dischRate,
+    laydays,
+    cancelling,
+    laydaysFree,
+    demurrageRate,
+    freightRate,
+    freightSell,
+    commPct,
+    breakEven,
+    sugOwner,
+    sugCharterer,
+    totalDays,
+    daysLaden,
+    daysBallast,
+    daysPort,
+    marginDays,
+    tceDaily,
+    tceTarget,
+    tceSpread,
+    effectiveBuyRate,
+    effectiveSellRate,
+    brokerCommUsd,
+    grossSpreadPerMt,
+    commPerMt,
+    netMarginPerMt,
+    netProfitCharterer,
+    netProfitOwner,
+    hasWeatherRisk,
+    hasDemurrageRisk,
+    hasBallastRisk,
+    activeReference: s.activeReference || domVal('active-voyage-ref') || 'VY-SPOT'
+  };
+}
+
+function jumpToEstimator(targetElementId) {
+  if (typeof window !== 'undefined') {
+    if (typeof window.switchTab === 'function') {
+      window.switchTab('estimator');
+    }
+    if (targetElementId && typeof document !== 'undefined') {
+      setTimeout(() => {
+        const el = document.getElementById(targetElementId);
+        if (el) {
+          // Detecta si el elemento destino está dentro de un .collapsible-section plegado y lo abre automáticamente
+          const collapsibleSection = el.closest('.collapsible-section, [data-collapsible-section]');
+          if (collapsibleSection) {
+            const isCollapsed = collapsibleSection.classList.contains('is-collapsed') ||
+              collapsibleSection.dataset.defaultOpen === 'false' ||
+              Boolean(collapsibleSection.querySelector('.collapsible-section__collapse.is-collapsed'));
+
+            if (isCollapsed) {
+              if (collapsibleSection.__collapsibleSection) {
+                collapsibleSection.__collapsibleSection.isOpen = true;
+                collapsibleSection.__collapsibleSection.update();
+              } else {
+                const toggleBtn = collapsibleSection.querySelector('.collapsible-section__toggle, .collapsible-section__header, .collapsible-section-header');
+                if (toggleBtn) {
+                  toggleBtn.click();
+                } else {
+                  collapsibleSection.classList.remove('is-collapsed');
+                  const collapse = collapsibleSection.querySelector('.collapsible-section__collapse');
+                  collapse?.classList.remove('is-collapsed');
+                  collapse?.setAttribute('aria-hidden', 'false');
+                  const toggle = collapsibleSection.querySelector('.collapsible-section__toggle');
+                  toggle?.setAttribute('aria-expanded', 'true');
+                }
+              }
+            }
+          }
+
+          setTimeout(() => {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus?.();
+            el.classList.add('ring-2', 'ring-sky-500', 'ring-offset-2');
+            setTimeout(() => {
+              el.classList.remove('ring-2', 'ring-sky-500', 'ring-offset-2');
+            }, 2500);
+          }, 80);
+        }
+      }, 150);
+    }
+  }
+}
+
+function getInitialDecisionRole() {
+  if (typeof window !== 'undefined') {
+    const roleLock = sessionStorage.getItem('seacharter_account_role') || window.getAccountRoleLock?.() || '';
+    if (String(roleLock).toLowerCase().includes('charter')) return 'charterer';
+  }
+  return 'owner';
+}
+
 export default function BrokerDeskWorkspace() {
   const { lang } = useCommercialPortalLang();
 
@@ -415,6 +705,221 @@ export default function BrokerDeskWorkspace() {
   const [fixtures, setFixtures] = useState([]);
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
+
+  // State: Panel Checklist & Decisión
+  const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
+  const [decisionRole, setDecisionRole] = useState(() => getInitialDecisionRole());
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [estimationSnapshot, setEstimationSnapshot] = useState(() => readLiveEstimationState());
+
+  const refreshEstimationSnapshot = useCallback(() => {
+    setEstimationSnapshot(readLiveEstimationState());
+  }, []);
+
+  useEffect(() => {
+    refreshEstimationSnapshot();
+
+    let unsubscribeStore = null;
+    if (typeof window !== 'undefined' && window.SeaCharterStore?.subscribe) {
+      unsubscribeStore = window.SeaCharterStore.subscribe(() => {
+        refreshEstimationSnapshot();
+      });
+    }
+
+    const handleStateChange = () => refreshEstimationSnapshot();
+    window.addEventListener('storage', handleStateChange);
+    window.addEventListener('calculator:state-updated', handleStateChange);
+    window.addEventListener('voyage-params:updated', handleStateChange);
+
+    const interval = setInterval(() => {
+      refreshEstimationSnapshot();
+    }, 1500);
+
+    return () => {
+      if (unsubscribeStore) unsubscribeStore();
+      window.removeEventListener('storage', handleStateChange);
+      window.removeEventListener('calculator:state-updated', handleStateChange);
+      window.removeEventListener('voyage-params:updated', handleStateChange);
+      clearInterval(interval);
+    };
+  }, [refreshEstimationSnapshot]);
+
+  const checklistItems = useMemo(() => {
+    const s = estimationSnapshot;
+    return [
+      {
+        id: 'route',
+        title: 'Ruta Base (POL & POD)',
+        icon: 'fa-location-dot',
+        isOk: Boolean(s.pol && s.pod),
+        detail: s.pol && s.pod ? `${s.pol} ➔ ${s.pod}` : 'POL o POD sin seleccionar',
+        jumpId: s.pol ? 'port-pod' : 'port-pol'
+      },
+      {
+        id: 'distance',
+        title: 'Distancia Náutica & Lastre',
+        icon: 'fa-route',
+        isOk: Boolean(s.distLaden > 0 || s.distTotal > 0),
+        detail: (s.distLaden > 0 || s.distTotal > 0)
+          ? `${Math.round(s.distLaden || s.distTotal).toLocaleString()} NM carga${s.distBallast > 0 ? ` · Lastre: ${Math.round(s.distBallast).toLocaleString()} NM` : ' · Sin lastre'}`
+          : 'Distancia náutica no calculada (0 NM)',
+        jumpId: (s.distLaden > 0 || s.distTotal > 0) ? 'dist-ballast' : 'dist-laden'
+      },
+      {
+        id: 'vessel',
+        title: 'Buque Asignado & DWT',
+        icon: 'fa-ship',
+        isOk: Boolean(s.vesselName || s.dwt > 0),
+        detail: s.vesselName
+          ? `${s.vesselName} (${s.dwt > 0 ? s.dwt.toLocaleString() + ' DWT' : 'DWT pend.'})`
+          : (s.dwt > 0 ? `Buque sin nombre (${s.dwt.toLocaleString()} DWT)` : 'Buque no asignado'),
+        jumpId: 'vessel-dwt'
+      },
+      {
+        id: 'speed_cons',
+        title: 'Velocidad y Consumos',
+        icon: 'fa-gauge-high',
+        isOk: Boolean((s.spdLaden > 0 || s.spdBallast > 0) && s.consSea > 0),
+        detail: (s.spdLaden > 0 && s.consSea > 0)
+          ? `${s.spdLaden} kn · ${s.consSea} MT/d mar (${s.isDataBridge ? 'DataBridge Live' : 'Estimación estándar'})`
+          : 'Velocidad o consumo en mar no definidos',
+        jumpId: 'spd-laden'
+      },
+      {
+        id: 'port_pdas',
+        title: 'Costes Portuarios (PDAs)',
+        icon: 'fa-anchor',
+        isOk: Boolean(s.pdaPol > 0 && s.pdaPod > 0),
+        detail: (s.pdaPol > 0 && s.pdaPod > 0)
+          ? `POL: $${Math.round(s.pdaPol).toLocaleString()} · POD: $${Math.round(s.pdaPod).toLocaleString()} ($${Math.round(s.totalPortExpenses).toLocaleString()} total)`
+          : (s.pdaPol > 0 ? `POL: $${Math.round(s.pdaPol).toLocaleString()} · POD pendiente` : (s.pdaPod > 0 ? `POL pendiente · POD: $${Math.round(s.pdaPod).toLocaleString()}` : 'PDAs sin calcular ($0)')),
+        jumpId: s.pdaPol <= 0 ? 'pda-pol' : 'pda-pod'
+      },
+      {
+        id: 'bunkers',
+        title: 'Precio de Búnkeres',
+        icon: 'fa-gas-pump',
+        isOk: Boolean(s.priceSea > 0 || s.pricePort > 0),
+        detail: (s.priceSea > 0 || s.pricePort > 0)
+          ? `VLSFO/IFO: $${Math.round(s.priceSea)}/MT · MGO: $${Math.round(s.pricePort)}/MT`
+          : 'Precios de combustible no cotizados ($0)',
+        jumpId: 'price-sea'
+      },
+      {
+        id: 'laycan_rates',
+        title: 'Laycan & Ritmos de Estiba',
+        icon: 'fa-calendar-check',
+        isOk: Boolean((s.loadRate > 0 || s.dischRate > 0) && (s.laydays || s.cancelling || s.laydaysFree > 0)),
+        detail: (() => {
+          const hasRates = s.loadRate > 0 || s.dischRate > 0;
+          const hasLaydays = Boolean(s.laydays || s.cancelling || s.laydaysFree > 0);
+          if (hasRates && !hasLaydays) {
+            return `Carga: ${s.loadRate.toLocaleString()} MT/d · Desc.: ${s.dischRate.toLocaleString()} MT/d · Falta fecha Laycan`;
+          }
+          if (hasRates) {
+            return `Carga: ${s.loadRate.toLocaleString()} MT/d · Desc.: ${s.dischRate.toLocaleString()} MT/d${s.laydays ? ` · Laycan: ${s.laydays}` : ''}`;
+          }
+          return 'Ritmos de carga/descarga o fechas laycan pendientes';
+        })(),
+        jumpId: (() => {
+          const hasRates = s.loadRate > 0 || s.dischRate > 0;
+          const hasLaydays = Boolean(s.laydays || s.cancelling || s.laydaysFree > 0);
+          if (hasRates && !hasLaydays) {
+            const isAsba = String(s.charterPartyStandard || '').toUpperCase() === 'ASBATANKVOY' ||
+              String(s.cargoType || '').toLowerCase().includes('líquido') ||
+              String(s.cargoType || '').toLowerCase().includes('liquid') ||
+              String(s.cargoType || '').toLowerCase().includes('crude');
+            return isAsba ? 'asb-laycan-date' : 'gc-laycan-date';
+          }
+          return 'rate-load';
+        })()
+      },
+      {
+        id: 'freight_demurrage',
+        title: 'Condiciones de Flete & Demurrage',
+        icon: 'fa-coins',
+        isOk: Boolean(s.demurrageRate > 0 && (s.freightRate > 0 || s.freightSell > 0 || s.sugOwner > 0)),
+        detail: (s.freightRate > 0 || s.freightSell > 0 || s.sugOwner > 0)
+          ? `Flete: $${(s.freightRate || s.sugOwner).toFixed(2)}/MT · Demurrage: $${Math.round(s.demurrageRate).toLocaleString()}/día`
+          : 'Flete comercial o demurrage no informados',
+        jumpId: 'freight-rate'
+      }
+    ];
+  }, [estimationSnapshot]);
+
+  const checklistPassedCount = useMemo(() => checklistItems.filter(i => i.isOk).length, [checklistItems]);
+  const checklistTotalCount = checklistItems.length;
+
+  const handleCopySummary = useCallback(async () => {
+    const isOwner = decisionRole === 'owner';
+    const lines = [];
+    const dateStr = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const refStr = estimationSnapshot.activeReference || 'VY-SPOT';
+
+    if (isOwner) {
+      lines.push(`========================================================`);
+      lines.push(`SEACHARTER PRO — RESUMEN EJECUTIVO (VISTA ARMADOR)`);
+      lines.push(`========================================================`);
+      lines.push(`Fecha: ${dateStr} | Ref: ${refStr}`);
+      lines.push(`Ruta: ${estimationSnapshot.pol || 'POL'} ➔ ${estimationSnapshot.pod || 'POD'}`);
+      lines.push(`Buque: ${estimationSnapshot.vesselName || 'Buque'} (${estimationSnapshot.dwt ? estimationSnapshot.dwt.toLocaleString() + ' DWT' : 'DWT N/D'})`);
+      lines.push(``);
+      lines.push(`MÉTRICAS CLAVE ARMADOR:`);
+      lines.push(`• Break-Even del Viaje: $${estimationSnapshot.breakEven.toFixed(2)} /MT`);
+      lines.push(`• Flete Propuesto/Compra: $${estimationSnapshot.effectiveBuyRate.toFixed(2)} /MT`);
+      lines.push(`• Spread vs Break-Even: ${estimationSnapshot.effectiveBuyRate >= estimationSnapshot.breakEven ? '+' : ''}$${(estimationSnapshot.effectiveBuyRate - estimationSnapshot.breakEven).toFixed(2)} /MT`);
+      lines.push(`• TCE Diario Estimado: $${Math.round(estimationSnapshot.tceDaily).toLocaleString()} USD/día`);
+      lines.push(`  (Objetivo: $${Math.round(estimationSnapshot.tceTarget).toLocaleString()} USD/día | Diferencial: ${estimationSnapshot.tceSpread >= 0 ? '+' : ''}$${Math.round(estimationSnapshot.tceSpread).toLocaleString()} USD/día)`);
+      lines.push(`• Duración Total: ${estimationSnapshot.totalDays.toFixed(2)} días (Mar: ${estimationSnapshot.daysLaden.toFixed(1)}d, Puerto: ${estimationSnapshot.daysPort.toFixed(1)}d, Lastre: ${estimationSnapshot.daysBallast.toFixed(1)}d)`);
+      lines.push(``);
+      lines.push(`EVALUACIÓN DE RIESGOS:`);
+      lines.push(`• Clima / Meteoceánico: ${estimationSnapshot.hasWeatherRisk ? `Margen de ${estimationSnapshot.marginDays.toFixed(1)} días aplicado` : 'Condiciones normales / sin recargo'}`);
+      lines.push(`• Demoras & Congestión: ${estimationSnapshot.hasDemurrageRisk ? 'Exposición potencial a demoras en puerto' : 'Dentro de tiempos operativos estándar'}`);
+      lines.push(`• Tramo de Lastre: ${estimationSnapshot.distBallast > 0 ? `${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM (${estimationSnapshot.daysBallast.toFixed(1)} d)` : 'Ruta directa (0 NM lastre)'}`);
+      lines.push(`========================================================`);
+    } else {
+      lines.push(`========================================================`);
+      lines.push(`SEACHARTER PRO — RESUMEN EJECUTIVO (VISTA FLETADOR)`);
+      lines.push(`========================================================`);
+      lines.push(`Fecha: ${dateStr} | Ref: ${refStr}`);
+      lines.push(`Ruta: ${estimationSnapshot.pol || 'POL'} ➔ ${estimationSnapshot.pod || 'POD'}`);
+      lines.push(`Carga: ${estimationSnapshot.cargoQty ? estimationSnapshot.cargoQty.toLocaleString() + ' MT' : 'Volumen Spot'} (${estimationSnapshot.cargoType || 'Granel'})`);
+      lines.push(``);
+      lines.push(`MÉTRICAS CLAVE FLETADOR:`);
+      lines.push(`• Flete Compra (Armador): $${estimationSnapshot.effectiveBuyRate.toFixed(2)} /MT`);
+      lines.push(`• Flete Venta (Cliente): $${estimationSnapshot.effectiveSellRate.toFixed(2)} /MT`);
+      lines.push(`• Spread Bruto: +$${estimationSnapshot.grossSpreadPerMt.toFixed(2)} /MT`);
+      lines.push(`• Comisión Broker: ${estimationSnapshot.commPct}% ($${Math.round(estimationSnapshot.brokerCommUsd).toLocaleString()} USD)`);
+      lines.push(`• Arbitraje / Margen Neto: $${estimationSnapshot.netMarginPerMt.toFixed(2)} /MT ($${Math.round(estimationSnapshot.netProfitCharterer).toLocaleString()} USD Total)`);
+      lines.push(``);
+      lines.push(`PUNTOS CRÍTICOS DE NEGOCIACIÓN:`);
+      lines.push(`• Laytime & Días Puerto: ${estimationSnapshot.daysPort.toFixed(2)} días (Carga: ${estimationSnapshot.loadRate ? estimationSnapshot.loadRate.toLocaleString() + ' MT/d' : 'N/D'} | Desc.: ${estimationSnapshot.dischRate ? estimationSnapshot.dischRate.toLocaleString() + ' MT/d' : 'N/D'})`);
+      lines.push(`• Demurrage Acordado: $${Math.round(estimationSnapshot.demurrageRate).toLocaleString()} USD/día`);
+      lines.push(`• Margen de Seguridad: ${estimationSnapshot.marginDays > 0 ? `${estimationSnapshot.marginDays.toFixed(1)} días de colchón meteorológico` : 'Sin colchón adicional'}`);
+      lines.push(`• Ventana Laycan: ${estimationSnapshot.laydays || 'Fecha abierta'} al ${estimationSnapshot.cancelling || 'Fecha límite'}`);
+      lines.push(`========================================================`);
+    }
+
+    const textToCopy = lines.join('\n');
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = textToCopy;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopySuccess(true);
+      setTimeout(() => setCopySuccess(false), 2500);
+    } catch (err) {
+      console.error('[BrokerDesk] Error al copiar resumen:', err);
+    }
+  }, [decisionRole, estimationSnapshot]);
 
   // State: Columna 1 Pestañas ('market' | 'contacts')
   const [col1ActiveTab, setCol1ActiveTab] = useState('market');
@@ -752,6 +1257,7 @@ export default function BrokerDeskWorkspace() {
     laycan: '',
     loadingTerms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
     freightIndication: '',
+    freightMode: 'INVITE_BEST',
     commissionPct: 1.25,
     chartererName: '',
     isBlindOffer: false,
@@ -3377,6 +3883,92 @@ export default function BrokerDeskWorkspace() {
     return buildMaritimeCircularText(data, brokerUserId);
   }, [brokerUserId]);
 
+  // Helper para resolver flete comercial precargado (Sección 8 -> Sección 7 -> freightTarget orden activa)
+  // NUNCA toma break-even. Redondea a cuartos estándar (0.25). Si no hay tarifa > 0 -> INVITE_BEST.
+  const resolvePreloadedCommercialFreight = useCallback((candidate = {}, party = {}) => {
+    const num = (v) => {
+      if (v == null || v === '') return 0;
+      const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g, '')) : Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+
+    const s = (typeof window !== 'undefined' ? window.State : null) || {};
+    const ler = (typeof window !== 'undefined' ? window.lastEstimationResult : null) || {};
+    const scStore = (typeof window !== 'undefined' && typeof window.SeaCharterStore?.getState === 'function')
+      ? window.SeaCharterStore.getState()
+      : {};
+
+    const domVal = (id) => {
+      if (typeof document === 'undefined') return 0;
+      const el = document.getElementById(id);
+      if (!el) return 0;
+      return num(el.value || el.innerText || el.textContent);
+    };
+
+    // 1. freight-rate (Flete Compra Armador configurado en Sección 8) si es > 0
+    const fRate8 = domVal('freight-rate') || num(s.freightRate) || num(scStore.freightRate) || num(estimationSnapshot.freightRate);
+    if (fRate8 > 0) {
+      const rounded = Math.round(fRate8 * 4) / 4;
+      return {
+        rate: rounded,
+        rateStr: rounded.toFixed(2),
+        mode: 'WITH_INDICATION'
+      };
+    }
+
+    // 2. sugOwner (Flete Sugerido Armador calculado en Sección 7) si es > 0
+    const sugOwner7 = num(ler.sugOwner)
+      || num(ler.precioObjetivoArmador)
+      || num(s.sugOwner)
+      || num(s.precioObjetivoArmador)
+      || num(scStore.sugOwner)
+      || num(estimationSnapshot.sugOwner)
+      || domVal('res-sug-owner');
+    if (sugOwner7 > 0) {
+      const rounded = Math.round(sugOwner7 * 4) / 4;
+      return {
+        rate: rounded,
+        rateStr: rounded.toFixed(2),
+        mode: 'WITH_INDICATION'
+      };
+    }
+
+    // 3. freightTarget de la orden de carga activa si es > 0
+    const fTarget = num(selectedCargo?.freightTarget)
+      || num(candidate?.freightRaw)
+      || num(party?.freight_rate_usd)
+      || num(party?.freightTarget);
+    if (fTarget > 0) {
+      const rounded = Math.round(fTarget * 4) / 4;
+      return {
+        rate: rounded,
+        rateStr: rounded.toFixed(2),
+        mode: 'WITH_INDICATION'
+      };
+    }
+
+    // Si no existe ninguna tarifa comercial > 0, selecciona automáticamente el modo abierto (INVITE OWNERS' BEST)
+    return {
+      rate: 0,
+      rateStr: '',
+      mode: 'INVITE_BEST'
+    };
+  }, [selectedCargo, estimationSnapshot]);
+
+  // Actualización del modo de flete: Con Indicación vs Invite Owners' Best
+  const handleUpdateFreightMode = useCallback((mode) => {
+    setCircularData((prev) => {
+      let nextIndication = prev.freightIndication;
+      if (mode === 'WITH_INDICATION' && (!nextIndication || Number(nextIndication) <= 0)) {
+        const comm = resolvePreloadedCommercialFreight(selectedCargo, {}, prev);
+        if (comm.rateStr) nextIndication = comm.rateStr;
+      }
+      const next = { ...prev, freightMode: mode, freightIndication: nextIndication };
+      setCircularText(buildTemplateCircularText(next));
+      return next;
+    });
+  }, [selectedCargo, resolvePreloadedCommercialFreight, buildTemplateCircularText]);
+
   // Helper para leer métricas en memoria de la última simulación / Cerebro IA (break-even y flete sugerido)
   const getActiveEstimationRates = useCallback(() => {
     if (typeof window === 'undefined') {
@@ -3753,20 +4345,7 @@ export default function BrokerDeskWorkspace() {
       ? `FX-${party.id}`
       : (candidate.reference || `SC-BRK-${Date.now().toString().slice(-4)}`);
 
-    const rawFreight = (party.freight_rate_usd != null && party.freight_rate_usd !== '')
-      ? party.freight_rate_usd
-      : candidate.freightRaw;
-
-    let freightIndication = '';
-    if (rawFreight != null && rawFreight !== '' && Number(rawFreight) > 0) {
-      freightIndication = `${Number(rawFreight)} USD/MT`;
-    } else if (typeof rawFreight === 'string' && rawFreight.trim() && !/ideas invited/i.test(rawFreight)) {
-      freightIndication = rawFreight;
-    } else if (candidate.freight && !/ideas invited/i.test(candidate.freight)) {
-      freightIndication = candidate.freight;
-    } else {
-      freightIndication = 'Ideas invited';
-    }
+    const commFreight = resolvePreloadedCommercialFreight(candidate, party);
 
     const comm = (party.commission_pct != null && party.commission_pct !== '')
       ? Number(party.commission_pct)
@@ -3808,7 +4387,8 @@ export default function BrokerDeskWorkspace() {
       laytimePod: layPod,
       laycan,
       loadingTerms: terms,
-      freightIndication,
+      freightIndication: commFreight.rateStr,
+      freightMode: commFreight.mode,
       commissionPct: comm,
       chartererName: charterer,
       isBlindOffer: isBlind,
@@ -3839,7 +4419,11 @@ export default function BrokerDeskWorkspace() {
           const statusObj = FIXTURE_STATUSES.find((s) => s.id === newStatus);
           const statusLabel = statusObj?.label || newStatus;
           showNotice(`Fixture #${circularData.linkedFixtureId} actualizado a ${statusLabel} en Pipeline`);
-          setCircularData((prev) => ({ ...prev, currentStatus: newStatus }));
+          setCircularData((prev) => {
+            const next = { ...prev, currentStatus: newStatus };
+            setCircularText(buildTemplateCircularText(next));
+            return next;
+          });
           setFixtures((prev) => {
             const updated = prev.map((f) => (f.id === circularData.linkedFixtureId ? { ...f, status: newStatus } : f));
             setKpis(computeKpisFromFixtures(updated));
@@ -3873,11 +4457,15 @@ export default function BrokerDeskWorkspace() {
           const statusObj = FIXTURE_STATUSES.find((s) => s.id === newStatus);
           const statusLabel = statusObj?.label || newStatus;
           showNotice(`Operación registrada en Pipeline como ${statusLabel} (Fixture #${res.fixture.id})`);
-          setCircularData((prev) => ({
-            ...prev,
-            linkedFixtureId: res.fixture.id,
-            currentStatus: newStatus,
-          }));
+          setCircularData((prev) => {
+            const next = {
+              ...prev,
+              linkedFixtureId: res.fixture.id,
+              currentStatus: newStatus,
+            };
+            setCircularText(buildTemplateCircularText(next));
+            return next;
+          });
           setFixtures((prev) => {
             const updated = [res.fixture, ...prev];
             setKpis(computeKpisFromFixtures(updated));
@@ -3901,14 +4489,7 @@ export default function BrokerDeskWorkspace() {
       .map((p) => p.effective_email || p.email)
       .filter(Boolean);
 
-    let freightIndication = '';
-    if (candidate.freightRaw != null && candidate.freightRaw !== '' && Number(candidate.freightRaw) > 0) {
-      freightIndication = `${Number(candidate.freightRaw)} USD/MT`;
-    } else if (typeof candidate.freight === 'string' && candidate.freight.trim() && !/ideas invited/i.test(candidate.freight)) {
-      freightIndication = candidate.freight;
-    } else {
-      freightIndication = 'Ideas invited';
-    }
+    const commFreight = resolvePreloadedCommercialFreight(candidate, {});
 
     const initial = {
       recipientCompany: 'SELECTED SHIPOWNERS / TONNAGE PROVIDERS (BLIND OFFER - CHARTERER PROTECTED)',
@@ -3925,7 +4506,8 @@ export default function BrokerDeskWorkspace() {
       laytimePod: candidate.laytimePod || 'SHINC',
       laycan: candidate.laycan,
       loadingTerms: candidate.terms,
-      freightIndication,
+      freightIndication: commFreight.rateStr,
+      freightMode: commFreight.mode,
       commissionPct: candidate.comm,
       chartererName: candidate.charterer,
       isBlindOffer: false,
@@ -3951,9 +4533,17 @@ export default function BrokerDeskWorkspace() {
     });
   };
 
-  // Restaurar plantilla original basada en los campos superiores actuales
+  // Restaurar plantilla original basada en los campos superiores actuales y flete comercial precargado
   const handleRestoreCircularTemplate = () => {
-    setCircularText(buildTemplateCircularText(circularData));
+    const candidate = resolveCandidateCargoData();
+    const commFreight = resolvePreloadedCommercialFreight(candidate, circularData);
+    const updated = {
+      ...circularData,
+      freightIndication: commFreight.rateStr || circularData.freightIndication || '',
+      freightMode: commFreight.mode
+    };
+    setCircularData(updated);
+    setCircularText(buildTemplateCircularText(updated));
     setCopyFeedback('Plantilla restaurada');
     setTimeout(() => setCopyFeedback(''), 2500);
   };
@@ -4233,7 +4823,7 @@ export default function BrokerDeskWorkspace() {
           </div>
         </div>
 
-        {/* Acciones de Cabecera: User & Refresh */}
+        {/* Acciones de Cabecera: User, Checklist & Decisión, Refresh */}
         <div className="flex items-center gap-2">
           <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-600">
             <span className="font-semibold text-slate-400">Broker ID:</span>
@@ -4241,6 +4831,35 @@ export default function BrokerDeskWorkspace() {
               {brokerUserId}
             </span>
           </div>
+
+          {/* Botón Checklist & Decisión */}
+          <button
+            type="button"
+            onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
+              isChecklistDecisionOpen
+                ? 'border-sky-500 bg-sky-50 text-sky-800'
+                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+            }`}
+            title="Desplegar/Plegar Checklist Operativo y Resumen de Decisión"
+          >
+            <i className="fa-solid fa-clipboard-check text-sky-600"></i>
+            <span>Checklist & Decisión</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
+                checklistPassedCount === checklistTotalCount
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-100 text-amber-800 border-amber-300'
+              }`}
+            >
+              {checklistPassedCount}/{checklistTotalCount} OK
+            </span>
+            <i
+              className={`fa-solid fa-chevron-${
+                isChecklistDecisionOpen ? 'up' : 'down'
+              } text-[10px] text-slate-400`}
+            ></i>
+          </button>
 
           <button
             type="button"
@@ -4254,6 +4873,448 @@ export default function BrokerDeskWorkspace() {
           </button>
         </div>
       </header>
+
+      {/* WRAPPER SCROLLABLE VERTICAL DE CONTENIDO (HEADER PERMANECE FIJO) */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
+
+      {/* =========================================================================
+          PANEL INLINE: CHECKLIST OPERATIVO & RESUMEN DE DECISIÓN (LIGHT UI)
+          ========================================================================= */}
+      {isChecklistDecisionOpen && (
+        <section
+          className="shrink-0 bg-white border-b border-slate-200 shadow-sm"
+          aria-label="Panel de Checklist Operativo y Resumen de Decisión"
+        >
+          {/* Subcabecera del Panel */}
+          <div className="bg-slate-50 border-b border-slate-200 px-4 py-2 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-sky-500"></span>
+              <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                Checklist Operativo & Toma de Decisión
+              </h2>
+              <span className="text-[11px] text-slate-500 font-mono">
+                ({estimationSnapshot.pol || 'POL'} ➔ {estimationSnapshot.pod || 'POD'})
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={refreshEstimationSnapshot}
+                className="text-slate-500 hover:text-slate-800 text-xs px-2 py-0.5 rounded hover:bg-slate-200/60 transition flex items-center gap-1 cursor-pointer"
+                title="Actualizar datos desde el Estimador"
+              >
+                <i className="fa-solid fa-arrows-rotate text-[10px]"></i>
+                <span>Sincronizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsChecklistDecisionOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-sm px-2 py-0.5 rounded hover:bg-slate-200/60 transition cursor-pointer"
+                title="Plegar panel"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+
+          {/* Dos bloques lado a lado */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4">
+            {/* -------------------------------------------------------------------
+                BLOQUE IZQUIERDO: CHECKLIST OPERATIVO & COMERCIAL
+                ------------------------------------------------------------------- */}
+            <div className="flex flex-col bg-slate-50/60 border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+              <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-xs">
+                    <i className="fa-solid fa-list-check"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900">Checklist Operativo & Comercial</h3>
+                    <p className="text-[10px] text-slate-500">Reactivo al estado actual de la estimación activa</p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                    checklistPassedCount === checklistTotalCount
+                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                      : 'bg-amber-100 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  {checklistPassedCount}/{checklistTotalCount} OK
+                </span>
+              </div>
+
+              {/* Lista de 8 Items */}
+              <div className="space-y-2">
+                {checklistItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 ${
+                      item.isOk
+                        ? 'bg-white border-slate-200 hover:border-slate-300'
+                        : 'bg-amber-50/40 border-amber-200 hover:border-amber-300'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <div
+                        className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                          item.isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        <i className={`fa-solid ${item.icon}`}></i>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-slate-900">{item.title}</span>
+                        </div>
+                        <p
+                          className={`text-[11px] truncate mt-0.5 ${
+                            item.isOk ? 'text-slate-600 font-mono' : 'text-amber-800 font-medium'
+                          }`}
+                          title={item.detail}
+                        >
+                          {item.detail}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item.isOk ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                          <i className="fa-solid fa-check text-[9px]"></i>
+                          <span>OK</span>
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                          <i className="fa-solid fa-triangle-exclamation text-[9px] text-amber-600"></i>
+                          <span>Pendiente / Revisar</span>
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => jumpToEstimator(item.jumpId)}
+                        className="px-2 py-1 rounded bg-slate-100 hover:bg-sky-50 text-slate-600 hover:text-sky-700 font-bold text-[10px] border border-slate-200 hover:border-sky-300 transition flex items-center gap-1 cursor-pointer"
+                        title="Saltar a la sección correspondiente del Estimador"
+                      >
+                        <span>Revisar</span>
+                        <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* -------------------------------------------------------------------
+                BLOQUE DERECHO: RESUMEN DE TOMA DE DECISIÓN (ARMADOR VS FLETADOR)
+                ------------------------------------------------------------------- */}
+            <div className="flex flex-col bg-slate-50/60 border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs">
+                    <i className="fa-solid fa-scale-balanced"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900">Resumen de Toma de Decisión</h3>
+                    <p className="text-[10px] text-slate-500">Exclusivo sobre datos calculados por el motor</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {/* Selector de Enfoque */}
+                  <div className="inline-flex rounded-lg bg-white p-0.5 border border-slate-200 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setDecisionRole('owner')}
+                      className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
+                        decisionRole === 'owner'
+                          ? 'bg-sky-700 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <i className="fa-solid fa-ship text-[10px]"></i>
+                      <span>Vista Armador</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDecisionRole('charterer')}
+                      className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
+                        decisionRole === 'charterer'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <i className="fa-solid fa-boxes-packing text-[10px]"></i>
+                      <span>Vista Fletador</span>
+                    </button>
+                  </div>
+
+                  {/* Botón Copiar Resumen */}
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold border transition shadow-2xs cursor-pointer ${
+                      copySuccess
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                    }`}
+                    title="Copiar informe ejecutivo al portapapeles"
+                  >
+                    <i className={`fa-solid ${copySuccess ? 'fa-check' : 'fa-copy text-sky-600'}`}></i>
+                    <span>{copySuccess ? '¡Copiado!' : 'Copiar Resumen'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* VISTA ARMADOR */}
+              {decisionRole === 'owner' && (
+                <div className="space-y-3 flex-1">
+                  {/* Métricas Principales Armador */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Break-Even del Viaje</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-slate-900">
+                          ${estimationSnapshot.breakEven.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Coste unitario mínimo de cobertura</p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Flete Propuesto / Compra</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-sky-700">
+                          ${estimationSnapshot.effectiveBuyRate.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                      </div>
+                      <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                        Spread: {estimationSnapshot.effectiveBuyRate >= estimationSnapshot.breakEven ? '+' : ''}$
+                        {(estimationSnapshot.effectiveBuyRate - estimationSnapshot.breakEven).toFixed(2)} /MT
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">TCE Diario Estimado</p>
+                        <span className="text-[9px] font-mono text-slate-400">Obj: ${Math.round(estimationSnapshot.tceTarget).toLocaleString()}</span>
+                      </div>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-indigo-700">
+                          ${Math.round(estimationSnapshot.tceDaily).toLocaleString()}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">USD/d</span>
+                      </div>
+                      <p
+                        className={`text-[10px] font-bold mt-0.5 ${
+                          estimationSnapshot.tceSpread >= 0 ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {estimationSnapshot.tceSpread >= 0 ? '▲ +' : '▼ '}
+                        ${Math.round(estimationSnapshot.tceSpread).toLocaleString()} USD/d vs objetivo
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Días Totales del Viaje</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-slate-900">
+                          {estimationSnapshot.totalDays.toFixed(1)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">días</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                        Mar: {estimationSnapshot.daysLaden.toFixed(1)}d · Pto: {estimationSnapshot.daysPort.toFixed(1)}d · Lastre: {estimationSnapshot.daysBallast.toFixed(1)}d
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Alertas de Riesgo Operacional Armador */}
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2 shadow-2xs">
+                    <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <i className="fa-solid fa-triangle-exclamation text-amber-500"></i>
+                      <span>Alertas de Riesgo Operacional (Armador)</span>
+                    </h4>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {/* Clima */}
+                      <div
+                        className={`p-2 rounded-lg border text-[11px] ${
+                          estimationSnapshot.hasWeatherRisk
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                        }`}
+                      >
+                        <div className="font-bold flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-cloud-sun-rain"></i>
+                          <span>Factor Clima</span>
+                        </div>
+                        <p className="text-[10px] leading-tight">
+                          {estimationSnapshot.hasWeatherRisk
+                            ? `Margen activo (+${estimationSnapshot.marginDays.toFixed(1)} días de colchón meteorológico).`
+                            : 'Sin penalización climática en la ruta.'}
+                        </p>
+                      </div>
+
+                      {/* Demoras */}
+                      <div
+                        className={`p-2 rounded-lg border text-[11px] ${
+                          estimationSnapshot.hasDemurrageRisk
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                        }`}
+                      >
+                        <div className="font-bold flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-hourglass-half"></i>
+                          <span>Demoras en Puerto</span>
+                        </div>
+                        <p className="text-[10px] leading-tight">
+                          {estimationSnapshot.hasDemurrageRisk
+                            ? 'Riesgo de sobrepasar laytime por cadencia de carga/descarga.'
+                            : 'Tiempos portuarios dentro del rango seguro.'}
+                        </p>
+                      </div>
+
+                      {/* Lastre */}
+                      <div
+                        className={`p-2 rounded-lg border text-[11px] ${
+                          estimationSnapshot.distBallast > 0
+                            ? 'bg-blue-50 border-blue-200 text-blue-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <div className="font-bold flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-route"></i>
+                          <span>Tramo de Lastre</span>
+                        </div>
+                        <p className="text-[10px] leading-tight font-mono">
+                          {estimationSnapshot.distBallast > 0
+                            ? `${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM (${estimationSnapshot.daysBallast.toFixed(1)}d) computados en viaje.`
+                            : 'Ruta directa sin reposicionamiento.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* VISTA FLETADOR */}
+              {decisionRole === 'charterer' && (
+                <div className="space-y-3 flex-1">
+                  {/* Métricas Principales Fletador */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Flete Compra vs. Venta</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-base font-black font-mono text-slate-800">
+                          ${estimationSnapshot.effectiveBuyRate.toFixed(2)}
+                        </span>
+                        <span className="text-xs text-slate-400">/</span>
+                        <span className="text-lg font-black font-mono text-amber-700">
+                          ${estimationSnapshot.effectiveSellRate.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                      </div>
+                      <p className="text-[10px] text-amber-800 font-bold mt-0.5">
+                        Spread Bruto: +${estimationSnapshot.grossSpreadPerMt.toFixed(2)} /MT
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Comisión Broker</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-indigo-700">
+                          {estimationSnapshot.commPct}%
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-500">
+                          (${Math.round(estimationSnapshot.brokerCommUsd).toLocaleString()} USD)
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5">Base calculada sobre flete de venta</p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Arbitraje / Margen Neto</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-emerald-700">
+                          ${estimationSnapshot.netMarginPerMt.toFixed(2)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                      </div>
+                      <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                        Total: ${Math.round(estimationSnapshot.netProfitCharterer).toLocaleString()} USD neto
+                      </p>
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Estancia Portuaria</p>
+                      <div className="flex items-baseline gap-1 mt-0.5">
+                        <span className="text-lg font-black font-mono text-slate-900">
+                          {estimationSnapshot.daysPort.toFixed(1)}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-400">días puerto</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                        Carga: {estimationSnapshot.loadRate.toLocaleString()} · Desc: {estimationSnapshot.dischRate.toLocaleString()} MT/d
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Puntos Críticos de Negociación */}
+                  <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2 shadow-2xs">
+                    <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <i className="fa-solid fa-handshake-angle text-indigo-500"></i>
+                      <span>Puntos Críticos de Negociación (Fletador)</span>
+                    </h4>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      {/* Laytime */}
+                      <div className="p-2 rounded-lg border bg-slate-50 border-slate-200 text-[11px]">
+                        <div className="font-bold text-slate-800 flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-calendar-days text-sky-600"></i>
+                          <span>Laytime & Ventana</span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 leading-tight">
+                          {estimationSnapshot.laydays || estimationSnapshot.cancelling
+                            ? `${estimationSnapshot.laydays || 'Abierto'} al ${estimationSnapshot.cancelling || 'Límite'}`
+                            : 'Ventana laycan sin fijar en contrato.'}
+                        </p>
+                      </div>
+
+                      {/* Demurrage */}
+                      <div className="p-2 rounded-lg border bg-slate-50 border-slate-200 text-[11px]">
+                        <div className="font-bold text-slate-800 flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-coins text-amber-600"></i>
+                          <span>Tarifa Demurrage</span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 leading-tight font-mono">
+                          ${Math.round(estimationSnapshot.demurrageRate).toLocaleString()} USD/día acordados.
+                        </p>
+                      </div>
+
+                      {/* Margen de Seguridad */}
+                      <div className="p-2 rounded-lg border bg-slate-50 border-slate-200 text-[11px]">
+                        <div className="font-bold text-slate-800 flex items-center gap-1 mb-0.5">
+                          <i className="fa-solid fa-shield-halved text-emerald-600"></i>
+                          <span>Margen de Seguridad</span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 leading-tight">
+                          {estimationSnapshot.marginDays > 0
+                            ? `Colchón de ${estimationSnapshot.marginDays.toFixed(1)} días integrado.`
+                            : 'Sin margen de contingencia adicional.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* =========================================================================
           TARJETAS KPIS (4 CARDS COMPACTAS A ANCHO COMPLETO)
@@ -4352,7 +5413,7 @@ export default function BrokerDeskWorkspace() {
       {/* =========================================================================
           LAYOUT DE 3 COLUMNAS OPERATIVAS (A ANCHO COMPLETO)
           ========================================================================= */}
-      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden">
+      <main className="flex-1 min-h-[680px] lg:min-h-[720px] grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
         {/* -----------------------------------------------------------------------
             COLUMNA 1 (IZQUIERDA, lg:col-span-3): MERCADO & CARGAS O MI CARTERA
             ----------------------------------------------------------------------- */}
@@ -6293,6 +7354,7 @@ export default function BrokerDeskWorkspace() {
           </div>
         </section>
       </main>
+      </div> {/* Fin WRAPPER SCROLLABLE VERTICAL DE CONTENIDO */}
 
       {/* =========================================================================
           MODAL: AÑADIR FIXTURE AL PIPELINE (+ A PIPELINE)
@@ -7470,7 +8532,7 @@ export default function BrokerDeskWorkspace() {
                       type="text"
                       value={circularData.loadPort}
                       onChange={(e) => handleUpdateCircularField('loadPort', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                       placeholder="1 SP Med"
                     />
                   </div>
@@ -7480,7 +8542,7 @@ export default function BrokerDeskWorkspace() {
                       type="text"
                       value={circularData.dischargePort}
                       onChange={(e) => handleUpdateCircularField('dischargePort', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                       placeholder="1 SP Spain Med"
                     />
                   </div>
@@ -7490,7 +8552,7 @@ export default function BrokerDeskWorkspace() {
                       type="text"
                       value={circularData.cargoType}
                       onChange={(e) => handleUpdateCircularField('cargoType', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                       placeholder="Dry Bulk"
                     />
                   </div>
@@ -7500,7 +8562,7 @@ export default function BrokerDeskWorkspace() {
                       type="number"
                       value={circularData.quantityMt}
                       onChange={(e) => handleUpdateCircularField('quantityMt', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold font-mono text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-bold font-mono text-slate-800"
                       placeholder="5000"
                     />
                   </div>
@@ -7510,7 +8572,7 @@ export default function BrokerDeskWorkspace() {
                       type="text"
                       value={circularData.laycan}
                       onChange={(e) => handleUpdateCircularField('laycan', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                       placeholder="Prompt / PPT"
                     />
                   </div>
@@ -7520,93 +8582,286 @@ export default function BrokerDeskWorkspace() {
                       type="text"
                       value={circularData.loadingTerms}
                       onChange={(e) => handleUpdateCircularField('loadingTerms', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                       placeholder="FIOS BSS 1/1"
                     />
                   </div>
-                  <div>
+
+                  {/* BLOQUE INDICACIÓN FLETE (sm:col-span-2) */}
+                  <div className="col-span-2 sm:col-span-2">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Indicación Flete</label>
-                    <input
-                      type="text"
-                      value={circularData.freightIndication}
-                      onChange={(e) => handleUpdateCircularField('freightIndication', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
-                      placeholder="IDEAS INVITED / BEST OFFERS"
-                    />
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:w-32 sm:flex-initial">
+                        <input
+                          type="text"
+                          value={circularData.freightIndication}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCircularData((prev) => {
+                              const next = { ...prev, freightIndication: val, freightMode: 'WITH_INDICATION' };
+                              setCircularText(buildTemplateCircularText(next));
+                              return next;
+                            });
+                          }}
+                          disabled={circularData.freightMode === 'INVITE_BEST'}
+                          className={`w-full h-7 border rounded px-2 text-xs font-mono font-bold transition ${
+                            circularData.freightMode === 'INVITE_BEST'
+                              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                              : 'bg-white text-slate-900 border-slate-300 focus:ring-1 focus:ring-indigo-500'
+                          }`}
+                          placeholder={circularData.freightMode === 'INVITE_BEST' ? "INVITE OWNERS' BEST" : "Ej: 27.25"}
+                        />
+                        {circularData.freightMode !== 'INVITE_BEST' && circularData.freightIndication && (
+                          <span className="absolute right-2 top-1.5 text-[10px] text-slate-400 font-semibold pointer-events-none">
+                            USD/MT
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Selector tipo segmented control */}
+                      <div className="h-7 shrink-0 inline-flex items-center rounded-md p-0.5 bg-slate-200 text-[10px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateFreightMode('WITH_INDICATION')}
+                          className={`h-full px-2.5 py-0.5 rounded transition cursor-pointer whitespace-nowrap flex items-center ${
+                            circularData.freightMode !== 'INVITE_BEST'
+                              ? 'bg-white text-indigo-900 shadow-2xs font-black'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                          title="Cotizar con tarifa numérica indicada"
+                        >
+                          Con Indicación
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateFreightMode('INVITE_BEST')}
+                          className={`h-full px-2.5 py-0.5 rounded transition cursor-pointer whitespace-nowrap flex items-center ${
+                            circularData.freightMode === 'INVITE_BEST'
+                              ? 'bg-white text-indigo-900 shadow-2xs font-black'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                          title="Escribir INVITE OWNERS' BEST en FREIGHT BASIS"
+                        >
+                          Invite Owners' Best
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div>
+
+                  {/* % COMISIÓN (sm:col-span-1) */}
+                  <div className="col-span-2 sm:col-span-1">
                     <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">% Comisión</label>
                     <input
                       type="number"
                       step="0.01"
                       value={circularData.commissionPct}
                       onChange={(e) => handleUpdateCircularField('commissionPct', e.target.value)}
-                      className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-bold font-mono text-indigo-800"
+                      className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-bold font-mono text-indigo-800"
                       placeholder="1.25"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Carga (MT/d)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={circularData.loadRateMtDay || ''}
-                      onChange={(e) => handleUpdateCircularField('loadRateMtDay', e.target.value)}
-                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
-                      placeholder="2500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POL</label>
-                    <select
-                      value={circularData.laytimePol || 'SHINC'}
-                      onChange={(e) => handleUpdateCircularField('laytimePol', e.target.value)}
-                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
-                    >
-                      {LAYTIME_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Desc. (MT/d)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={circularData.dischargeRateMtDay || ''}
-                      onChange={(e) => handleUpdateCircularField('dischargeRateMtDay', e.target.value)}
-                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
-                      placeholder="3000"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POD</label>
-                    <select
-                      value={circularData.laytimePod || 'SHINC'}
-                      onChange={(e) => handleUpdateCircularField('laytimePod', e.target.value)}
-                      className="w-full h-8 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
-                    >
-                      {LAYTIME_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>{opt}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {!circularData.isBlindOffer && (
+
+                  {/* 4 CAMPOS DE TIEMPOS PORTUARIOS DEBAJO EN FILA EQUILIBRADA */}
+                  <div className="col-span-full grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                     <div>
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Carga (MT/d)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={circularData.loadRateMtDay || ''}
+                        onChange={(e) => handleUpdateCircularField('loadRateMtDay', e.target.value)}
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
+                        placeholder="2500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POL</label>
+                      <select
+                        value={circularData.laytimePol || 'SHINC'}
+                        onChange={(e) => handleUpdateCircularField('laytimePol', e.target.value)}
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
+                      >
+                        {LAYTIME_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Ritmo Desc. (MT/d)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={circularData.dischargeRateMtDay || ''}
+                        onChange={(e) => handleUpdateCircularField('dischargeRateMtDay', e.target.value)}
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-mono font-bold text-slate-800"
+                        placeholder="3000"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5 whitespace-nowrap">Laytime POD</label>
+                      <select
+                        value={circularData.laytimePod || 'SHINC'}
+                        onChange={(e) => handleUpdateCircularField('laytimePod', e.target.value)}
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-bold text-slate-800"
+                      >
+                        {LAYTIME_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {!circularData.isBlindOffer && (
+                    <div className="col-span-full sm:col-span-1">
                       <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cargador / Fletador</label>
                       <input
                         type="text"
                         value={circularData.chartererName}
                         onChange={(e) => handleUpdateCircularField('chartererName', e.target.value)}
-                        className="w-full bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                         placeholder="Nombre del Cliente"
                       />
                     </div>
                   )}
                 </div>
               </div>
+
+              {/* =========================================================================
+                  BANDA DE REFERENCIA PRIVADA PARA EL BRÓKER (NO SE COPIA EN LA CIRCULAR)
+                  ========================================================================= */}
+              {(() => {
+                const s = estimationSnapshot || {};
+                const cargoQty = Number(circularData.quantityMt) || s.cargoQty || 5000;
+                const breakEven = Number(s.breakEven) || 0;
+                const buyRateBase = Number(s.effectiveBuyRate) || breakEven || 0;
+                const tceBase = Number(s.tceDaily) || 0;
+                const totalDays = Number(s.totalDays) || 0;
+
+                const rawRate = String(circularData.freightIndication || '').replace(',', '.').replace(/[^0-9.]/g, '');
+                const circularRate = parseFloat(rawRate) || 0;
+                const isWithIndication = circularData.freightMode !== 'INVITE_BEST' && circularRate > 0;
+
+                const isBelowOrAtBreakEven = isWithIndication && breakEven > 0 && circularRate <= breakEven;
+                const isAboveBreakEven = isWithIndication && breakEven > 0 && circularRate > breakEven;
+
+                const spreadPerMt = isWithIndication && breakEven > 0 ? (circularRate - breakEven) : 0;
+                const spreadPct = breakEven > 0 ? (spreadPerMt / breakEven) * 100 : 0;
+                const netVoyageProfit = isWithIndication && breakEven > 0 ? (spreadPerMt * cargoQty) : 0;
+
+                let estimatedTce = 0;
+                if (isWithIndication && totalDays > 0) {
+                  if (tceBase > 0) {
+                    estimatedTce = tceBase + ((circularRate - buyRateBase) * cargoQty / totalDays);
+                  } else if (breakEven > 0) {
+                    const realOpex = (typeof window !== 'undefined' && Number(window.State?.opex))
+                      || (typeof document !== 'undefined' && Number(document.getElementById('opex-daily')?.value))
+                      || 5000;
+                    estimatedTce = realOpex + ((circularRate - breakEven) * cargoQty / totalDays);
+                  }
+                } else if (tceBase > 0) {
+                  estimatedTce = tceBase;
+                }
+
+                const containerClasses = isBelowOrAtBreakEven
+                  ? 'bg-amber-50/90 border-amber-300 text-amber-900'
+                  : isAboveBreakEven
+                  ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950'
+                  : 'bg-slate-50 border-slate-200 text-slate-800';
+
+                return (
+                  <div className={`p-3 rounded-xl border shadow-2xs space-y-2 transition-colors duration-150 ${containerClasses}`}>
+                    <div className="flex items-center justify-between flex-wrap gap-1 border-b border-black/5 pb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1">
+                          <i className="fa-solid fa-lock text-[9px] text-slate-400"></i>
+                          <span>Referencia interna para negociación (no se incluye al copiar)</span>
+                        </span>
+                      </div>
+                      <span className="text-[9px] font-mono text-slate-500">
+                        Base: {cargoQty.toLocaleString()} MT · {totalDays > 0 ? `${totalDays.toFixed(1)}d viaje` : 'Ruta activa'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
+                      {/* Métrica 1: Break-Even Interno */}
+                      <div className="bg-white/80 rounded-lg p-2 border border-black/5">
+                        <span className="text-[9px] font-bold uppercase text-slate-500 block">Break-Even interno</span>
+                        <div className="flex items-baseline gap-1 mt-0.5">
+                          <span className="text-sm font-black font-mono text-slate-800">
+                            ${breakEven > 0 ? breakEven.toFixed(2) : '0.00'}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-500">/MT</span>
+                        </div>
+                        <span className="text-[9px] text-slate-500">Coste operativo base</span>
+                      </div>
+
+                      {/* Métrica 2: Margen estimado Armador */}
+                      <div className="bg-white/80 rounded-lg p-2 border border-black/5">
+                        <span className="text-[9px] font-bold uppercase text-slate-500 block">Margen estimado Armador</span>
+                        {isWithIndication ? (
+                          <div>
+                            <div className="flex items-baseline gap-1 mt-0.5">
+                              <span className={`text-sm font-black font-mono ${spreadPerMt < 0 ? 'text-rose-600' : spreadPerMt === 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
+                                {spreadPerMt >= 0 ? '+' : ''}${spreadPerMt.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500">/MT</span>
+                              <span className={`text-[10px] font-bold ml-1 ${spreadPct < 0 ? 'text-rose-600' : spreadPct === 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
+                                ({spreadPct >= 0 ? '+' : ''}{spreadPct.toFixed(1)}%)
+                              </span>
+                            </div>
+                            <span className={`text-[9px] font-semibold block truncate ${netVoyageProfit < 0 ? 'text-rose-600' : 'text-slate-600'}`}>
+                              Beneficio neto viaje: {netVoyageProfit >= 0 ? '+' : ''}${Math.round(netVoyageProfit).toLocaleString()} USD
+                            </span>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="text-xs font-bold text-slate-600 mt-0.5 block">Modo abierto</span>
+                            <span className="text-[9px] text-slate-500">Se esperan mejores ofertas</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Métrica 3: TCE diario estimado */}
+                      <div className="bg-white/80 rounded-lg p-2 border border-black/5">
+                        <span className="text-[9px] font-bold uppercase text-slate-500 block">TCE diario estimado</span>
+                        {isWithIndication && estimatedTce > 0 ? (
+                          <div>
+                            <div className="flex items-baseline gap-1 mt-0.5">
+                              <span className={`text-sm font-black font-mono ${estimatedTce < (s.tceTarget || 13000) ? 'text-amber-700' : 'text-indigo-700'}`}>
+                                ${Math.round(estimatedTce).toLocaleString()}
+                              </span>
+                              <span className="text-[10px] font-semibold text-slate-500">USD/día</span>
+                            </div>
+                            <span className="text-[9px] text-slate-500">
+                              A tarifa de ${circularRate.toFixed(2)}/MT
+                            </span>
+                          </div>
+                        ) : (
+                          <div>
+                            <span className="text-xs font-black font-mono text-slate-700 mt-0.5 block">
+                              ${tceBase > 0 ? Math.round(tceBase).toLocaleString() : 'N/D'} USD/d
+                            </span>
+                            <span className="text-[9px] text-slate-500">TCE base del viaje</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Alerta de seguridad si la tarifa está en o por debajo de break-even */}
+                    {isBelowOrAtBreakEven && (
+                      <div className="p-2 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 flex items-center gap-2 text-[10px] font-bold">
+                        <i className="fa-solid fa-triangle-exclamation text-amber-600 text-xs shrink-0"></i>
+                        <span>
+                          Tarifa en o por debajo del break-even: el armador no obtiene margen positivo
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Vista Previa del Texto de la Circular */}
               <div>

@@ -38227,6 +38227,7 @@ function createRouteAnchorElement(type) {
 
                 this.root.classList.add('collapsible-section', 'collapsible-section--card');
                 this.root.dataset.collapsibleInitialized = 'true';
+                this.root.__collapsibleSection = this;
                 this.header.classList.add('collapsible-section__header');
 
                 this.toggle = document.createElement('button');
@@ -43212,13 +43213,24 @@ function createRouteAnchorElement(type) {
 
             const alphaOnly = normalized.replace(/[^A-Z]/g, '');
             for (const [alias, code] of Object.entries(PORT_ALIAS_TO_UNLOCODE)) {
-                if (alphaOnly === alias || (alphaOnly.length >= 3 && alphaOnly.includes(alias))) {
+                if (alphaOnly === alias || (alphaOnly.length >= 3 && (alphaOnly.includes(alias) || alias.includes(alphaOnly)))) {
                     return FALLBACK_PORT_LIMITS[code];
+                }
+            }
+
+            // Búsqueda por subcadena o clave en FALLBACK_PORT_LIMITS
+            for (const [code, info] of Object.entries(FALLBACK_PORT_LIMITS)) {
+                const infoNorm = info.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+                if (normalized.includes(code) || infoNorm.includes(normalized) || normalized.includes(infoNorm.split(' ')[0])) {
+                    return info;
                 }
             }
 
             return null;
         }
+        window.FALLBACK_PORT_LIMITS = FALLBACK_PORT_LIMITS;
+        window.PORT_ALIAS_TO_UNLOCODE = PORT_ALIAS_TO_UNLOCODE;
+        window.lookupPortLimits = lookupPortLimits;
 
         function getPdaPortRestrictions(inputId, vessel) {
             const portName = document.getElementById(inputId)?.value || (inputId === 'port-pol' ? (State.pol || 'POL') : (State.pod || 'POD'));
