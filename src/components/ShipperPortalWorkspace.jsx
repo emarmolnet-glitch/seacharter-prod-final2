@@ -17,6 +17,187 @@ import {
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
 
+function readLiveEstimationStateCharterer() {
+  if (typeof window === 'undefined') {
+    return {
+      cargoQty: 0,
+      cargoType: '',
+      pol: '',
+      pod: '',
+      distLaden: 0,
+      dwt: 0,
+      vesselDraft: 0,
+      polDraftLimit: 0,
+      podDraftLimit: 0,
+      isDraftOversized: false,
+      hasDraftRisk: false,
+      draftRiskMessage: '',
+      cargoExceedsDwt: false,
+      loadRate: 0,
+      dischRate: 0,
+      laydays: '',
+      cancelling: '',
+      laydaysFree: 0,
+      commercialFreight: 0,
+      totalFreightDisbursement: 0,
+      demurrageRate: 0,
+      daysPort: 0,
+      daysLaden: 0,
+      marginDays: 0,
+      hasWeatherRisk: false,
+      hasDemurrageRisk: false,
+      charterPartyStandard: 'GENCON'
+    };
+  }
+
+  const s = window.State || {};
+  const scStore = typeof window.SeaCharterStore?.getState === 'function' ? window.SeaCharterStore.getState() : {};
+  const ler = window.lastEstimationResult || {};
+  const lastDraftValidation = window.__lastDraftValidation || null;
+
+  const num = (v) => {
+    if (v == null || v === '') return 0;
+    const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g, '')) : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const domVal = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return '';
+    return String(el.value != null ? el.value : (el.innerText || el.textContent || '')).trim();
+  };
+
+  const domNum = (id) => num(domVal(id));
+
+  // 1. Mercancía & Volumen (MT)
+  const cargoQty = num(s.cargo) || num(s.cargoQuantity) || num(scStore.cargo) || domNum('cargo-qty') || 0;
+  const cargoType = s.cargoType || scStore.cargoType || domVal('cargo-type') || '';
+
+  // 2. Ruta POL / POD & Distancia
+  const pol = s.pol || scStore.pol || domVal('port-pol') || '';
+  const pod = s.pod || scStore.pod || domVal('port-pod') || '';
+  const distLaden = num(s.distLaden) || num(scStore.distLaden) || domNum('dist-laden') || 0;
+
+  // 3. Aptitud en Terminales (Calado & Capacidad)
+  const dwt = num(s.dwt) || num(scStore.dwt) || domNum('vessel-dwt') || domNum('vessel-identity-dwt') || 0;
+  const vesselDraft = num(s.draft) || num(s.vesselDraft) || num(scStore.draft) || domNum('vessel-draft') || domNum('vessel-max-draft') || 0;
+  const polDraftLimit = domNum('port-pol-draft');
+  const podDraftLimit = domNum('port-pod-draft');
+
+  const isDraftOversized = lastDraftValidation?.status === 'OVERSIZED';
+  const hasDraftLimitExceeded = (polDraftLimit > 0 && vesselDraft > polDraftLimit) || (podDraftLimit > 0 && vesselDraft > podDraftLimit);
+  const hasDraftRisk = isDraftOversized || hasDraftLimitExceeded;
+  const draftRiskMessage = lastDraftValidation?.message || (hasDraftLimitExceeded ? 'Calado del buque supera cota máx admisible en puerto' : '');
+  const cargoExceedsDwt = Boolean(dwt > 0 && cargoQty > 0 && cargoQty > dwt);
+
+  // 4. Ventana Laycan & Ritmos de Estiba
+  const charterPartyStandard = s.charterPartyStandard || scStore.charterPartyStandard || domVal('charter-party-standard') || 'GENCON';
+  const loadRate = num(s.loadRate) || num(scStore.loadRate) || domNum('rate-load') || 0;
+  const dischRate = num(s.dischRate) || num(s.dischargeRate) || num(scStore.dischRate) || domNum('rate-disch') || 0;
+  const laydays = s.laydays || s.laycanDate || domVal('gc-laycan-date') || domVal('asb-laycan-date') || '';
+  const cancelling = s.cancelling || s.cancellingDate || domVal('gc-cancel-date') || domVal('asb-cancel-date') || '';
+  const laydaysFree = domNum('laycan-dias-libres') || 0;
+
+  // 5. Tarifa de Flete Comercial (PROHIBIDO break-even)
+  const freightSell = num(s.freightSell) || num(scStore.freightSell) || domNum('freight-sell') || 0;
+  const sugCharterer = num(ler.sugCharterer) || num(s.sugCharterer) || domNum('res-sug-charterer') || 0;
+  const freightRate = num(s.freightRate) || num(scStore.freightRate) || domNum('freight-rate') || 0;
+  const commercialFreight = freightSell > 0 ? freightSell : (sugCharterer > 0 ? sugCharterer : (freightRate > 0 ? freightRate : 0));
+  const totalFreightDisbursement = commercialFreight * cargoQty;
+
+  // 6. Cláusula de Demurrage
+  const demurrageRate = num(s.demurrage) || num(scStore.demurrage) || domNum('demurrage-rate') || 0;
+
+  // Tiempos / Días y Alertas
+  const spdLaden = num(s.spdLaden) || num(scStore.spdLaden) || domNum('spd-laden') || 0;
+  const hasVesselOrCargo = Boolean(cargoQty > 0 || dwt > 0);
+  const daysPort = hasVesselOrCargo ? (domNum('res-days-port') || num(s.daysPort) || 0) : 0;
+  const daysLaden = (spdLaden > 0 && distLaden > 0) ? (domNum('res-days-laden') || (distLaden / (spdLaden * 24))) : 0;
+  const marginDays = num(s.daysMargin) || domNum('res-days-margin') || 0;
+  const hasWeatherRisk = marginDays > 0 || domNum('factor-clima') > 0 || domNum('factor-clima-pod') > 0;
+  const demurrageAlertEl = typeof document !== 'undefined' ? document.getElementById('demurrage-exposure-alert') : null;
+  const hasDemurrageRisk = Boolean(demurrageAlertEl && !demurrageAlertEl.classList.contains('hidden'));
+
+  return {
+    cargoQty,
+    cargoType,
+    pol,
+    pod,
+    distLaden,
+    dwt,
+    vesselDraft,
+    polDraftLimit,
+    podDraftLimit,
+    isDraftOversized,
+    hasDraftRisk,
+    draftRiskMessage,
+    cargoExceedsDwt,
+    charterPartyStandard,
+    loadRate,
+    dischRate,
+    laydays,
+    cancelling,
+    laydaysFree,
+    commercialFreight,
+    totalFreightDisbursement,
+    demurrageRate,
+    daysPort,
+    daysLaden,
+    marginDays,
+    hasWeatherRisk,
+    hasDemurrageRisk
+  };
+}
+
+function jumpToEstimator(targetElementId) {
+  if (typeof window !== 'undefined') {
+    if (typeof window.switchTab === 'function') {
+      window.switchTab('estimator');
+    }
+    if (targetElementId && typeof document !== 'undefined') {
+      setTimeout(() => {
+        const el = document.getElementById(targetElementId);
+        if (el) {
+          const collapsibleSection = el.closest('.collapsible-section, [data-collapsible-section]');
+          if (collapsibleSection) {
+            const isCollapsed = collapsibleSection.classList.contains('is-collapsed') ||
+              collapsibleSection.dataset.defaultOpen === 'false' ||
+              Boolean(collapsibleSection.querySelector('.collapsible-section__collapse.is-collapsed'));
+
+            if (isCollapsed) {
+              if (collapsibleSection.__collapsibleSection) {
+                collapsibleSection.__collapsibleSection.isOpen = true;
+                collapsibleSection.__collapsibleSection.update();
+              } else {
+                const toggleBtn = collapsibleSection.querySelector('.collapsible-section__toggle, .collapsible-section__header, .collapsible-section-header');
+                if (toggleBtn) {
+                  toggleBtn.click();
+                } else {
+                  collapsibleSection.classList.remove('is-collapsed');
+                  const collapse = collapsibleSection.querySelector('.collapsible-section__collapse');
+                  collapse?.classList.remove('is-collapsed');
+                  collapse?.setAttribute('aria-hidden', 'false');
+                  const toggle = collapsibleSection.querySelector('.collapsible-section__toggle');
+                  toggle?.setAttribute('aria-expanded', 'true');
+                }
+              }
+            }
+          }
+
+          setTimeout(() => {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus?.();
+            el.classList.add('ring-2', 'ring-blue-500', 'ring-offset-2');
+            setTimeout(() => {
+              el.classList.remove('ring-2', 'ring-blue-500', 'ring-offset-2');
+            }, 2500);
+          }, 80);
+        }
+      }, 150);
+    }
+  }
+}
+
 export default function ShipperPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
@@ -98,6 +279,301 @@ export default function ShipperPortalWorkspace() {
   const [radarSubscriptionRequired, setRadarSubscriptionRequired] = useState(false);
   const [activeBlindSpecVessel, setActiveBlindSpecVessel] = useState(null);
   const hasTriggeredInitialRadar = useRef(false);
+
+  // =========================================================================
+  // State & Effects: Panel Checklist & Decisión del Cargador
+  // =========================================================================
+  const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [estimationSnapshot, setEstimationSnapshot] = useState(() => readLiveEstimationStateCharterer());
+
+  const refreshEstimationSnapshot = useCallback(() => {
+    setEstimationSnapshot(readLiveEstimationStateCharterer());
+  }, []);
+
+  useEffect(() => {
+    refreshEstimationSnapshot();
+
+    let unsubscribeStore = null;
+    if (typeof window !== 'undefined' && window.SeaCharterStore?.subscribe) {
+      unsubscribeStore = window.SeaCharterStore.subscribe(() => {
+        refreshEstimationSnapshot();
+      });
+    }
+
+    const handleStateChange = () => refreshEstimationSnapshot();
+    window.addEventListener('storage', handleStateChange);
+    window.addEventListener('calculator:state-updated', handleStateChange);
+    window.addEventListener('voyage-params:updated', handleStateChange);
+
+    const interval = setInterval(() => {
+      refreshEstimationSnapshot();
+    }, 1500);
+
+    return () => {
+      if (unsubscribeStore) unsubscribeStore();
+      window.removeEventListener('storage', handleStateChange);
+      window.removeEventListener('calculator:state-updated', handleStateChange);
+      window.removeEventListener('voyage-params:updated', handleStateChange);
+      clearInterval(interval);
+    };
+  }, [refreshEstimationSnapshot]);
+
+  const activeCargoDisplay = useMemo(() => {
+    const s = estimationSnapshot;
+    const hasCargoQty = s.cargoQty > 0;
+    const hasCargoType = Boolean(s.cargoType && s.cargoType.trim());
+    const hasPol = Boolean(s.pol && s.pol.trim());
+    const hasPod = Boolean(s.pod && s.pod.trim());
+
+    if (!hasCargoQty && !hasCargoType) {
+      return tPortal('Carga sin asignar', lang);
+    }
+
+    const cargoParts = [];
+    if (hasCargoQty) {
+      cargoParts.push(`${s.cargoQty.toLocaleString()} MT`);
+    }
+    if (hasCargoType) {
+      cargoParts.push(s.cargoType.trim());
+    }
+
+    const cargoStr = `📦 ${cargoParts.join(' · ')}`;
+    if (hasPol || hasPod) {
+      return `${cargoStr} | ${s.pol || 'POL'} ➔ ${s.pod || 'POD'}`;
+    }
+    return cargoStr;
+  }, [estimationSnapshot, lang, tPortal]);
+
+  const checklistItems = useMemo(() => {
+    const s = estimationSnapshot;
+    return [
+      // 1. Mercancía & Volumen (MT)
+      {
+        id: 'cargo_volume',
+        title: tPortal('Mercancía & Volumen (MT)', lang),
+        icon: 'fa-box-open',
+        isOk: Boolean(s.cargoType && s.cargoQty > 0),
+        detail: (s.cargoType && s.cargoQty > 0)
+          ? `${s.cargoQty.toLocaleString()} MT · ${s.cargoType}`
+          : (s.cargoQty > 0
+            ? `${s.cargoQty.toLocaleString()} MT (${tPortal('Tipo de mercancía pendiente', lang)})`
+            : (s.cargoType
+              ? `${s.cargoType} (${tPortal('Volumen pendiente', lang)})`
+              : tPortal('Mercancía y volumen pendientes de definir', lang))),
+        jumpId: 'cargo-qty'
+      },
+      // 2. Ruta POL / POD & Distancia
+      {
+        id: 'route_distance',
+        title: tPortal('Ruta POL / POD & Distancia', lang),
+        icon: 'fa-route',
+        isOk: Boolean(s.pol && s.pod && s.distLaden > 0),
+        detail: (s.pol && s.pod && s.distLaden > 0)
+          ? `${s.pol} ➔ ${s.pod} (${Math.round(s.distLaden).toLocaleString()} NM)`
+          : (s.pol && s.pod
+            ? `${s.pol} ➔ ${s.pod} (${tPortal('Distancia en carga pendiente', lang)})`
+            : (s.pol
+              ? `${s.pol} ➔ POD (${tPortal('pendiente', lang)})`
+              : tPortal('POL / POD y distancia no seleccionados', lang))),
+        jumpId: s.pol ? 'dist-laden' : 'port-pol'
+      },
+      // 3. Aptitud en Terminales (Calado & Capacidad)
+      {
+        id: 'terminal_aptitude',
+        title: tPortal('Aptitud en Terminales (Calado & Capacidad)', lang),
+        icon: 'fa-ruler-combined',
+        isOk: Boolean(!s.isDraftOversized && !s.hasDraftRisk && (!s.dwt || s.cargoQty <= s.dwt) && (s.cargoQty > 0 || s.vesselDraft > 0)),
+        detail: (() => {
+          if (s.isDraftOversized) {
+            return `OVERSIZED: ${s.draftRiskMessage || tPortal('Calado superior a cota portuaria', lang)}`;
+          }
+          if (s.hasDraftRisk) {
+            return s.draftRiskMessage || tPortal('Alerta de calado en terminal portuaria', lang);
+          }
+          if (s.cargoExceedsDwt) {
+            return `${tPortal('Carga', lang)} (${s.cargoQty.toLocaleString()} MT) > DWT (${s.dwt.toLocaleString()} DWT)`;
+          }
+          if (s.cargoQty > 0 && s.dwt > 0) {
+            return `${s.cargoQty.toLocaleString()} MT ≤ ${s.dwt.toLocaleString()} DWT · ${tPortal('Calado seguro', lang)}${s.vesselDraft > 0 ? ` (${s.vesselDraft.toFixed(2)}m)` : ''}`;
+          }
+          if (s.vesselDraft > 0) {
+            return `${tPortal('Calado admisible en terminales', lang)} (${s.vesselDraft.toFixed(2)}m)`;
+          }
+          return tPortal('Pendiente de definir calado o capacidad DWT', lang);
+        })(),
+        jumpId: (() => {
+          const isPodConflict = String(s.draftRiskMessage || '').toUpperCase().includes('POD') ||
+            (typeof window !== 'undefined' && String(window.__lastDraftValidation?.port || window.__lastDraftValidation?.terminal || window.__lastDraftValidation?.message || '').toUpperCase().includes('POD'));
+          return isPodConflict ? 'port-pod' : 'vessel-draft';
+        })()
+      },
+      // 4. Ventana Laycan & Ritmos de Estiba
+      {
+        id: 'laycan_rates',
+        title: tPortal('Ventana Laycan & Ritmos de Estiba', lang),
+        icon: 'fa-calendar-check',
+        isOk: Boolean((s.loadRate > 0 || s.dischRate > 0) && (s.laydays || s.cancelling || s.laydaysFree > 0)),
+        detail: (() => {
+          const hasRates = s.loadRate > 0 || s.dischRate > 0;
+          const hasLaydays = Boolean(s.laydays || s.cancelling || s.laydaysFree > 0);
+          if (hasRates && hasLaydays) {
+            return `Carga: ${s.loadRate.toLocaleString()} MT/d · Desc: ${s.dischRate.toLocaleString()} MT/d${s.laydays ? ` · Laycan: ${s.laydays}` : ''}`;
+          }
+          if (hasRates && !hasLaydays) {
+            return `Carga: ${s.loadRate.toLocaleString()} MT/d · Desc: ${s.dischRate.toLocaleString()} MT/d · ${tPortal('Fecha Laycan pendiente', lang)}`;
+          }
+          if (!hasRates && hasLaydays) {
+            return `Laycan: ${s.laydays || s.cancelling} · ${tPortal('Ritmos de estiba pendientes', lang)}`;
+          }
+          return tPortal('Ritmos de carga/descarga y fecha laycan pendientes', lang);
+        })(),
+        jumpId: (() => {
+          const hasRates = s.loadRate > 0 || s.dischRate > 0;
+          const hasLaydays = Boolean(s.laydays || s.cancelling || s.laydaysFree > 0);
+          if (hasRates && !hasLaydays) {
+            const isAsba = String(s.charterPartyStandard || '').toUpperCase() === 'ASBATANKVOY' ||
+              String(s.cargoType || '').toLowerCase().includes('líquido') ||
+              String(s.cargoType || '').toLowerCase().includes('liquid') ||
+              String(s.cargoType || '').toLowerCase().includes('oil');
+            return isAsba ? 'asb-laycan-date' : 'gc-laycan-date';
+          }
+          return 'rate-load';
+        })()
+      },
+      // 5. Tarifa de Flete Comercial
+      {
+        id: 'commercial_freight',
+        title: tPortal('Tarifa de Flete Comercial', lang),
+        icon: 'fa-file-invoice-dollar',
+        isOk: Boolean(s.commercialFreight > 0),
+        detail: s.commercialFreight > 0
+          ? `$${s.commercialFreight.toFixed(2)} /MT · ${tPortal('Desembolso total', lang)}: $${Math.round(s.totalFreightDisbursement).toLocaleString()} USD`
+          : tPortal('Tarifa comercial pendiente de cotizar ($0.00 /MT)', lang),
+        jumpId: 'freight-sell'
+      },
+      // 6. Cláusula de Demurrage
+      {
+        id: 'demurrage_clause',
+        title: tPortal('Cláusula de Demurrage', lang),
+        icon: 'fa-hourglass-half',
+        isOk: Boolean(s.demurrageRate > 0),
+        detail: s.demurrageRate > 0
+          ? `$${Math.round(s.demurrageRate).toLocaleString()} USD/día ${tPortal('estipulado', lang)}`
+          : tPortal('Tarifa de demora no estipulada ($0 USD/día)', lang),
+        jumpId: 'demurrage-rate'
+      }
+    ];
+  }, [estimationSnapshot, lang, tPortal]);
+
+  const checklistPassedCount = checklistItems.filter((i) => i.isOk).length;
+  const checklistTotalCount = checklistItems.length;
+
+  const executiveVerdict = useMemo(() => {
+    const s = estimationSnapshot;
+
+    // 1. Rojo (BLOQUEO OPERATIVO): Existe alerta de calado OVERSIZED o la carga excede el DWT del buque
+    if (s.isDraftOversized || (s.dwt > 0 && s.cargoQty > 0 && s.cargoQty > s.dwt)) {
+      return {
+        key: 'RED',
+        label: tPortal('BLOQUEO OPERATIVO', lang),
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+        dotClass: 'bg-rose-600',
+        description: tPortal('Restricción crítica de calado físico en terminal o sobrecarga de capacidad DWT.', lang)
+      };
+    }
+
+    // 2. Gris (PENDIENTE EVALUACIÓN): Sin carga o sin tarifa de flete comercial > 0
+    if (s.cargoQty <= 0 || s.commercialFreight <= 0) {
+      return {
+        key: 'GRAY',
+        label: tPortal('PENDIENTE EVALUACIÓN', lang),
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+        dotClass: 'bg-slate-500',
+        description: tPortal('Faltan datos de volumen de carga o cotización de tarifa de flete comercial para emitir veredicto.', lang)
+      };
+    }
+
+    // 3. Ámbar (REVISAR CONDICIONES): Falta ventana laycan/demurrage o existe riesgo activo de demoras en puerto o margen climático elevado
+    const missingLaycanOrDemurrage = !s.demurrageRate || (!s.laydays && !s.cancelling && !s.laydaysFree) || (s.loadRate <= 0 && s.dischRate <= 0);
+    if (missingLaycanOrDemurrage || s.hasDemurrageRisk || s.hasWeatherRisk || s.hasDraftRisk) {
+      return {
+        key: 'AMBER',
+        label: tPortal('REVISAR CONDICIONES', lang),
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+        dotClass: 'bg-amber-600',
+        description: tPortal('Revisar cláusulas de demurrage/laycan o mitigar riesgos de congestión portuaria / clima antes de contratar.', lang)
+      };
+    }
+
+    // 4. Verde (LISTO PARA CONTRATAR): Flete informado, aptitud física OK y condiciones portuarias completas sin alertas críticas
+    return {
+      key: 'GREEN',
+      label: tPortal('LISTO PARA CONTRATAR', lang),
+      badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+      dotClass: 'bg-emerald-600',
+      description: tPortal('Flete acordado, terminales compatibles y condiciones contractuales cerradas para fletamento.', lang)
+    };
+  }, [estimationSnapshot, lang, tPortal]);
+
+  const handleCopySummary = useCallback(() => {
+    const s = estimationSnapshot;
+    const terminalStatusText = s.isDraftOversized
+      ? `OVERSIZED (${s.draftRiskMessage || 'Calado superior a cota'})`
+      : (s.cargoExceedsDwt
+        ? `Carga excede DWT (${s.cargoQty.toLocaleString()} MT > ${s.dwt.toLocaleString()} DWT)`
+        : (s.hasDraftRisk
+          ? `Alerta calado (${s.draftRiskMessage || 'Margen ajustado'})`
+          : 'Calados admisibles y tonelaje compatible'));
+
+    const demurrageRiskText = s.hasDemurrageRisk
+      ? `Alerta de congestión en terminal (Coste: $${Math.round(s.demurrageRate).toLocaleString()} USD/día)`
+      : `Sin congestión reportada ($${Math.round(s.demurrageRate).toLocaleString()} USD/día estipulado)`;
+
+    const weatherCalendarText = `Laycan: ${s.laydays || s.cancelling || 'Pendiente'} | Colchón clima: ${s.marginDays > 0 ? `${s.marginDays.toFixed(1)} días` : '0.0 días'}`;
+
+    const lines = [
+      '======================================================',
+      'FICHA EJECUTIVA DE CONTRATACIÓN — CARGADOR / FLETADOR',
+      'SeaCharter Core PRO · Decisión de Fletamento Comercial',
+      '======================================================',
+      '',
+      '📦 CARGA & RUTA EVALUADA:',
+      `- Mercancía: ${s.cargoType || 'No especificada'}`,
+      `- Volumen: ${s.cargoQty > 0 ? `${s.cargoQty.toLocaleString()} MT` : 'Pendiente'}`,
+      `- Ruta: ${s.pol || 'POL'} ➔ ${s.pod || 'POD'}`,
+      `- Distancia en Carga: ${Math.round(s.distLaden).toLocaleString()} NM`,
+      '',
+      '💰 CONDICIONES COMERCIALES DE FLETE:',
+      `- Flete Unitario Comercial: $${s.commercialFreight.toFixed(2)} /MT`,
+      `- Desembolso Total Estimado: $${Math.round(s.totalFreightDisbursement).toLocaleString()} USD`,
+      '',
+      '⏱️ TIEMPO EN PUERTO & RITMOS (LAYTIME):',
+      `- Estancia Portuaria Estimada: ${s.daysPort > 0 ? s.daysPort.toFixed(1) : '0.0'} días`,
+      `- Ritmo de Carga: ${s.loadRate > 0 ? `${s.loadRate.toLocaleString()} MT/día` : 'No informado'}`,
+      `- Ritmo de Descarga: ${s.dischRate > 0 ? `${s.dischRate.toLocaleString()} MT/día` : 'No informado'}`,
+      `- Cláusula Demurrage: $${Math.round(s.demurrageRate).toLocaleString()} USD/día`,
+      `- Días de Tránsito en Carga: ${s.daysLaden > 0 ? `${s.daysLaden.toFixed(1)} días` : '0.0 días'}`,
+      '',
+      '🛡️ EVALUACIÓN DE RIESGO & APTITUD:',
+      `- Veredicto Operativo: ${executiveVerdict.label}`,
+      `- Aptitud en Terminales: ${terminalStatusText}`,
+      `- Exposición a Demoras: ${demurrageRiskText}`,
+      `- Calendario & Clima: ${weatherCalendarText}`,
+      '',
+      '======================================================',
+      'Documento generado exclusivamente para uso interno de compras y logística del cargador.',
+      'Confidencial · SeaCharter Core PRO'
+    ];
+
+    const textToCopy = lines.join('\n');
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        setCopySuccess(true);
+        setTimeout(() => setCopySuccess(false), 2500);
+      }).catch(() => {});
+    }
+  }, [estimationSnapshot, executiveVerdict]);
 
   // New Cargo Form
   const [newCargoForm, setNewCargoForm] = useState({
@@ -1176,6 +1652,36 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
             </button>
           </nav>
 
+          {/* Botón Checklist & Decisión del Cargador */}
+          <button
+            type="button"
+            data-testid="shipper-checklist-decision-btn"
+            onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
+              isChecklistDecisionOpen
+                ? 'border-blue-500 bg-blue-50 text-blue-800'
+                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+            }`}
+            title={tPortal('Desplegar/Plegar Checklist de Contratación y Toma de Decisión del Cargador', lang)}
+          >
+            <i className="fa-solid fa-clipboard-check text-blue-600"></i>
+            <span>{tPortal('Checklist & Decisión', lang)}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
+                checklistPassedCount === checklistTotalCount
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-100 text-amber-800 border-amber-300'
+              }`}
+            >
+              {checklistPassedCount}/{checklistTotalCount} OK
+            </span>
+            <i
+              className={`fa-solid fa-chevron-${
+                isChecklistDecisionOpen ? 'up' : 'down'
+              } text-[10px] text-slate-400`}
+            ></i>
+          </button>
+
           {/* Alarma de Novedades (Campana) */}
           <div className="relative">
             <button
@@ -1335,9 +1841,343 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
       )}
 
       {/* ------------------------------------------------------------------- */}
-      {/* 3. CONTENIDO PRINCIPAL POR PESTAÑAS                                 */}
+      {/* CONTENEDOR PRINCIPAL CON SCROLL VERTICAL FLUIDO (HEADER PERMANECE FIJO) */}
       {/* ------------------------------------------------------------------- */}
-      <div className="flex-1 overflow-y-auto p-6 min-h-0 bg-[#0B3040] pb-32" style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}>
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+        {/* =========================================================================
+            PANEL INLINE: CHECKLIST DE CONTRATACIÓN & DECISIÓN (LIGHT UI CARGADOR)
+            ========================================================================= */}
+        {isChecklistDecisionOpen && (
+          <section
+            className="shrink-0 bg-white border-b border-slate-200 shadow-sm"
+            aria-label={tPortal('Panel de Checklist de Contratación y Toma de Decisión del Cargador', lang)}
+          >
+            {/* Subcabecera del Panel */}
+            <div className="bg-slate-50 border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
+                <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  {tPortal('Checklist de Contratación & Toma de Decisión — Cargador', lang)}
+                </h2>
+
+                {/* Chip/Badge Carga y Ruta Activa Evaluada */}
+                <div
+                  data-testid="shipper-active-cargo-badge"
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-slate-300 shadow-2xs text-xs font-bold text-slate-800"
+                >
+                  <span className="text-blue-700 font-black">
+                    {activeCargoDisplay}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={refreshEstimationSnapshot}
+                  className="text-slate-600 hover:text-slate-900 text-xs px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  title={tPortal('Actualizar datos desde el Estimador en vivo', lang)}
+                >
+                  <i className="fa-solid fa-arrows-rotate text-[10px] text-blue-600"></i>
+                  <span>{tPortal('Sincronizar', lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsChecklistDecisionOpen(false)}
+                  className="text-slate-400 hover:text-slate-700 text-sm p-1 rounded-lg hover:bg-slate-200/60 transition cursor-pointer"
+                  title={tPortal('Plegar panel', lang)}
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            {/* Dos bloques lado a lado */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 lg:p-6 bg-slate-50/50">
+              {/* -------------------------------------------------------------------
+                  BLOQUE IZQUIERDO: CHECKLIST DE CONTRATACIÓN (6 CONTROLES)
+                  ------------------------------------------------------------------- */}
+              <div className="flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-xs">
+                      <i className="fa-solid fa-list-check"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-black text-slate-900">
+                        {tPortal('Checklist de Contratación del Cargador (6 Controles)', lang)}
+                      </h3>
+                      <p className="text-[10px] text-slate-500">
+                        {tPortal('Validación de mercancía, ruta, flete comercial y condiciones de fletamento', lang)}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      checklistPassedCount === checklistTotalCount
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                    }`}
+                  >
+                    {checklistPassedCount}/{checklistTotalCount} OK
+                  </span>
+                </div>
+
+                {/* Lista de 6 Items */}
+                <div className="space-y-2">
+                  {checklistItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 ${
+                        item.isOk
+                          ? 'bg-white border-slate-200 hover:border-slate-300'
+                          : 'bg-amber-50/40 border-amber-200 hover:border-amber-300'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div
+                          className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                            item.isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                          }`}
+                        >
+                          <i className={`fa-solid ${item.icon}`}></i>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-slate-900">{item.title}</span>
+                          </div>
+                          <p
+                            className={`text-[11px] truncate mt-0.5 ${
+                              item.isOk ? 'text-slate-600 font-mono' : 'text-amber-800 font-medium'
+                            }`}
+                            title={item.detail}
+                          >
+                            {item.detail}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.isOk ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                            <i className="fa-solid fa-check text-[9px]"></i>
+                            <span>OK</span>
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                            <i className="fa-solid fa-triangle-exclamation text-[9px] text-amber-600"></i>
+                            <span>{tPortal('Pendiente', lang)}</span>
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => jumpToEstimator(item.jumpId)}
+                          className="px-2 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 font-bold text-[10px] border border-slate-200 hover:border-blue-300 transition flex items-center gap-1 cursor-pointer"
+                          title={tPortal('Saltar a la sección correspondiente del Estimador', lang)}
+                        >
+                          <span>{tPortal('Revisar', lang)}</span>
+                          <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* -------------------------------------------------------------------
+                  BLOQUE DERECHO: RESUMEN DE DECISIÓN DEL CARGADOR (GO / NO-GO)
+                  ------------------------------------------------------------------- */}
+              <div className="flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-xs">
+                      <i className="fa-solid fa-scale-balanced"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-black text-slate-900">
+                        {tPortal('Resumen de Decisión (Enfoque Cargador)', lang)}
+                      </h3>
+                      <p className="text-[10px] text-slate-500">
+                        {tPortal('Flete unitario comercial, desembolso total y mitigación de riesgos', lang)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* Badge Semáforo Go/No-Go Veredicto Ejecutivo */}
+                    <span
+                      data-testid="shipper-verdict-badge"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border tracking-wide uppercase ${executiveVerdict.badgeClass}`}
+                      title={tPortal('Veredicto comercial y operativo para contratación de fletamento', lang)}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${executiveVerdict.dotClass} animate-pulse`}></span>
+                      <span>{executiveVerdict.label}</span>
+                    </span>
+
+                    {/* Botón Copiar Resumen */}
+                    <button
+                      type="button"
+                      data-testid="shipper-copy-summary-btn"
+                      onClick={handleCopySummary}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition shadow-2xs cursor-pointer ${
+                        copySuccess
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                      }`}
+                      title={tPortal('Copiar informe ejecutivo del cargador al portapapeles', lang)}
+                    >
+                      <i className={`fa-solid ${copySuccess ? 'fa-check' : 'fa-copy text-blue-600'}`}></i>
+                      <span>{copySuccess ? tPortal('¡Copiado!', lang) : tPortal('Copiar Resumen', lang)}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4 Tarjetas KPI Exclusivas del Cargador */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Flete Unitario (Coste/MT)', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-blue-700">
+                        ${estimationSnapshot.commercialFreight.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                      {estimationSnapshot.commercialFreight > 0 ? tPortal('Tarifa comercial cotizada', lang) : tPortal('Pendiente de cotización', lang)}
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Desembolso Total de Flete', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        ${Math.round(estimationSnapshot.commercialFreight * estimationSnapshot.cargoQty).toLocaleString()}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">USD</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                      {estimationSnapshot.cargoQty > 0
+                        ? `${tPortal('Total para', lang)} ${estimationSnapshot.cargoQty.toLocaleString()} MT`
+                        : tPortal('Volumen de carga pendiente', lang)}
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Estancia Portuaria (Laytime)', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        {estimationSnapshot.daysPort > 0 ? estimationSnapshot.daysPort.toFixed(1) : '0.0'}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">{tPortal('días', lang)}</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                      {`Carga: ${estimationSnapshot.loadRate > 0 ? `${estimationSnapshot.loadRate.toLocaleString()} MT/d` : '—'} · Desc: ${estimationSnapshot.dischRate > 0 ? `${estimationSnapshot.dischRate.toLocaleString()} MT/d` : '—'}`}
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Tarifa de Demurrage & Tránsito', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        ${Math.round(estimationSnapshot.demurrageRate).toLocaleString()}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">USD/{tPortal('día', lang)}</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                      {`${estimationSnapshot.daysLaden > 0 ? `${estimationSnapshot.daysLaden.toFixed(1)} días` : '0.0 días'} ${tPortal('navegación', lang)} (${Math.round(estimationSnapshot.distLaden).toLocaleString()} NM)`}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Alertas de Riesgo para el Cargador (3 bloques compactos) */}
+                <div className="space-y-2 pt-1">
+                  {/* 1. Exposición a Demoras */}
+                  <div className={`p-2.5 rounded-lg border text-xs flex items-start gap-2.5 ${
+                    estimationSnapshot.hasDemurrageRisk
+                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                      : 'bg-slate-50/70 border-slate-200 text-slate-700'
+                  }`}>
+                    <i className={`fa-solid ${
+                      estimationSnapshot.hasDemurrageRisk ? 'fa-triangle-exclamation text-rose-600' : 'fa-circle-check text-emerald-600'
+                    } mt-0.5 shrink-0 text-xs`}></i>
+                    <div className="flex-1 min-w-0">
+                      <span className="font-bold block text-[11px] uppercase tracking-wider text-slate-800">
+                        {tPortal('Exposición a Demoras en Puerto', lang)}
+                      </span>
+                      <p className="text-[11px] mt-0.5">
+                        {estimationSnapshot.hasDemurrageRisk
+                          ? `${tPortal('Alerta activa de congestión en terminal portuaria. Coste por día de demora', lang)}: $${Math.round(estimationSnapshot.demurrageRate).toLocaleString()} USD/día.`
+                          : `${tPortal('Sin alertas críticas de congestión portuaria. Cláusula de demora estipulada en', lang)} $${Math.round(estimationSnapshot.demurrageRate).toLocaleString()} USD/día.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 2. Aptitud en Terminales */}
+                  <div className={`p-2.5 rounded-lg border text-xs flex items-start gap-2.5 ${
+                    (estimationSnapshot.isDraftOversized || estimationSnapshot.cargoExceedsDwt)
+                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                      : (estimationSnapshot.hasDraftRisk
+                        ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                        : 'bg-slate-50/70 border-slate-200 text-slate-700')
+                  }`}>
+                    <i className={`fa-solid ${
+                      (estimationSnapshot.isDraftOversized || estimationSnapshot.cargoExceedsDwt)
+                        ? 'fa-circle-xmark text-rose-600'
+                        : (estimationSnapshot.hasDraftRisk ? 'fa-triangle-exclamation text-amber-600' : 'fa-anchor text-blue-600')
+                    } mt-0.5 shrink-0 text-xs`}></i>
+                    <div className="flex-1 min-w-0">
+                      <span className="font-bold block text-[11px] uppercase tracking-wider text-slate-800">
+                        {tPortal('Aptitud en Terminales (Calado & Capacidad)', lang)}
+                      </span>
+                      <p className="text-[11px] mt-0.5">
+                        {estimationSnapshot.isDraftOversized
+                          ? `OVERSIZED: ${estimationSnapshot.draftRiskMessage || tPortal('Calado superior a cota admisible en terminal', lang)}.`
+                          : (estimationSnapshot.cargoExceedsDwt
+                            ? `${tPortal('Capacidad excedida: Volumen de carga', lang)} (${estimationSnapshot.cargoQty.toLocaleString()} MT) > DWT (${estimationSnapshot.dwt.toLocaleString()} DWT).`
+                            : (estimationSnapshot.hasDraftRisk
+                              ? (estimationSnapshot.draftRiskMessage || tPortal('Margen de calado ajustado en terminales portuarias.', lang))
+                              : tPortal('Calados en POL y POD admisibles. Tonelaje compatible con terminales operativas.', lang)))}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 3. Calendario & Clima */}
+                  <div className={`p-2.5 rounded-lg border text-xs flex items-start gap-2.5 ${
+                    estimationSnapshot.hasWeatherRisk
+                      ? 'bg-amber-50/70 border-amber-200 text-amber-900'
+                      : 'bg-slate-50/70 border-slate-200 text-slate-700'
+                  }`}>
+                    <i className={`fa-solid ${
+                      estimationSnapshot.hasWeatherRisk ? 'fa-cloud-showers-heavy text-amber-600' : 'fa-calendar-days text-slate-600'
+                    } mt-0.5 shrink-0 text-xs`}></i>
+                    <div className="flex-1 min-w-0">
+                      <span className="font-bold block text-[11px] uppercase tracking-wider text-slate-800">
+                        {tPortal('Calendario Laycan & Clima en Navegación', lang)}
+                      </span>
+                      <p className="text-[11px] mt-0.5">
+                        {`Ventana Laycan: ${estimationSnapshot.laydays ? estimationSnapshot.laydays : (estimationSnapshot.cancelling ? `Cancelling ${estimationSnapshot.cancelling}` : tPortal('Pendiente de fijar', lang))} · Colchón meteorológico: ${estimationSnapshot.marginDays > 0 ? `${estimationSnapshot.marginDays.toFixed(1)} ${tPortal('días estimados', lang)}` : `0.0 ${tPortal('días sin retraso meteorológico previsto', lang)}`}.`}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ------------------------------------------------------------------- */}
+        {/* 3. CONTENIDO PRINCIPAL POR PESTAÑAS                                 */}
+        {/* ------------------------------------------------------------------- */}
+        <div className="p-6 pb-32" style={{ paddingBottom: '8rem' }}>
         {/* =============================================================== */}
         {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
         {/* =============================================================== */}
@@ -2633,6 +3473,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* ------------------------------------------------------------------- */}
