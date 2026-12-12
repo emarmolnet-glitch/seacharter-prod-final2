@@ -28,9 +28,20 @@ export type VesselTechnicalRecord = {
   fuelConsumptionLaden?: number | null;
   fuelConsumptionBallast?: number | null;
   fuelConsumptionPort?: number | null;
+  fuel_consumption_laden?: string | number | null;
+  fuel_consumption_ballast?: string | number | null;
+  port_consumption?: string | number | null;
+  fuel_consumption_port?: string | number | null;
   consSea?: number | null;
   consPort?: number | null;
   consBallast?: number | null;
+  h15_technical_sheet?: Record<string, unknown> | null;
+  h15TechnicalSheet?: Record<string, unknown> | null;
+  vlsfo_sea_design_mt_day?: number | null;
+  vlsfo_sea_eco_mt_day?: number | null;
+  vlsfo_sea_ballast_mt_day?: number | null;
+  mgo_port_working_mt_day?: number | null;
+  mgo_port_idle_mt_day?: number | null;
   ownerManager?: string | null;
   hasGears?: boolean | null;
   hasScrubber?: boolean | null;
@@ -65,13 +76,18 @@ type VesselTechnicalRow = QueryResultRow & {
   status?: string | null;
   validation_status?: string | null;
   audit_status?: string | null;
+  fuel_consumption_laden?: string | number | null;
+  fuel_consumption_ballast?: string | number | null;
+  port_consumption?: string | number | null;
   source_payload?: unknown;
 };
 
 const RETURNING_COLUMNS = `
   imo_number, mmsi, vessel_name, dwt, latitude, longitude, vessel_type,
   draft_meters, flag, call_sign, year_built, gross_tonnage, net_tonnage,
-  loa_meters, beam_meters, last_port, eta
+  loa_meters, beam_meters, last_port, eta,
+  fuel_consumption_laden, fuel_consumption_ballast, port_consumption,
+  source_payload
 `;
 
 const EXTENDED_QUERY_COLUMNS = `
@@ -79,6 +95,7 @@ const EXTENDED_QUERY_COLUMNS = `
   draft_meters, flag, call_sign, year_built, gross_tonnage, net_tonnage,
   loa_meters, beam_meters, last_port, eta, owner_manager, has_gears,
   service_speed_knots, process_status, status, validation_status, audit_status,
+  fuel_consumption_laden, fuel_consumption_ballast, port_consumption,
   source_payload
 `;
 
@@ -97,9 +114,25 @@ function parsePositiveNumber(val: unknown): number | null {
   return num !== null && num > 0 ? num : null;
 }
 
+function parseFlexibleNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") return Number.isFinite(val) && val > 0 ? val : null;
+  const str = String(val).trim().replace(",", ".");
+  const direct = Number(str);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const match = str.match(/\d+(?:\.\d+)?/);
+  if (match) {
+    const parsed = Number(match[0]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
 function toRecord(row: VesselTechnicalRow): VesselTechnicalRecord {
   const sourcePayload = asRecord(row.source_payload);
   const metadata = asRecord(sourcePayload.MetaData || sourcePayload.metadata);
+  const h15 = asRecord(sourcePayload.h15_technical_sheet || sourcePayload.h15TechnicalSheet);
+  const hasH15 = Object.keys(h15).length > 0;
 
   const ownerManager = row.owner_manager
     || (sourcePayload.owner_manager as string)
@@ -110,15 +143,16 @@ function toRecord(row: VesselTechnicalRow): VesselTechnicalRecord {
     || (metadata.CommercialManager as string)
     || null;
 
-  const serviceSpeed = parsePositiveNumber(
+  const serviceSpeed = parseFlexibleNumber(
     row.service_speed_knots
     ?? sourcePayload.service_speed_knots
     ?? sourcePayload.serviceSpeedKnots
+    ?? h15.service_speed_knots
     ?? metadata.Speed
     ?? metadata.speed_knots
   );
 
-  const speedLaden = parsePositiveNumber(
+  const speedLaden = parseFlexibleNumber(
     sourcePayload.spd_laden
     ?? sourcePayload.speed_laden
     ?? sourcePayload.speedLaden
@@ -126,7 +160,7 @@ function toRecord(row: VesselTechnicalRow): VesselTechnicalRecord {
     ?? serviceSpeed
   );
 
-  const speedBallast = parsePositiveNumber(
+  const speedBallast = parseFlexibleNumber(
     sourcePayload.spd_ballast
     ?? sourcePayload.speed_ballast
     ?? sourcePayload.speedBallast
@@ -134,24 +168,53 @@ function toRecord(row: VesselTechnicalRow): VesselTechnicalRecord {
     ?? serviceSpeed
   );
 
-  const fuelConsumptionLaden = parsePositiveNumber(
-    sourcePayload.fuel_consumption_laden
+  const rawFuelConsumptionLaden = row.fuel_consumption_laden
+    ?? sourcePayload.fuel_consumption_laden
+    ?? (h15.vlsfo_sea_design_mt_day ? `${h15.vlsfo_sea_design_mt_day} MT/día VLSFO${h15.vlsfo_sea_eco_mt_day ? ` (Eco: ${h15.vlsfo_sea_eco_mt_day} MT)` : ''}` : null)
+    ?? sourcePayload.cons_sea
+    ?? sourcePayload.consSea
+    ?? null;
+
+  const rawFuelConsumptionBallast = row.fuel_consumption_ballast
+    ?? sourcePayload.fuel_consumption_ballast
+    ?? (h15.vlsfo_sea_ballast_mt_day ? `${h15.vlsfo_sea_ballast_mt_day} MT/día VLSFO` : null)
+    ?? sourcePayload.cons_ballast
+    ?? sourcePayload.consBallast
+    ?? null;
+
+  const rawPortConsumption = row.port_consumption
+    ?? sourcePayload.port_consumption
+    ?? sourcePayload.fuel_consumption_port
+    ?? (h15.mgo_port_working_mt_day ? `${h15.mgo_port_working_mt_day} MT/día MGO${h15.mgo_port_idle_mt_day ? ` (Idle: ${h15.mgo_port_idle_mt_day} MT)` : ''}` : null)
+    ?? sourcePayload.cons_port
+    ?? sourcePayload.consPort
+    ?? null;
+
+  const fuelConsumptionLaden = parseFlexibleNumber(
+    row.fuel_consumption_laden
+    ?? h15.vlsfo_sea_design_mt_day
+    ?? sourcePayload.fuel_consumption_laden
     ?? sourcePayload.cons_sea
     ?? sourcePayload.consSea
     ?? metadata.FuelConsumption
     ?? metadata.Daily_Consumption
   );
 
-  const fuelConsumptionPort = parsePositiveNumber(
-    sourcePayload.fuel_consumption_port
+  const fuelConsumptionPort = parseFlexibleNumber(
+    row.port_consumption
+    ?? h15.mgo_port_working_mt_day
+    ?? sourcePayload.fuel_consumption_port
+    ?? sourcePayload.port_consumption
     ?? sourcePayload.cons_port
     ?? sourcePayload.consPort
     ?? metadata.PortConsumption
     ?? metadata.Daily_Port_Consumption
   );
 
-  const fuelConsumptionBallast = parsePositiveNumber(
-    sourcePayload.fuel_consumption_ballast
+  const fuelConsumptionBallast = parseFlexibleNumber(
+    row.fuel_consumption_ballast
+    ?? h15.vlsfo_sea_ballast_mt_day
+    ?? sourcePayload.fuel_consumption_ballast
     ?? sourcePayload.cons_ballast
     ?? sourcePayload.consBallast
     ?? fuelConsumptionLaden
@@ -197,9 +260,20 @@ function toRecord(row: VesselTechnicalRow): VesselTechnicalRecord {
     fuelConsumptionLaden,
     fuelConsumptionBallast,
     fuelConsumptionPort,
+    fuel_consumption_laden: rawFuelConsumptionLaden ?? fuelConsumptionLaden,
+    fuel_consumption_ballast: rawFuelConsumptionBallast ?? fuelConsumptionBallast,
+    port_consumption: rawPortConsumption ?? fuelConsumptionPort,
+    fuel_consumption_port: rawPortConsumption ?? fuelConsumptionPort,
     consSea: fuelConsumptionLaden,
     consPort: fuelConsumptionPort,
     consBallast: fuelConsumptionBallast,
+    h15_technical_sheet: hasH15 ? h15 : null,
+    h15TechnicalSheet: hasH15 ? h15 : null,
+    vlsfo_sea_design_mt_day: parsePositiveNumber(h15.vlsfo_sea_design_mt_day),
+    vlsfo_sea_eco_mt_day: parsePositiveNumber(h15.vlsfo_sea_eco_mt_day),
+    vlsfo_sea_ballast_mt_day: parsePositiveNumber(h15.vlsfo_sea_ballast_mt_day),
+    mgo_port_working_mt_day: parsePositiveNumber(h15.mgo_port_working_mt_day),
+    mgo_port_idle_mt_day: parsePositiveNumber(h15.mgo_port_idle_mt_day),
     ownerManager,
     hasGears: row.has_gears ?? (sourcePayload.has_gears as boolean | null) ?? null,
     hasScrubber,

@@ -136,11 +136,36 @@ export function hydrateVesselH15(rawVessel) {
   const dwt = h15.dwt ?? rawVessel.dwt ?? rawVessel.DWT;
   const serviceSpeed = h15.service_speed_knots ?? rawVessel.service_speed_knots ?? rawVessel.serviceSpeedKnots ?? rawVessel.speed;
   const ecoSpeed = h15.eco_speed_knots ?? rawVessel.eco_speed_knots;
+  const parseTaggedNumber = (val, tag) => {
+    if (!val) return null;
+    const str = String(val);
+    const regex = new RegExp(`${tag}\\s*[:=]?\\s*(\\d+(?:[.,]\\d+)?)`, 'i');
+    const match = str.match(regex);
+    return match ? parseFloat(match[1].replace(',', '.')) : null;
+  };
+
+  const parsedLadenEco = parseTaggedNumber(rawVessel.fuel_consumption_laden, 'Eco');
+  const parsedPortIdle = parseTaggedNumber(rawVessel.port_consumption ?? rawVessel.fuel_consumption_port, 'Idle');
+
   const vlsfoDesign = h15.vlsfo_sea_design_mt_day ?? rawVessel.vlsfo_sea_design_mt_day;
-  const vlsfoEco = h15.vlsfo_sea_eco_mt_day ?? rawVessel.vlsfo_sea_eco_mt_day;
+  const vlsfoEco = parsedLadenEco ?? h15.vlsfo_sea_eco_mt_day ?? rawVessel.vlsfo_sea_eco_mt_day;
   const vlsfoBallast = h15.vlsfo_sea_ballast_mt_day ?? rawVessel.vlsfo_sea_ballast_mt_day;
   const mgoWorking = h15.mgo_port_working_mt_day ?? rawVessel.mgo_port_working_mt_day;
-  const mgoIdle = h15.mgo_port_idle_mt_day ?? rawVessel.mgo_port_idle_mt_day;
+  const mgoIdle = parsedPortIdle ?? h15.mgo_port_idle_mt_day ?? rawVessel.mgo_port_idle_mt_day;
+
+  const rawFuelLaden = rawVessel.fuel_consumption_laden
+    ?? (vlsfoDesign ? `${vlsfoDesign} MT/día VLSFO${vlsfoEco ? ` (Eco: ${vlsfoEco} MT)` : ''}` : null)
+    ?? rawVessel.cons_sea
+    ?? null;
+  const rawFuelBallast = rawVessel.fuel_consumption_ballast
+    ?? (vlsfoBallast ? `${vlsfoBallast} MT/día VLSFO` : null)
+    ?? rawVessel.cons_ballast
+    ?? null;
+  const rawPort = rawVessel.port_consumption
+    ?? rawVessel.fuel_consumption_port
+    ?? (mgoWorking ? `${mgoWorking} MT/día MGO${mgoIdle ? ` (Idle: ${mgoIdle} MT)` : ''}` : null)
+    ?? rawVessel.cons_port
+    ?? null;
 
   const consSea = vlsfoDesign ?? vlsfoEco ?? rawVessel.fuel_consumption_laden ?? rawVessel.cons_sea;
   const consPort = mgoWorking ?? rawVessel.fuel_consumption_port ?? rawVessel.cons_port;
@@ -162,13 +187,14 @@ export function hydrateVesselH15(rawVessel) {
     vlsfo_sea_ballast_mt_day: vlsfoBallast !== undefined && vlsfoBallast !== null ? Number(vlsfoBallast) : null,
     mgo_port_working_mt_day: mgoWorking !== undefined && mgoWorking !== null ? Number(mgoWorking) : null,
     mgo_port_idle_mt_day: mgoIdle !== undefined && mgoIdle !== null ? Number(mgoIdle) : null,
-    cons_sea: consSea !== undefined && consSea !== null ? Number(consSea) : null,
-    cons_port: consPort !== undefined && consPort !== null ? Number(consPort) : null,
-    cons_ballast: consBallast !== undefined && consBallast !== null ? Number(consBallast) : null,
-    cons_anchorage: consAnchorage !== undefined && consAnchorage !== null ? Number(consAnchorage) : null,
-    fuel_consumption_laden: consSea !== undefined && consSea !== null ? Number(consSea) : null,
-    fuel_consumption_ballast: consBallast !== undefined && consBallast !== null ? Number(consBallast) : null,
-    fuel_consumption_port: consPort !== undefined && consPort !== null ? Number(consPort) : null,
+    cons_sea: Number.isFinite(Number(consSea)) && Number(consSea) > 0 ? Number(consSea) : (vlsfoDesign ?? null),
+    cons_port: Number.isFinite(Number(consPort)) && Number(consPort) > 0 ? Number(consPort) : (mgoWorking ?? null),
+    cons_ballast: Number.isFinite(Number(consBallast)) && Number(consBallast) > 0 ? Number(consBallast) : (vlsfoBallast ?? null),
+    cons_anchorage: Number.isFinite(Number(consAnchorage)) && Number(consAnchorage) > 0 ? Number(consAnchorage) : (mgoIdle ?? null),
+    fuel_consumption_laden: rawFuelLaden ?? (Number.isFinite(Number(consSea)) ? Number(consSea) : null),
+    fuel_consumption_ballast: rawFuelBallast ?? (Number.isFinite(Number(consBallast)) ? Number(consBallast) : null),
+    port_consumption: rawPort ?? (Number.isFinite(Number(consPort)) ? Number(consPort) : null),
+    fuel_consumption_port: rawPort ?? (Number.isFinite(Number(consPort)) ? Number(consPort) : null),
     spd_ballast: serviceSpeed !== undefined && serviceSpeed !== null ? Number(serviceSpeed) : rawVessel.spd_ballast,
     spd_laden: serviceSpeed !== undefined && serviceSpeed !== null ? Number(serviceSpeed) : rawVessel.spd_laden,
     grain_cubic_m3: isTanker ? 0 : (grainCap !== undefined && grainCap !== null ? Number(grainCap) : null),
@@ -183,9 +209,9 @@ export function applyHydrationConsumptions(vessel) {
   const consPortEl = document.getElementById('cons-port');
   const consAnchorageEl = document.getElementById('cons-anchorage');
 
-  const seaVal = Number(vessel.cons_sea ?? vessel.vlsfo_sea_design_mt_day ?? vessel.fuel_consumption_laden);
-  const portVal = Number(vessel.cons_port ?? vessel.mgo_port_working_mt_day ?? vessel.fuel_consumption_port);
-  const anchorageVal = Number(vessel.cons_anchorage ?? vessel.mgo_port_idle_mt_day);
+  const seaVal = Number(vessel.cons_sea ?? vessel.vlsfo_sea_design_mt_day ?? (typeof vessel.fuel_consumption_laden === 'number' ? vessel.fuel_consumption_laden : parseFloat(String(vessel.fuel_consumption_laden || '').split('(')[0].match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',', '.') || '0')));
+  const portVal = Number(vessel.cons_port ?? vessel.mgo_port_working_mt_day ?? (typeof vessel.port_consumption === 'number' ? vessel.port_consumption : parseFloat(String(vessel.port_consumption || vessel.fuel_consumption_port || '').split('(')[0].match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(',', '.') || '0')));
+  const anchorageVal = Number(vessel.mgo_port_idle_mt_day ?? vessel.cons_anchorage);
 
   if (consSeaEl && consSeaEl.dataset?.userOverride !== 'true' && Number.isFinite(seaVal) && seaVal > 0) {
     consSeaEl.value = String(seaVal);

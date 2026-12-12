@@ -18,6 +18,9 @@ type VesselMasterRow = QueryResultRow & {
   last_port: string | null;
   eta: Date | string | null;
   fecha_ultima_actualizacion: Date | string | null;
+  fuel_consumption_laden?: string | number | null;
+  fuel_consumption_ballast?: string | number | null;
+  port_consumption?: string | number | null;
   source_payload: unknown;
 };
 
@@ -314,6 +317,9 @@ export default async (request: Request, context: Context) => {
           last_port,
           eta,
           fecha_ultima_actualizacion,
+          fuel_consumption_laden,
+          fuel_consumption_ballast,
+          port_consumption,
           source_payload
         FROM vessels_master
         WHERE ($2 <> '' AND regexp_replace(COALESCE(
@@ -493,6 +499,10 @@ export default async (request: Request, context: Context) => {
       liveFetchAttempted,
       liveFetchedAt: liveAisStream ? new Date().toISOString() : null,
       auditStatus: ais?.audit_status || masterPayload.audit_status || null,
+      fuel_consumption_laden: master?.fuel_consumption_laden ?? textValue(scopes, ["fuel_consumption_laden", "fuelConsumptionLaden"]),
+      fuel_consumption_ballast: master?.fuel_consumption_ballast ?? textValue(scopes, ["fuel_consumption_ballast", "fuelConsumptionBallast"]),
+      port_consumption: master?.port_consumption ?? textValue(scopes, ["port_consumption", "portConsumption"]),
+      h15_technical_sheet: (masterPayload.h15_technical_sheet || masterPayload.h15TechnicalSheet) ?? null,
     };
 
     return Response.json({

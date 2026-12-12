@@ -11895,6 +11895,10 @@
                     </div>
                 </div>
                 <div class="map-control-stack !absolute !top-6 !left-1/2 !-translate-x-1/2 !bottom-auto !right-auto !z-[9999] !flex !flex-row gap-3" style="display: flex !important;">
+                    <button type="button" id="btn-return-broker-map" onclick="if(typeof window!=='undefined'){window.lastLocatedFromBrokerDesk=false;if(typeof updateBrokerReturnButtonsVisibility==='function')updateBrokerReturnButtonsVisibility();}switchTab('BROKER')" class="hidden px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-md items-center gap-1.5 cursor-pointer z-30" title="Volver a la Mesa de Operaciones Broker">
+                        <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                        <span>Volver al Panel Broker</span>
+                    </button>
                     <button id="btn-map-toggle-input" onclick="toggleRouteInputPanel()" class="map-icon-button" title="Mostrar input geográfico" aria-label="Mostrar input geográfico" aria-expanded="false" aria-controls="map-input-overlay">
                         <i class="fa-solid fa-sliders"></i>
                     </button>
@@ -12049,6 +12053,18 @@
                             <div>Navegación: <strong class="block text-slate-800" id="exec-sea-days">0.0 días</strong></div>
                             <div>Puerto: <strong class="block text-slate-800" id="exec-port-days">0.0 días</strong></div>
                             <div>Total: <strong class="block text-slate-800" id="exec-total-days">0.0 días</strong></div>
+                        </div>
+                        <div id="exec-ballast-summary-chip" class="hidden mt-2 p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/70 text-xs text-indigo-900 flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 flex-wrap font-medium">
+                                <span class="inline-flex items-center gap-1 font-bold text-indigo-800">
+                                    <i class="fa-solid fa-route text-indigo-600"></i>
+                                    <span id="exec-ballast-route-text">Lastre a POL: 0 NM · 0.0 h (0.00 d)</span>
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2 font-bold text-indigo-950">
+                                <span id="exec-ballast-fuel-text">Combustible en lastre: 0.0 MT · $0 USD</span>
+                                <span id="exec-ballast-impact-text" class="text-[11px] text-indigo-700 font-semibold"></span>
+                            </div>
                         </div>
                     </div>
 
@@ -12272,7 +12288,7 @@
                             NOTICE: THIS VESSEL IS NOT COMPATIBLE DUE TO EXCESS WEIGHT.
                         </div>
                         
-                        <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
+                        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-4">
                             <div class="input-group">
                                 <label class="flex items-center min-h-[28px]">
                                     <span id="label-vessel-name-real">Nombre del Buque</span>
@@ -12318,6 +12334,10 @@
                                     <span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.15)]" aria-hidden="true"></span>
                                     <span>Smart Default: Mercado en Vivo</span>
                                 </div>
+                            </div>
+                            <div class="input-group">
+                                <label id="label-cons-ballast" class="flex items-center min-h-[28px]">Consumo Lastre (MT/d)</label>
+                                <input type="number" id="cons-ballast" class="input-gc" placeholder="Auto ~88% mar" step="any" oninput="runEngine()">
                             </div>
                         </div>
 
@@ -12847,6 +12867,7 @@
                                     <label id="label-cons-sea">Consumo Mar (t/d)</label>
                                     <input type="number" id="cons-sea" class="input-gc text-red-300 font-bold" value="0" step="any" oninput="runEngine()">
                                     <span id="net-cons-indicator" class="text-[10px] text-slate-400 font-mono block mt-1">Consumo Neto (incluye 5% de margen por mal tiempo): 5.78 T/D</span>
+                                    <span id="cons-sea-source-label" class="text-[9px] text-slate-400 font-medium block mt-0.5">Cálculo físico por DWT</span>
                                 </div>
                                 <div class="input-group">
                                     <label id="label-cons-port">Consumo Puerto (t/d)</label>
@@ -13195,6 +13216,10 @@
                         <!-- Desglose de Días de Navegación y Puerto with Navy Blue bullet icons -->
                         <div class="space-y-1.5 text-xs mono text-[#334155] mb-3 border-b border-slate-200 pb-3 pl-2 leading-relaxed">
                             <div class="flex justify-between items-center"><span id="label-days-ballast"><i class="fa-solid fa-circle-notch text-[#1E3A8A] mr-1.5 text-[8px]"></i> Días Lastre (Ballast):</span> <span id="res-days-ballast" class="text-[#1E3A8A] font-bold">0.00 d</span></div>
+                            <div id="res-ballast-details" class="hidden text-[10px] text-slate-500 pl-4 pb-1 justify-between items-center">
+                                <span id="res-ballast-subtext">Lastre a POL: 0 NM · 0.0 h</span>
+                                <span id="res-ballast-cost" class="font-semibold text-slate-700">0.0 MT · $0</span>
+                            </div>
                             <div class="flex justify-between items-center"><span id="label-days-laden"><i class="fa-solid fa-circle-notch text-[#1E3A8A] mr-1.5 text-[8px]"></i> Días Navegación (Laden):</span> <span id="res-days-laden" class="text-[#047857] font-bold">0.00 d</span></div>
                             <div class="flex justify-between items-center"><span id="label-days-port"><i class="fa-solid fa-circle-notch text-[#1E3A8A] mr-1.5 text-[8px]"></i> Días en Puerto (Port):</span> <span id="res-days-port" class="text-[#1E3A8A] font-bold">0.00 d</span></div>
                             <div class="flex justify-between items-center"><span id="label-days-margin"><i class="fa-solid fa-circle-notch text-[#1E3A8A] mr-1.5 text-[8px]"></i> Margen Clima (Margin):</span> <span id="res-days-margin" class="text-[#1E3A8A] font-bold">0.00 d</span></div>
@@ -22487,13 +22512,15 @@
                 setInputValue('project-handling-mode', 'direct-lift');
                 setInputValue('margin-owner', 0);
                 setInputValue('margin-charterer', 0);
+                State.activeVesselRealConsumptions = null;
+                if (typeof updateConsSeaSourceLabel === 'function') updateConsSeaSourceLabel();
                 ['quick-ref', 'gc-ref', 'asb-ref', 'tracking-live-contract-ref'].forEach((id) => setInputValue(id, nextActiveReference));
                 [
                     'port-ballast', 'port-pol', 'port-pod', 'map-port-ballast', 'map-port-pol',
                     'map-port-pod', 'eta-radar', 'gc-laycan-date', 'gc-laycan-time', 'gc-cancel-date',
                     'gc-cancel-time', 'asb-laycan-date', 'asb-laycan-time', 'asb-cancel-date',
                     'asb-cancel-time', 'nombre-buque-calculadora',
-                    'vessel-name', 'vessel-flag'
+                    'vessel-name', 'vessel-flag', 'cons-ballast'
                 ].forEach((id) => setInputValue(id, ''));
                 setInputValue('cargo-type', 'Minerales y Construcción');
                 populateCargoProducts('Cemento a granel');
@@ -34072,6 +34099,9 @@ function createRouteAnchorElement(type) {
                 button.setAttribute('aria-controls', 'tracking-live-overlay');
             }
             button.addEventListener('click', () => {
+                if (typeof window !== 'undefined' && moduleConfig.id === 'map') {
+                    window.lastLocatedFromBrokerDesk = false;
+                }
                 if (moduleConfig.presentation === 'module-overlay') {
                     window.openTrackingLive?.();
                 } else {
@@ -35928,7 +35958,7 @@ function createRouteAnchorElement(type) {
                     window.renderAuditorVesselDossier(inheritedVessel);
                 }
             }
-            if (tabId === 'estimator') {
+            if (tabId === 'estimator' || tabId === 'map') {
                 window.SeaAssistantAlerts?.evaluateCurrentContext?.();
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
@@ -35966,6 +35996,20 @@ function createRouteAnchorElement(type) {
                     btn.style.setProperty('display', 'none', 'important');
                 }
             });
+
+            // Control exclusivo para #btn-return-broker-map: SOLO visible cuando se pulsó "Localizar" y la pestaña activa es map
+            const mapReturnBtn = document.getElementById('btn-return-broker-map');
+            const mapView = document.getElementById('view-map');
+            const isMapTabActive = activeNavigationModuleId === 'map' || previousContentModuleId === 'map' || (mapView && !mapView.classList.contains('hidden'));
+            if (mapReturnBtn) {
+                if (window.lastLocatedFromBrokerDesk === true && isMapTabActive) {
+                    mapReturnBtn.classList.remove('hidden');
+                    mapReturnBtn.style.setProperty('display', 'inline-flex', 'important');
+                } else {
+                    mapReturnBtn.classList.add('hidden');
+                    mapReturnBtn.style.setProperty('display', 'none', 'important');
+                }
+            }
 
             // Anti-duplicado: si el banner superior está visible, ocultar el botón del header para mostrar solo uno
             if (isBroker) {
@@ -37168,49 +37212,132 @@ function createRouteAnchorElement(type) {
                 );
             }
 
+            // Preservar lastre previo si no se especificó nuevo portBallast pero hay #dist-ballast > 0 y geometría activa previa (AIS/Mesa Broker)
+            const currentDistBallastVal = Number(document.getElementById('dist-ballast')?.value) || 0;
+            const existingBallastCoord = window.GlobalStore?.globeRouteState?.ports?.ballast
+                || window.State?.routeGeometry?.coordinates?.ballast
+                || null;
+            const existingBallastRoute = window.State?.routeGeometry?.routes?.ballast || null;
+            const existingBallastLabel = window.GlobalStore?.globeRouteState?.ballastPortName
+                || window.State?.routeGeometry?.portBallast
+                || existingBallastCoord?.name
+                || '';
+
+            let effectiveBalCoord = cBal;
+            let effectiveBalRoute = ballastRoute;
+            let effectiveBalPortName = pBallast;
+            let effectiveDistBallast = ballastRoute ? Math.round(ballastRoute.distance) : 0;
+
+            if (!effectiveBalCoord && currentDistBallastVal > 0 && existingBallastCoord) {
+                effectiveBalCoord = existingBallastCoord;
+                effectiveBalRoute = existingBallastRoute;
+                effectiveBalPortName = existingBallastLabel;
+                effectiveDistBallast = currentDistBallastVal;
+            }
+
             return {
-                portBallast: pBallast,
+                portBallast: effectiveBalPortName,
                 pol: pPol,
                 pod: pPod,
-                coordinates: { ballast: cBal, pol: cPol, pod: cPod },
-                routes: { ballast: ballastRoute, laden: ladenRoute },
-                distBallast: ballastRoute ? Math.round(ballastRoute.distance) : 0,
+                coordinates: { ballast: effectiveBalCoord, pol: cPol, pod: cPod },
+                routes: { ballast: effectiveBalRoute, laden: ladenRoute },
+                distBallast: effectiveDistBallast,
                 distLaden: ladenRoute ? Math.round(ladenRoute.distance) : 0,
-                totalMiles: (ballastRoute ? Math.round(ballastRoute.distance) : 0) + (ladenRoute ? Math.round(ladenRoute.distance) : 0),
+                totalMiles: effectiveDistBallast + (ladenRoute ? Math.round(ladenRoute.distance) : 0),
                 errors: errores
             };
         }
         window.calculateVoyageRouteService = calculateVoyageRouteService;
+        window.calculateRouteWithChokepoints = calculateRouteWithChokepoints;
 
         function applyRouteServiceResult(result) {
             if (!result) return;
-            setInputValue('dist-ballast', result.distBallast);
+
+            const currentDistBallast = Number(document.getElementById('dist-ballast')?.value) || 0;
+            const activeBallastCoord = window.GlobalStore?.globeRouteState?.ports?.ballast
+                || window.State?.routeGeometry?.coordinates?.ballast
+                || null;
+            const activeBallastRoute = window.State?.routeGeometry?.routes?.ballast
+                || (window.GlobalStore?.globeRouteState?.paths?.find((p) => p.routeType === 'ballast') ? { coordinates: window.GlobalStore.globeRouteState.paths.find((p) => p.routeType === 'ballast') } : null);
+            const activeBallastName = window.GlobalStore?.globeRouteState?.ballastPortName
+                || window.State?.routeGeometry?.portBallast
+                || activeBallastCoord?.name
+                || '';
+
+            const hasNewBallast = Boolean((result?.coordinates?.ballast || result?.ports?.ballast) && (result?.routes?.ballast || Array.isArray(result?.paths?.[0])));
+            const shouldPreserveBallast = !hasNewBallast && (currentDistBallast > 0 || (Number(result?.distBallast) > 0)) && Boolean(activeBallastCoord);
+
+            const finalDistBallast = shouldPreserveBallast
+                ? (currentDistBallast || Number(result.distBallast) || 0)
+                : (Number(result.distBallast) || 0);
+
+            setInputValue('dist-ballast', finalDistBallast);
             setInputValue('dist-laden', result.distLaden);
-            setInputValue('dist-total', result.totalMiles);
-            State.routeGeometry = result;
+            setInputValue('dist-total', finalDistBallast + (Number(result.distLaden) || 0));
+
+            const rawResultBallastPort = typeof result?.portBallast === 'string' ? result.portBallast.trim() : '';
+            const finalBallastPort = shouldPreserveBallast
+                ? activeBallastName
+                : (rawResultBallastPort || String(result?.coordinates?.ballast?.name || '').trim());
+            const finalBallastCoords = shouldPreserveBallast
+                ? activeBallastCoord
+                : (rawResultBallastPort !== 'TBA' && result?.coordinates?.ballast ? result.coordinates.ballast : null);
+            const finalBallastRoute = shouldPreserveBallast
+                ? activeBallastRoute
+                : result?.routes?.ballast;
+
+            const mergedResult = {
+                ...result,
+                portBallast: finalBallastPort,
+                distBallast: finalDistBallast,
+                totalMiles: finalDistBallast + (Number(result.distLaden) || 0),
+                coordinates: {
+                    ...result?.coordinates,
+                    ballast: finalBallastCoords
+                },
+                routes: {
+                    ...result?.routes,
+                    ballast: finalBallastRoute
+                }
+            };
+
+            State.routeGeometry = mergedResult;
             SeaCharterStore.set({
-                portBallast: result.portBallast,
-                pol: result.pol,
-                pod: result.pod,
-                polIso: result.coordinates?.pol?.countryCode || '',
-                podIso: result.coordinates?.pod?.countryCode || '',
-                distBallast: result.distBallast,
-                distLaden: result.distLaden,
-                totalMiles: result.totalMiles,
-                routeGeometry: result
+                portBallast: mergedResult.portBallast,
+                pol: mergedResult.pol,
+                pod: mergedResult.pod,
+                polIso: mergedResult.coordinates?.pol?.countryCode || '',
+                podIso: mergedResult.coordinates?.pod?.countryCode || '',
+                distBallast: mergedResult.distBallast,
+                distLaden: mergedResult.distLaden,
+                totalMiles: mergedResult.totalMiles,
+                routeGeometry: mergedResult
             });
 
             if (!window.GlobalStore) window.GlobalStore = {};
-            const ballastPort = typeof result?.portBallast === 'string' ? result.portBallast.trim() : '';
-            const ballastCoords = ballastPort && ballastPort !== 'TBA' ? result?.coordinates?.ballast : null;
-            const polCoords = result?.coordinates?.pol || null;
-            const podCoords = result?.coordinates?.pod || null;
-            const ballastPathCoords = (result?.routes?.ballast?.coordinates || []).map((pt) => Array.isArray(pt) ? { lat: Number(pt[0]), lng: Number(pt[1]) } : pt).filter(Boolean);
-            const ladenPathCoords = (result?.routes?.laden?.coordinates || []).map((pt) => Array.isArray(pt) ? { lat: Number(pt[0]), lng: Number(pt[1]) } : pt).filter(Boolean);
+            const polCoords = mergedResult?.coordinates?.pol || null;
+            const podCoords = mergedResult?.coordinates?.pod || null;
+
+            const rawBallastCoordinates = mergedResult?.routes?.ballast?.coordinates
+                || (Array.isArray(mergedResult?.routes?.ballast) ? mergedResult.routes.ballast : []);
+            const ballastPathCoords = rawBallastCoordinates.map((pt) => {
+                if (Array.isArray(pt)) return { lat: Number(pt[0]), lng: Number(pt[1]) };
+                if (pt && typeof pt === 'object') return { lat: Number(pt.lat), lng: Number(pt.lng ?? pt.lon) };
+                return null;
+            }).filter(Boolean);
+
+            const rawLadenCoordinates = mergedResult?.routes?.laden?.coordinates
+                || (Array.isArray(mergedResult?.routes?.laden) ? mergedResult.routes.laden : []);
+            const ladenPathCoords = rawLadenCoordinates.map((pt) => {
+                if (Array.isArray(pt)) return { lat: Number(pt[0]), lng: Number(pt[1]) };
+                if (pt && typeof pt === 'object') return { lat: Number(pt.lat), lng: Number(pt.lng ?? pt.lon) };
+                return null;
+            }).filter(Boolean);
+
             const routePaths = [];
-            if (ballastCoords && polCoords && ballastPathCoords.length > 1) {
+            if (finalBallastCoords && polCoords && ballastPathCoords.length > 1) {
                 ballastPathCoords.routeType = 'ballast';
-                ballastPathCoords.ballastPortName = ballastPort;
+                ballastPathCoords.ballastPortName = finalBallastPort;
                 routePaths.push(ballastPathCoords);
             }
             if (polCoords && podCoords && ladenPathCoords.length > 1) {
@@ -37219,20 +37346,25 @@ function createRouteAnchorElement(type) {
             }
             if (routePaths.length > 0) {
                 window.GlobalStore.globeRouteState = {
-                    ports: { ballast: ballastCoords, pol: polCoords, pod: podCoords },
-                    ballastPortName: ballastPort,
+                    ports: { ballast: finalDistBallast === 0 ? null : finalBallastCoords, pol: polCoords, pod: podCoords },
+                    ballastPortName: finalDistBallast === 0 ? '' : finalBallastPort,
                     routeTypes: routePaths.map((p) => p.routeType || 'laden'),
                     paths: routePaths.map((p) => p.map((pt) => ({ ...pt })))
                 };
+            } else if (finalDistBallast === 0) {
+                if (window.GlobalStore?.globeRouteState?.ports) {
+                    window.GlobalStore.globeRouteState.ports.ballast = null;
+                    window.GlobalStore.globeRouteState.ballastPortName = '';
+                }
             }
 
             if (typeof window.sendMapDataToDataBridge === 'function') {
-                window.sendMapDataToDataBridge(result);
+                window.sendMapDataToDataBridge(mergedResult);
             } else {
-                window.MapController?.syncRouteResult(result);
+                window.MapController?.syncRouteResult(mergedResult);
             }
             updateRouteSummary();
-            (({ pol, pod, polIso, podIso, laycan, lat, lon }) => window.dispatchEvent(new CustomEvent('SEA_ROUTE_DEFINED', { detail: { pol, pod, polIso, podIso, laycan, lat, lon } })))({ pol: result.pol, pod: result.pod, polIso: result.coordinates?.pol?.countryCode || '', podIso: result.coordinates?.pod?.countryCode || '', laycan: State.laycanDate, lat: { pol: result.coordinates?.pol?.lat, pod: result.coordinates?.pod?.lat }, lon: { pol: result.coordinates?.pol?.lon, pod: result.coordinates?.pod?.lon } });
+            (({ pol, pod, polIso, podIso, laycan, lat, lon }) => window.dispatchEvent(new CustomEvent('SEA_ROUTE_DEFINED', { detail: { pol, pod, polIso, podIso, laycan, lat, lon } })))({ pol: mergedResult.pol, pod: mergedResult.pod, polIso: mergedResult.coordinates?.pol?.countryCode || '', podIso: mergedResult.coordinates?.pod?.countryCode || '', laycan: State.laycanDate, lat: { pol: mergedResult.coordinates?.pol?.lat, pod: mergedResult.coordinates?.pod?.lat }, lon: { pol: mergedResult.coordinates?.pol?.lon, pod: mergedResult.coordinates?.pod?.lon } });
         }
 
         const MATCHING_TARGET_SOURCE_ID = 'matching-target-live-ballast-source';
@@ -38740,6 +38872,9 @@ function createRouteAnchorElement(type) {
                 updateCraneDefaultsForProduct('pol');
                 updateCraneDefaultsForProduct('pod');
             }
+            if (window.State?.activeVesselRealConsumptions) {
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
+            }
             if (typeof applyMethodAndProductConditions === 'function') {
                 applyMethodAndProductConditions();
             } else {
@@ -39701,6 +39836,295 @@ function createRouteAnchorElement(type) {
         }
         window.handleMasterValidationAndCalculate = handleMasterValidationAndCalculate;
 
+        function parseDataBridgeVesselConsumptions(vessel) {
+            if (!vessel || typeof vessel !== 'object') return null;
+
+            const h15 = vessel.h15_technical_sheet
+                || vessel.h15TechnicalSheet
+                || vessel.source_payload?.h15_technical_sheet
+                || vessel.sourcePayload?.h15_technical_sheet
+                || {};
+
+            const parseLeadingNumber = (val) => {
+                if (typeof val === 'number' && Number.isFinite(val)) return val;
+                if (!val || typeof val !== 'string') return null;
+                const beforeParen = val.split('(')[0];
+                const match = beforeParen.match(/(\d+(?:[.,]\d+)?)/);
+                return match ? parseFloat(match[1].replace(',', '.')) : null;
+            };
+
+            const parseTaggedNumber = (val, tag) => {
+                if (!val) return null;
+                const str = String(val);
+                const regex = new RegExp(`${tag}\\s*[:=]?\\s*(\\d+(?:[.,]\\d+)?)`, 'i');
+                const match = str.match(regex);
+                return match ? parseFloat(match[1].replace(',', '.')) : null;
+            };
+
+            const rawLaden = vessel.fuel_consumption_laden
+                ?? vessel.fuelConsumptionLaden
+                ?? vessel.cons_sea
+                ?? vessel.consSea
+                ?? vessel.vlsfo_sea_design_mt_day
+                ?? h15.vlsfo_sea_design_mt_day;
+
+            const rawBallast = vessel.fuel_consumption_ballast
+                ?? vessel.fuelConsumptionBallast
+                ?? vessel.cons_ballast
+                ?? vessel.consBallast
+                ?? vessel.vlsfo_sea_ballast_mt_day
+                ?? h15.vlsfo_sea_ballast_mt_day;
+
+            const rawPort = vessel.port_consumption
+                ?? vessel.portConsumption
+                ?? vessel.fuel_consumption_port
+                ?? vessel.fuelConsumptionPort
+                ?? vessel.mgo_port_working_mt_day
+                ?? h15.mgo_port_working_mt_day
+                ?? vessel.cons_port
+                ?? vessel.consPort;
+
+            const rawSpeed = vessel.service_speed_knots
+                ?? vessel.serviceSpeedKnots
+                ?? h15.service_speed_knots
+                ?? vessel.spd_laden
+                ?? vessel.speed_knots
+                ?? vessel.speedKnots;
+
+            let ladenFullMt = parseLeadingNumber(rawLaden);
+            if (ladenFullMt === null && Number.isFinite(Number(vessel.vlsfo_sea_design_mt_day ?? h15.vlsfo_sea_design_mt_day))) {
+                ladenFullMt = Number(vessel.vlsfo_sea_design_mt_day ?? h15.vlsfo_sea_design_mt_day);
+            }
+
+            let ladenEcoMt = parseTaggedNumber(rawLaden, 'Eco');
+            if (ladenEcoMt === null && Number.isFinite(Number(vessel.vlsfo_sea_eco_mt_day ?? h15.vlsfo_sea_eco_mt_day))) {
+                ladenEcoMt = Number(vessel.vlsfo_sea_eco_mt_day ?? h15.vlsfo_sea_eco_mt_day);
+            }
+
+            let ballastFullMt = parseLeadingNumber(rawBallast);
+            if (ballastFullMt === null && Number.isFinite(Number(vessel.vlsfo_sea_ballast_mt_day ?? h15.vlsfo_sea_ballast_mt_day))) {
+                ballastFullMt = Number(vessel.vlsfo_sea_ballast_mt_day ?? h15.vlsfo_sea_ballast_mt_day);
+            }
+
+            let ballastEcoMt = parseTaggedNumber(rawBallast, 'Eco');
+            if (ballastEcoMt === null && ballastFullMt !== null && ladenEcoMt !== null && ladenFullMt !== null && ladenFullMt > 0) {
+                ballastEcoMt = parseFloat((ballastFullMt * (ladenEcoMt / ladenFullMt)).toFixed(2));
+            }
+
+            let portWorkingMt = parseLeadingNumber(rawPort);
+            if (portWorkingMt === null && Number.isFinite(Number(vessel.mgo_port_working_mt_day ?? h15.mgo_port_working_mt_day))) {
+                portWorkingMt = Number(vessel.mgo_port_working_mt_day ?? h15.mgo_port_working_mt_day);
+            }
+
+            let portIdleMt = parseTaggedNumber(rawPort, 'Idle');
+            if (portIdleMt === null && Number.isFinite(Number(vessel.mgo_port_idle_mt_day ?? h15.mgo_port_idle_mt_day))) {
+                portIdleMt = Number(vessel.mgo_port_idle_mt_day ?? h15.mgo_port_idle_mt_day);
+            } else if (portIdleMt === null && Number.isFinite(Number(vessel.cons_anchorage))) {
+                portIdleMt = Number(vessel.cons_anchorage);
+            }
+
+            let serviceSpeedKnots = null;
+            if (typeof rawSpeed === 'number' && Number.isFinite(rawSpeed) && rawSpeed > 0) {
+                serviceSpeedKnots = rawSpeed;
+            } else if (rawSpeed) {
+                const match = String(rawSpeed).match(/(\d+(?:[.,]\d+)?)/);
+                if (match) serviceSpeedKnots = parseFloat(match[1].replace(',', '.'));
+            }
+
+            const hasAny = ladenFullMt !== null || ballastFullMt !== null || portWorkingMt !== null || serviceSpeedKnots !== null;
+            if (!hasAny) return null;
+
+            return {
+                vesselName: vessel.vessel_name || vessel.vesselName || vessel.name || '',
+                ladenFullMt,
+                ladenEcoMt,
+                ballastFullMt,
+                ballastEcoMt,
+                portWorkingMt,
+                portIdleMt,
+                serviceSpeedKnots
+            };
+        }
+        window.parseDataBridgeVesselConsumptions = parseDataBridgeVesselConsumptions;
+
+        function formatVesselConsumptionsText(vessel, parsed) {
+            const p = parsed || parseDataBridgeVesselConsumptions(vessel);
+            if (!p) {
+                return {
+                    seaText: '-',
+                    ballastText: null,
+                    portText: '-',
+                    combinedSeaBallastText: '-',
+                    hasRealSpecs: false
+                };
+            }
+
+            let seaText = '-';
+            if (p.ladenFullMt != null) {
+                seaText = p.ladenEcoMt != null
+                    ? `${p.ladenFullMt} MT/d (Eco: ${p.ladenEcoMt} MT/d)`
+                    : `${p.ladenFullMt} MT/d`;
+            } else if (p.ladenEcoMt != null) {
+                seaText = `${p.ladenEcoMt} MT/d (Eco)`;
+            } else if (vessel && vessel.fuel_consumption_laden) {
+                seaText = String(vessel.fuel_consumption_laden).trim();
+            }
+
+            let ballastText = null;
+            if (p.ballastFullMt != null) {
+                ballastText = `${p.ballastFullMt} MT/d`;
+            } else if (vessel && vessel.fuel_consumption_ballast) {
+                ballastText = String(vessel.fuel_consumption_ballast).trim();
+            }
+
+            let portText = '-';
+            if (p.portWorkingMt != null) {
+                portText = p.portIdleMt != null
+                    ? `${p.portWorkingMt} MT/d (Idle: ${p.portIdleMt} MT/d)`
+                    : `${p.portWorkingMt} MT/d`;
+            } else if (p.portIdleMt != null) {
+                portText = `${p.portIdleMt} MT/d (Idle)`;
+            } else if (vessel && vessel.port_consumption) {
+                portText = String(vessel.port_consumption).trim();
+            } else if (vessel && vessel.fuel_consumption_port) {
+                portText = String(vessel.fuel_consumption_port).trim();
+            }
+
+            const combinedSeaBallastText = ballastText
+                ? (seaText !== '-' ? `${seaText} · Lastre: ${ballastText}` : `Lastre: ${ballastText}`)
+                : seaText;
+
+            return {
+                seaText,
+                ballastText,
+                portText,
+                combinedSeaBallastText,
+                hasRealSpecs: true
+            };
+        }
+        window.formatVesselConsumptionsText = formatVesselConsumptionsText;
+
+        function checkUsesShipCranes() {
+            const polLabel = typeof getSelectedMethodLabel === 'function' ? getSelectedMethodLabel('pol') : '';
+            const podLabel = typeof getSelectedMethodLabel === 'function' ? getSelectedMethodLabel('pod') : '';
+            const polVal = String(document.getElementById('metodo_carga')?.value || '').toLowerCase();
+            const podVal = String(document.getElementById('metodo_descarga_pod')?.value || '').toLowerCase();
+            const isPolShip = polLabel.includes('Grúa Barco') || polVal.includes('barco') || polVal === 'cuchara_grab' || polVal === 'ship_crane';
+            const isPodShip = podLabel.includes('Grúa Barco') || podVal.includes('barco') || podVal === 'cuchara_grab' || podVal === 'ship_crane';
+            return isPolShip || isPodShip;
+        }
+        window.checkUsesShipCranes = checkUsesShipCranes;
+
+        function updateConsSeaSourceLabel() {
+            const labelEl = document.getElementById('cons-sea-source-label');
+            const netConsIndicator = document.getElementById('net-cons-indicator');
+            const real = window.State?.activeVesselRealConsumptions;
+            const hasRealCons = Boolean(real && (real.ladenFullMt != null || real.portWorkingMt != null));
+            const vesselName = real?.vesselName || window.State?.vessel || document.getElementById('vessel-name')?.value || 'Buque';
+            const cleanVesselName = String(vesselName).replace(/\s*\([^)]*\)/g, '').trim() || 'Buque';
+            const dwt = parseFloat(document.getElementById('vessel-dwt')?.value) || parseFloat(window.State?.dwt) || 0;
+
+            const sourceText = hasRealCons
+                ? `Consumo Real · DataBridge (${cleanVesselName})`
+                : (dwt > 0 ? `Cálculo físico ${Math.round(dwt)} DWT` : `Cálculo físico por DWT`);
+
+            if (labelEl) {
+                labelEl.textContent = sourceText;
+                labelEl.className = hasRealCons
+                    ? "text-[9px] text-emerald-400 font-bold block mt-0.5"
+                    : "text-[9px] text-slate-400 font-medium block mt-0.5";
+            }
+            if (netConsIndicator && hasRealCons) {
+                netConsIndicator.dataset.source = sourceText;
+            }
+        }
+        window.updateConsSeaSourceLabel = updateConsSeaSourceLabel;
+
+        function applyActiveVesselRealConsumptions(options = {}) {
+            const real = window.State?.activeVesselRealConsumptions;
+            if (!real) {
+                updateConsSeaSourceLabel();
+                return false;
+            }
+
+            const currentStrategy = options.strategy || window.State?.navigationStrategy || (typeof navigationStrategy !== 'undefined' ? navigationStrategy : 'eco');
+            const isFull = currentStrategy === 'full';
+
+            const seaCons = isFull
+                ? (real.ladenFullMt ?? real.ladenEcoMt)
+                : (real.ladenEcoMt ?? (real.ladenFullMt != null ? Number((real.ladenFullMt * 0.85).toFixed(2)) : null));
+
+            const ballastCons = isFull
+                ? (real.ballastFullMt ?? real.ballastEcoMt)
+                : (real.ballastEcoMt ?? (real.ballastFullMt != null ? Number((real.ballastFullMt * 0.85).toFixed(2)) : null));
+
+            const usesShipCranes = checkUsesShipCranes();
+            const portCons = usesShipCranes
+                ? (real.portWorkingMt ?? real.portIdleMt)
+                : (real.portIdleMt ?? real.portWorkingMt);
+
+            const anchorageCons = real.portIdleMt ?? real.portWorkingMt;
+
+            const consSeaEl = document.getElementById('cons-sea');
+            if (consSeaEl && seaCons != null) {
+                consSeaEl.value = String(seaCons);
+                consSeaEl.dataset.navigationBase = String(real.ladenFullMt ?? seaCons);
+                consSeaEl.dataset.dataBridgeLocked = 'true';
+                consSeaEl.dataset.realConsumption = 'true';
+                if (window.State) State.consSea = seaCons;
+            }
+
+            const consBallastEl = document.getElementById('cons-ballast');
+            if (consBallastEl && ballastCons != null) {
+                consBallastEl.value = String(ballastCons);
+                consBallastEl.dataset.dataBridgeLocked = 'true';
+                consBallastEl.dataset.realConsumption = 'true';
+                if (window.State) State.consBallast = ballastCons;
+            }
+
+            const consPortEl = document.getElementById('cons-port');
+            if (consPortEl && portCons != null) {
+                consPortEl.value = String(portCons);
+                consPortEl.dataset.dataBridgeLocked = 'true';
+                consPortEl.dataset.realConsumption = 'true';
+                if (window.State) State.consPort = portCons;
+            }
+
+            const consAnchorageEl = document.getElementById('cons-anchorage');
+            if (consAnchorageEl && anchorageCons != null) {
+                consAnchorageEl.value = String(anchorageCons);
+                consAnchorageEl.dataset.dataBridgeLocked = 'true';
+                consAnchorageEl.dataset.realConsumption = 'true';
+                if (window.State) State.consAnchorage = anchorageCons;
+            }
+
+            if (real.serviceSpeedKnots != null && real.serviceSpeedKnots > 0) {
+                const speedVal = isFull ? real.serviceSpeedKnots : Number((real.serviceSpeedKnots * 0.9).toFixed(1));
+                const spdLadenEl = document.getElementById('spd-laden');
+                const spdBallastEl = document.getElementById('spd-ballast');
+                if (spdLadenEl) {
+                    spdLadenEl.value = speedVal.toFixed(1);
+                    spdLadenEl.dataset.realSpeed = 'true';
+                }
+                if (spdBallastEl) {
+                    spdBallastEl.value = speedVal.toFixed(1);
+                    spdBallastEl.dataset.realSpeed = 'true';
+                }
+                if (window.State) {
+                    State.speedLaden = speedVal;
+                    State.speedBallast = speedVal;
+                }
+            }
+
+            updateConsSeaSourceLabel();
+
+            if (options.triggerEngine && typeof runEngine === 'function') {
+                runEngine();
+            }
+            return true;
+        }
+        window.applyActiveVesselRealConsumptions = applyActiveVesselRealConsumptions;
+
         function handleDWTChange(isManual = false, triggerEngine = true) {
             if (isManual) {
                 State.vesselDwtFixed = true;
@@ -39714,16 +40138,26 @@ function createRouteAnchorElement(type) {
             }
             if (dwt <= 0) return;
 
-            const cSea = Math.max(3.0, dwt * 0.0006);
-            const cPort = Math.max(0.5, dwt * 0.0001);
+            const hasRealCons = Boolean(window.State?.activeVesselRealConsumptions && (
+                window.State.activeVesselRealConsumptions.ladenFullMt != null ||
+                window.State.activeVesselRealConsumptions.portWorkingMt != null
+            ));
 
-            const consSeaEl = document.getElementById('cons-sea');
-            if (consSeaEl) {
-                consSeaEl.value = cSea.toFixed(1);
-                consSeaEl.dataset.navigationBase = cSea.toFixed(1);
+            if (!hasRealCons) {
+                const cSea = Math.max(3.0, dwt * 0.0006);
+                const cPort = Math.max(0.5, dwt * 0.0001);
+
+                const consSeaEl = document.getElementById('cons-sea');
+                if (consSeaEl) {
+                    consSeaEl.value = cSea.toFixed(1);
+                    consSeaEl.dataset.navigationBase = cSea.toFixed(1);
+                }
+                const consPortEl = document.getElementById('cons-port');
+                if (consPortEl) consPortEl.value = cPort.toFixed(1);
+            } else {
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
             }
-            const consPortEl = document.getElementById('cons-port');
-            if (consPortEl) consPortEl.value = cPort.toFixed(1);
+            updateConsSeaSourceLabel();
 
             const detectedSegment = detectVesselSegment(dwt);
             let vClass = detectedSegment.segment;
@@ -41237,10 +41671,58 @@ function createRouteAnchorElement(type) {
             const mgoWorking = Number(h15.mgo_port_working_mt_day);
             const mgoIdle = Number(h15.mgo_port_idle_mt_day);
 
-            const consSea = Number(h15.vlsfo_sea_design_mt_day ?? h15.vlsfo_sea_eco_mt_day ?? source.vlsfo_sea_design_mt_day ?? source.vlsfo_sea_eco_mt_day ?? source.fuel_consumption_laden ?? source.cons_sea ?? source.consSea ?? metadata.FuelConsumption ?? metadata.Daily_Consumption);
-            const consPort = Number(h15.mgo_port_working_mt_day ?? source.mgo_port_working_mt_day ?? source.fuel_consumption_port ?? source.cons_port ?? source.consPort ?? metadata.PortConsumption ?? metadata.Daily_Port_Consumption);
-            const consBallast = Number(h15.vlsfo_sea_ballast_mt_day ?? source.vlsfo_sea_ballast_mt_day ?? source.fuel_consumption_ballast ?? source.cons_ballast ?? source.consBallast ?? consSea);
-            const consAnchorage = Number(h15.mgo_port_idle_mt_day ?? source.mgo_port_idle_mt_day ?? source.cons_anchorage ?? source.consumo_fondeo_td ?? source.consumo_anchorage_td);
+            const rawFuelLaden = source.fuel_consumption_laden
+                ?? (Number.isFinite(vlsfoDesign) && vlsfoDesign > 0 ? `${vlsfoDesign} MT/día VLSFO${Number.isFinite(vlsfoEco) && vlsfoEco > 0 ? ` (Eco: ${vlsfoEco} MT)` : ''}` : null)
+                ?? source.cons_sea
+                ?? source.consSea
+                ?? null;
+
+            const rawFuelBallast = source.fuel_consumption_ballast
+                ?? (Number.isFinite(vlsfoBallast) && vlsfoBallast > 0 ? `${vlsfoBallast} MT/día VLSFO` : null)
+                ?? source.cons_ballast
+                ?? source.consBallast
+                ?? null;
+
+            const rawPortCons = source.port_consumption
+                ?? source.fuel_consumption_port
+                ?? (Number.isFinite(mgoWorking) && mgoWorking > 0 ? `${mgoWorking} MT/día MGO${Number.isFinite(mgoIdle) && mgoIdle > 0 ? ` (Idle: ${mgoIdle} MT)` : ''}` : null)
+                ?? source.cons_port
+                ?? source.consPort
+                ?? null;
+
+            const parsedRealCons = typeof parseDataBridgeVesselConsumptions === 'function'
+                ? parseDataBridgeVesselConsumptions({
+                    ...source,
+                    fuel_consumption_laden: rawFuelLaden,
+                    fuel_consumption_ballast: rawFuelBallast,
+                    port_consumption: rawPortCons,
+                    service_speed_knots: source.service_speed_knots ?? serviceSpeed,
+                    h15_technical_sheet: h15,
+                })
+                : null;
+
+            const consSea = parsedRealCons?.ladenFullMt
+                ?? (Number.isFinite(vlsfoDesign) && vlsfoDesign > 0 ? vlsfoDesign : null)
+                ?? (Number.isFinite(Number(source.cons_sea)) ? Number(source.cons_sea) : null)
+                ?? null;
+
+            const consPort = parsedRealCons?.portWorkingMt
+                ?? (Number.isFinite(mgoWorking) && mgoWorking > 0 ? mgoWorking : null)
+                ?? (Number.isFinite(Number(source.cons_port)) ? Number(source.cons_port) : null)
+                ?? null;
+
+            const consBallast = parsedRealCons?.ballastFullMt
+                ?? (Number.isFinite(vlsfoBallast) && vlsfoBallast > 0 ? vlsfoBallast : null)
+                ?? (Number.isFinite(Number(source.cons_ballast)) ? Number(source.cons_ballast) : null)
+                ?? consSea;
+
+            const consAnchorage = parsedRealCons?.portIdleMt
+                ?? (Number.isFinite(mgoIdle) && mgoIdle > 0 ? mgoIdle : null)
+                ?? (Number.isFinite(Number(source.cons_anchorage)) ? Number(source.cons_anchorage) : null)
+                ?? null;
+
+            const resolvedSpeed = parsedRealCons?.serviceSpeedKnots
+                ?? (Number.isFinite(serviceSpeed) && serviceSpeed > 0 ? serviceSpeed : null);
 
             const grainCubicM3 = Number(h15Capacities.grain_cubic_m3 ?? h15.grain_cubic_m3 ?? source.grain_cubic_m3 ?? source.grain_capacity_cbm ?? source.grain_capacity ?? source.grainCapacity ?? source.capacities?.grain_cubic_m3);
             const baleCubicM3 = Number(h15Capacities.bale_cubic_m3 ?? h15.bale_cubic_m3 ?? source.bale_cubic_m3 ?? source.bale_capacity_cbm ?? source.bale_capacity ?? source.baleCapacity ?? source.capacities?.bale_cubic_m3);
@@ -41278,22 +41760,23 @@ function createRouteAnchorElement(type) {
                 vessel_class: vesselClass,
                 commercial_class: vesselClass,
                 specialty_type: source.specialty_type || source.specialtyType || source.vessel_type || source.vesselType || null,
-                service_speed_knots: Number.isFinite(serviceSpeed) && serviceSpeed > 0 ? serviceSpeed : null,
-                eco_speed_knots: Number.isFinite(ecoSpeed) && ecoSpeed > 0 ? ecoSpeed : null,
-                spd_ballast: Number.isFinite(ballastSpeed) && ballastSpeed > 0 ? ballastSpeed : null,
-                spd_laden: Number.isFinite(ladenSpeed) && ladenSpeed > 0 ? ladenSpeed : null,
-                vlsfo_sea_design_mt_day: Number.isFinite(vlsfoDesign) && vlsfoDesign > 0 ? vlsfoDesign : (Number.isFinite(consSea) && consSea > 0 ? consSea : null),
-                vlsfo_sea_eco_mt_day: Number.isFinite(vlsfoEco) && vlsfoEco > 0 ? vlsfoEco : null,
-                vlsfo_sea_ballast_mt_day: Number.isFinite(vlsfoBallast) && vlsfoBallast > 0 ? vlsfoBallast : (Number.isFinite(consBallast) && consBallast > 0 ? consBallast : null),
-                mgo_port_working_mt_day: Number.isFinite(mgoWorking) && mgoWorking > 0 ? mgoWorking : (Number.isFinite(consPort) && consPort > 0 ? consPort : null),
-                mgo_port_idle_mt_day: Number.isFinite(mgoIdle) && mgoIdle > 0 ? mgoIdle : (Number.isFinite(consAnchorage) && consAnchorage > 0 ? consAnchorage : null),
+                service_speed_knots: resolvedSpeed,
+                eco_speed_knots: Number.isFinite(ecoSpeed) && ecoSpeed > 0 ? ecoSpeed : (parsedRealCons?.serviceSpeedKnots ? Number((parsedRealCons.serviceSpeedKnots * 0.9).toFixed(1)) : null),
+                spd_ballast: Number.isFinite(ballastSpeed) && ballastSpeed > 0 ? ballastSpeed : resolvedSpeed,
+                spd_laden: Number.isFinite(ladenSpeed) && ladenSpeed > 0 ? ladenSpeed : resolvedSpeed,
+                vlsfo_sea_design_mt_day: (parsedRealCons?.ladenFullMt ?? (Number.isFinite(vlsfoDesign) && vlsfoDesign > 0 ? vlsfoDesign : (Number.isFinite(consSea) && consSea > 0 ? consSea : null))),
+                vlsfo_sea_eco_mt_day: (parsedRealCons?.ladenEcoMt ?? (Number.isFinite(vlsfoEco) && vlsfoEco > 0 ? vlsfoEco : null)),
+                vlsfo_sea_ballast_mt_day: (parsedRealCons?.ballastFullMt ?? (Number.isFinite(vlsfoBallast) && vlsfoBallast > 0 ? vlsfoBallast : (Number.isFinite(consBallast) && consBallast > 0 ? consBallast : null))),
+                mgo_port_working_mt_day: (parsedRealCons?.portWorkingMt ?? (Number.isFinite(mgoWorking) && mgoWorking > 0 ? mgoWorking : (Number.isFinite(consPort) && consPort > 0 ? consPort : null))),
+                mgo_port_idle_mt_day: (parsedRealCons?.portIdleMt ?? (Number.isFinite(mgoIdle) && mgoIdle > 0 ? mgoIdle : (Number.isFinite(consAnchorage) && consAnchorage > 0 ? consAnchorage : null))),
                 cons_sea: Number.isFinite(consSea) && consSea > 0 ? consSea : null,
                 cons_port: Number.isFinite(consPort) && consPort > 0 ? consPort : null,
                 cons_ballast: Number.isFinite(consBallast) && consBallast > 0 ? consBallast : null,
                 cons_anchorage: Number.isFinite(consAnchorage) && consAnchorage > 0 ? consAnchorage : null,
-                fuel_consumption_laden: Number.isFinite(consSea) && consSea > 0 ? consSea : null,
-                fuel_consumption_ballast: Number.isFinite(consBallast) && consBallast > 0 ? consBallast : null,
-                fuel_consumption_port: Number.isFinite(consPort) && consPort > 0 ? consPort : null,
+                fuel_consumption_laden: rawFuelLaden ?? (Number.isFinite(consSea) && consSea > 0 ? consSea : null),
+                fuel_consumption_ballast: rawFuelBallast ?? (Number.isFinite(consBallast) && consBallast > 0 ? consBallast : null),
+                port_consumption: rawPortCons ?? (Number.isFinite(consPort) && consPort > 0 ? consPort : null),
+                fuel_consumption_port: rawPortCons ?? (Number.isFinite(consPort) && consPort > 0 ? consPort : null),
                 grain_cubic_m3: isTanker ? 0 : (Number.isFinite(grainCubicM3) && grainCubicM3 > 0 ? grainCubicM3 : null),
                 bale_cubic_m3: isTanker ? 0 : (Number.isFinite(baleCubicM3) && baleCubicM3 > 0 ? baleCubicM3 : null),
                 owner_manager: ownerManager,
@@ -41326,8 +41809,36 @@ function createRouteAnchorElement(type) {
             const beam = vessel.beam_meters ?? vessel.beam ?? vessel.beamMeters ?? null;
             const draft = vessel.draft_meters ?? vessel.draft ?? vessel.draftMeters ?? null;
             const gt = vessel.gt ?? vessel.gross_tonnage ?? vessel.grossTonnage ?? null;
-            const consSea = vessel.fuel_consumption_laden ?? vessel.cons_sea ?? vessel.consSea ?? null;
-            const consPort = vessel.fuel_consumption_port ?? vessel.cons_port ?? vessel.consPort ?? null;
+
+            // Formatear consumos usando el parser de DataBridge
+            const parsedCons = (typeof parseDataBridgeVesselConsumptions === 'function')
+                ? (parseDataBridgeVesselConsumptions(vessel) || parseDataBridgeVesselConsumptions(vesselData))
+                : null;
+            const formattedCons = (typeof formatVesselConsumptionsText === 'function')
+                ? formatVesselConsumptionsText(vessel, parsedCons)
+                : null;
+
+            let consSeaDisplay = '-';
+            let consBallastDisplay = null;
+            let consPortDisplay = '-';
+
+            if (formattedCons && formattedCons.hasRealSpecs) {
+                consSeaDisplay = formattedCons.seaText;
+                consBallastDisplay = formattedCons.ballastText;
+                consPortDisplay = formattedCons.portText;
+            } else {
+                const rawSea = vessel.fuel_consumption_laden ?? vessel.cons_sea ?? vessel.consSea;
+                const rawPort = vessel.port_consumption ?? vessel.fuel_consumption_port ?? vessel.cons_port ?? vessel.consPort;
+                const rawBallast = vessel.fuel_consumption_ballast ?? vessel.cons_ballast ?? vessel.consBallast;
+                if (rawSea) consSeaDisplay = typeof rawSea === 'number' ? `${rawSea} t/d` : String(rawSea);
+                if (rawBallast) consBallastDisplay = typeof rawBallast === 'number' ? `${rawBallast} t/d` : String(rawBallast);
+                if (rawPort) consPortDisplay = typeof rawPort === 'number' ? `${rawPort} t/d` : String(rawPort);
+            }
+
+            const seaAndBallastCombined = consBallastDisplay
+                ? (consSeaDisplay !== '-' ? `${consSeaDisplay} · Lastre: ${consBallastDisplay}` : `Lastre: ${consBallastDisplay}`)
+                : consSeaDisplay;
+
             const gears = vessel.has_gears ? 'Sí (Con Grúas)' : (vessel.has_gears === false ? 'No (Gearless)' : 'Estándar');
             const scrubber = vessel.has_scrubber ? 'Instalado (Sí)' : (vessel.has_scrubber === false ? 'No instalado' : 'No');
             const portDest = [vessel.last_port || vessel.lastPort, vessel.destination || vessel.plannedDestination].filter(Boolean).join(' ➔ ') || '-';
@@ -41350,8 +41861,18 @@ function createRouteAnchorElement(type) {
             setTitle('drawer-tech-gt', gt ? Number(gt).toLocaleString('es-ES') : '-');
             setTitle('drawer-tech-speed', speedText);
             setTitle('drawer-tech-speeds-pair', `${spdBallast} / ${spdLaden} kts`);
-            setTitle('drawer-tech-cons-sea', consSea ? `${consSea} t/d` : '-');
-            setTitle('drawer-tech-cons-port', consPort ? `${consPort} t/d` : '-');
+            setTitle('drawer-tech-cons-sea', seaAndBallastCombined);
+            setTitle('drawer-tech-cons-port', consPortDisplay);
+            const ballastSubEl = document.getElementById('drawer-tech-cons-ballast');
+            if (ballastSubEl) {
+                if (consBallastDisplay) {
+                    ballastSubEl.textContent = `Lastre: ${consBallastDisplay}`;
+                    ballastSubEl.classList.remove('hidden');
+                } else {
+                    ballastSubEl.textContent = '';
+                    ballastSubEl.classList.add('hidden');
+                }
+            }
             setTitle('drawer-equip-gears', gears);
             setTitle('drawer-equip-scrubber', scrubber);
             setTitle('drawer-equip-port-dest', portDest);
@@ -41603,13 +42124,23 @@ function createRouteAnchorElement(type) {
             });
 
             // Bind sea & port fuel consumptions if present
-            if (vessel.cons_sea || vessel.fuel_consumption_laden) {
-                const consSeaInput = document.getElementById('cons-sea');
-                if (consSeaInput) consSeaInput.value = String(vessel.cons_sea || vessel.fuel_consumption_laden);
-            }
-            if (vessel.cons_port || vessel.fuel_consumption_port) {
-                const consPortInput = document.getElementById('cons-port');
-                if (consPortInput) consPortInput.value = String(vessel.cons_port || vessel.fuel_consumption_port);
+            const realConsFromResolved = parseDataBridgeVesselConsumptions(vessel);
+            if (realConsFromResolved) {
+                if (!window.State) window.State = {};
+                window.State.activeVesselRealConsumptions = realConsFromResolved;
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
+            } else {
+                if (vessel.cons_sea || vessel.fuel_consumption_laden) {
+                    const parsedSea = parseFloat(vessel.cons_sea || vessel.fuel_consumption_laden);
+                    const consSeaInput = document.getElementById('cons-sea');
+                    if (consSeaInput && Number.isFinite(parsedSea) && parsedSea > 0) consSeaInput.value = String(parsedSea);
+                }
+                if (vessel.cons_port || vessel.fuel_consumption_port) {
+                    const parsedPort = parseFloat(vessel.cons_port || vessel.fuel_consumption_port);
+                    const consPortInput = document.getElementById('cons-port');
+                    if (consPortInput && Number.isFinite(parsedPort) && parsedPort > 0) consPortInput.value = String(parsedPort);
+                }
+                updateConsSeaSourceLabel();
             }
 
             updateCalculatorVesselIdentityDisplay(vessel, resolvedName || fallbackName);
@@ -41856,9 +42387,40 @@ function createRouteAnchorElement(type) {
             };
             const vessel = applyResolvedVesselToCalculator(mergedVessel, mergedVessel.vessel_name || '');
             const clearMissing = { clearWhenMissing: true };
-            const seaConsVal = Number.isFinite(vessel.cons_sea) && vessel.cons_sea > 0 ? vessel.cons_sea : (Number.isFinite(vessel.vlsfo_sea_design_mt_day) && vessel.vlsfo_sea_design_mt_day > 0 ? vessel.vlsfo_sea_design_mt_day : (Number.isFinite(vessel.fuel_consumption_laden) && vessel.fuel_consumption_laden > 0 ? vessel.fuel_consumption_laden : null));
-            const portConsVal = Number.isFinite(vessel.cons_port) && vessel.cons_port > 0 ? vessel.cons_port : (Number.isFinite(vessel.mgo_port_working_mt_day) && vessel.mgo_port_working_mt_day > 0 ? vessel.mgo_port_working_mt_day : (Number.isFinite(vessel.fuel_consumption_port) && vessel.fuel_consumption_port > 0 ? vessel.fuel_consumption_port : null));
-            const anchorageConsVal = Number.isFinite(vessel.cons_anchorage) && vessel.cons_anchorage > 0 ? vessel.cons_anchorage : (Number.isFinite(vessel.mgo_port_idle_mt_day) && vessel.mgo_port_idle_mt_day > 0 ? vessel.mgo_port_idle_mt_day : null);
+
+            const realCons = parseDataBridgeVesselConsumptions(rawVessel)
+                || parseDataBridgeVesselConsumptions(mergedVessel)
+                || parseDataBridgeVesselConsumptions(selectedVessel);
+
+            if (realCons) {
+                if (!window.State) window.State = {};
+                window.State.activeVesselRealConsumptions = realCons;
+            } else if (!vessel.cons_sea && !vessel.fuel_consumption_laden && !vessel.port_consumption && !vessel.cons_port) {
+                if (window.State) window.State.activeVesselRealConsumptions = null;
+            }
+
+            const currentNavStrategy = window.State?.navigationStrategy || (typeof navigationStrategy !== 'undefined' ? navigationStrategy : 'eco');
+            const isFullStrategy = currentNavStrategy === 'full';
+
+            const realSeaConsVal = realCons
+                ? (isFullStrategy ? (realCons.ladenFullMt ?? realCons.ladenEcoMt) : (realCons.ladenEcoMt ?? (realCons.ladenFullMt != null ? Number((realCons.ladenFullMt * 0.85).toFixed(2)) : null)))
+                : null;
+            const realBallastConsVal = realCons
+                ? (isFullStrategy ? (realCons.ballastFullMt ?? realCons.ballastEcoMt) : (realCons.ballastEcoMt ?? (realCons.ballastFullMt != null ? Number((realCons.ballastFullMt * 0.85).toFixed(2)) : null)))
+                : null;
+            const usesShipCrane = typeof checkUsesShipCranes === 'function' ? checkUsesShipCranes() : false;
+            const realPortConsVal = realCons
+                ? (usesShipCrane ? (realCons.portWorkingMt ?? realCons.portIdleMt) : (realCons.portIdleMt ?? realCons.portWorkingMt))
+                : null;
+            const realAnchorageConsVal = realCons ? (realCons.portIdleMt ?? realCons.portWorkingMt) : null;
+            const realSpeedVal = realCons?.serviceSpeedKnots;
+
+            const seaConsVal = realSeaConsVal ?? (Number.isFinite(vessel.cons_sea) && vessel.cons_sea > 0 ? vessel.cons_sea : (Number.isFinite(vessel.vlsfo_sea_design_mt_day) && vessel.vlsfo_sea_design_mt_day > 0 ? vessel.vlsfo_sea_design_mt_day : (Number.isFinite(vessel.fuel_consumption_laden) && vessel.fuel_consumption_laden > 0 ? vessel.fuel_consumption_laden : null)));
+            const portConsVal = realPortConsVal ?? (Number.isFinite(vessel.cons_port) && vessel.cons_port > 0 ? vessel.cons_port : (Number.isFinite(vessel.mgo_port_working_mt_day) && vessel.mgo_port_working_mt_day > 0 ? vessel.mgo_port_working_mt_day : (Number.isFinite(vessel.fuel_consumption_port) && vessel.fuel_consumption_port > 0 ? vessel.fuel_consumption_port : null)));
+            const anchorageConsVal = realAnchorageConsVal ?? (Number.isFinite(vessel.cons_anchorage) && vessel.cons_anchorage > 0 ? vessel.cons_anchorage : (Number.isFinite(vessel.mgo_port_idle_mt_day) && vessel.mgo_port_idle_mt_day > 0 ? vessel.mgo_port_idle_mt_day : null));
+            const speedVal = realSpeedVal != null && realSpeedVal > 0
+                ? (isFullStrategy ? realSpeedVal : Number((realSpeedVal * 0.9).toFixed(1)))
+                : (vessel.spd_ballast ?? vessel.service_speed_knots);
 
             const consSeaEl = document.getElementById('cons-sea');
             const consPortEl = document.getElementById('cons-port');
@@ -41882,13 +42444,23 @@ function createRouteAnchorElement(type) {
                 setDataBridgeHydratedValue('vessel-flag', vessel.flag, clearMissing),
                 setDataBridgeHydratedValue('vessel-identity-flag', vessel.flag, clearMissing),
                 setDataBridgeHydratedValue('vessel-identity-year', vessel.year_built, { ...clearMissing, numeric: true, round: true }),
-                setDataBridgeHydratedValue('spd-ballast', vessel.spd_ballast ?? vessel.service_speed_knots, { numeric: true }),
-                setDataBridgeHydratedValue('spd-laden', vessel.spd_laden ?? vessel.service_speed_knots, { numeric: true }),
+                setDataBridgeHydratedValue('spd-ballast', speedVal, { numeric: true }),
+                setDataBridgeHydratedValue('spd-laden', speedVal, { numeric: true }),
                 !isUserOverrideSea ? setDataBridgeHydratedValue('cons-sea', seaConsVal, { ...clearMissing, numeric: true }) : false,
                 !isUserOverridePort ? setDataBridgeHydratedValue('cons-port', portConsVal, { ...clearMissing, numeric: true }) : false,
                 !isUserOverrideAnchorage ? setDataBridgeHydratedValue('cons-anchorage', anchorageConsVal, { numeric: true }) : false,
             ];
+            if (realBallastConsVal != null) {
+                const ballastField = setDataBridgeHydratedValue('cons-ballast', realBallastConsVal, { numeric: true });
+                if (ballastField) hydratedFields.push(true);
+            }
+            // Aplicar payload adicional de DataBridge (OPEX, PDA, Búnkers) antes de fijar consumos reales
             applyDataBridgePayloadToCalculator(mergedVessel);
+
+            if (realCons) {
+                applyActiveVesselRealConsumptions({ strategy: currentNavStrategy, triggerEngine: false });
+            }
+            updateConsSeaSourceLabel();
             if (document.getElementById('opex-daily')?.dataset?.dataBridgeLocked === 'true') hydratedFields.push(true);
             if (document.getElementById('pda-pol')?.dataset?.dataBridgeLocked === 'true') hydratedFields.push(true);
             if (document.getElementById('pda-pod')?.dataset?.dataBridgeLocked === 'true') hydratedFields.push(true);
@@ -41912,20 +42484,38 @@ function createRouteAnchorElement(type) {
             State.gt = Number(vessel.gt || vessel.gross_tonnage) || 0;
             State.yearBuilt = Number(vessel.year_built) || null;
             State.hasScrubber = vessel.has_scrubber ?? null;
-            if (!isUserOverrideSea && seaConsVal !== null) {
-                State.cons_sea = seaConsVal;
-                State.consSea = seaConsVal;
-                State.consumo_mar_td = seaConsVal;
-            }
-            if (!isUserOverridePort && portConsVal !== null) {
-                State.cons_port = portConsVal;
-                State.consPort = portConsVal;
-                State.consumo_puerto_td = portConsVal;
-            }
-            if (!isUserOverrideAnchorage && anchorageConsVal !== null) {
-                State.cons_anchorage = anchorageConsVal;
-                State.consAnchorage = anchorageConsVal;
-                State.consumo_fondeo_td = anchorageConsVal;
+            if (realCons) {
+                const effectiveSea = Number(document.getElementById('cons-sea')?.value) || seaConsVal;
+                State.cons_sea = effectiveSea;
+                State.consSea = effectiveSea;
+                State.consumo_mar_td = effectiveSea;
+                const effectivePort = Number(document.getElementById('cons-port')?.value) || portConsVal;
+                State.cons_port = effectivePort;
+                State.consPort = effectivePort;
+                State.consumo_puerto_td = effectivePort;
+                const effectiveBallast = Number(document.getElementById('cons-ballast')?.value) || realBallastConsVal;
+                State.cons_ballast = effectiveBallast;
+                State.consBallast = effectiveBallast;
+                const effectiveAnchorage = Number(document.getElementById('cons-anchorage')?.value) || anchorageConsVal;
+                State.cons_anchorage = effectiveAnchorage;
+                State.consAnchorage = effectiveAnchorage;
+                State.consumo_fondeo_td = effectiveAnchorage;
+            } else {
+                if (!isUserOverrideSea && seaConsVal !== null) {
+                    State.cons_sea = seaConsVal;
+                    State.consSea = seaConsVal;
+                    State.consumo_mar_td = seaConsVal;
+                }
+                if (!isUserOverridePort && portConsVal !== null) {
+                    State.cons_port = portConsVal;
+                    State.consPort = portConsVal;
+                    State.consumo_puerto_td = portConsVal;
+                }
+                if (!isUserOverrideAnchorage && anchorageConsVal !== null) {
+                    State.cons_anchorage = anchorageConsVal;
+                    State.consAnchorage = anchorageConsVal;
+                    State.consumo_fondeo_td = anchorageConsVal;
+                }
             }
             if (vessel.h15_technical_sheet) State.h15_technical_sheet = vessel.h15_technical_sheet;
             if (vessel.vessel_type_normalized) State.vessel_type_normalized = vessel.vessel_type_normalized;
@@ -41950,6 +42540,10 @@ function createRouteAnchorElement(type) {
                 window.GlobalStore.calculatorVessel = vessel;
             }
             if (typeof handleFlagOrPscChange === 'function' && vessel.flag) handleFlagOrPscChange();
+            if (realCons) {
+                applyActiveVesselRealConsumptions({ strategy: currentNavStrategy, triggerEngine: false });
+                updateConsSeaSourceLabel();
+            }
             if (typeof runEngine === 'function') runEngine();
             if (window.SeaCharterVoyageCostController?.recalculate) {
                 window.SeaCharterVoyageCostController.recalculate({ renderTotals: true });
@@ -42087,9 +42681,16 @@ function createRouteAnchorElement(type) {
             const vesselTypeNormalized = h15.vessel_type_normalized || raw.vessel_type_normalized || null;
             const isTanker = String(vesselTypeNormalized || '').toLowerCase() === 'tanker';
 
-            const seaConsVal = Number(h15.vlsfo_sea_design_mt_day ?? h15.vlsfo_sea_eco_mt_day ?? raw.fuel_consumption_laden ?? raw.cons_sea ?? raw.consSea);
-            const portConsVal = Number(h15.mgo_port_working_mt_day ?? raw.fuel_consumption_port ?? raw.cons_port ?? raw.consPort);
-            const anchorageConsVal = Number(h15.mgo_port_idle_mt_day ?? raw.cons_anchorage ?? raw.consumo_fondeo_td ?? raw.consumo_anchorage_td);
+            const parsedReal = typeof parseDataBridgeVesselConsumptions === 'function' ? parseDataBridgeVesselConsumptions(raw) : null;
+            const currentNavStrategy = window.State?.navigationStrategy || (typeof navigationStrategy !== 'undefined' ? navigationStrategy : 'eco');
+            const isFullStrategy = currentNavStrategy === 'full';
+            const seaConsVal = parsedReal
+                ? (isFullStrategy ? (parsedReal.ladenFullMt ?? parsedReal.ladenEcoMt) : (parsedReal.ladenEcoMt ?? (parsedReal.ladenFullMt != null ? Number((parsedReal.ladenFullMt * 0.85).toFixed(2)) : null)))
+                : Number(h15.vlsfo_sea_design_mt_day ?? h15.vlsfo_sea_eco_mt_day ?? raw.fuel_consumption_laden ?? raw.cons_sea ?? raw.consSea);
+            const portConsVal = parsedReal?.portWorkingMt
+                ?? Number(h15.mgo_port_working_mt_day ?? raw.port_consumption ?? raw.fuel_consumption_port ?? raw.cons_port ?? raw.consPort);
+            const anchorageConsVal = parsedReal?.portIdleMt
+                ?? Number(h15.mgo_port_idle_mt_day ?? raw.cons_anchorage ?? raw.consumo_fondeo_td ?? raw.consumo_anchorage_td);
             const grainCubicVal = isTanker ? 0 : Number(h15Caps.grain_cubic_m3 ?? h15.grain_cubic_m3 ?? raw.grain_cubic_m3);
             const baleCubicVal = isTanker ? 0 : Number(h15Caps.bale_cubic_m3 ?? h15.bale_cubic_m3 ?? raw.bale_cubic_m3);
             const hasGearsVal = isTanker ? false : (h15.has_gears !== undefined ? Boolean(h15.has_gears) : (raw.has_gears !== undefined ? Boolean(raw.has_gears) : null));
@@ -45845,6 +46446,11 @@ function scheduleReactiveEngine() {
 
             const dBal = isZeroCalculation ? 0 : (distBal / (spdBal > 0 ? (spdBal * 24) : 24));
             const dLaden = isZeroCalculation ? 0 : (distLaden / (spdLaden > 0 ? (spdLaden * 24) : 24));
+            const parsedConsBallast = parseFloat(document.getElementById('cons-ballast')?.value);
+            const cBal = (!isNaN(parsedConsBallast) && parsedConsBallast > 0) ? parsedConsBallast : cSea;
+            const ballastHours = isZeroCalculation ? 0 : (dBal * 24);
+            const ballastFuelMt = isZeroCalculation ? 0 : (dBal * cBal);
+            const ballastFuelCost = isZeroCalculation ? 0 : (ballastFuelMt * pSea);
             const demurrageExposure = isZeroCalculation
                 ? { active: false, exposedDays: 0, financialExposure: 0 }
                 : (typeof updateDemurrageExposureAlert === 'function' ? updateDemurrageExposureAlert() : { active: false, exposedDays: 0, financialExposure: 0 }) || { active: false, exposedDays: 0, financialExposure: 0 };
@@ -46051,8 +46657,8 @@ function scheduleReactiveEngine() {
             const isPolSeca = isSecaZone(polData);
             const isPodSeca = isSecaZone(podData);
 
-            // Route Consumption Cost: T_sea * C_sea * P_sea (VLSFO or IFO 380 when scrubber is active)
-            const routeConsumptionCost = isZeroCalculation ? 0 : (T_sea * cSea * pSea);
+            // Route Consumption Cost: T_sea * C_sea * P_sea (with explicit ballast consumption cBal)
+            const routeConsumptionCost = isZeroCalculation ? 0 : (((dBal * cBal) + (dLaden * cSea) + ((marginDays + bunkerArbitrageExtraDays) * cSea)) * pSea);
 
             // Port Consumption Cost: T_port * C_port * P_port (Low-sulfur fuel MGO/LSMGO in port)
             const portConsumptionCost = isZeroCalculation ? 0 : (T_portFuel * cPort * pPort);
@@ -46084,7 +46690,8 @@ function scheduleReactiveEngine() {
 
             // EMISSIONS CALCULATION (CO₂):
             // Formula: Emissions_tCO₂ = Total_Fuel_Consumption * 3.11
-            const totalConsumption = isZeroCalculation ? 0 : ((T_sea * cSea) + (T_portFuel * cPort) + anchorageFuelTons + anchorageAuxFuelTons);
+            const seaFuelConsumption = (dBal * cBal) + (dLaden * cSea) + ((marginDays + bunkerArbitrageExtraDays) * cSea);
+            const totalConsumption = isZeroCalculation ? 0 : (seaFuelConsumption + (T_portFuel * cPort) + anchorageFuelTons + anchorageAuxFuelTons);
             const emissionsCO2 = isZeroCalculation ? 0 : (totalConsumption * 3.11);
 
             // ETS COST CALCULATION:
@@ -46104,8 +46711,8 @@ function scheduleReactiveEngine() {
             const costTotal = isZeroCalculation ? 0 : (costTotalWithoutEts + etsCost);
             const basicPortExpenses = isZeroCalculation ? 0 : portExpensesForMode;
             const basicOperationalDays = isZeroCalculation ? 0 : baseOperationalDays;
-            const basicBunkers = isZeroCalculation ? 0 : (((dBal + dLaden) * cSea * pSea) + (dPortTotal * cPort * pPort) + extraEcaCost);
-            const basicConsumption = isZeroCalculation ? 0 : (((dBal + dLaden) * cSea) + (dPortTotal * cPort));
+            const basicBunkers = isZeroCalculation ? 0 : ((((dBal * cBal) + (dLaden * cSea)) * pSea) + (dPortTotal * cPort * pPort) + extraEcaCost);
+            const basicConsumption = isZeroCalculation ? 0 : (((dBal * cBal) + (dLaden * cSea)) + (dPortTotal * cPort));
             const basicEtsCost = isZeroCalculation ? 0 : (basicConsumption * 3.11 * euPrice * etsRouteFactor);
             const basicFixedCosts = isZeroCalculation ? 0 : (basicBunkers + basicEtsCost);
             const basicBreakEvenNumerator = isZeroCalculation ? 0 : (basicBunkers + basicPortExpenses + (basicOperationalDays * (opex + capexDaily)) + basicEtsCost);
@@ -46130,7 +46737,54 @@ function scheduleReactiveEngine() {
             document.getElementById('res-days-total').title = `Días Mar + Puerto + Margen Clima + Buffer Meteoceánico = ${(dBal + dLaden).toFixed(2)} + ${(T_port - meteoceanBufferDays).toFixed(2)} + ${marginDays.toFixed(2)} + ${meteoceanBufferDays.toFixed(2)} = ${totalDays.toFixed(2)} d`;
             
             if (document.getElementById('res-days-ballast')) {
-                document.getElementById('res-days-ballast').innerText = `${dBal.toFixed(2)} d`;
+                if (distBal > 0) {
+                    document.getElementById('res-days-ballast').innerText = `${dBal.toFixed(2)} d (${ballastHours.toFixed(1)} h)`;
+                } else {
+                    document.getElementById('res-days-ballast').innerText = `${dBal.toFixed(2)} d`;
+                }
+            }
+            const resBallastDetails = document.getElementById('res-ballast-details');
+            if (resBallastDetails) {
+                if (distBal > 0) {
+                    resBallastDetails.classList.remove('hidden');
+                    resBallastDetails.style.display = 'flex';
+                    const subText = document.getElementById('res-ballast-subtext');
+                    const costEl = document.getElementById('res-ballast-cost');
+                    if (subText) subText.innerText = `Lastre a POL: ${Math.round(distBal).toLocaleString()} NM · ${ballastHours.toFixed(1)} h`;
+                    if (costEl) costEl.innerText = `${ballastFuelMt.toFixed(1)} MT · $${Math.round(ballastFuelCost).toLocaleString()}`;
+                } else {
+                    resBallastDetails.classList.add('hidden');
+                    resBallastDetails.style.display = 'none';
+                }
+            }
+
+            const execBallastChip = document.getElementById('exec-ballast-summary-chip');
+            if (execBallastChip) {
+                if (distBal > 0) {
+                    execBallastChip.classList.remove('hidden');
+                    execBallastChip.style.display = 'flex';
+                    const routeText = document.getElementById('exec-ballast-route-text');
+                    const fuelText = document.getElementById('exec-ballast-fuel-text');
+                    const impactText = document.getElementById('exec-ballast-impact-text');
+                    if (routeText) {
+                        routeText.innerText = `Lastre a POL: ${Math.round(distBal).toLocaleString()} NM · ${ballastHours.toFixed(1)} h (${dBal.toFixed(2)} d)`;
+                    }
+                    if (fuelText) {
+                        fuelText.innerText = `Combustible en lastre: ${ballastFuelMt.toFixed(1)} MT · $${Math.round(ballastFuelCost).toLocaleString()} USD`;
+                    }
+                    if (impactText) {
+                        const ballastPmtImpact = cargo > 0 ? (ballastFuelCost / cargo) : 0;
+                        impactText.innerText = cargo > 0 ? `(+$${ballastPmtImpact.toFixed(2)}/MT)` : '';
+                    }
+                } else {
+                    execBallastChip.classList.add('hidden');
+                    execBallastChip.style.display = 'none';
+                }
+            }
+
+            const consBallastInput = document.getElementById('cons-ballast');
+            if (consBallastInput && !consBallastInput.value && cSea > 0) {
+                consBallastInput.placeholder = `Auto ~${(cSea * 0.88).toFixed(1)} MT/d`;
             }
             if (document.getElementById('res-days-laden')) {
                 document.getElementById('res-days-laden').innerText = `${dLaden.toFixed(2)} d`;
@@ -73545,6 +74199,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 updateCraneDefaultsForProduct('pol');
                 updateCraneDefaultsForProduct('pod');
             }
+            if (window.State?.activeVesselRealConsumptions) {
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
+            }
             if (typeof applyMethodAndProductConditions === 'function') {
                 applyMethodAndProductConditions('pod');
             } else if (typeof handlePortMethodChange === 'function') {
@@ -73684,6 +74341,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             if (typeof updateCraneDefaultsForProduct === 'function') {
                 updateCraneDefaultsForProduct('pol');
                 updateCraneDefaultsForProduct('pod');
+            }
+            if (window.State?.activeVesselRealConsumptions) {
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
             }
             if (typeof applyMethodAndProductConditions === 'function') {
                 applyMethodAndProductConditions(side);
@@ -78207,17 +78867,22 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             const config = NAVIGATION_STRATEGIES[navigationStrategy];
             updateNavigationStrategyButtons();
 
-            const consumptionInput = document.getElementById('cons-sea');
-            if (consumptionInput) {
-                if (!consumptionInput.dataset.navigationBase) {
-                    consumptionInput.dataset.navigationBase = String(parseFloat(consumptionInput.value) || 0);
+            if (window.State?.activeVesselRealConsumptions) {
+                applyActiveVesselRealConsumptions({ strategy: navigationStrategy, triggerEngine: false });
+            } else {
+                const consumptionInput = document.getElementById('cons-sea');
+                if (consumptionInput) {
+                    if (!consumptionInput.dataset.navigationBase) {
+                        consumptionInput.dataset.navigationBase = String(parseFloat(consumptionInput.value) || 0);
+                    }
+                    const baseValue = parseFloat(consumptionInput.dataset.navigationBase) || parseFloat(consumptionInput.value) || 0;
+                    consumptionInput.value = (baseValue * config.seaConsumptionFactor).toFixed(1);
+                    consumptionInput.dataset.navigationStrategy = navigationStrategy;
                 }
-                const baseValue = parseFloat(consumptionInput.dataset.navigationBase) || parseFloat(consumptionInput.value) || 0;
-                consumptionInput.value = (baseValue * config.seaConsumptionFactor).toFixed(1);
-                consumptionInput.dataset.navigationStrategy = navigationStrategy;
+                syncNavigationStrategySpeeds();
+                updateConsSeaSourceLabel();
             }
 
-            syncNavigationStrategySpeeds();
             updateSection2LocalState('nav-strategy', navigationStrategy);
 
             if (triggerEngine && typeof runEngine === 'function') runEngine();
@@ -79263,6 +79928,10 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 if (s === 'pol') window.State.portDaysLoad = portDays;
                 else window.State.portDaysDischarge = portDays;
             });
+
+            if (window.State?.activeVesselRealConsumptions) {
+                applyActiveVesselRealConsumptions({ triggerEngine: false });
+            }
 
             // 3. Trigger recalculations cleanly
             if (typeof window.recalcularDiasPuerto === 'function') {

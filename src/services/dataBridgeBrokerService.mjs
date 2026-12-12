@@ -181,7 +181,42 @@ export async function fetchBrokerMatch(params = {}) {
     throw new Error(errorBody.error || `Error fetching broker matching: ${response.status} ${response.statusText}`);
   }
 
-  return response.json();
+  const data = await response.json();
+
+  if (data?.shipowners && Array.isArray(data.shipowners)) {
+    data.shipowners.forEach((item) => {
+      if (item?.ais_nearest_vessel) {
+        const ais = item.ais_nearest_vessel;
+        const latVal = ais.lat ?? ais.latitude ?? ais.ais_lat ?? ais.last_lat ?? ais.position?.lat;
+        const lonVal = ais.lon ?? ais.lng ?? ais.longitude ?? ais.ais_lon ?? ais.ais_lng ?? ais.last_lon ?? ais.position?.lon;
+        if (latVal != null && lonVal != null && !isNaN(Number(latVal)) && !isNaN(Number(lonVal))) {
+          const numLat = Number(latVal);
+          const numLon = Number(lonVal);
+          ais.lat = numLat;
+          ais.lon = numLon;
+          ais.latitude = numLat;
+          ais.longitude = numLon;
+        }
+      }
+      if (Array.isArray(item?.sample_vessels)) {
+        item.sample_vessels.forEach((sv) => {
+          const sLat = sv.lat ?? sv.latitude ?? sv.ais_lat ?? sv.last_lat ?? sv.position?.lat;
+          const sLon = sv.lon ?? sv.lng ?? sv.longitude ?? sv.ais_lon ?? sv.ais_lng ?? sv.last_lon ?? sv.position?.lon;
+          if (sLat != null && sLon != null && !isNaN(Number(sLat)) && !isNaN(Number(sLon))) {
+            const numLat = Number(sLat);
+            const numLon = Number(sLon);
+            sv.lat = numLat;
+            sv.lon = numLon;
+            sv.latitude = numLat;
+            sv.longitude = numLon;
+            sv.has_ais = true;
+          }
+        });
+      }
+    });
+  }
+
+  return data;
 }
 
 export const getBrokerMatch = fetchBrokerMatch;

@@ -101,6 +101,26 @@ export function serializeVesselRecord(record) {
   const mgoPortWorking = toPositiveNumber(h15.mgo_port_working_mt_day ?? record.mgo_port_working_mt_day);
   const mgoPortIdle = toPositiveNumber(h15.mgo_port_idle_mt_day ?? record.mgo_port_idle_mt_day);
 
+  const rawFuelLaden = record.fuel_consumption_laden
+    ?? record.fuelConsumptionLaden
+    ?? sourcePayload.fuel_consumption_laden
+    ?? (h15.vlsfo_sea_design_mt_day ? `${h15.vlsfo_sea_design_mt_day} MT/día VLSFO${h15.vlsfo_sea_eco_mt_day ? ` (Eco: ${h15.vlsfo_sea_eco_mt_day} MT)` : ''}` : null)
+    ?? null;
+
+  const rawFuelBallast = record.fuel_consumption_ballast
+    ?? record.fuelConsumptionBallast
+    ?? sourcePayload.fuel_consumption_ballast
+    ?? (h15.vlsfo_sea_ballast_mt_day ? `${h15.vlsfo_sea_ballast_mt_day} MT/día VLSFO` : null)
+    ?? null;
+
+  const rawPortCons = record.port_consumption
+    ?? record.fuel_consumption_port
+    ?? record.fuelConsumptionPort
+    ?? sourcePayload.port_consumption
+    ?? sourcePayload.fuel_consumption_port
+    ?? (h15.mgo_port_working_mt_day ? `${h15.mgo_port_working_mt_day} MT/día MGO${h15.mgo_port_idle_mt_day ? ` (Idle: ${h15.mgo_port_idle_mt_day} MT)` : ''}` : null)
+    ?? null;
+
   const fuelConsumptionLaden = vlsfoSeaDesign
     ?? vlsfoSeaEco
     ?? toPositiveNumber(record.fuelConsumptionLaden ?? record.fuel_consumption_laden ?? record.consSea ?? record.cons_sea);
@@ -166,9 +186,10 @@ export function serializeVesselRecord(record) {
     vlsfo_sea_ballast_mt_day: vlsfoSeaBallast ?? fuelConsumptionBallast,
     mgo_port_working_mt_day: mgoPortWorking ?? fuelConsumptionPort,
     mgo_port_idle_mt_day: mgoPortIdle ?? consAnchorage,
-    fuel_consumption_laden: fuelConsumptionLaden,
-    fuel_consumption_ballast: fuelConsumptionBallast,
-    fuel_consumption_port: fuelConsumptionPort,
+    fuel_consumption_laden: rawFuelLaden ?? fuelConsumptionLaden,
+    fuel_consumption_ballast: rawFuelBallast ?? fuelConsumptionBallast,
+    port_consumption: rawPortCons ?? fuelConsumptionPort,
+    fuel_consumption_port: rawPortCons ?? fuelConsumptionPort,
     cons_sea: fuelConsumptionLaden,
     cons_port: fuelConsumptionPort,
     cons_ballast: fuelConsumptionBallast,
