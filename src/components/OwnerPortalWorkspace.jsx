@@ -223,6 +223,332 @@ export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
   );
 }
 
+// =========================================================================
+// HELPER: LECTURA REACTIVA DEL ESTADO DEL ESTIMADOR / MOTOR (VISTA ARMADOR)
+// =========================================================================
+function readLiveEstimationStateOwner(fleet = []) {
+  if (typeof window === 'undefined') {
+    return {
+      pol: '',
+      pod: '',
+      distLaden: 0,
+      distTotal: 0,
+      portBallast: '',
+      distBallast: 0,
+      vesselName: '',
+      dwt: 0,
+      imo: '',
+      spdLaden: 0,
+      spdBallast: 0,
+      consSea: 0,
+      consPort: 0,
+      isDataBridge: false,
+      pdaPol: 0,
+      pdaPod: 0,
+      totalPortExpenses: 0,
+      priceSea: 0,
+      pricePort: 0,
+      cargoQty: 0,
+      cargoType: '',
+      loadRate: 0,
+      dischRate: 0,
+      laydays: '',
+      cancelling: '',
+      laydaysFree: 0,
+      demurrageRate: 0,
+      freightRate: 0,
+      breakEven: 0,
+      sugOwner: 0,
+      totalDays: 0,
+      daysLaden: 0,
+      daysBallast: 0,
+      daysPort: 0,
+      marginDays: 0,
+      tceDaily: 0,
+      tceTarget: 13000,
+      tceSpread: 0,
+      effectiveBuyRate: 0,
+      dailyOpex: 0,
+      etsCost: 0,
+      hasWeatherRisk: false,
+      hasDemurrageRisk: false,
+      hasBallastRisk: false,
+      isDraftOversized: false,
+      hasDraftRisk: false,
+      draftRiskMessage: '',
+      cargoExceedsDwt: false,
+      activeReference: 'VY-SPOT',
+      vesselDraft: 0,
+      polDraftLimit: 0,
+      podDraftLimit: 0
+    };
+  }
+
+  const s = window.State || {};
+  const scStore = typeof window.SeaCharterStore?.getState === 'function' ? window.SeaCharterStore.getState() : {};
+  const ler = window.lastEstimationResult || {};
+  const lastDraftValidation = window.__lastDraftValidation || null;
+
+  const num = (v) => {
+    if (v == null || v === '') return 0;
+    const n = typeof v === 'string' ? parseFloat(v.replace(/[^0-9.-]/g, '')) : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const domVal = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return '';
+    return String(el.value != null ? el.value : (el.innerText || el.textContent || '')).trim();
+  };
+
+  const domNum = (id) => num(domVal(id));
+
+  // 1. Ruta y Lastre
+  const pol = s.pol || scStore.pol || domVal('port-pol') || '';
+  const pod = s.pod || scStore.pod || domVal('port-pod') || '';
+  const distLaden = num(s.distLaden) || num(scStore.distLaden) || domNum('dist-laden') || 0;
+  const distTotal = num(s.totalMiles) || num(scStore.totalMiles) || domNum('dist-total') || distLaden;
+  const portBallast = s.portBallast || scStore.portBallast || domVal('port-ballast') || '';
+  const distBallast = num(s.distBallast) || num(scStore.distBallast) || domNum('dist-ballast') || 0;
+
+  // 2. Buque Evaluado (en orden de lectura especificado)
+  const vesselName = (
+    s.vessel ||
+    s.vesselName ||
+    scStore.vessel ||
+    scStore.vesselName ||
+    domVal('nombre-buque-calculadora') ||
+    domVal('vessel-search') ||
+    domVal('vessel-name') ||
+    ''
+  ).trim();
+
+  let imo = (
+    s.imo ||
+    s.imoNumber ||
+    scStore.imo ||
+    scStore.imoNumber ||
+    domVal('vessel-identity-imo') ||
+    domVal('vessel-imo') ||
+    ''
+  ).trim();
+
+  let dwt = num(s.dwt) || num(scStore.dwt) || domNum('vessel-dwt') || domNum('vessel-identity-dwt') || 0;
+
+  // Si no hay DWT o IMO, intentar enriquecer cruzando con la flota del Armador
+  if (Array.isArray(fleet) && fleet.length > 0 && vesselName) {
+    const matchedVessel = fleet.find(
+      (v) => (v.vesselName && v.vesselName.toLowerCase() === vesselName.toLowerCase()) ||
+             (v.name && v.name.toLowerCase() === vesselName.toLowerCase()) ||
+             (imo && String(v.imoNumber || v.imo) === imo)
+    );
+    if (matchedVessel) {
+      if (!dwt && (matchedVessel.dwt || matchedVessel.deadweight)) dwt = num(matchedVessel.dwt || matchedVessel.deadweight);
+      if (!imo && (matchedVessel.imoNumber || matchedVessel.imo)) imo = String(matchedVessel.imoNumber || matchedVessel.imo).trim();
+    }
+  }
+
+  const spdLaden = num(s.spdLaden) || num(scStore.spdLaden) || domNum('spd-laden') || 0;
+  const spdBallast = num(s.spdBallast) || num(scStore.spdBallast) || domNum('spd-ballast') || 0;
+  const consSea = num(s.consSea) || num(scStore.consSea) || domNum('cons-sea') || 0;
+  const consPort = num(s.consPort) || num(scStore.consPort) || domNum('cons-port') || 0;
+  const isDataBridge = Boolean(
+    s.nplDataOrigin === 'DataBridge' ||
+    s.dataBridgeVessel ||
+    domVal('cons-sea-source-label').toLowerCase().includes('databridge') ||
+    domVal('vessel-badge').toLowerCase().includes('live') ||
+    domVal('vessel-badge').toLowerCase().includes('databridge')
+  );
+
+  // 3. Viabilidad Física (Calados y Carga)
+  const cargoQty = num(s.cargo) || num(s.cargoQuantity) || num(scStore.cargo) || domNum('cargo-qty') || 0;
+  const cargoType = s.cargoType || scStore.cargoType || domVal('cargo-type') || '';
+  const vesselDraft = num(s.draft) || num(s.vesselDraft) || num(scStore.draft) || domNum('vessel-draft') || domNum('vessel-max-draft') || 0;
+  const polDraftLimit = domNum('port-pol-draft');
+  const podDraftLimit = domNum('port-pod-draft');
+
+  const isDraftOversized = lastDraftValidation?.status === 'OVERSIZED';
+  const hasDraftLimitExceeded = (polDraftLimit > 0 && vesselDraft > polDraftLimit) || (podDraftLimit > 0 && vesselDraft > podDraftLimit);
+  const hasDraftRisk = isDraftOversized || hasDraftLimitExceeded;
+  const draftRiskMessage = lastDraftValidation?.message || (hasDraftLimitExceeded ? `Calado del buque (${vesselDraft.toFixed(2)}m) supera cota máx admisible en puerto` : '');
+  const cargoExceedsDwt = Boolean(dwt > 0 && cargoQty > 0 && cargoQty > dwt);
+
+  // 4. Costes Portuarios y Búnker
+  const pdaPol = num(s.pdaPol) || num(scStore.pdaPol) || domNum('pda-pol') || 0;
+  const pdaPod = num(s.pdaPod) || num(scStore.pdaPod) || domNum('pda-pod') || 0;
+  const totalPortExpenses = num(s.costPda) || num(s.gastos_puerto?.totalPortCost) || domNum('res-cost-pda') || (pdaPol + pdaPod);
+  const priceSea = num(s.priceSea) || num(scStore.priceSea) || domNum('price-sea') || num(s.priceIfo) || domNum('price-ifo') || 0;
+  const pricePort = num(s.pricePort) || num(scStore.pricePort) || domNum('price-port') || 0;
+
+  // 5. Laytime y Ritmos de Carga
+  const loadRate = num(s.loadRate) || num(scStore.loadRate) || domNum('rate-load') || 0;
+  const dischRate = num(s.dischRate) || num(s.dischargeRate) || num(scStore.dischRate) || domNum('rate-disch') || 0;
+  const laydays = s.laydays || s.laycanDate || domVal('gc-laycan-date') || domVal('asb-laycan-date') || '';
+  const cancelling = s.cancelling || s.cancellingDate || domVal('gc-cancel-date') || domVal('asb-cancel-date') || '';
+  const laydaysFree = domNum('laycan-dias-libres') || 0;
+  const demurrageRate = num(s.demurrage) || num(scStore.demurrage) || domNum('demurrage-rate') || 0;
+
+  // 6. Flete y Rentabilidad Armador (sin datos de cargador/fletador)
+  const freightRate = num(s.freightRate) || num(scStore.freightRate) || domNum('freight-rate') || 0;
+  const breakEven = num(ler.breakEven) || num(s.breakEven) || num(s.breakEvenArmador) || domNum('res-breakeven') || domNum('res-cost-base-break-even') || 0;
+  const sugOwner = num(ler.sugOwner) || num(s.sugOwner) || domNum('res-sug-owner') || freightRate;
+  const effectiveBuyRate = freightRate > 0 ? freightRate : (sugOwner > 0 ? sugOwner : breakEven);
+
+  // Días de navegación
+  const hasVesselAndSpeed = Boolean(dwt > 0 && (spdLaden > 0 || spdBallast > 0));
+  const rawTotalDays = num(s.totalDays) || domNum('res-days-total') || 0;
+
+  let daysLaden = 0;
+  let daysBallast = 0;
+  let daysPort = 0;
+  let totalDays = 0;
+
+  if (hasVesselAndSpeed) {
+    daysLaden = domNum('res-days-laden') || (distLaden > 0 && spdLaden > 0 ? distLaden / (spdLaden * 24) : 0);
+    daysBallast = domNum('res-days-ballast') || (distBallast > 0 && spdBallast > 0 ? distBallast / (spdBallast * 24) : 0);
+    daysPort = domNum('res-days-port') || 0;
+
+    const sumLegs = daysLaden + daysPort + daysBallast;
+    if (rawTotalDays <= 0 && sumLegs > 0) {
+      totalDays = sumLegs;
+    } else if (rawTotalDays > 0 && sumLegs > 0) {
+      totalDays = Math.max(rawTotalDays, sumLegs);
+    } else {
+      totalDays = rawTotalDays;
+    }
+  } else {
+    daysLaden = 0;
+    daysBallast = 0;
+    daysPort = 0;
+    totalDays = 0;
+  }
+  const marginDays = num(s.daysMargin) || domNum('res-days-margin') || 0;
+
+  // TCE
+  let tceDaily = num(s.tceOwner) || 0;
+  if (!tceDaily) {
+    const tceLabelText = domVal('res-tce-label');
+    const match = tceLabelText.match(/TCE Obtenido:\s*\$?([0-9,]+)/i);
+    if (match) tceDaily = num(match[1]);
+  }
+  const tceTarget = domNum('inverse-tce-target') || 13000;
+  const tceSpread = tceDaily > 0 ? (tceDaily - tceTarget) : 0;
+
+  // OPEX diario y ETS
+  const dailyOpex = num(s.opex) || num(s.dailyOpex) || num(scStore.opex) || domNum('opex-daily') || domNum('cost-plus-daily-opex') || 0;
+  const etsCost = num(s.etsCost) || num(scStore.etsCost) || 0;
+
+  // Alertas de Riesgo Operacional
+  const hasWeatherRisk = marginDays > 0 || domNum('factor-clima') > 0 || domNum('factor-clima-pod') > 0;
+  const demurrageAlertEl = typeof document !== 'undefined' ? document.getElementById('demurrage-exposure-alert') : null;
+  const hasDemurrageRisk = Boolean(demurrageAlertEl && !demurrageAlertEl.classList.contains('hidden'));
+  const hasBallastRisk = distBallast > 0 && distLaden > 0 && (distBallast > distLaden * 0.4);
+
+  return {
+    pol,
+    pod,
+    distLaden,
+    distTotal,
+    portBallast,
+    distBallast,
+    vesselName,
+    dwt,
+    imo,
+    spdLaden,
+    spdBallast,
+    consSea,
+    consPort,
+    isDataBridge,
+    cargoQty,
+    cargoType,
+    vesselDraft,
+    polDraftLimit,
+    podDraftLimit,
+    isDraftOversized,
+    hasDraftRisk,
+    draftRiskMessage,
+    cargoExceedsDwt,
+    pdaPol,
+    pdaPod,
+    totalPortExpenses,
+    priceSea,
+    pricePort,
+    loadRate,
+    dischRate,
+    laydays,
+    cancelling,
+    laydaysFree,
+    demurrageRate,
+    freightRate,
+    breakEven,
+    sugOwner,
+    effectiveBuyRate,
+    dailyOpex,
+    etsCost,
+    totalDays,
+    daysLaden,
+    daysBallast,
+    daysPort,
+    marginDays,
+    tceDaily,
+    tceTarget,
+    tceSpread,
+    hasWeatherRisk,
+    hasDemurrageRisk,
+    hasBallastRisk,
+    activeReference: s.activeReference || domVal('active-voyage-ref') || 'VY-SPOT'
+  };
+}
+
+function jumpToEstimator(targetElementId) {
+  if (typeof window !== 'undefined') {
+    if (typeof window.switchTab === 'function') {
+      window.switchTab('estimator');
+    }
+    if (targetElementId && typeof document !== 'undefined') {
+      setTimeout(() => {
+        const el = document.getElementById(targetElementId);
+        if (el) {
+          const collapsibleSection = el.closest('.collapsible-section, [data-collapsible-section]');
+          if (collapsibleSection) {
+            const isCollapsed = collapsibleSection.classList.contains('is-collapsed') ||
+              collapsibleSection.dataset.defaultOpen === 'false' ||
+              Boolean(collapsibleSection.querySelector('.collapsible-section__collapse.is-collapsed'));
+
+            if (isCollapsed) {
+              if (collapsibleSection.__collapsibleSection) {
+                collapsibleSection.__collapsibleSection.isOpen = true;
+                collapsibleSection.__collapsibleSection.update();
+              } else {
+                const toggleBtn = collapsibleSection.querySelector('.collapsible-section__toggle, .collapsible-section__header, .collapsible-section-header');
+                if (toggleBtn) {
+                  toggleBtn.click();
+                } else {
+                  collapsibleSection.classList.remove('is-collapsed');
+                  const collapse = collapsibleSection.querySelector('.collapsible-section__collapse');
+                  collapse?.classList.remove('is-collapsed');
+                  collapse?.setAttribute('aria-hidden', 'false');
+                  const toggle = collapsibleSection.querySelector('.collapsible-section__toggle');
+                  toggle?.setAttribute('aria-expanded', 'true');
+                }
+              }
+            }
+          }
+
+          setTimeout(() => {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus?.();
+            el.classList.add('ring-2', 'ring-blue-500', 'ring-offset-2');
+            setTimeout(() => {
+              el.classList.remove('ring-2', 'ring-blue-500', 'ring-offset-2');
+            }, 2500);
+          }, 80);
+        }
+      }, 150);
+    }
+  }
+}
+
 export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
@@ -694,6 +1020,304 @@ export function OwnerPortalWorkspace() {
 
   // Selected focused vessel IMO on globe
   const [focusedImo, setFocusedImo] = useState(null);
+
+  // =========================================================================
+  // State & Effects: Panel Checklist & Decisión del Armador
+  // =========================================================================
+  const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [estimationSnapshot, setEstimationSnapshot] = useState(() => readLiveEstimationStateOwner(fleet));
+
+  const refreshEstimationSnapshot = useCallback(() => {
+    setEstimationSnapshot(readLiveEstimationStateOwner(fleet));
+  }, [fleet]);
+
+  useEffect(() => {
+    refreshEstimationSnapshot();
+
+    let unsubscribeStore = null;
+    if (typeof window !== 'undefined' && window.SeaCharterStore?.subscribe) {
+      unsubscribeStore = window.SeaCharterStore.subscribe(() => {
+        refreshEstimationSnapshot();
+      });
+    }
+
+    const handleStateChange = () => refreshEstimationSnapshot();
+    window.addEventListener('storage', handleStateChange);
+    window.addEventListener('calculator:state-updated', handleStateChange);
+    window.addEventListener('voyage-params:updated', handleStateChange);
+
+    const interval = setInterval(() => {
+      refreshEstimationSnapshot();
+    }, 1500);
+
+    return () => {
+      if (unsubscribeStore) unsubscribeStore();
+      window.removeEventListener('storage', handleStateChange);
+      window.removeEventListener('calculator:state-updated', handleStateChange);
+      window.removeEventListener('voyage-params:updated', handleStateChange);
+      clearInterval(interval);
+    };
+  }, [refreshEstimationSnapshot]);
+
+  const activeVesselDisplay = useMemo(() => {
+    const s = estimationSnapshot;
+    const name = s.vesselName?.trim();
+    if (!name) return tPortal('Buque sin asignar', lang);
+
+    const parts = [`🚢 ${name.toUpperCase()}`];
+    if (s.dwt > 0) {
+      parts.push(`${s.dwt.toLocaleString()} DWT`);
+    }
+    if (s.imo) {
+      parts.push(`IMO ${s.imo}`);
+    }
+    return parts.join(' · ');
+  }, [estimationSnapshot, lang, tPortal]);
+
+  const checklistItems = useMemo(() => {
+    const s = estimationSnapshot;
+    return [
+      // 1. Buque & DWT
+      {
+        id: 'vessel_dwt',
+        title: tPortal('Buque & DWT', lang),
+        icon: 'fa-ship',
+        isOk: Boolean(s.vesselName && s.dwt > 0),
+        detail: s.vesselName
+          ? `${s.vesselName} (${s.dwt > 0 ? `${s.dwt.toLocaleString()} DWT` : tPortal('DWT pendiente', lang)}${s.imo ? ` · IMO ${s.imo}` : ''})`
+          : (s.dwt > 0 ? `${tPortal('Buque sin asignar', lang)} (${s.dwt.toLocaleString()} DWT)` : tPortal('Buque y DWT pendientes de asignar', lang)),
+        jumpId: 'nombre-buque-calculadora'
+      },
+      // 2. Viabilidad Física (Calado POL/POD & Carga)
+      {
+        id: 'physical_draft_cargo',
+        title: tPortal('Viabilidad Física (Calado & Carga)', lang),
+        icon: 'fa-ruler-combined',
+        isOk: Boolean(!s.hasDraftRisk && !s.cargoExceedsDwt && s.dwt > 0 && s.cargoQty > 0),
+        detail: (() => {
+          if (s.isDraftOversized) {
+            return `OVERSIZED: ${s.draftRiskMessage || tPortal('Calado superior a cota portuaria', lang)}`;
+          }
+          if (s.hasDraftRisk) {
+            return s.draftRiskMessage || tPortal('Alerta de calado en terminal portuaria', lang);
+          }
+          if (s.cargoExceedsDwt) {
+            return `${tPortal('Carga', lang)} (${s.cargoQty.toLocaleString()} MT) > DWT (${s.dwt.toLocaleString()} DWT)`;
+          }
+          if (s.cargoQty > 0 && s.dwt > 0) {
+            return `${s.cargoQty.toLocaleString()} MT ≤ ${s.dwt.toLocaleString()} DWT · ${tPortal('Calado seguro', lang)}${s.vesselDraft > 0 ? ` (${s.vesselDraft.toFixed(2)}m)` : ''}`;
+          }
+          return tPortal('Pendiente de definir volumen de carga o calado de puertos', lang);
+        })(),
+        jumpId: (() => {
+          if (s.cargoExceedsDwt) return 'cargo-qty';
+          if (s.hasDraftRisk) {
+            const isPodOversized = String(s.draftRiskMessage || '').toUpperCase().includes('POD') ||
+              (typeof window !== 'undefined' && String(window.__lastDraftValidation?.port || window.__lastDraftValidation?.terminal || window.__lastDraftValidation?.message || '').toUpperCase().includes('POD'));
+            return isPodOversized ? 'port-pod' : 'vessel-draft';
+          }
+          return 'cargo-qty';
+        })()
+      },
+      // 3. Ruta & Tramo de Lastre
+      {
+        id: 'route_ballast',
+        title: tPortal('Ruta & Tramo de Lastre', lang),
+        icon: 'fa-route',
+        isOk: Boolean(s.pol && s.pod && s.distLaden > 0),
+        detail: (() => {
+          if (!s.pol || !s.pod) {
+            return tPortal('POL / POD no seleccionados o distancia 0 NM', lang);
+          }
+          if (s.distLaden > 0) {
+            const ballastPct = Math.round((s.distBallast / s.distLaden) * 100);
+            const ballastTxt = s.distBallast > 0
+              ? ` · ${tPortal('Lastre', lang)}: ${Math.round(s.distBallast).toLocaleString()} NM (${ballastPct}%)`
+              : ` · ${tPortal('Sin lastre', lang)}`;
+            const riskTxt = s.hasBallastRisk ? ` ⚠️ ${tPortal('(Lastre >40%)', lang)}` : '';
+            return `${Math.round(s.distLaden).toLocaleString()} NM ${tPortal('carga', lang)}${ballastTxt}${riskTxt}`;
+          }
+          if (s.distBallast > 0) {
+            return `Distancia en carga pendiente (0 NM) · ${tPortal('Lastre', lang)}: ${Math.round(s.distBallast).toLocaleString()} NM`;
+          }
+          return tPortal('Distancia en carga pendiente (0 NM)', lang);
+        })(),
+        jumpId: s.pol ? (s.distLaden > 0 ? 'dist-ballast' : 'dist-laden') : 'port-pol'
+      },
+      // 4. Velocidades & Consumos
+      {
+        id: 'speed_cons',
+        title: tPortal('Velocidades & Consumos', lang),
+        icon: 'fa-gauge-high',
+        isOk: Boolean((s.spdLaden > 0 || s.spdBallast > 0) && s.consSea > 0),
+        detail: ((s.spdLaden > 0 || s.spdBallast > 0) && s.consSea > 0)
+          ? `${s.spdLaden || s.spdBallast} kn · ${s.consSea} MT/d ${tPortal('mar', lang)} (${s.isDataBridge ? 'DataBridge Live' : tPortal('Estimación estándar', lang)})`
+          : tPortal('Velocidad o consumo en mar no definidos (0 kn / 0 MT)', lang),
+        jumpId: s.spdLaden <= 0 ? 'spd-laden' : 'cons-sea'
+      },
+      // 5. Búnkeres & Costes Portuarios (PDAs)
+      {
+        id: 'bunkers_pdas',
+        title: tPortal('Búnkeres & Costes Portuarios (PDAs)', lang),
+        icon: 'fa-gas-pump',
+        isOk: Boolean((s.priceSea > 0 || s.pricePort > 0) && s.pdaPol > 0 && s.pdaPod > 0),
+        detail: ((s.priceSea > 0 || s.pricePort > 0) && s.pdaPol > 0 && s.pdaPod > 0)
+          ? `IFO/VLSFO: $${Math.round(s.priceSea)}/MT · PDAs: $${Math.round(s.pdaPol).toLocaleString()} + $${Math.round(s.pdaPod).toLocaleString()} ($${Math.round(s.totalPortExpenses).toLocaleString()})`
+          : ((s.priceSea <= 0 && s.pricePort <= 0)
+            ? tPortal('Precios de combustible sin cotizar ($0)', lang)
+            : `PDAs pendientes (POL: $${Math.round(s.pdaPol).toLocaleString()} · POD: $${Math.round(s.pdaPod).toLocaleString()})`),
+        jumpId: (s.priceSea <= 0 && s.pricePort <= 0) ? 'price-sea' : (s.pdaPol <= 0 ? 'pda-pol' : 'pda-pod')
+      },
+      // 6. Laytime & Condiciones de Estiba / Demurrage
+      {
+        id: 'laytime_demurrage',
+        title: tPortal('Laytime & Condiciones de Estiba', lang),
+        icon: 'fa-calendar-check',
+        isOk: Boolean(
+          (s.loadRate > 0 || s.dischRate > 0) &&
+          (s.demurrageRate > 0 || s.laydaysFree > 0 || s.laydays) &&
+          !(s.demurrageRate > 0 && s.dailyOpex > 0 && s.demurrageRate < s.dailyOpex)
+        ),
+        detail: (() => {
+          const hasRates = s.loadRate > 0 || s.dischRate > 0;
+          const hasTerms = Boolean(s.demurrageRate > 0 || s.laydaysFree > 0 || s.laydays);
+          const isDemBelowOpex = s.demurrageRate > 0 && s.dailyOpex > 0 && s.demurrageRate < s.dailyOpex;
+
+          if (hasRates && hasTerms) {
+            const baseTxt = `Carga: ${s.loadRate.toLocaleString()} MT/d · Desc: ${s.dischRate.toLocaleString()} MT/d${s.demurrageRate > 0 ? ` · Demurrage: $${Math.round(s.demurrageRate).toLocaleString()}/d` : ''}${s.laydays ? ` · Laycan: ${s.laydays}` : ''}`;
+            if (isDemBelowOpex) {
+              return `${baseTxt} ⚠️ Demurrage ($${Math.round(s.demurrageRate).toLocaleString()}/d) < OPEX ($${Math.round(s.dailyOpex).toLocaleString()}/d)`;
+            }
+            return baseTxt;
+          }
+          return tPortal('Ritmos de carga/descarga o demurrage pendientes de informar', lang);
+        })(),
+        jumpId: (s.loadRate <= 0 && s.dischRate <= 0) ? 'rate-load' : 'demurrage-rate'
+      },
+      // 7. Flete Mínimo / Break-Even & Rentabilidad Armador
+      {
+        id: 'breakeven_tce',
+        title: tPortal('Flete Mínimo / Break-Even & TCE', lang),
+        icon: 'fa-coins',
+        isOk: Boolean(s.breakEven > 0 && (s.effectiveBuyRate > 0 || s.tceDaily > 0)),
+        detail: (s.breakEven > 0 && (s.effectiveBuyRate > 0 || s.tceDaily > 0))
+          ? `Break-even: $${s.breakEven.toFixed(2)}/MT · TCE: $${Math.round(s.tceDaily).toLocaleString()} USD/d${s.effectiveBuyRate > s.breakEven ? ` (+$${(s.effectiveBuyRate - s.breakEven).toFixed(2)}/MT)` : ''}`
+          : tPortal('Break-even o rendimiento TCE pendiente de cálculo por motor', lang),
+        jumpId: s.breakEven <= 0 ? 'res-breakeven' : 'freight-rate'
+      }
+    ];
+  }, [estimationSnapshot, lang, tPortal]);
+
+  const checklistPassedCount = useMemo(() => checklistItems.filter((i) => i.isOk).length, [checklistItems]);
+  const checklistTotalCount = checklistItems.length;
+
+  const executiveVerdict = useMemo(() => {
+    const s = estimationSnapshot;
+    const freight = s.effectiveBuyRate || s.freightRate || 0;
+    const be = s.breakEven || 0;
+    const tce = s.tceDaily || 0;
+    const opex = s.dailyOpex || 0;
+
+    if (be <= 0 || freight <= 0) {
+      return {
+        status: 'PENDING',
+        label: lang === 'en' ? 'PENDING EVALUATION' : 'PENDIENTE EVALUACIÓN',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+        dotClass: 'bg-slate-400'
+      };
+    }
+
+    // Rojo: flete <= break-even o (si hay OPEX > 0 y TCE > 0) TCE diario <= OPEX diario
+    if (freight <= be || (opex > 0 && tce > 0 && tce <= opex)) {
+      return {
+        status: 'RED',
+        label: lang === 'en' ? 'NO VIABLE / BELOW COST' : 'NO VIABLE / BAJO COSTE',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+        dotClass: 'bg-rose-600'
+      };
+    }
+
+    // Margen % sobre break-even: (freight - be) / be
+    const marginPct = be > 0 ? ((freight - be) / be) * 100 : 0;
+    const hasAnyRisk = Boolean(s.hasBallastRisk || s.hasDemurrageRisk || s.hasDraftRisk || s.cargoExceedsDwt);
+
+    // Ámbar: flete > break-even con margen < 5% o alertas activas de lastre/demora/calado
+    if (marginPct < 5 || hasAnyRisk) {
+      return {
+        status: 'AMBER',
+        label: lang === 'en' ? 'TIGHT / NEGOTIATE' : 'AJUSTADO / NEGOCIAR',
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+        dotClass: 'bg-amber-500'
+      };
+    }
+
+    // Verde: flete > break-even y (si hay OPEX > 0) TCE diario > OPEX diario
+    return {
+      status: 'GREEN',
+      label: lang === 'en' ? 'VIABLE / PROFITABLE' : 'VIABLE / RENTABLE',
+      badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+      dotClass: 'bg-emerald-500'
+    };
+  }, [estimationSnapshot, lang]);
+
+  const handleCopySummary = useCallback(async () => {
+    const lines = [];
+    const dateStr = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const refStr = estimationSnapshot.activeReference || 'VY-SPOT';
+
+    lines.push(`========================================================`);
+    lines.push(`RESUMEN EJECUTIVO DE ESTIMACIÓN — VISTA ARMADOR`);
+    lines.push(`Referencia: ${refStr} · Fecha: ${dateStr}`);
+    lines.push(`Veredicto:  ${executiveVerdict.label}`);
+    lines.push(`========================================================`);
+    lines.push(`BUQUE: ${activeVesselDisplay}`);
+    lines.push(`RUTA: ${estimationSnapshot.pol || 'POL'} ➔ ${estimationSnapshot.pod || 'POD'}`);
+    lines.push(`DISTANCIA: ${Math.round(estimationSnapshot.distLaden || estimationSnapshot.distTotal).toLocaleString()} NM carga${estimationSnapshot.distBallast > 0 ? ` + ${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM lastre` : ''}`);
+    lines.push(`DÍAS VIAJE: ${estimationSnapshot.totalDays.toFixed(1)} días (Mar: ${estimationSnapshot.daysLaden.toFixed(1)}d | Puerto: ${estimationSnapshot.daysPort.toFixed(1)}d | Lastre: ${estimationSnapshot.daysBallast.toFixed(1)}d)`);
+    lines.push(``);
+    lines.push(`--- VIABILIDAD FÍSICA & CARGA ---`);
+    lines.push(`Carga a transportar: ${estimationSnapshot.cargoQty > 0 ? `${estimationSnapshot.cargoQty.toLocaleString()} MT` : 'No definida'}`);
+    lines.push(`Compatibilidad DWT:   ${estimationSnapshot.dwt > 0 && estimationSnapshot.cargoQty > 0 ? (estimationSnapshot.cargoQty <= estimationSnapshot.dwt ? 'OK (Dentro de capacidad)' : 'EXCEDIDO') : 'Pendiente'}`);
+    lines.push(`Calado Operativo:    ${estimationSnapshot.isDraftOversized ? 'ALERTA OVERSIZED' : (estimationSnapshot.hasDraftRisk ? 'Riesgo cota puerto' : 'Compatible')}`);
+    lines.push(``);
+    lines.push(`--- RESULTADOS ECONÓMICOS DEL ARMADOR ---`);
+    lines.push(`Break-Even Armador:   $${estimationSnapshot.breakEven.toFixed(2)}/MT`);
+    lines.push(`Flete Propuesto:      $${estimationSnapshot.effectiveBuyRate.toFixed(2)}/MT (Margen: $${(estimationSnapshot.effectiveBuyRate - estimationSnapshot.breakEven).toFixed(2)}/MT)`);
+    lines.push(`TCE Diario Estimado:  $${Math.round(estimationSnapshot.tceDaily).toLocaleString()} USD/d${estimationSnapshot.dwt > 0 && estimationSnapshot.dwt < 15000 ? ` (vs OPEX: $${Math.round(estimationSnapshot.dailyOpex).toLocaleString()}/d)` : ` (Objetivo: $${Math.round(estimationSnapshot.tceTarget).toLocaleString()} USD/d)`}`);
+    if (estimationSnapshot.dailyOpex > 0) {
+      lines.push(`OPEX Diario:          $${Math.round(estimationSnapshot.dailyOpex).toLocaleString()} USD/d`);
+      lines.push(`Caja Neta Diaria:     $${Math.round((estimationSnapshot.tceDaily || 0) - estimationSnapshot.dailyOpex).toLocaleString()} USD/d (TCE - OPEX)`);
+    }
+    if (estimationSnapshot.demurrageRate > 0) {
+      lines.push(`Demurrage acordado:   $${Math.round(estimationSnapshot.demurrageRate).toLocaleString()}/día${estimationSnapshot.dailyOpex > 0 && estimationSnapshot.demurrageRate < estimationSnapshot.dailyOpex ? ' [ALERTA: Demurrage < OPEX]' : ''}`);
+    }
+    lines.push(``);
+    lines.push(`--- RIESGOS OPERACIONALES ---`);
+    lines.push(`Clima:   ${estimationSnapshot.hasWeatherRisk ? `Alerta climática (+${estimationSnapshot.marginDays.toFixed(1)} días de margen)` : 'Ruta meteorológicamente favorable'}`);
+    lines.push(`Demoras: ${estimationSnapshot.hasDemurrageRisk ? 'Exposición a demoras en puerto' : 'Tiempos portuarios dentro del rango seguro'}`);
+    lines.push(`Lastre:  ${estimationSnapshot.hasBallastRisk ? 'Alerta: Tramo de lastre superior al 40% de carga' : (estimationSnapshot.distBallast > 0 ? 'Lastre dentro de parámetros tolerables' : 'Sin navegación en lastre')}`);
+    lines.push(`========================================================`);
+    lines.push(`SeaCharter CorePro · Torre de Control del Armador`);
+
+    const textToCopy = lines.join('\n');
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = textToCopy;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopySuccess(true);
+      setTimeout(() => setCopySuccess(false), 2500);
+    } catch (err) {
+      console.warn('Error al copiar al portapapeles:', err);
+    }
+  }, [estimationSnapshot, activeVesselDisplay, executiveVerdict]);
 
   // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
@@ -2490,6 +3114,36 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </button>
           </nav>
 
+          {/* Botón Checklist & Decisión del Armador */}
+          <button
+            type="button"
+            data-testid="owner-checklist-decision-btn"
+            onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
+              isChecklistDecisionOpen
+                ? 'border-blue-500 bg-blue-50 text-blue-800'
+                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+            }`}
+            title={tPortal('Desplegar/Plegar Checklist de Viabilidad y Decisión del Armador', lang)}
+          >
+            <i className="fa-solid fa-clipboard-check text-blue-600"></i>
+            <span>{tPortal('Checklist & Decisión', lang)}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
+                checklistPassedCount === checklistTotalCount
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : 'bg-amber-100 text-amber-800 border-amber-300'
+              }`}
+            >
+              {checklistPassedCount}/{checklistTotalCount} OK
+            </span>
+            <i
+              className={`fa-solid fa-chevron-${
+                isChecklistDecisionOpen ? 'up' : 'down'
+              } text-[10px] text-slate-400`}
+            ></i>
+          </button>
+
           {/* Role switcher, Bell notifications & refresh */}
           <div className="flex items-center gap-2 pl-2 border-l border-slate-200 relative">
             <button
@@ -2498,7 +3152,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
               title="Alternar entre perfil Armador y SuperAdmin Rodahmar"
             >
-              <span className="text-slate-500">Rol:</span>
+              <span className="text-slate-500">Ref:</span>
               <span className="font-mono font-bold text-blue-600">{session?.user?.role || 'OWNER'}</span>
             </button>
 
@@ -2610,6 +3264,390 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         </div>
       </header>
 
+      {/* WRAPPER SCROLLABLE VERTICAL DE CONTENIDO (HEADER PERMANECE FIJO) */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
+
+        {/* =========================================================================
+            PANEL INLINE: CHECKLIST DE VIABILIDAD & TOMA DE DECISIÓN (LIGHT UI ARMADOR)
+            ========================================================================= */}
+        {isChecklistDecisionOpen && (
+          <section
+            className="shrink-0 bg-white border-b border-slate-200 shadow-sm"
+            aria-label={tPortal('Panel de Checklist de Viabilidad y Toma de Decisión del Armador', lang)}
+          >
+            {/* Subcabecera del Panel */}
+            <div className="bg-slate-50 border-b border-slate-200 px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
+                <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  {tPortal('Checklist de Viabilidad & Toma de Decisión — Armador', lang)}
+                </h2>
+
+                {/* Chip/Badge Buque Activo Evaluado */}
+                <div
+                  data-testid="owner-active-vessel-badge"
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-slate-300 shadow-2xs text-xs font-bold text-slate-800"
+                >
+                  <span className="text-blue-700 font-black">
+                    {activeVesselDisplay}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span className="text-slate-600 font-mono text-[11px] flex items-center gap-1">
+                    <i className="fa-solid fa-route text-slate-400"></i>
+                    <span>{estimationSnapshot.pol || 'POL'} ➔ {estimationSnapshot.pod || 'POD'}</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={refreshEstimationSnapshot}
+                  className="text-slate-600 hover:text-slate-900 text-xs px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  title={tPortal('Actualizar datos desde el Estimador en vivo', lang)}
+                >
+                  <i className="fa-solid fa-arrows-rotate text-[10px] text-blue-600"></i>
+                  <span>{tPortal('Sincronizar', lang)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsChecklistDecisionOpen(false)}
+                  className="text-slate-400 hover:text-slate-700 text-sm p-1 rounded-lg hover:bg-slate-200/60 transition cursor-pointer"
+                  title={tPortal('Plegar panel', lang)}
+                >
+                  <i className="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+
+            {/* Dos bloques lado a lado */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 p-4 lg:p-6 bg-slate-50/50">
+              {/* -------------------------------------------------------------------
+                  BLOQUE IZQUIERDO: CHECKLIST DE VIABILIDAD DEL ARMADOR (7 CONTROLES)
+                  ------------------------------------------------------------------- */}
+              <div className="flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-2xs">
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-xs">
+                      <i className="fa-solid fa-list-check"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-black text-slate-900">
+                        {tPortal('Checklist de Viabilidad del Armador (7 Controles)', lang)}
+                      </h3>
+                      <p className="text-[10px] text-slate-500">
+                        {tPortal('Validación operativa, física y económica en vivo', lang)}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      checklistPassedCount === checklistTotalCount
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                    }`}
+                  >
+                    {checklistPassedCount}/{checklistTotalCount} OK
+                  </span>
+                </div>
+
+                {/* Lista de 7 Items */}
+                <div className="space-y-2">
+                  {checklistItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-2.5 rounded-lg border transition-all flex items-center justify-between gap-3 ${
+                        item.isOk
+                          ? 'bg-white border-slate-200 hover:border-slate-300'
+                          : 'bg-amber-50/40 border-amber-200 hover:border-amber-300'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div
+                          className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                            item.isOk ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                          }`}
+                        >
+                          <i className={`fa-solid ${item.icon}`}></i>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-slate-900">{item.title}</span>
+                          </div>
+                          <p
+                            className={`text-[11px] truncate mt-0.5 ${
+                              item.isOk ? 'text-slate-600 font-mono' : 'text-amber-800 font-medium'
+                            }`}
+                            title={item.detail}
+                          >
+                            {item.detail}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {item.isOk ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                            <i className="fa-solid fa-check text-[9px]"></i>
+                            <span>OK</span>
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                            <i className="fa-solid fa-triangle-exclamation text-[9px] text-amber-600"></i>
+                            <span>{tPortal('Pendiente', lang)}</span>
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => jumpToEstimator(item.jumpId)}
+                          className="px-2 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 font-bold text-[10px] border border-slate-200 hover:border-blue-300 transition flex items-center gap-1 cursor-pointer"
+                          title={tPortal('Saltar a la sección correspondiente del Estimador', lang)}
+                        >
+                          <span>{tPortal('Revisar', lang)}</span>
+                          <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* -------------------------------------------------------------------
+                  BLOQUE DERECHO: RESUMEN DE TOMA DE DECISIÓN (EXCLUSIVO ARMADOR)
+                  ------------------------------------------------------------------- */}
+              <div className="flex flex-col bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center text-xs">
+                      <i className="fa-solid fa-scale-balanced"></i>
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-black text-slate-900">
+                        {tPortal('Resumen de Decisión (Enfoque Armador)', lang)}
+                      </h3>
+                      <p className="text-[10px] text-slate-500">
+                        {tPortal('Costes de cobertura, flete armador y exposición al riesgo', lang)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* Badge Semáforo Go/No-Go Veredicto Ejecutivo */}
+                    <span
+                      data-testid="owner-verdict-badge"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border tracking-wide uppercase ${executiveVerdict.badgeClass}`}
+                      title={tPortal('Veredicto comercial y operativo sobre costes y OPEX diario', lang)}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${executiveVerdict.dotClass} animate-pulse`}></span>
+                      <span>{executiveVerdict.label}</span>
+                    </span>
+
+                    {/* Botón Copiar Resumen */}
+                    <button
+                      type="button"
+                      onClick={handleCopySummary}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition shadow-2xs cursor-pointer ${
+                        copySuccess
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                      }`}
+                      title={tPortal('Copiar informe ejecutivo del armador al portapapeles', lang)}
+                    >
+                      <i className={`fa-solid ${copySuccess ? 'fa-check' : 'fa-copy text-blue-600'}`}></i>
+                      <span>{copySuccess ? tPortal('¡Copiado!', lang) : tPortal('Copiar Resumen', lang)}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Métricas Principales Armador */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Break-Even del Viaje', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        ${estimationSnapshot.breakEven.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {tPortal('Coste unitario mínimo de cobertura', lang)}
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Flete Sugerido / Armador', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-blue-700">
+                        ${estimationSnapshot.effectiveBuyRate.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">/MT</span>
+                    </div>
+                    <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
+                      Margen: {estimationSnapshot.effectiveBuyRate >= estimationSnapshot.breakEven ? '+' : ''}$
+                      {(estimationSnapshot.effectiveBuyRate - estimationSnapshot.breakEven).toFixed(2)} /MT
+                    </p>
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        {tPortal('TCE Diario Estimado', lang)}
+                      </p>
+                      {estimationSnapshot.dwt > 0 && estimationSnapshot.dwt < 15000 ? (
+                        <span className="text-[9px] font-mono text-slate-500 font-bold" title="OPEX diario de referencia (Cost-Plus)">
+                          OPEX: ${Math.round(estimationSnapshot.dailyOpex).toLocaleString()}/d
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-mono text-slate-400">
+                          Obj: ${Math.round(estimationSnapshot.tceTarget).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-indigo-700">
+                        ${Math.round(estimationSnapshot.tceDaily).toLocaleString()}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">USD/d</span>
+                    </div>
+                    {estimationSnapshot.tceDaily <= 0 ? (
+                      <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
+                        {tPortal('Sin cálculo de TCE activo', lang)}
+                      </p>
+                    ) : estimationSnapshot.dwt > 0 && estimationSnapshot.dwt < 15000 ? (
+                      (() => {
+                        const netCash = (estimationSnapshot.tceDaily || 0) - (estimationSnapshot.dailyOpex || 0);
+                        const isPos = netCash >= 0;
+                        return (
+                          <p className={`text-[10px] font-bold mt-0.5 ${isPos ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {isPos ? '▲ +' : '▼ -'}${Math.round(Math.abs(netCash)).toLocaleString()} USD/d {tPortal('caja neta (TCE - OPEX)', lang)}
+                          </p>
+                        );
+                      })()
+                    ) : (
+                      <p
+                        className={`text-[10px] font-bold mt-0.5 ${
+                          estimationSnapshot.tceSpread >= 0 ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {estimationSnapshot.tceSpread >= 0 ? '▲ +' : '▼ '}
+                        ${Math.round(estimationSnapshot.tceSpread).toLocaleString()} USD/d vs objetivo
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-2.5 shadow-2xs">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                      {tPortal('Días Totales del Viaje', lang)}
+                    </p>
+                    <div className="flex items-baseline gap-1 mt-0.5">
+                      <span className="text-lg font-black font-mono text-slate-900">
+                        {estimationSnapshot.totalDays.toFixed(1)}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400">días</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
+                      Mar: {estimationSnapshot.daysLaden.toFixed(1)}d · Pto: {estimationSnapshot.daysPort.toFixed(1)}d · Lastre: {estimationSnapshot.daysBallast.toFixed(1)}d
+                    </p>
+                  </div>
+                </div>
+
+                {/* Alerta de Viabilidad Física si existe conflicto */}
+                {(estimationSnapshot.hasDraftRisk || estimationSnapshot.cargoExceedsDwt) && (
+                  <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5 flex items-start gap-2.5 text-rose-900 text-xs">
+                    <i className="fa-solid fa-triangle-exclamation text-rose-600 mt-0.5"></i>
+                    <div>
+                      <p className="font-bold text-[11px]">
+                        {tPortal('Advertencia de Navegabilidad Física', lang)}
+                      </p>
+                      <p className="text-[10px] text-rose-700 mt-0.5">
+                        {estimationSnapshot.cargoExceedsDwt
+                          ? tPortal('El volumen de carga excede la capacidad de peso muerto (DWT) del buque.', lang)
+                          : (estimationSnapshot.draftRiskMessage || tPortal('El calado del buque sobrepasa las cotas máximas admisibles en los puertos de la ruta.', lang))}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Alertas de Riesgo Operacional Armador */}
+                <div className="bg-slate-50/70 border border-slate-200 rounded-lg p-3 space-y-2 shadow-2xs">
+                  <h4 className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <i className="fa-solid fa-triangle-exclamation text-amber-500"></i>
+                    <span>{tPortal('Alertas de Riesgo Operacional (Armador)', lang)}</span>
+                  </h4>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {/* Clima */}
+                    <div
+                      className={`p-2 rounded-lg border text-[11px] ${
+                        estimationSnapshot.hasWeatherRisk
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center gap-1 mb-0.5">
+                        <i className="fa-solid fa-cloud-sun-rain"></i>
+                        <span>{tPortal('Factor Clima', lang)}</span>
+                      </div>
+                      <p className="text-[10px] leading-tight">
+                        {estimationSnapshot.hasWeatherRisk
+                          ? (lang === 'en'
+                            ? `Active weather buffer (+${estimationSnapshot.marginDays.toFixed(1)} days contingency).`
+                            : `Margen activo (+${estimationSnapshot.marginDays.toFixed(1)} días de colchón meteorológico).`)
+                          : tPortal('Sin penalización climática en la ruta.', lang)}
+                      </p>
+                    </div>
+
+                    {/* Demoras */}
+                    <div
+                      className={`p-2 rounded-lg border text-[11px] ${
+                        estimationSnapshot.hasDemurrageRisk
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center gap-1 mb-0.5">
+                        <i className="fa-solid fa-hourglass-half"></i>
+                        <span>{tPortal('Demoras en Puerto', lang)}</span>
+                      </div>
+                      <p className="text-[10px] leading-tight">
+                        {estimationSnapshot.hasDemurrageRisk
+                          ? tPortal('Riesgo de sobrepasar laytime por cadencia de carga/descarga.', lang)
+                          : tPortal('Tiempos portuarios dentro del rango seguro.', lang)}
+                      </p>
+                    </div>
+
+                    {/* Lastre */}
+                    <div
+                      className={`p-2 rounded-lg border text-[11px] ${
+                        estimationSnapshot.hasBallastRisk
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : (estimationSnapshot.distBallast > 0
+                            ? 'bg-blue-50 border-blue-200 text-blue-900'
+                            : 'bg-slate-50 border-slate-200 text-slate-700')
+                      }`}
+                    >
+                      <div className="font-bold flex items-center gap-1 mb-0.5">
+                        <i className="fa-solid fa-route"></i>
+                        <span>{tPortal('Tramo de Lastre', lang)}</span>
+                      </div>
+                      <p className="text-[10px] leading-tight font-mono">
+                        {estimationSnapshot.distBallast > 0
+                          ? `${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM (${estimationSnapshot.daysBallast.toFixed(1)}d) ${estimationSnapshot.hasBallastRisk ? '⚠️' : ''}`
+                          : tPortal('Ruta directa sin reposicionamiento.', lang)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
       {/* Live Toast Notification */}
       {toastNotification && (
         <div className="fixed top-20 right-6 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-200 max-w-sm">
@@ -2661,7 +3699,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {/* CONTENIDO PRINCIPAL: 3 PESTAÑAS                                           */}
       {/* ========================================================================= */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className={`flex-1 min-h-0 flex ${activeTab === 'control' ? 'min-h-[700px]' : ''}`}>
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 1: TORRE DE CONTROL (GLOBO 3D + FLOTA OPEN / EN OPERATIVA)      */}
         {/* ----------------------------------------------------------------------- */}
@@ -4345,6 +5383,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </div>
           </div>
         )}
+      </div>
+      {/* FIN WRAPPER SCROLLABLE VERTICAL DE CONTENIDO */}
       </div>
 
       {/* ========================================================================= */}
