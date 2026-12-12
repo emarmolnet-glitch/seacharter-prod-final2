@@ -13534,6 +13534,9 @@
                                         </div>
                                         <div class="mt-1 text-[10px] font-semibold leading-relaxed text-slate-500">BDI y TCE Spot Teórico recibidos de la misma instantánea, sin recálculo local.</div>
                                     </div>
+                                    <div id="baltic-spot-costplus-notice" class="hidden border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[10px] font-semibold text-amber-800">
+                                        <i class="fa-solid fa-circle-info mr-1 text-amber-600"></i>Modo Cost-Plus Coaster / Mini-Bulker activo: El índice Baltic TCE se muestra exclusivamente como referencia informativa de mercado y no interviene en el cálculo del flete.
+                                    </div>
                                     <div class="grid gap-px bg-slate-200 md:grid-cols-[0.8fr_1.2fr]">
                                         <section class="bg-white p-3" aria-labelledby="baltic-spot-index">
                                             <div class="flex items-start justify-between gap-3">
@@ -45697,8 +45700,10 @@ function scheduleReactiveEngine() {
                 : (freshInverseRate || Number(State.inverseTceMinFreightRate || 0) || Number(State.breakEvenArmador || 0) || Number(State.breakEven || 0));
             const marginOwner = Number(document.getElementById('margin-owner')?.value || State.marginOwner || 0);
             const marginCharterer = Number(document.getElementById('margin-charterer')?.value || State.marginCharterer || 0);
-            const suggestedOwner = calculateSuggestedPriceFromMargin(benchmarkBase, marginOwner);
-            const suggestedCharterer = calculateSuggestedPriceFromMargin(suggestedOwner || benchmarkBase, marginCharterer);
+            const suggestedOwner = calcularPrecioObjetivo(benchmarkBase, marginOwner);
+            const suggestedCharterer = marginCharterer > 0
+                ? calcularPrecioObjetivo(suggestedOwner || benchmarkBase, marginCharterer)
+                : (suggestedOwner || benchmarkBase);
             const benchmarkComparisonRate = Number(options.precioObjetivoFletador || 0)
                 || (isCostPlusMode ? suggestedCharterer : Number(State.precioObjetivoFletador || State.sugCharterer || 0))
                 || suggestedCharterer;
@@ -47270,8 +47275,8 @@ function scheduleReactiveEngine() {
             const costPlusMinimumFreight = Number.isFinite(costPlusResults?.minFreightRate)
                 ? costPlusResults.minFreightRate
                 : Number(State.costPlusMinFreightRate || 0);
-            const activePricingMinimumFreight = vesselPricingClass?.type === 'Cost-Plus' && costPlusMinimumFreight > 0
-                ? costPlusMinimumFreight
+            const activePricingMinimumFreight = vesselPricingClass?.type === 'Cost-Plus'
+                ? (costPlusMinimumFreight > 0 ? costPlusMinimumFreight : breakEvenArmadorDisplay)
                 : inverseMinimumFreight;
             const breakEvenParaVentaSugerida = operacionModo === 'COA' && coaScenarioProjection
                 ? coaScenarioProjection.securityScenario.breakEvenAverage
@@ -47644,6 +47649,8 @@ function scheduleReactiveEngine() {
             State.commodity = State.cargoTypeManual || State.cargoType || 'Carga General';
             State.distBallast = distBal;
             State.distLaden = distLaden;
+            State.daysBallast = dBal;
+            State.daysLaden = dLaden;
             State.totalMiles = distBal + distLaden;
             State.seaDays = T_sea;
             State.portDays = T_port;
@@ -79225,7 +79232,23 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             const seaConsumption = readInverseTceNumber('cons-sea');
             const portConsumption = readInverseTceNumber('cons-port');
             const mgoPrice = readInverseTceNumber('price-port');
-            const seaBunkerCost = seaConsumption * daysSea * getEffectiveSeaFuelPrice();
+            const consBallast = readInverseTceNumber('cons-ballast');
+            const distBallast = Number(State?.distBallast) || Number(document.getElementById('dist-ballast')?.value) || 0;
+            const spdBallast = Number(State?.spdBallast) || Number(document.getElementById('spd-ballast')?.value) || 11;
+
+            let seaBunkerCost = 0;
+            const hasBallast = consBallast > 0 && ((Number(State?.daysBallast) > 0) || distBallast > 0);
+            if (hasBallast) {
+                let daysBallast = Number(State?.daysBallast);
+                if (!Number.isFinite(daysBallast) || daysBallast <= 0) {
+                    daysBallast = spdBallast > 0 ? (distBallast / (spdBallast * 24)) : 0;
+                }
+                const daysLaden = Math.max(0, daysSea - daysBallast);
+                seaBunkerCost = ((daysBallast * consBallast) + (daysLaden * seaConsumption)) * getEffectiveSeaFuelPrice();
+            } else {
+                seaBunkerCost = seaConsumption * daysSea * getEffectiveSeaFuelPrice();
+            }
+
             const portBunkerCost = portConsumption * daysPort * mgoPrice;
             const totalBunkerCost = seaBunkerCost + portBunkerCost;
             const bunkerInput = document.getElementById('inverse-bunker-cost');
@@ -79658,6 +79681,15 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             if (inverseCard) inverseCard.classList.toggle('hidden', !useReverseTceCalculator);
             if (costPlusCard) costPlusCard.classList.toggle('hidden', useReverseTceCalculator);
 
+            const balticCard = document.getElementById('baltic-spot-reference-card');
+            const balticNotice = document.getElementById('baltic-spot-costplus-notice');
+            if (balticNotice) {
+                balticNotice.classList.toggle('hidden', useReverseTceCalculator);
+            }
+            if (balticCard) {
+                balticCard.classList.toggle('opacity-80', !useReverseTceCalculator);
+            }
+
             const standardClass = getMarketSpeedVesselClass(vesselClass.categoryName);
             if (status) {
                 status.textContent = `Clase detectada: ${vesselClass.categoryName} (${vesselDwt.toLocaleString('en-US')} DWT).`;
@@ -79703,40 +79735,46 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             }
 
             if (vesselClass.type === 'Cost-Plus') {
-                const isCoaster = vesselClass.categoryName.toLowerCase().includes('coaster') || vesselDwt < 5000;
-                const isMinibulker = vesselClass.categoryName.toLowerCase().includes('mini') || (vesselDwt >= 5000 && vesselDwt < 15000);
-                const snapshot = window.MarketIntelligenceHydration?.getSnapshot();
-                const realSpeed = isCoaster
-                    ? (window.__aisstreamCoasterSpeed || window.State?.aisstreamCoasterSpeed || snapshot?.aisstream_coaster_speed || snapshot?.speeds?.coaster)
-                    : (isMinibulker ? (window.__aisstreamMinibulkerSpeed || window.State?.aisstreamMinibulkerSpeed || snapshot?.aisstream_minibulker_speed || snapshot?.speeds?.minibulker) : null);
+                const spdBalInput = document.getElementById('spd-ballast');
+                const spdLadenInput = document.getElementById('spd-laden');
+                const hasRealSpeed = spdLadenInput?.dataset?.realSpeed === 'true'
+                    || spdBalInput?.dataset?.realSpeed === 'true'
+                    || (Number(window.State?.activeVesselRealConsumptions?.serviceSpeedKnots) > 0);
 
-                if (Number.isFinite(Number(realSpeed)) && Number(realSpeed) > 0) {
-                    const speedVal = Number(realSpeed);
-                    const spdBalInput = document.getElementById('spd-ballast');
-                    const spdLadenInput = document.getElementById('spd-laden');
-                    if (spdBalInput) {
-                        spdBalInput.value = speedVal.toFixed(1);
-                        spdBalInput.dataset.navigationBase = String(speedVal);
-                        spdBalInput.dataset.autoInferred = 'true';
-                        spdBalInput.dataset.marketDefault = 'true';
-                        spdBalInput.title = `Velocidad real de mercado (${vesselClass.categoryName}): ${speedVal.toFixed(1)} kts`;
+                if (!hasRealSpeed) {
+                    const isCoaster = vesselClass.categoryName.toLowerCase().includes('coaster') || vesselDwt < 5000;
+                    const isMinibulker = vesselClass.categoryName.toLowerCase().includes('mini') || (vesselDwt >= 5000 && vesselDwt < 15000);
+                    const snapshot = window.MarketIntelligenceHydration?.getSnapshot();
+                    const realSpeed = isCoaster
+                        ? (window.__aisstreamCoasterSpeed || window.State?.aisstreamCoasterSpeed || snapshot?.aisstream_coaster_speed || snapshot?.speeds?.coaster)
+                        : (isMinibulker ? (window.__aisstreamMinibulkerSpeed || window.State?.aisstreamMinibulkerSpeed || snapshot?.aisstream_minibulker_speed || snapshot?.speeds?.minibulker) : null);
+
+                    if (Number.isFinite(Number(realSpeed)) && Number(realSpeed) > 0) {
+                        const speedVal = Number(realSpeed);
+                        if (spdBalInput) {
+                            spdBalInput.value = speedVal.toFixed(1);
+                            spdBalInput.dataset.navigationBase = String(speedVal);
+                            spdBalInput.dataset.autoInferred = 'true';
+                            spdBalInput.dataset.marketDefault = 'true';
+                            spdBalInput.title = `Velocidad real de mercado (${vesselClass.categoryName}): ${speedVal.toFixed(1)} kts`;
+                        }
+                        if (spdLadenInput) {
+                            spdLadenInput.value = speedVal.toFixed(1);
+                            spdLadenInput.dataset.navigationBase = String(speedVal);
+                            spdLadenInput.dataset.autoInferred = 'true';
+                            spdLadenInput.dataset.marketDefault = 'true';
+                            spdLadenInput.title = `Velocidad real de mercado (${vesselClass.categoryName}): ${speedVal.toFixed(1)} kts`;
+                        }
+                        if (typeof State !== 'undefined') {
+                            State.speedBallast = speedVal;
+                            State.speedLaden = speedVal;
+                            State.spdBallast = speedVal;
+                            State.spdLaden = speedVal;
+                            State.speedInferenceSource = isCoaster ? 'aisstream_coaster_speed' : 'aisstream_minibulker_speed';
+                        }
+                        if (typeof calculateAdjustedEtaAndDays === 'function') calculateAdjustedEtaAndDays();
+                        if (typeof syncCostPlusFromRoute === 'function') syncCostPlusFromRoute(false);
                     }
-                    if (spdLadenInput) {
-                        spdLadenInput.value = speedVal.toFixed(1);
-                        spdLadenInput.dataset.navigationBase = String(speedVal);
-                        spdLadenInput.dataset.autoInferred = 'true';
-                        spdLadenInput.dataset.marketDefault = 'true';
-                        spdLadenInput.title = `Velocidad real de mercado (${vesselClass.categoryName}): ${speedVal.toFixed(1)} kts`;
-                    }
-                    if (typeof State !== 'undefined') {
-                        State.speedBallast = speedVal;
-                        State.speedLaden = speedVal;
-                        State.spdBallast = speedVal;
-                        State.spdLaden = speedVal;
-                        State.speedInferenceSource = isCoaster ? 'aisstream_coaster_speed' : 'aisstream_minibulker_speed';
-                    }
-                    if (typeof calculateAdjustedEtaAndDays === 'function') calculateAdjustedEtaAndDays();
-                    if (typeof syncCostPlusFromRoute === 'function') syncCostPlusFromRoute(false);
                 }
             }
 
