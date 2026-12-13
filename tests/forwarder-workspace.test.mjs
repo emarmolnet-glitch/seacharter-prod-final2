@@ -61,15 +61,24 @@ test('5. App.jsx conditionally renders ForwarderWorkspace when view is FORWARDER
   assert.match(appSource, /usePendingImoSync\(\)/);
 });
 
-test('6. index.html includes visual vertical separator and 💼 PROYECTOS button to the right of AUDITORIA', () => {
+test('6. index.html includes visual vertical separator and moves PROYECTOS button into Opciones menu (renderAdvancedModulesMenu)', () => {
   const renderNavStart = indexHtmlSource.indexOf('function renderPrimaryNavigation()');
   const renderNavEnd = indexHtmlSource.indexOf('function updateMobileModuleNavLabel', renderNavStart);
   const renderNavSource = indexHtmlSource.slice(renderNavStart, renderNavEnd);
 
-  assert.match(renderNavSource, /tab-btn-forwarders/);
-  assert.match(renderNavSource, /💼 PROYECTOS/);
-  assert.match(renderNavSource, /w-px.*bg-slate-700/);
-  assert.match(renderNavSource, /switchTab\(['"]FORWARDERS['"]\)/);
+  // PROYECTOS removed from primary sidebar navigation
+  assert.doesNotMatch(renderNavSource, /id="tab-btn-forwarders"/);
+  assert.match(renderNavSource, /separator/);
+
+  // Relocated inside Opciones menu (renderAdvancedModulesMenu)
+  const advMenuStart = indexHtmlSource.indexOf('function renderAdvancedModulesMenu()');
+  const advMenuEnd = indexHtmlSource.indexOf('function renderNplModuleMenu()', advMenuStart);
+  const advMenuSource = indexHtmlSource.slice(advMenuStart, advMenuEnd);
+
+  assert.match(advMenuSource, /tab-btn-forwarders/);
+  assert.match(advMenuSource, /Proyectos/);
+  assert.match(advMenuSource, /switchTab\(['"]FORWARDERS['"]\)/);
+  assert.match(advMenuSource, /closeAdvancedModulesMenu\(\)/);
 });
 
 test('7. index.html defines view-forwarders and switchTab hides other views (including 3D globe and INPUT GEOGRAFICO)', () => {
@@ -163,7 +172,7 @@ test('14. ForwarderWorkspace implements delete project button with stopPropagati
   // Uses stopPropagation to prevent opening project
   assert.match(forwarderComponentSource, /e\.stopPropagation\(\)/);
   // Confirmation dialog
-  assert.match(forwarderComponentSource, /window\.confirm\(/);
+  assert.match(forwarderComponentSource, /(?:maritimeConfirm|window\.confirm)\(/);
   // Deletes from local state
   assert.match(forwarderComponentSource, /setProjects\(/);
   // Redirects or cleans active project

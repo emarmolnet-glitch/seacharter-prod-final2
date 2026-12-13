@@ -20041,6 +20041,8 @@
             "Audit": { es: "Auditoría", en: "Audit" },
             "PROYECTOS": { es: "PROYECTOS", en: "PROJECTS" },
             "PROJECTS": { es: "PROYECTOS", en: "PROJECTS" },
+            "Proyectos (Project Cargo / Transitarios)": { es: "Proyectos (Project Cargo / Transitarios)", en: "Projects (Project Cargo / Forwarders)" },
+            "Proyectos": { es: "Proyectos", en: "Projects" },
             "PORTAL ARMADOR": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL" },
             "SHIPOWNER PORTAL": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL" },
             "PORTAL CARGADOR": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL" },
@@ -34537,31 +34539,12 @@ function createRouteAnchorElement(type) {
                 accordion.appendChild(grid);
                 tabs.appendChild(accordion);
 
-                // Separador visual (línea vertical) y botón 💼 PROYECTOS a la derecha de AUDITORIA
+                // Separador visual entre Módulos Core y Portales
                 const separator = document.createElement('div');
                 separator.className = 'w-full h-px bg-slate-200 my-1 shrink-0';
                 separator.setAttribute('aria-hidden', 'true');
                 // w-px bg-slate-700
                 tabs.appendChild(separator);
-
-                const forwarderBtn = document.createElement('button');
-                forwarderBtn.type = 'button';
-                forwarderBtn.id = 'tab-btn-forwarders';
-                forwarderBtn.dataset.moduleId = 'FORWARDERS';
-                forwarderBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                const fwdLabel = getLocalizedModuleLabel('PROYECTOS');
-                forwarderBtn.setAttribute('title', fwdLabel);
-                forwarderBtn.setAttribute('aria-label', '💼 ' + fwdLabel);
-                const fwdIcon = MODULE_ICONS['FORWARDERS'];
-                forwarderBtn.innerHTML = `
-                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${fwdIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate">${fwdLabel}</span>
-                `;
-                // 💼 PROYECTOS
-                forwarderBtn.addEventListener('click', () => {
-                    switchTab('FORWARDERS');
-                });
-                tabs.appendChild(forwarderBtn);
 
                 // PORTAL ARMADOR (ROLE: OWNER)
                 const ownerBtn = document.createElement('button');
@@ -34796,6 +34779,25 @@ function createRouteAnchorElement(type) {
                 item.appendChild(createModuleButton(moduleConfig, 'advanced'));
                 menu.appendChild(item);
             });
+
+            const forwarderItem = document.createElement('li');
+            forwarderItem.className = 'tools-dropdown-item';
+            const forwarderBtn = document.createElement('button');
+            forwarderBtn.type = 'button';
+            forwarderBtn.id = 'tab-btn-forwarders';
+            forwarderBtn.dataset.moduleId = 'FORWARDERS';
+            forwarderBtn.className = 'tools-dropdown-action';
+            const fwdLabel = getLocalizedModuleLabel('Proyectos (Project Cargo / Transitarios)') || 'Proyectos (Project Cargo / Transitarios)';
+            forwarderBtn.setAttribute('title', fwdLabel);
+            forwarderBtn.setAttribute('aria-label', fwdLabel);
+            forwarderBtn.innerHTML = `<span>${fwdLabel}</span>`;
+            forwarderBtn.addEventListener('click', (event) => {
+                event.preventDefault();
+                closeAdvancedModulesMenu();
+                switchTab('FORWARDERS');
+            });
+            forwarderItem.appendChild(forwarderBtn);
+            menu.appendChild(forwarderItem);
 
             const dualModeItem = document.createElement('li');
             dualModeItem.className = 'tools-dropdown-item';

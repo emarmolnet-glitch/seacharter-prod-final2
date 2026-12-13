@@ -131,3 +131,24 @@ test('7. App body container wraps sidebar and workspace content cleanly without 
     assert.match(content, /<main class="app-main/, `main remains inside app-workspace-content in ${name}`);
   }
 });
+
+test('8. Proyectos access is located inside Opciones menu (advanced-modules-menu) instead of main sidebar navigation', () => {
+  for (const [name, content] of [['index.html', indexHtml], ['dist/index.html', distIndexHtml]]) {
+    const renderNavStart = content.indexOf('function renderPrimaryNavigation()');
+    const renderNavEnd = content.indexOf('function updateMobileModuleNavLabel', renderNavStart);
+    const renderNavSource = renderNavStart !== -1 && renderNavEnd !== -1 ? content.slice(renderNavStart, renderNavEnd) : '';
+
+    // Primary sidebar navigation must NOT contain the PROYECTOS button
+    assert.doesNotMatch(renderNavSource, /id="tab-btn-forwarders"/, `PROYECTOS removed from primary sidebar navigation in ${name}`);
+
+    // Advanced modules menu (Opciones) must contain Proyectos entry
+    const advMenuStart = content.indexOf('function renderAdvancedModulesMenu()');
+    const advMenuEnd = content.indexOf('function renderNplModuleMenu()', advMenuStart);
+    const advMenuSource = advMenuStart !== -1 && advMenuEnd !== -1 ? content.slice(advMenuStart, advMenuEnd) : content;
+
+    assert.match(advMenuSource, /tab-btn-forwarders/, `tab-btn-forwarders in Opciones menu in ${name}`);
+    assert.match(advMenuSource, /Proyectos/, `Proyectos label in Opciones menu in ${name}`);
+    assert.match(advMenuSource, /switchTab\(['"]FORWARDERS['"]\)/, `switchTab('FORWARDERS') call in Opciones menu in ${name}`);
+    assert.match(advMenuSource, /closeAdvancedModulesMenu\(\)/, `closeAdvancedModulesMenu call in Opciones menu in ${name}`);
+  }
+});
