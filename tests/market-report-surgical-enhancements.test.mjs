@@ -325,7 +325,7 @@ test('4. Geopolitics & NAVTEX: Renders active counter pills and Top 5 recent ale
   assert.ok(blockHtml.includes('CRITICO'));
 });
 
-test('5. PDF Generation: Exactly 2 pages rendered without layout breaks', async () => {
+test('5. PDF Generation: 3 pages rendered without layout breaks', async () => {
   const sampleData = {
     reportId: 'MR-TEST-PDF',
     generatedAt: new Date().toISOString(),
@@ -432,7 +432,8 @@ test('5. PDF Generation: Exactly 2 pages rendered without layout breaks', async 
 
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const doc = await pdfjs.getDocument({ data: new Uint8Array(pdfBuffer) }).promise;
-  assert.equal(doc.numPages, 2);
+  assert.ok(doc.numPages >= 2 && doc.numPages <= 3, `Expected 2 to 3 pages, got ${doc.numPages}`);
+  assert.equal(doc.numPages, 3);
 });
 
 test('6. Spot Rates SVG Fallback: Renders comparative bar chart when spotHistory has no dates but tceSpotByClass has benchmarks', () => {
@@ -569,4 +570,107 @@ test('7. Geopolitical Logbook: Excludes non-maritime noise and prioritizes ALTA/
   assert.equal(logbook.topAlerts[0].id, 'alert-maritime-1'); // ALTA with latest valid date (Dec 12)
   assert.equal(logbook.topAlerts[1].id, 'alert-maritime-2'); // ALTA with valid date (Dec 9)
   assert.equal(logbook.topAlerts[2].id, 'alert-maritime-3'); // MEDIA with valid date (Dec 8)
+});
+
+test('8. Geopolitical Logbook & Page 3: Balanced selection of 8-10 alerts and Page 3 dedication', async () => {
+  const dummyAlerts = [
+    // WAR RISK (4 items)
+    { id: 'wr-1', titular: 'Ataques con drones en Bab el Mandeb', extracto: 'Desvíos masivos por Cabo Buena Esperanza', categoria: 'GEOPOLITICA', severidad: 'ALTA', fecha_publicacion: '2026-12-12T12:00:00Z' },
+    { id: 'wr-2', titular: 'Escalada de conflicto bélico en Mar Rojo', extracto: 'Primas JWC al alza', categoria: 'GEOPOLITICA', severidad: 'ALTA', fecha_publicacion: '2026-12-10T12:00:00Z' },
+    { id: 'wr-3', titular: 'Alerta de seguridad marítima en Golfo de Adén', extracto: 'Monitoreo de convoy', categoria: 'GEOPOLITICA', severidad: 'MEDIA', fecha_publicacion: '2026-12-08T12:00:00Z' },
+    { id: 'wr-4', titular: 'Tensión en Estrecho de Ormuz', extracto: 'Inspecciones navales', categoria: 'GEOPOLITICA', severidad: 'BAJA', fecha_publicacion: '2026-12-01T12:00:00Z' },
+    // NAVTEX (3 items)
+    { id: 'nav-1', titular: 'Aviso NAVTEX temporal fuerza 9 en Atlántico Norte', extracto: 'Olas de 8 metros afectando rutas', categoria: 'NAVTEX', severidad: 'ALTA', fecha_publicacion: '2026-12-11T12:00:00Z' },
+    { id: 'nav-2', titular: 'Aviso a navegantes derrota meteorológica Golfo de Vizcaya', extracto: 'Restricciones de calado temporal', categoria: 'AVISO', severidad: 'MEDIA', fecha_publicacion: '2026-12-09T12:00:00Z' },
+    { id: 'nav-3', titular: 'Aviso de boya a la deriva', extracto: 'Peligro menor a la navegación', categoria: 'AVISO', severidad: 'BAJA', fecha_publicacion: '2026-12-02T12:00:00Z' },
+    // SANCIONES (3 items)
+    { id: 'sanc-1', titular: 'Nuevas sanciones OFAC y embargo a petroleros rusos', extracto: 'Bloqueo de P&I clubs a buques no conformes', categoria: 'ARANCEL', severidad: 'ALTA', fecha_publicacion: '2026-12-11T10:00:00Z' },
+    { id: 'sanc-2', titular: 'Aranceles extraordinarios y controles aduaneros en puertos USA', extracto: 'Inspecciones reforzadas', categoria: 'ARANCEL', severidad: 'MEDIA', fecha_publicacion: '2026-12-07T10:00:00Z' },
+    { id: 'sanc-3', titular: 'Actualización lista de entidades sancionadas', extracto: 'Revisión periódica', categoria: 'SANCIONES', severidad: 'BAJA', fecha_publicacion: '2026-11-28T10:00:00Z' },
+    // DISRUPCIONES (4 items)
+    { id: 'dis-1', titular: 'Huelga indefinida de estibadores en terminal de Hamburgo', extracto: 'Congestión y demoras superiores a 5 días', categoria: 'CONGESTION', severidad: 'ALTA', fecha_publicacion: '2026-12-12T08:00:00Z' },
+    { id: 'dis-2', titular: 'Demoras severas en esclusas del Canal de Panamá', extracto: 'Tiempo de espera medio de 7 días', categoria: 'CONGESTION', severidad: 'MEDIA', fecha_publicacion: '2026-12-06T08:00:00Z' },
+    { id: 'dis-3', titular: 'Avería en grúa pórtico muelle Santos', extracto: 'Rendimiento reducido en un 20%', categoria: 'CONGESTION', severidad: 'BAJA', fecha_publicacion: '2026-12-03T08:00:00Z' },
+    { id: 'dis-4', titular: 'Mantenimiento programado en esclusa Amberes', extracto: 'Paso alternativo habilitado', categoria: 'CONGESTION', severidad: 'BAJA', fecha_publicacion: '2026-12-01T08:00:00Z' },
+  ];
+
+  const mockPool = { query: async () => ({ rows: dummyAlerts }) };
+  const logbook = await queryGeopoliticalLogbook(mockPool);
+
+  // 1. Total topAlerts between 8 and 10 rows
+  assert.ok(logbook.topAlerts.length >= 8 && logbook.topAlerts.length <= 10, `Expected 8 to 10 rows, got ${logbook.topAlerts.length}`);
+
+  // 2. Balanced representation: at least 2 alerts per category with count > 0
+  const wrCount = logbook.topAlerts.filter(a => a.categoria === 'WAR RISK / JWC').length;
+  const navCount = logbook.topAlerts.filter(a => a.categoria === 'NAVTEX').length;
+  const sancCount = logbook.topAlerts.filter(a => a.categoria === 'SANCIONES').length;
+  const disCount = logbook.topAlerts.filter(a => a.categoria === 'DISRUPCIÓN').length;
+
+  assert.ok(wrCount >= 2, `Expected >= 2 WAR RISK, got ${wrCount}`);
+  assert.ok(navCount >= 2, `Expected >= 2 NAVTEX, got ${navCount}`);
+  assert.ok(sancCount >= 2, `Expected >= 2 SANCIONES, got ${sancCount}`);
+  assert.ok(disCount >= 2, `Expected >= 2 DISRUPCIÓN, got ${disCount}`);
+
+  // 3. Sorted by severity ALTA > MEDIA > BAJA, with most recent dates
+  const sevOrder = { ALTA: 3, MEDIA: 2, BAJA: 1 };
+  for (let i = 0; i < logbook.topAlerts.length - 1; i++) {
+    const cur = logbook.topAlerts[i];
+    const nxt = logbook.topAlerts[i + 1];
+    assert.ok(sevOrder[cur.nivel] >= sevOrder[nxt.nivel], `Ordering error: ${cur.nivel} before ${nxt.nivel}`);
+  }
+
+  // 4. HTML Template renders Page 3 break, category badges, and consistent headers/footers
+  const sampleData = {
+    reportId: 'MR-PAGE3-TEST',
+    generatedAt: new Date().toISOString(),
+    periodStart: '2026-11-13',
+    periodEnd: '2026-12-13',
+    daysAnalyzed: 30,
+    totalSimulations: 4,
+    dossiersCount: 4,
+    inquiriesCount: 0,
+    voyagesCount: 0,
+    globalAvgFreightGross: 25.0,
+    globalAvgTce: 15000,
+    totalActiveBallastAlerts: 0,
+    totalActiveJwcAlerts: 0,
+    executiveNarrative: 'Test narrative.',
+    categories: [],
+    thermometer: {
+      repositioningEfficiencyScore: 90,
+      ballastRatioPercent: 10,
+      statusLabel: 'ÓPTIMO',
+      description: 'Optimal.',
+    },
+    marketBenchmarks: {
+      dataBridgeSynced: true,
+      bdi: { value: 1650, changePct: 1.0, updatedAt: '2026-12-12' },
+      globalBunkers: { vlsfo: 620, hsfo: 480, mgo: 830, source: 'Neon' },
+      topHubBunkers: [
+        { hubName: 'Rotterdam', fuelGrade: 'VLSFO', priceUsd: 610, source: 'Neon', createdAt: '2026-12-12' },
+        { hubName: 'Singapore', fuelGrade: 'VLSFO', priceUsd: 625, source: 'Neon', createdAt: '2026-12-12' },
+        { hubName: 'Gibraltar', fuelGrade: 'VLSFO', priceUsd: 630, source: 'Neon', createdAt: '2026-12-12' },
+        { hubName: 'Fujairah', fuelGrade: 'VLSFO', priceUsd: 615, source: 'Neon', createdAt: '2026-12-12' },
+        { hubName: 'Piraeus', fuelGrade: 'VLSFO', priceUsd: 640, source: 'Neon', createdAt: '2026-12-12' },
+        { hubName: 'Houston', fuelGrade: 'VLSFO', priceUsd: 605, source: 'Neon', createdAt: '2026-12-12' },
+      ],
+      carbonPrice: null,
+      tceSpotByClass: {},
+    },
+    geopoliticalLogbook: logbook,
+    riskAlerts: { externalRiskFeedConnected: false, externalFeedNote: '', realOperationalAlerts: [], jwcZones: [], portCongestion: [] },
+  };
+
+  const html = buildMarketReportHtmlTemplate(sampleData);
+  assert.ok(html.includes('Página 1 de 3'));
+  assert.ok(html.includes('Página 2 de 3'));
+  assert.ok(html.includes('Página 3 de 3'));
+  assert.ok(html.includes('page-break-before: always; break-before: page;'));
+  assert.ok(html.includes('badge-cat-warrisk'));
+  assert.ok(html.includes('badge-cat-navtex'));
+  assert.ok(html.includes('badge-cat-sanciones'));
+  assert.ok(html.includes('badge-cat-disrupcion'));
+  // Hub bunkers shows up to 6 rows from sampleData
+  assert.ok(html.includes('Rotterdam'));
+  assert.ok(html.includes('Houston'));
 });
