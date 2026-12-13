@@ -49,6 +49,96 @@ export interface RealMarketBenchmarks {
   topHubBunkers: HubBunkerPrice[];
 }
 
+export interface SpotClassHistory {
+  vesselClass: "Capesize" | "Panamax" | "Supramax" | "Handysize";
+  rates: Array<{ date: string; rate: number }>;
+  latestRate: number | null;
+  deltaPct: number | null; // variation between latest and ~7 days ago (or previous available)
+}
+
+export interface SpotMarketHistory {
+  classes: {
+    capesize: SpotClassHistory;
+    panamax: SpotClassHistory;
+    supramax: SpotClassHistory;
+    handysize: SpotClassHistory;
+  };
+  overallDeltaPct: number | null;
+  trendLabel: "▲ Alcista" | "▼ Bajista" | "▬ Estable" | "N/D";
+  marketBalance:
+    | "FAVORECE AL ARMADOR (Owners' Market)"
+    | "FAVORECE AL FLETADOR (Charterers' Market)"
+    | "MERCADO EQUILIBRADO (Balanced)"
+    | "SIN_DATOS";
+  bdiKpi: {
+    value: number | null;
+    changePct: number | null;
+    source: string;
+    recordDate: string | null;
+  } | null;
+}
+
+export interface DailyBunkerAverage {
+  date: string; // YYYY-MM-DD
+  vlsfo: number | null;
+  ifo380: number | null;
+  mgo: number | null;
+}
+
+export interface BunkerMarketHistory {
+  dailySeries: DailyBunkerAverage[];
+  latestPrices: {
+    vlsfo: number | null;
+    ifo380: number | null;
+    mgo: number | null;
+    date: string | null;
+  };
+}
+
+export interface LogbookAlertItem {
+  id: string;
+  fechaPublicacion: string;
+  corredorPuerto: string;
+  titular: string;
+  extracto: string;
+  categoria: string;
+  nivel: "ALTA" | "MEDIA" | "BAJA";
+}
+
+export interface GeopoliticalLogbookSummary {
+  kpis: {
+    navtex: number;
+    warRiskJwc: number;
+    disrupciones: number;
+    sanciones: number;
+    total: number;
+  };
+  topAlerts: LogbookAlertItem[];
+}
+
+export const DEFAULT_SPOT_HISTORY: SpotMarketHistory = {
+  classes: {
+    capesize: { vesselClass: "Capesize", rates: [], latestRate: null, deltaPct: null },
+    panamax: { vesselClass: "Panamax", rates: [], latestRate: null, deltaPct: null },
+    supramax: { vesselClass: "Supramax", rates: [], latestRate: null, deltaPct: null },
+    handysize: { vesselClass: "Handysize", rates: [], latestRate: null, deltaPct: null },
+  },
+  overallDeltaPct: null,
+  trendLabel: "N/D",
+  marketBalance: "SIN_DATOS",
+  bdiKpi: null,
+};
+
+export const DEFAULT_BUNKER_HISTORY: BunkerMarketHistory = {
+  dailySeries: [],
+  latestPrices: { vlsfo: null, ifo380: null, mgo: null, date: null },
+};
+
+export const DEFAULT_GEOPOLITICAL_LOGBOOK: GeopoliticalLogbookSummary = {
+  kpis: { navtex: 0, warRiskJwc: 0, disrupciones: 0, sanciones: 0, total: 0 },
+  topAlerts: [],
+};
+
 export interface MarketReportData {
   reportId: string;
   generatedAt: string;
@@ -72,6 +162,9 @@ export interface MarketReportData {
     description: string;
   };
   marketBenchmarks: RealMarketBenchmarks;
+  spotHistory?: SpotMarketHistory;
+  bunkerHistory?: BunkerMarketHistory;
+  geopoliticalLogbook?: GeopoliticalLogbookSummary;
   riskAlerts: {
     externalRiskFeedConnected: false;
     externalFeedNote: string;
@@ -354,7 +447,7 @@ export async function fetchRealMarketBenchmarks(): Promise<RealMarketBenchmarks>
       LIMIT 8;
     `).catch(() => ({ rows: [] }));
 
-    topHubBunkers = bunkerRes.rows.map((r) => ({
+    topHubBunkers = bunkerRes.rows.map((r: any) => ({
       hubName: r.hub_name,
       fuelGrade: r.fuel_grade,
       priceUsd: Number(r.price),
@@ -382,6 +475,442 @@ export async function fetchRealMarketBenchmarks(): Promise<RealMarketBenchmarks>
     carbonPrice,
     topHubBunkers,
   };
+}
+
+export async function querySpotMarketHistory(pool: any): Promise<SpotMarketHistory> {
+  const defaultHistory: SpotMarketHistory = {
+    classes: {
+      capesize: { vesselClass: "Capesize", rates: [], latestRate: null, deltaPct: null },
+      panamax: { vesselClass: "Panamax", rates: [], latestRate: null, deltaPct: null },
+      supramax: { vesselClass: "Supramax", rates: [], latestRate: null, deltaPct: null },
+      handysize: { vesselClass: "Handysize", rates: [], latestRate: null, deltaPct: null },
+    },
+    overallDeltaPct: null,
+    trendLabel: "N/D",
+    marketBalance: "SIN_DATOS",
+    bdiKpi: null,
+  };
+
+  try {
+    // 1. Query BDI KPI: prioritize market_intel_indices, then market_spot_rates
+    let bdiVal: number | null = null;
+    let bdiChange: number | null = null;
+    let bdiSource = "Baltic Exchange";
+    let bdiDate: string | null = null;
+
+    try {
+      const intelRes = await pool.query(`
+        SELECT bdi, record_date, source
+        FROM market_intel_indices
+        WHERE bdi IS NOT NULL AND bdi > 0
+        ORDER BY record_date DESC, created_at DESC
+        LIMIT 1;
+      `);
+      if (intelRes.rows && intelRes.rows.length > 0) {
+        bdiVal = Number(intelRes.rows[0].bdi);
+        bdiDate = intelRes.rows[0].record_date instanceof Date
+          ? intelRes.rows[0].record_date.toISOString().slice(0, 10)
+          : String(intelRes.rows[0].record_date).slice(0, 10);
+        bdiSource = intelRes.rows[0].source || "Baltic Intel";
+      }
+    } catch (_) {}
+
+    if (bdiVal === null || bdiVal <= 0) {
+      try {
+        const spotBdiRes = await pool.query(`
+          SELECT spot_rate, daily_change_pct, record_date
+          FROM market_spot_rates
+          WHERE index_name = 'BDI' AND spot_rate > 0
+          ORDER BY record_date DESC, created_at DESC
+          LIMIT 1;
+        `);
+        if (spotBdiRes.rows && spotBdiRes.rows.length > 0) {
+          bdiVal = Number(spotBdiRes.rows[0].spot_rate);
+          bdiChange = spotBdiRes.rows[0].daily_change_pct !== null ? Number(spotBdiRes.rows[0].daily_change_pct) : null;
+          bdiDate = spotBdiRes.rows[0].record_date instanceof Date
+            ? spotBdiRes.rows[0].record_date.toISOString().slice(0, 10)
+            : String(spotBdiRes.rows[0].record_date).slice(0, 10);
+          bdiSource = "Baltic Exchange";
+        }
+      } catch (_) {}
+    }
+
+    // 2. Query spot rates for the 4 classes and BDI in the last 30 days
+    const query = `
+      WITH window_anchor AS (
+        SELECT COALESCE(
+          MAX(record_date) FILTER (WHERE record_date >= NOW() - INTERVAL '30 days'),
+          MAX(record_date),
+          NOW()::date
+        ) AS anchor_date
+        FROM market_spot_rates
+        WHERE index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
+      )
+      SELECT
+        index_name,
+        record_date,
+        spot_rate::float8 AS spot_rate,
+        daily_change_pct::float8 AS daily_change_pct
+      FROM market_spot_rates, window_anchor
+      WHERE record_date >= (anchor_date - INTERVAL '30 days')
+        AND index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
+      ORDER BY record_date ASC, created_at ASC;
+    `;
+    const res = await pool.query(query).catch(() => ({ rows: [] }));
+
+    const seriesByClass: Record<string, Array<{ date: string; rate: number }>> = {
+      Capesize: [],
+      Panamax: [],
+      Supramax: [],
+      Handysize: [],
+      BDI: [],
+    };
+
+    for (const row of res.rows) {
+      const raw = String(row.index_name || "").toUpperCase();
+      const dt = row.record_date instanceof Date
+        ? row.record_date.toISOString().slice(0, 10)
+        : String(row.record_date).slice(0, 10);
+      const rate = Number(row.spot_rate);
+      if (!Number.isFinite(rate) || rate <= 0) continue;
+
+      if (raw.includes("CAPE") || raw === "BCI") {
+        seriesByClass.Capesize.push({ date: dt, rate });
+      } else if (raw.includes("PANAMAX") || raw === "BPI") {
+        seriesByClass.Panamax.push({ date: dt, rate });
+      } else if (raw.includes("SUPRAMAX") || raw === "BSI") {
+        seriesByClass.Supramax.push({ date: dt, rate });
+      } else if (raw.includes("HANDY") || raw === "BHSI") {
+        seriesByClass.Handysize.push({ date: dt, rate });
+      } else if (raw === "BDI" || raw.includes("BALTIC DRY INDEX")) {
+        seriesByClass.BDI.push({ date: dt, rate });
+      }
+    }
+
+    function cleanAndDedupe(arr: Array<{ date: string; rate: number }>) {
+      const map = new Map<string, number>();
+      for (const item of arr) {
+        map.set(item.date, item.rate);
+      }
+      return Array.from(map.entries())
+        .map(([date, rate]) => ({ date, rate }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    function computeClassDelta(vesselClass: "Capesize" | "Panamax" | "Supramax" | "Handysize", rawArr: Array<{ date: string; rate: number }>): SpotClassHistory {
+      const cleaned = cleanAndDedupe(rawArr);
+      if (cleaned.length === 0) {
+        return { vesselClass, rates: [], latestRate: null, deltaPct: null };
+      }
+      const latest = cleaned[cleaned.length - 1];
+      if (cleaned.length === 1) {
+        return { vesselClass, rates: cleaned, latestRate: latest.rate, deltaPct: null };
+      }
+
+      const lastTime = new Date(latest.date).getTime();
+      let prior: { date: string; rate: number } | null = null;
+      for (let i = cleaned.length - 2; i >= 0; i--) {
+        const diffDays = Math.round((lastTime - new Date(cleaned[i].date).getTime()) / (1000 * 3600 * 24));
+        if (diffDays >= 5 && diffDays <= 9) {
+          prior = cleaned[i];
+          break;
+        }
+      }
+      if (!prior) {
+        prior = cleaned[cleaned.length - 2];
+      }
+
+      const deltaPct = prior && prior.rate > 0
+        ? Number((((latest.rate - prior.rate) / prior.rate) * 100).toFixed(1))
+        : null;
+
+      return {
+        vesselClass,
+        rates: cleaned,
+        latestRate: latest.rate,
+        deltaPct,
+      };
+    }
+
+    const capesize = computeClassDelta("Capesize", seriesByClass.Capesize);
+    const panamax = computeClassDelta("Panamax", seriesByClass.Panamax);
+    const supramax = computeClassDelta("Supramax", seriesByClass.Supramax);
+    const handysize = computeClassDelta("Handysize", seriesByClass.Handysize);
+
+    const bdiCleaned = cleanAndDedupe(seriesByClass.BDI);
+    let bdiDelta: number | null = null;
+    if (bdiCleaned.length > 1) {
+      const lastBdi = bdiCleaned[bdiCleaned.length - 1];
+      let priorBdi = null;
+      const lastTime = new Date(lastBdi.date).getTime();
+      for (let i = bdiCleaned.length - 2; i >= 0; i--) {
+        const diffDays = Math.round((lastTime - new Date(bdiCleaned[i].date).getTime()) / (1000 * 3600 * 24));
+        if (diffDays >= 5 && diffDays <= 9) {
+          priorBdi = bdiCleaned[i];
+          break;
+        }
+      }
+      priorBdi = priorBdi || bdiCleaned[bdiCleaned.length - 2];
+      if (priorBdi && priorBdi.rate > 0) {
+        bdiDelta = Number((((lastBdi.rate - priorBdi.rate) / priorBdi.rate) * 100).toFixed(1));
+      }
+    }
+
+    const classDeltas = [capesize.deltaPct, panamax.deltaPct, supramax.deltaPct, handysize.deltaPct].filter(
+      (v): v is number => v !== null
+    );
+
+    let overallDeltaPct: number | null = null;
+    if (classDeltas.length > 0) {
+      overallDeltaPct = Number((classDeltas.reduce((a, b) => a + b, 0) / classDeltas.length).toFixed(1));
+    } else if (bdiDelta !== null) {
+      overallDeltaPct = bdiDelta;
+    }
+
+    let trendLabel: SpotMarketHistory["trendLabel"] = "▬ Estable";
+    let marketBalance: SpotMarketHistory["marketBalance"] = "MERCADO EQUILIBRADO (Balanced)";
+    if (overallDeltaPct !== null) {
+      if (overallDeltaPct > 2) {
+        trendLabel = "▲ Alcista";
+        marketBalance = "FAVORECE AL ARMADOR (Owners' Market)";
+      } else if (overallDeltaPct < -2) {
+        trendLabel = "▼ Bajista";
+        marketBalance = "FAVORECE AL FLETADOR (Charterers' Market)";
+      } else {
+        trendLabel = "▬ Estable";
+        marketBalance = "MERCADO EQUILIBRADO (Balanced)";
+      }
+    } else {
+      trendLabel = "N/D";
+      marketBalance = "SIN_DATOS";
+    }
+
+    return {
+      classes: {
+        capesize,
+        panamax,
+        supramax,
+        handysize,
+      },
+      overallDeltaPct,
+      trendLabel,
+      marketBalance,
+      bdiKpi: bdiVal ? {
+        value: bdiVal,
+        changePct: bdiChange ?? bdiDelta,
+        source: bdiSource,
+        recordDate: bdiDate,
+      } : null,
+    };
+  } catch (err) {
+    console.warn("[market-report] Failed to query spot history from Neon:", err instanceof Error ? err.message : String(err));
+    return defaultHistory;
+  }
+}
+
+export async function queryBunkerPricesHistory(pool: any): Promise<BunkerMarketHistory> {
+  const defaultHistory: BunkerMarketHistory = {
+    dailySeries: [],
+    latestPrices: { vlsfo: null, ifo380: null, mgo: null, date: null },
+  };
+
+  try {
+    const query = `
+      SELECT
+        DATE(created_at) AS record_date,
+        CASE WHEN UPPER(BTRIM(fuel_grade)) = 'HSFO' THEN 'IFO380' ELSE UPPER(BTRIM(fuel_grade)) END AS fuel_grade,
+        ROUND(AVG(price::float8)::numeric, 2)::float8 AS avg_price
+      FROM bunker_prices_log
+      WHERE created_at >= NOW() - INTERVAL '30 days'
+        AND price IS NOT NULL
+        AND price > 0
+        AND UPPER(BTRIM(fuel_grade)) IN ('VLSFO', 'IFO380', 'HSFO', 'MGO')
+      GROUP BY DATE(created_at), CASE WHEN UPPER(BTRIM(fuel_grade)) = 'HSFO' THEN 'IFO380' ELSE UPPER(BTRIM(fuel_grade)) END
+      ORDER BY record_date ASC;
+    `;
+    const res = await pool.query(query).catch(() => ({ rows: [] }));
+
+    const datesMap = new Map<string, { vlsfo: number | null; ifo380: number | null; mgo: number | null }>();
+
+    for (const row of res.rows) {
+      const dt = row.record_date instanceof Date
+        ? row.record_date.toISOString().slice(0, 10)
+        : String(row.record_date).slice(0, 10);
+      const grade = String(row.fuel_grade || "").toUpperCase();
+      const price = Number(row.avg_price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+
+      if (!datesMap.has(dt)) {
+        datesMap.set(dt, { vlsfo: null, ifo380: null, mgo: null });
+      }
+      const dayRecord = datesMap.get(dt)!;
+      if (grade === "VLSFO") dayRecord.vlsfo = price;
+      else if (grade === "IFO380") dayRecord.ifo380 = price;
+      else if (grade === "MGO") dayRecord.mgo = price;
+    }
+
+    const dailySeries: DailyBunkerAverage[] = Array.from(datesMap.entries())
+      .map(([date, prices]) => ({
+        date,
+        vlsfo: prices.vlsfo,
+        ifo380: prices.ifo380,
+        mgo: prices.mgo,
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    let latestPrices = { vlsfo: null as number | null, ifo380: null as number | null, mgo: null as number | null, date: null as string | null };
+    for (let i = dailySeries.length - 1; i >= 0; i--) {
+      const d = dailySeries[i];
+      if (latestPrices.vlsfo === null && d.vlsfo !== null) latestPrices.vlsfo = d.vlsfo;
+      if (latestPrices.ifo380 === null && d.ifo380 !== null) latestPrices.ifo380 = d.ifo380;
+      if (latestPrices.mgo === null && d.mgo !== null) latestPrices.mgo = d.mgo;
+      if (!latestPrices.date && (d.vlsfo !== null || d.ifo380 !== null || d.mgo !== null)) {
+        latestPrices.date = d.date;
+      }
+      if (latestPrices.vlsfo !== null && latestPrices.ifo380 !== null && latestPrices.mgo !== null) break;
+    }
+
+    return {
+      dailySeries,
+      latestPrices,
+    };
+  } catch (err) {
+    console.warn("[market-report] Failed to query bunker history from Neon:", err instanceof Error ? err.message : String(err));
+    return defaultHistory;
+  }
+}
+
+export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalLogbookSummary> {
+  const defaultSummary: GeopoliticalLogbookSummary = {
+    kpis: { navtex: 0, warRiskJwc: 0, disrupciones: 0, sanciones: 0, total: 0 },
+    topAlerts: [],
+  };
+
+  try {
+    const query = `
+      SELECT
+        id,
+        titular,
+        extracto,
+        categoria,
+        severidad,
+        filtros_inteligentes,
+        fecha_publicacion
+      FROM market_logbook
+      ORDER BY fecha_publicacion DESC NULLS LAST, id DESC
+      LIMIT 100;
+    `;
+    const res = await pool.query(query).catch(() => ({ rows: [] }));
+
+    let navtexCount = 0;
+    let warRiskCount = 0;
+    let disrupcionesCount = 0;
+    let sancionesCount = 0;
+
+    const isNonMaritimeNoise = (titular?: string | null, extracto?: string | null): boolean => {
+      const combined = `${titular || ""} ${extracto || ""}`.toLowerCase();
+      return (
+        combined.includes("airport") ||
+        combined.includes("airline") ||
+        combined.includes("rwandair") ||
+        combined.includes("flight") ||
+        combined.includes("police") ||
+        combined.includes("snoozing")
+      );
+    };
+
+    for (const r of res.rows) {
+      if (isNonMaritimeNoise(r.titular, r.extracto)) {
+        continue;
+      }
+      const cat = String(r.categoria || "").toUpperCase();
+      const tit = String(r.titular || "").toUpperCase();
+      if (cat.includes("SPOT") || tit.includes("NAVTEX") || tit.includes("MARITIME") || tit.includes("AVISO")) {
+        navtexCount++;
+      } else if (cat.includes("GEOPOLITICA") || tit.includes("WAR") || tit.includes("JWC") || tit.includes("CONFLICT")) {
+        warRiskCount++;
+      } else if (cat.includes("CONGESTION") || tit.includes("PORT") || tit.includes("DISRUPT") || tit.includes("STRIKE") || tit.includes("DEMORA")) {
+        disrupcionesCount++;
+      } else if (cat.includes("ARANCEL") || tit.includes("SANCTION") || tit.includes("TARIFF") || tit.includes("EMBARGO")) {
+        sancionesCount++;
+      } else {
+        disrupcionesCount++;
+      }
+    }
+
+    const maritimeRows = res.rows.filter(
+      (r: any) => !isNonMaritimeNoise(r.titular, r.extracto)
+    );
+
+    const getAlertScore = (r: any): number => {
+      const sev = String(r.severidad || "").toUpperCase();
+      const hasValidDate = Boolean(r.fecha_publicacion && !isNaN(new Date(r.fecha_publicacion).getTime()));
+      const isHighOrMed = sev === "ALTA" || sev === "MEDIA";
+      const isHigh = sev === "ALTA";
+
+      if (hasValidDate && isHigh) return 500;
+      if (hasValidDate && isHighOrMed) return 400;
+      if (hasValidDate) return 300;
+      if (isHigh) return 200;
+      if (isHighOrMed) return 100;
+      return 0;
+    };
+
+    maritimeRows.sort((a: any, b: any) => {
+      const scoreDiff = getAlertScore(b) - getAlertScore(a);
+      if (scoreDiff !== 0) return scoreDiff;
+
+      const dateA = a.fecha_publicacion ? new Date(a.fecha_publicacion).getTime() : 0;
+      const dateB = b.fecha_publicacion ? new Date(b.fecha_publicacion).getTime() : 0;
+      if (dateB !== dateA) return dateB - dateA;
+
+      return String(b.id || "").localeCompare(String(a.id || ""));
+    });
+
+    const top5 = maritimeRows.slice(0, 5).map((r: any) => {
+      let dt = "Vigente";
+      if (r.fecha_publicacion instanceof Date) {
+        dt = r.fecha_publicacion.toISOString().slice(0, 10);
+      } else if (r.fecha_publicacion) {
+        dt = String(r.fecha_publicacion).slice(0, 10);
+      }
+
+      const filtros = r.filtros_inteligentes || {};
+      let corridor = "Global / Rutas Transoceánicas";
+      if (Array.isArray(filtros.puertos_pol_pod) && filtros.puertos_pol_pod.length > 0) {
+        corridor = filtros.puertos_pol_pod.slice(0, 2).join(" · ");
+      } else if (Array.isArray(filtros.paises_implicados) && filtros.paises_implicados.length > 0) {
+        corridor = filtros.paises_implicados.slice(0, 2).join(" · ");
+      }
+
+      const rawSev = String(r.severidad || "").toUpperCase();
+      const nivel: "ALTA" | "MEDIA" | "BAJA" = rawSev === "ALTA" ? "ALTA" : rawSev === "BAJA" ? "BAJA" : "MEDIA";
+
+      return {
+        id: String(r.id),
+        fechaPublicacion: dt,
+        corredorPuerto: corridor,
+        titular: String(r.titular || "Alerta de Tráfico Marítimo"),
+        extracto: String(r.extracto || "").trim(),
+        categoria: String(r.categoria || "OPERACIONAL"),
+        nivel,
+      };
+    });
+
+    return {
+      kpis: {
+        navtex: navtexCount,
+        warRiskJwc: warRiskCount,
+        disrupciones: disrupcionesCount,
+        sanciones: sancionesCount,
+        total: res.rows.length,
+      },
+      topAlerts: top5,
+    };
+  } catch (err) {
+    console.warn("[market-report] Failed to query market_logbook from Neon:", err instanceof Error ? err.message : String(err));
+    return defaultSummary;
+  }
 }
 
 interface RawOperationRecord {
@@ -478,7 +1007,11 @@ export function extractDossierFinancials(payload: any, declaredVolume?: number |
     "tce", "tceDaily", "tce_daily", "tceOwner", "tce_owner", "tceCalculated", "tce_promedio",
     "tcePerDay", "netTce", "netProfitOwner", "tcePromedio",
   ];
-  const tce = findFirstNumber(sources, tceKeys);
+  let tce = findFirstNumber(sources, tceKeys);
+  // Outlier guard for Dry Bulk / Voyage operations: exclude aberrant test values (> $100,000/day)
+  if (tce !== null && (tce > 100000 || tce <= 0)) {
+    tce = null;
+  }
 
   // 4. Ballast Days & Total Days
   const ballastKeys = ["ballastDays", "ballast_days", "seaDaysBallast", "daysBallast"];
@@ -743,7 +1276,8 @@ export async function aggregateMarketReportData(
       const validFreight = Number.isFinite(freight) && freight > 0 ? freight : null;
 
       const tce = Number(comm.tcePerDay ?? comm.tce ?? comm.tce_promedio ?? comm.tceDaily ?? comm.tceOwner);
-      const validTce = Number.isFinite(tce) && tce > 0 ? tce : null;
+      // Outlier guard for Dry Bulk / Voyage operations: exclude aberrant test values (> $100,000/day)
+      const validTce = Number.isFinite(tce) && tce > 0 && tce <= 100000 ? tce : null;
 
       const qty = Number(row.cargo_quantity_mt);
       const validQty = Number.isFinite(qty) && qty > 0 ? qty : null;
@@ -794,8 +1328,8 @@ export async function aggregateMarketReportData(
     }
   }
 
-  // Global Average TCE
-  const recordsWithTce = currentRecords.filter((r): r is RawOperationRecord & { tce: number } => r.tce !== null && r.tce > 0);
+  // Global Average TCE (Sanitized by Outlier Guard <= $100,000/day)
+  const recordsWithTce = currentRecords.filter((r): r is RawOperationRecord & { tce: number } => r.tce !== null && r.tce > 0 && r.tce <= 100000);
   let globalAvgTce: number | null = null;
   if (recordsWithTce.length > 0) {
     const sumTce = recordsWithTce.reduce((s, r) => s + r.tce, 0);
@@ -816,8 +1350,8 @@ export async function aggregateMarketReportData(
     const fVals = catSims.map((s) => s.freightGross).filter((v): v is number => v !== null && v > 0);
     const catFreight = fVals.length > 0 ? Number((fVals.reduce((a, b) => a + b, 0) / fVals.length).toFixed(2)) : null;
 
-    // TCE for this category
-    const tVals = catSims.map((s) => s.tce).filter((v): v is number => v !== null && v > 0);
+    // TCE for this category (Sanitized by Outlier Guard <= $100,000/day)
+    const tVals = catSims.map((s) => s.tce).filter((v): v is number => v !== null && v > 0 && v <= 100000);
     const catTce = tVals.length > 0 ? Math.round(tVals.reduce((a, b) => a + b, 0) / tVals.length) : null;
 
     // Dominant vessel type
@@ -924,6 +1458,25 @@ export async function aggregateMarketReportData(
   // Real Market Telemetry (DataBridge & Neon)
   const marketBenchmarks = await fetchRealMarketBenchmarks();
 
+  // 3 parallel queries directly to Neon: Spot history, Bunker history, Geopolitics & Logbook
+  let spotHistory: SpotMarketHistory = DEFAULT_SPOT_HISTORY;
+  let bunkerHistory: BunkerMarketHistory = DEFAULT_BUNKER_HISTORY;
+  let geopoliticalLogbook: GeopoliticalLogbookSummary = DEFAULT_GEOPOLITICAL_LOGBOOK;
+
+  try {
+    const pool = getPool();
+    const [spotRes, bunkerRes, logbookRes] = await Promise.all([
+      querySpotMarketHistory(pool).catch(() => DEFAULT_SPOT_HISTORY),
+      queryBunkerPricesHistory(pool).catch(() => DEFAULT_BUNKER_HISTORY),
+      queryGeopoliticalLogbook(pool).catch(() => DEFAULT_GEOPOLITICAL_LOGBOOK),
+    ]);
+    spotHistory = spotRes;
+    bunkerHistory = bunkerRes;
+    geopoliticalLogbook = logbookRes;
+  } catch (err) {
+    console.warn("[market-report] Could not execute parallel market intelligence queries:", err instanceof Error ? err.message : String(err));
+  }
+
   // Real Operational Alerts
   const realOperationalAlerts: MarketReportData["riskAlerts"]["realOperationalAlerts"] = [];
   for (const r of currentRecords) {
@@ -965,6 +1518,9 @@ export async function aggregateMarketReportData(
     categories,
     thermometer: thermometerData,
     marketBenchmarks,
+    spotHistory,
+    bunkerHistory,
+    geopoliticalLogbook,
     riskAlerts: {
       externalRiskFeedConnected: false,
       externalFeedNote:
