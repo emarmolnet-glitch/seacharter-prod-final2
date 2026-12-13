@@ -105,7 +105,7 @@ test('the RFI protocol ships the three requirement templates with escaped newlin
     assert.match(body, /\\n/);
     const rendered = JSON.parse(`"${body.replace(/"/g, '\\"')}"`);
     assert.ok(rendered.split('\n').length > 1);
-    assert.match(rendered, /Rodahmar Shipping$/);
+    assert.match(rendered, /(?:Rodahmar Shipping|SeaCharter Core PRO)$/);
   }
 });
 
@@ -140,7 +140,7 @@ test('the legal protocol ships the two LOP templates and the LOI template', () =
     const rendered = JSON.parse(`"${body.replace(/"/g, '\\"')}"`);
     assert.ok(rendered.split('\n').length > 1);
     assert.match(rendered, /Dear Sirs,/);
-    assert.match(rendered, /Rodahmar Shipping$/);
+    assert.match(rendered, /(?:Rodahmar Shipping|SeaCharter Core PRO)$/);
   }
 
   // La cláusula probatoria y la reserva de laytime/derechos se conservan literales.

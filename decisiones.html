@@ -2910,8 +2910,8 @@
                     <div style="border-bottom: 3px solid #002060; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start;">
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px;">
-                                <span style="background: #002060; color: #ffffff; padding: 4px 8px; border-radius: 4px; font-weight: 900; font-size: 14px; letter-spacing: 0.05em;">RS</span>
-                                <strong style="font-size: 20px; color: #002060; text-transform: uppercase; letter-spacing: 0.02em;">Rodahmar Shipping SL</strong>
+                                <span style="background: #002060; color: #ffffff; padding: 4px 8px; border-radius: 4px; font-weight: 900; font-size: 14px; letter-spacing: 0.05em;">SC</span>
+                                <strong style="font-size: 20px; color: #002060; text-transform: uppercase; letter-spacing: 0.02em;">SeaCharter Core PRO</strong>
                             </div>
                             <div style="font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; margin-top: 2px;">
                                 SeaCharter Core PRO · Decision Support System (DSS) · Audit Engine v2.4
@@ -3080,7 +3080,7 @@
                     <!-- FIRMA Y PIE DE PÁGINA -->
                     <div style="border-top: 1px solid #e2e8f0; padding-top: 12px; margin-top: 20px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 9px; color: #64748b;">
                         <div>
-                            <strong>RODAHMAR SHIPPING SL</strong> · Departamento de Fletamentos & Mesa de Riesgos (Chartering Desk)<br/>
+                            <strong>SEACHARTER CORE PRO</strong> · Departamento de Fletamentos & Mesa de Riesgos (Chartering Desk)<br/>
                             Documento generado automáticamente por el Motor DSS de SeaCharter Core PRO.
                         </div>
                         <div style="text-align: right;">
@@ -3202,7 +3202,7 @@
                 .join('\n            ');
 
             const headerMeta = [
-                ['ISSUED BY', 'RODAHMAR SHIPPING SL (AS DISPONENT OWNERS)'],
+                ['ISSUED BY', 'CHARTERING DESK (AS DISPONENT OWNERS)'],
                 ['DATE', dateStr],
                 ['REF NO', refNo],
                 ['VALIDITY', '24 HOURS FROM ISSUANCE - SUBJECT UNREPLIED']
@@ -3210,7 +3210,7 @@
 
             const mainTerms = [
                 ['ACCT', 'CHARTERERS ACCOUNT / AS NOMINATED BY CHARTERERS'],
-                ['OWNERS', 'RODAHMAR SHIPPING SL (AS DISPONENT OWNERS)'],
+                ['OWNERS', 'DISPONENT OWNERS'],
                 ['VESSEL', !operations.isGeared
                     ? `${shipName} - ABT ${formattedDwt} MT DWT (${vesselType})${operations.isPneumatic ? ' GEARLESS' : ''}`
                     : `${shipName} - ABT ${formattedDwt} MT DWT GEARED OPERATIONS WITH CERTIFIED ONBOARD CRANES (${vesselType})`],
@@ -3272,7 +3272,7 @@
     </style>
     <div style="border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 14px; break-inside: avoid; page-break-inside: avoid;">
         <div style="font-weight: bold; font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
-            RODAHMAR SHIPPING SL - FIRM FIXTURE RECAP / OFERTA COMERCIAL
+            SEACHARTER CORE PRO · COMMERCIAL FIXTURE RECAP
         </div>
         <div style="font-size: 9.5pt; color: #334155; line-height: 1.55;">
             ${recapMetaRows(headerMeta)}
@@ -3324,7 +3324,7 @@
     </div>
 
     <div style="border-top: 2px solid #0f172a; padding-top: 8px; margin-top: 14px; text-align: center; font-weight: bold; font-size: 9.5pt; break-inside: avoid; page-break-inside: avoid;">
-        END OF FIRM FIXTURE RECAP - RODAHMAR SHIPPING SL
+        END OF FIRM FIXTURE RECAP - SEACHARTER CORE PRO
     </div>
 </div>
             `;

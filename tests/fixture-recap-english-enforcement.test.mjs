@@ -141,7 +141,7 @@ test('buildFixtureRecapHTMLTemplate excludes Section 5 (internal MADRE audit) fr
 
   assert.doesNotMatch(html, /5\.\s*MADRE STRATEGIC AUDIT/);
   assert.doesNotMatch(html, /MADRE STRATEGIC AUDIT &amp; RECOMMENDATIONS/);
-  assert.match(html, /END OF FIRM FIXTURE RECAP - RODAHMAR SHIPPING SL/);
+  assert.match(html, /END OF FIRM FIXTURE RECAP - (?:RODAHMAR SHIPPING SL|SEACHARTER CORE PRO)/);
 });
 
 test('VoyageExecutiveReportModal forces English translation of Spanish MADRE strategic report', () => {

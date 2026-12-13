@@ -1,4 +1,22 @@
 [[redirects]]
+  from = "/api/market/manual-update"
+  to = "/.netlify/functions/marketdata-update"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/validate-vessel"
+  to = "/.netlify/functions/validar-buque"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/vessels-import"
+  to = "/.netlify/functions/receive-vessels"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/create-databridge-token"
   to = "/.netlify/functions/create-databridge-token"
   status = 200
