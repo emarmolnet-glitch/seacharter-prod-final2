@@ -14129,7 +14129,7 @@
                                 </div>
 
                                 <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-6">
-                                    <article class="min-h-52 rounded-xl border border-indigo-500/40 bg-slate-900 p-5 text-center shadow-lg sm:p-6">
+                                    <article id="owner-profit-card" class="min-h-52 rounded-xl border border-indigo-500/40 bg-slate-900 p-5 text-center shadow-lg sm:p-6">
                                         <div class="mb-2 flex items-center justify-center gap-1.5">
                                             <div id="label-owner-profit-header" class="text-[11px] text-slate-400 font-bold uppercase">Beneficio Armador</div>
                                             <span id="owner-profit-tooltip" class="cursor-help text-[11px] text-slate-500" title="El Beneficio Neto descuenta el Coste Total Riesgo global del viaje.">ℹ️</span>
@@ -14171,7 +14171,7 @@
                                     </article>
 
                                     <!-- Tarjeta Comisión Estimada del Broker (USD) -->
-                                    <article id="broker-commission-card" class="rounded-xl border border-sky-500/40 bg-slate-900 p-5 text-center shadow-lg sm:p-6 lg:col-span-2">
+                                    <article id="broker-commission-card" class="rounded-xl border border-sky-500/40 bg-slate-900 p-5 text-center shadow-lg sm:p-6 lg:col-span-2 hidden" style="display: none;">
                                         <div class="flex items-center justify-between mb-2">
                                             <div class="flex items-center gap-2">
                                                 <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
@@ -35715,6 +35715,9 @@ function createRouteAnchorElement(type) {
                                 window.__seacharter_is_broker_guest = false;
                             } catch (_) {}
                         }
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('broker');
+                        }
                     } else if (targetMode === 'charterer' || targetMode === 'charterer_pro' || targetMode === 'plan120') {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('charterer');
@@ -35747,6 +35750,67 @@ function createRouteAnchorElement(type) {
                 }
             });
             }
+
+            function updateBottomLineRoleVisibility(forcedRole) {
+                let role = forcedRole;
+                if (!role) {
+                    const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                    const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                    let isBrokerGuest = false;
+                    try {
+                        isBrokerGuest = window.__seacharter_is_broker_guest ||
+                            sessionStorage.getItem('seacharter_is_broker_guest') === 'true' ||
+                            sessionStorage.getItem('isBrokerGuest') === 'true';
+                    } catch (_) {}
+
+                    if (isMode60 || isBrokerGuest || accountRole === 'charterer') {
+                        role = 'CHR';
+                    } else if (accountRole === 'owner') {
+                        role = 'OWN';
+                    } else {
+                        const viewMode = typeof window.getGlobalViewMode === 'function'
+                            ? window.getGlobalViewMode()
+                            : (window.globalViewMode || 'owner');
+                        if (viewMode === 'broker') role = 'BRK';
+                        else if (viewMode === 'charterer') role = 'CHR';
+                        else role = 'OWN';
+                    }
+                }
+
+                // 1. Tarjeta COMISIÓN ESTIMADA DEL BROKER (USD): Exclusiva del rol Bróker (BRK)
+                const brokerCommCard = document.getElementById('broker-commission-card');
+                if (brokerCommCard) {
+                    if (role === 'BRK') {
+                        brokerCommCard.classList.remove('hidden');
+                        brokerCommCard.style.display = '';
+                    } else {
+                        brokerCommCard.classList.add('hidden');
+                        brokerCommCard.style.display = 'none';
+                    }
+                }
+
+                // 2. Tarjeta BENEFICIO ARMADOR: Visible en CHR, OWN y BRK (referencia de negociación y márgenes)
+                const ownerProfitCard = document.getElementById('owner-profit-card');
+                if (ownerProfitCard) {
+                    ownerProfitCard.classList.remove('hidden');
+                    if (ownerProfitCard.style.display === 'none') {
+                        ownerProfitCard.style.display = '';
+                    }
+                }
+
+                // 3. Botón SIMULAR VIAJE SIGUIENTE (ARMADOR): Oculto exclusivamente para el Fletador (CHR)
+                const btnShadowEstimator = document.getElementById('btn-open-shadow-estimator');
+                if (btnShadowEstimator) {
+                    if (role === 'CHR') {
+                        btnShadowEstimator.classList.add('hidden');
+                        btnShadowEstimator.style.display = 'none';
+                    } else {
+                        btnShadowEstimator.classList.remove('hidden');
+                        btnShadowEstimator.style.display = '';
+                    }
+                }
+            }
+            window.updateBottomLineRoleVisibility = updateBottomLineRoleVisibility;
 
             window.applyRoleAndPlanRestrictions = function() {
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
@@ -35840,6 +35904,9 @@ function createRouteAnchorElement(type) {
                     if (tabOwn) tabOwn.removeAttribute('data-role-locked');
                     if (tabShipper) tabShipper.removeAttribute('data-role-locked');
                     if (tabBroker) tabBroker.removeAttribute('data-role-locked');
+                }
+                if (typeof window.updateBottomLineRoleVisibility === 'function') {
+                    window.updateBottomLineRoleVisibility();
                 }
             };
 
@@ -78093,12 +78160,16 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             sessionStorage.setItem('seacharter_charterer_plan', plan);
             window.__seacharter_charterer_plan = plan;
             if (typeof updateDataBridgeSidebarButton === 'function') updateDataBridgeSidebarButton();
+            if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
+            if (typeof window.updateBottomLineRoleVisibility === 'function') window.updateBottomLineRoleVisibility();
         };
 
         window.setBrokerGuest = function(isGuest) {
             sessionStorage.setItem('seacharter_is_broker_guest', isGuest ? 'true' : 'false');
             window.__seacharter_is_broker_guest = Boolean(isGuest);
             if (typeof updateDataBridgeSidebarButton === 'function') updateDataBridgeSidebarButton();
+            if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
+            if (typeof window.updateBottomLineRoleVisibility === 'function') window.updateBottomLineRoleVisibility();
         };
 
         async function handleDataBridgeButtonClick(event) {
@@ -85008,6 +85079,11 @@ window.actualizarGrabCapacityVisibility = function() {
                     owner: 'text-2xl font-black text-indigo-300',
                     charterer: 'hidden text-[10px] text-slate-500'
                 },
+                'btn-open-shadow-estimator': {
+                    base: 'mt-3 inline-flex items-center justify-center gap-2 rounded-md border border-indigo-500/40 bg-indigo-950/30 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-indigo-200 transition hover:border-indigo-400 hover:bg-indigo-900/50 focus:outline-none focus:ring-2 focus:ring-indigo-400/50',
+                    owner: '',
+                    charterer: 'hidden'
+                },
                 // 4. El fletador mide coste por tonelada y flete total.
                 'res-cost-base-break-even': {
                     base: 'mono font-black transition-all duration-300',
@@ -85094,6 +85170,9 @@ window.actualizarGrabCapacityVisibility = function() {
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
                 }
+                if (typeof window.updateBottomLineRoleVisibility === 'function') {
+                    window.updateBottomLineRoleVisibility(mode === 'broker' ? 'BRK' : (mode === 'charterer' ? 'CHR' : 'OWN'));
+                }
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
@@ -85130,6 +85209,9 @@ window.actualizarGrabCapacityVisibility = function() {
                 window.globalViewMode = next;
                 try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
                 applyGlobalViewModePresentation();
+                if (typeof window.updateBottomLineRoleVisibility === 'function') {
+                    window.updateBottomLineRoleVisibility(next === 'broker' ? 'BRK' : (next === 'charterer' ? 'CHR' : 'OWN'));
+                }
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
