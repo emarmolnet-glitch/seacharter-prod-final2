@@ -1500,10 +1500,8 @@ async function loadActiveFleet() {
         const currentRef = match ? match[0] : null;
 
         if (!currentRef) {
-            if (window.GlobalFleetGlobe) {
-                window.GlobalFleetGlobe.updateVessels([], 'density');
-                window.GlobalFleetGlobe.updateVessels([], 'main');
-            }
+            // Protección contra parpadeo y borrado indeseado: si no hay expediente activo RDM,
+            // no sobreescribir ni vaciar los marcadores existentes ni el buque localizado.
             return;
         }
 
@@ -1523,6 +1521,15 @@ async function loadActiveFleet() {
                 name: `Expediente: ${vessel.voyage_reference}`,
                 vesselType: 'bulk carrier'
             }));
+
+            // Si hay un buque localizado en Broker Desk, conservarlo persistente en el array
+            const persistentVessel = window.localizedBrokerVessel || window.lastLocatedVessel;
+            if (persistentVessel) {
+                const alreadyIncluded = fleetForGlobe.some(v => String(v.imo || '').replace(/\D/g, '') === String(persistentVessel.imo || '').replace(/\D/g, ''));
+                if (!alreadyIncluded) {
+                    fleetForGlobe.unshift(persistentVessel);
+                }
+            }
 
             window.GlobalFleetGlobe.updateVessels(fleetForGlobe, 'density');
             window.GlobalFleetGlobe.updateVessels(fleetForGlobe, 'main');

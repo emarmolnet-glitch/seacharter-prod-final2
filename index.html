@@ -1721,31 +1721,33 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 5px;
-            padding: 4px 6px;
-            border: 1px solid rgba(148, 163, 184, 0.36);
-            border-radius: 6px;
-            background-color: rgba(255, 255, 255, 0.85);
+            gap: 4px;
+            padding: 2px 6px;
+            max-width: 140px;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            border-radius: 4px;
+            background-color: rgba(255, 255, 255, 0.92);
             backdrop-filter: blur(4px);
             color: #12313f;
             font-size: 9px;
-            font-weight: 800;
-            line-height: 1;
+            font-weight: 700;
+            line-height: 1.2;
             white-space: nowrap;
-            box-shadow: 0 6px 16px rgba(15, 49, 63, 0.16);
+            box-shadow: 0 4px 12px rgba(15, 49, 63, 0.16);
+            pointer-events: auto;
         }
 
         .route-node::after {
             content: "";
             position: absolute;
             left: 50%;
-            bottom: -6px;
-            width: 9px;
-            height: 9px;
+            bottom: -5px;
+            width: 8px;
+            height: 8px;
             transform: translateX(-50%) rotate(45deg);
-            border-right: 1px solid rgba(148, 163, 184, 0.36);
-            border-bottom: 1px solid rgba(148, 163, 184, 0.36);
-            background-color: rgba(255, 255, 255, 0.85);
+            border-right: 1px solid rgba(148, 163, 184, 0.4);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.4);
+            background-color: rgba(255, 255, 255, 0.92);
             backdrop-filter: blur(4px);
         }
 
@@ -23877,7 +23879,7 @@ const ROUTE_MARKER_ICON_CONFIG = Object.freeze({
         iconSize: [86, 30],
         iconAnchor: [43, 30]
     },
-    ballast: { className: 'route-ballast-marker', html: '<div class="route-node"><i class="fa-solid fa-anchor"></i><span class="route-port-badge">BALLAST</span></div>', iconSize: [96, 30], iconAnchor: [48, 30] }
+    ballast: { className: 'route-ballast-marker', html: '<div class="route-node"><i class="fa-solid fa-anchor"></i><span class="route-port-badge">LASTRE</span></div>', iconSize: [96, 30], iconAnchor: [48, 30] }
 });
 
 function createNauticalBaseLayer() {
@@ -23889,7 +23891,7 @@ function createNauticalBaseLayer() {
 
 function createRouteDivIcon(type, coord) {
     const config = ROUTE_MARKER_ICON_CONFIG[type] || ROUTE_MARKER_ICON_CONFIG.ballast;
-    const label = type === 'ballast' ? 'BALLAST' : (type === 'pod' ? 'POD' : 'POL');
+    const label = type === 'ballast' ? 'LASTRE' : (type === 'pod' ? 'POD' : 'POL');
     const iconPath = type === 'pod' ? MARITIME_ICON_PATHS.discharge : MARITIME_ICON_PATHS.load;
     const iconHtml = type === 'ballast'
         ? '<i class="fa-solid fa-anchor"></i>'
@@ -23910,7 +23912,7 @@ function createRouteMarkerElement(type, coord) {
     icon.className = 'fa-solid fa-anchor';
     const role = document.createElement('span');
     role.className = 'route-port-badge';
-    role.textContent = type === 'ballast' ? 'BALLAST' : (type === 'pod' ? 'POD' : 'POL');
+    role.textContent = type === 'ballast' ? 'LASTRE' : (type === 'pod' ? 'POD' : 'POL');
     const name = document.createElement('span');
     name.className = 'route-port-name';
     name.textContent = getShortPortName(coord);
@@ -36150,7 +36152,7 @@ function createRouteAnchorElement(type) {
                     scheduleRouteMapRedraw(60, () => renderMasterRouteMap(activeRoute));
                 }
                 if (activeRoute && typeof window.GlobalFleetGlobe?.setRouteResult === 'function') {
-                    window.GlobalFleetGlobe.setRouteResult(activeRoute, 'main', { focus: true });
+                    window.GlobalFleetGlobe.setRouteResult(activeRoute, 'main', { focus: !window.lastLocatedFromBrokerDesk });
                 }
             }
             if (tabId === 'ais') {
@@ -37617,13 +37619,9 @@ function createRouteAnchorElement(type) {
                 finalBallastPort = activeBallastName;
             }
 
-            const rawBallastCoords = shouldPreserveBallast
+            const finalBallastCoords = shouldPreserveBallast
                 ? activeBallastCoord
                 : (rawResultBallastPort !== 'TBA' && result?.coordinates?.ballast ? result.coordinates.ballast : null);
-            const finalBallastCoords = rawBallastCoords ? {
-                ...rawBallastCoords,
-                name: ballastMarkerLabel || finalBallastPort || 'Lastre'
-            } : null;
             const finalBallastRoute = shouldPreserveBallast
                 ? activeBallastRoute
                 : result?.routes?.ballast;
@@ -38143,8 +38141,12 @@ function createRouteAnchorElement(type) {
                     scheduleRouteMapRedraw(180, () => renderMasterRouteMap(result));
                     return false;
                 }
-                window.GlobalFleetGlobe.updateVessels();
-                window.GlobalFleetGlobe.setRouteResult(result, 'main', { focus: true });
+                if (!window.lastLocatedFromBrokerDesk) {
+                    window.GlobalFleetGlobe.updateVessels();
+                    window.GlobalFleetGlobe.setRouteResult(result, 'main', { focus: true });
+                } else {
+                    window.GlobalFleetGlobe.setRouteResult(result, 'main', { focus: false });
+                }
                 if (window.GlobalFleetGlobe.getInstance('density')) {
                     window.GlobalFleetGlobe.setRouteResult(result, 'density', { focus: false });
                 }
@@ -64838,6 +64840,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
 
         window.clearAisMapSearch = function() {
             window.aisRadarUserActivated = false;
+            window.localizedBrokerVessel = null;
+            window.lastLocatedVessel = null;
+            window.lastLocatedFromBrokerDesk = false;
             if (typeof window.stopAisRadarPolling === 'function') window.stopAisRadarPolling();
             if (window.MapLoader && typeof window.MapLoader.stopAisProxyPolling === 'function') window.MapLoader.stopAisProxyPolling();
             window.clearAisProspectionRadii();
