@@ -1510,7 +1510,7 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
       {/* ------------------------------------------------------------------- */}
       {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
       {/* ------------------------------------------------------------------- */}
-      <div className="bg-slate-900 text-slate-200 px-6 py-2 text-xs flex flex-wrap items-center justify-between border-b border-slate-800 z-30 shrink-0 gap-3">
+      <div className="hidden bg-slate-900 text-slate-200 px-6 py-2 text-xs flex flex-wrap items-center justify-between border-b border-slate-800 z-30 shrink-0 gap-3">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>

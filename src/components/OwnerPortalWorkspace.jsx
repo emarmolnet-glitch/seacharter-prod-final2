@@ -557,6 +557,7 @@ export function OwnerPortalWorkspace() {
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
+  const [selectedVesselPositions, setSelectedVesselPositions] = useState({});
   const [session, setSession] = useState(null);
   const sessionRef = useRef(null);
 
@@ -1955,6 +1956,11 @@ export function OwnerPortalWorkspace() {
         return;
       }
 
+      const chosenPosId = quoteData.selectedPositionId || quoteData.position_id || selectedVesselPositions[inquiryId];
+      const chosenVessel = fleet.find(v => String(v.positionId || v.id) === String(chosenPosId))
+        || fleet.find(v => String(v.imoNumber || v.imo) === String(chosenPosId));
+      const chosenImo = chosenVessel?.imoNumber || quoteData.selectedImo || quoteData.imo_number;
+
       const res = await fetchJsonSafe(`/api/v1/owner/inquiries/${inquiryId}/decision`, {
         method: 'POST',
         headers: {
@@ -1964,6 +1970,10 @@ export function OwnerPortalWorkspace() {
           decision,
           quote_freight_usd: quoteData.freightUsd != null ? quoteData.freightUsd : null,
           notes: quoteData.notes || (decision === 'QUOTED' ? 'Cotizado vía SeaCharter TCE Estimator' : 'Rechazado por armador'),
+          selected_position_id: chosenPosId || undefined,
+          position_id: chosenPosId || undefined,
+          selected_imo: chosenImo || undefined,
+          imo_number: chosenImo || undefined,
         }),
       });
       if (res?.inquiry) {
@@ -2266,10 +2276,183 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     }
   };
 
+  // Check if cargo commodity is liquid
+  const isLiquidCargo = (productName) => {
+    if (!productName) return false;
+    const p = String(productName).toLowerCase();
+    const pattern = /\b(crude?|crudo|petr[oó]leo|petroleum|gasoline|gasolina|gasoil|diesel|fuel|lubricant|chemicals?|acids?|biofuel|bitumen|asphalt|asfalto|naphtha|nafta|gas|lng|lpg|condensate|sludge|bunkers?|cpp|dpp|liquids?|l[ií]quidos?|hidrocarburos?|qu[ií]mic[ao]s?|metanol|ethanol)\b|\boil\b/i;
+    return pattern.test(p);
+  };
+
+  const parseDwtFromLabel = (dwtLabel) => {
+    if (!dwtLabel) return 0;
+    const matchK = String(dwtLabel).match(/(\d+(?:\.\d+)?)\s*k/i);
+    if (matchK) return parseFloat(matchK[1]) * 1000;
+    const matchNum = String(dwtLabel).match(/(\d[\d,\.]+)\s*(?:mt|dwt)/i);
+    if (matchNum) return parseFloat(matchNum[1].replace(/,/g, ''));
+    return 0;
+  };
+
+  const isVesselTypeCompatible = (cargoIsLiquid, vesselType, dwtLabel = '', notes = '') => {
+    const combined = `${vesselType || ''} ${dwtLabel || ''} ${notes || ''}`.toLowerCase();
+    const isTanker = /tanker|chemical|oil|bunker|crude|cpp|dpp/i.test(combined);
+    const isBulkerOrGeneral = /bulk|general cargo|mini-bulker|mini bulker|multipurpose|mpp|cement|coaster|box hold/i.test(combined);
+
+    if (cargoIsLiquid) {
+      if (!isTanker && isBulkerOrGeneral) {
+        return { compatible: false, reason: 'Buque de carga seca no apto para graneles líquidos o químicos' };
+      }
+      return { compatible: true };
+    } else {
+      if (isTanker) {
+        return { compatible: false, reason: 'Tanker no apto para carga seca' };
+      }
+      return { compatible: true };
+    }
+  };
+
+  const getFleetCompatibilityList = (cargoProduct, cargoQtyMt, fleetList = []) => {
+    const isLiquid = isLiquidCargo(cargoProduct);
+    const qty = Number(cargoQtyMt) || 0;
+
+    return fleetList.map((v) => {
+      const vDwt = Number(v.dwt) || parseDwtFromLabel(v.dwtRangeLabel) || 0;
+      const vType = v.vesselType || 'Bulk Carrier';
+      const typeCompat = isVesselTypeCompatible(isLiquid, vType, v.dwtRangeLabel, v.notes);
+      const requiredDwt = qty * 1.05;
+      const hasSufficientDwt = vDwt > 0 ? (vDwt >= requiredDwt || vDwt >= qty) : true;
+      const isOpen = (v.commercialStatus === 'OPEN' || v.statusCategory === 'OPEN');
+
+      let tier = 3;
+      let statusBadge = 'INCOMPATIBLE';
+      let badgeColor = 'rose';
+      let label = 'Incompatible';
+      let reason = '';
+
+      if (!typeCompat.compatible) {
+        reason = typeCompat.reason || (isLiquid ? 'No apto para carga líquida' : 'Tanker no apto para carga seca');
+        label = `Incompatible (${reason})`;
+      } else if (!hasSufficientDwt) {
+        reason = `DWT insuficiente (${vDwt ? vDwt.toLocaleString() + ' MT' : 'N/D'} < ${Math.round(requiredDwt).toLocaleString()} MT)`;
+        label = 'Incompatible (DWT insuficiente)';
+      } else if (isOpen) {
+        tier = 1;
+        statusBadge = 'COMPATIBLE';
+        badgeColor = 'emerald';
+        label = 'Compatible';
+      } else {
+        tier = 2;
+        statusBadge = 'COMPATIBLE_OPERATIONAL';
+        badgeColor = 'amber';
+        label = `Compatible · En operativa (${v.openPort || 'Puerto N/D'}, ${v.openDate || 'Fecha N/D'})`;
+      }
+
+      return {
+        vessel: v,
+        positionId: v.positionId || v.id,
+        imoNumber: v.imoNumber,
+        vesselName: v.vesselName,
+        openPort: v.openPort,
+        openDate: v.openDate,
+        dwt: vDwt,
+        vesselType: vType,
+        commercialStatus: v.commercialStatus,
+        statusCategory: v.statusCategory,
+        tier,
+        statusBadge,
+        badgeColor,
+        label,
+        reason,
+      };
+    }).sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.tier <= 2 && a.dwt > 0 && b.dwt > 0) return a.dwt - b.dwt;
+      return 0;
+    });
+  };
+
+  const getEffectiveVesselForInquiry = (inq, fleetList = fleet, selectedPositions = selectedVesselPositions) => {
+    if (!inq) return {};
+    const chosenPosId = selectedPositions[inq.id];
+    if (chosenPosId) {
+      const found = fleetList.find((v) => String(v.positionId || v.id) === String(chosenPosId) || String(v.imoNumber) === String(chosenPosId));
+      if (found) return found;
+    }
+    const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleetList);
+    if (compatList.length > 0) {
+      const existingInFleet = fleetList.find((v) => String(v.positionId || v.id) === String(inq.positionId) || (inq.vessel?.imoNumber && String(v.imoNumber) === String(inq.vessel.imoNumber)));
+      if (existingInFleet) {
+        const match = compatList.find((c) => c.vessel === existingInFleet);
+        if (match && match.tier <= 2) {
+          return existingInFleet;
+        }
+      }
+      const best = compatList.find((c) => c.tier === 1) || compatList.find((c) => c.tier === 2) || compatList[0];
+      if (best) return best.vessel;
+    }
+    return inq.vessel || {};
+  };
+
+  const applyVesselToTechnicalState = (selectedVessel, inq) => {
+    if (!selectedVessel || typeof window === 'undefined') return;
+    const vDwt = Number(selectedVessel.dwt) || parseDwtFromLabel(selectedVessel.dwtRangeLabel) || 0;
+    if (!window.State) window.State = {};
+    if (vDwt > 0) {
+      window.State.dwt = vDwt;
+      const dwtEl = document.getElementById('vessel-dwt');
+      if (dwtEl) {
+        dwtEl.value = String(vDwt);
+        dwtEl.dispatchEvent(new Event('input', { bubbles: true }));
+        dwtEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (inq?.cargoQtyMt) {
+      window.State.cargo = Number(inq.cargoQtyMt);
+      const cargoEl = document.getElementById('cargo-qty');
+      if (cargoEl) {
+        cargoEl.value = String(inq.cargoQtyMt);
+        cargoEl.dispatchEvent(new Event('input', { bubbles: true }));
+        cargoEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (selectedVessel.vesselName) {
+      window.State.vessel = selectedVessel.vesselName;
+      const nameEl = document.getElementById('nombre-buque-calculadora') || document.getElementById('vessel-name');
+      if (nameEl) {
+        nameEl.value = selectedVessel.vesselName;
+        nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+        nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (selectedVessel.imoNumber) {
+      window.State.imo = selectedVessel.imoNumber;
+      const imoEl = document.getElementById('vessel-identity-imo');
+      if (imoEl) {
+        imoEl.value = String(selectedVessel.imoNumber);
+        imoEl.dispatchEvent(new Event('input', { bubbles: true }));
+        imoEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (selectedVessel.openPort) {
+      window.State.portBallast = selectedVessel.openPort;
+      const ballastEl = document.getElementById('port-ballast');
+      if (ballastEl) {
+        ballastEl.value = selectedVessel.openPort;
+        ballastEl.dispatchEvent(new Event('input', { bubbles: true }));
+        ballastEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (typeof window.n0 === 'function') {
+      try {
+        window.n0();
+      } catch (_) {}
+    }
+  };
+
   // Hydrate technical calculator state (window.State and DOM inputs)
-  const hydrateCalculatorInputs = (inq) => {
+  const hydrateCalculatorInputs = (inq, explicitVessel = null) => {
     if (typeof window === 'undefined' || !inq) return;
-    const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.vessel?.imoNumber || inq.imoNumber)) || {};
+    const vessel = explicitVessel || getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
     const vetting = inq.vettingSnapshot || {};
     const loadRate = Number(inq.loadRateMtDay || inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 1500);
     const dischargeRate = Number(inq.dischargeRateMtDay || inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2000);
@@ -2301,6 +2484,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     window.State.cargoType = inq.cargoProduct || '';
     window.State.vessel = vessel.vesselName || `M/V IMO ${vessel.imoNumber || ''}`;
     window.State.imo = vessel.imoNumber || '';
+    const vDwt = Number(vessel.dwt) || parseDwtFromLabel(vessel.dwtRangeLabel) || 0;
+    if (vDwt > 0) {
+      window.State.dwt = vDwt;
+    }
     window.State.loadRate = loadRate;
     window.State.ratePOL = loadRate;
     window.State.dischargeRate = dischargeRate;
@@ -2325,6 +2512,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     setDomVal('cargo-name', inq.cargoProduct);
     setDomVal('rate-load', loadRate);
     setDomVal('rate-disch', dischargeRate);
+    if (vDwt > 0) setDomVal('vessel-dwt', vDwt);
     if (vessel.imoNumber) setDomVal('vessel-identity-imo', vessel.imoNumber);
     if (vessel.vesselName) setDomVal('nombre-buque-calculadora', vessel.vesselName);
 
@@ -2366,7 +2554,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     setCalculationError('');
 
     try {
-      const vessel = inq.vessel || fleet.find((v) => String(v.imoNumber || v.imo) === String(inq.imoNumber)) || {};
+      const vessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
+      applyVesselToTechnicalState(vessel, inq);
       const vetting = inq.vettingSnapshot || {};
       const loadRate = Number(inq.loadRateMtDay || inq.loadRate || inq.loadingRate || vetting.loadRate || vetting.loadingRate || vetting.loading_rate || 1500);
       const dischargeRate = Number(inq.dischargeRateMtDay || inq.dischargeRate || inq.dischRate || vetting.dischargeRate || vetting.dischRate || vetting.discharge_rate || 2000);
@@ -2397,7 +2586,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       }
 
       // 2. Hydrate technical calculator state and inputs
-      hydrateCalculatorInputs(inq);
+      hydrateCalculatorInputs(inq, vessel);
 
       // Disparar automáticamente la carga completa del buque por IMO (igual que pulsar Enter en #vessel-identity-imo)
       const targetImo = String(vessel.imoNumber || inq.imoNumber || inq.vessel?.imoNumber || '').replace(/\D/g, '');
@@ -2891,6 +3080,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         reportText,
         rawResponse: cerebroData,
         sanctionsStatus: inq.vettingSnapshot?.sanctionsStatus,
+        selectedPositionId: vessel.positionId || vessel.id,
+        selectedImo: vessel.imoNumber,
+        selectedVesselName: vessel.vesselName,
+        selectedDwt: Number(vessel.dwt) || parseDwtFromLabel(vessel.dwtRangeLabel) || 0,
       };
 
       setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
@@ -2927,9 +3120,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     const freightText = est.freightUsdMt != null ? `$${est.freightUsdMt.toFixed(2)} USD/MT` : 'Flete N/D';
     const tceText = est.tceDailyUsd != null ? `TCE: $${est.tceDailyUsd.toLocaleString()}/día` : 'TCE: N/D';
     const clausesText = Array.isArray(est.clauses) && est.clauses.length > 0 ? ` Cláusulas: ${est.clauses.slice(0, 3).join('; ')}` : '';
+    const chosenPosId = est.selectedPositionId || selectedVesselPositions[est.inquiryId];
+    const chosenVessel = fleet.find((v) => String(v.positionId || v.id) === String(chosenPosId)) || fleet.find((v) => String(v.imoNumber || v.imo) === String(est.selectedImo));
     await handleInquiryDecision(est.inquiryId, 'QUOTED', {
       freightUsd: est.freightUsdMt != null ? est.freightUsdMt : 0,
-      notes: `Cotización formal calculada con Cerebro.ia (DataBridge): ${freightText} (${tceText}).${clausesText}`
+      notes: `Cotización formal calculada con Cerebro.ia (DataBridge): ${freightText} (${tceText}).${clausesText}`,
+      selectedPositionId: chosenPosId,
+      selectedImo: chosenVessel?.imoNumber || est.selectedImo,
     });
     setActiveEstimationModal(null);
   };
@@ -2944,11 +3141,38 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
   const handleRoleToggle = async () => {
     const nextRole = session?.user?.role === 'SUPER_ADMIN' ? 'OWNER' : 'SUPER_ADMIN';
     try {
-      await fetchJsonSafe('/api/v1/owner/auth/switch', {
+      const switchRes = await fetchJsonSafe('/api/v1/owner/auth/switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: nextRole }),
       });
+      if (switchRes?.session) {
+        const switched = switchRes.session;
+        const newUserId = switched.userId || switched.token;
+        const updated = {
+          success: true,
+          user: {
+            id: newUserId,
+            email: switched.email,
+            fullName: switched.fullName,
+            role: switched.role,
+          },
+          organization: {
+            id: switched.organizationId,
+            name: switched.orgName,
+            orgType: switched.orgType || switched.role,
+            subscriptionStatus: switched.subscriptionStatus,
+            trialEndsAt: switched.trialEndsAt || null,
+            vettingStatus: switched.vettingStatus || 'VERIFIED',
+          },
+          role: switched.role,
+          userId: newUserId,
+          organizationId: switched.organizationId,
+          session: switched,
+        };
+        sessionRef.current = updated;
+        setSession(updated);
+      }
       await loadPortalData();
     } catch (e) {
       console.warn('Role switch failed:', e);
@@ -3030,11 +3254,6 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <h1 className="text-sm font-bold tracking-tight text-slate-900 uppercase">
                 {tPortal('Portal del Armador', lang)}
               </h1>
-              {session?.user?.role && (
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  ROLE: {session.user.role}
-                </span>
-              )}
               {session?.organization?.subscriptionStatus && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -3044,7 +3263,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </div>
             <p className="text-xs text-slate-500">
               {session?.organization?.name
-                ? `${session.organization.name} · ${session.user?.fullName || session.user?.email || ''}`
+                ? `${session.organization.name.replace(/rodahmar/gi, 'SeaCharter Fleet')} · ${session.user?.fullName?.replace(/rodahmar/gi, 'SeaCharter') || session.user?.email || ''}`
                 : (session ? tPortal('Sesión activa', lang) : tPortal('Sin sesión activa', lang))}
             </p>
           </div>
@@ -3073,7 +3292,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
             <button
               type="button"
-              onClick={() => setActiveTab('vetting')}
+              onClick={() => {
+                setActiveTab('vetting');
+                setInquiryFilter((prev) => (prev === 'BLOCKED' || prev === 'CONTACT_UNLOCKED' ? 'ALL' : (prev || 'ALL')));
+              }}
               style={activeTab === 'vetting' ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
                 activeTab === 'vetting'
@@ -3144,13 +3366,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             ></i>
           </button>
 
-          {/* Role switcher, Bell notifications & refresh */}
+          {/* Bell notifications & refresh */}
           <div className="flex items-center gap-2 pl-2 border-l border-slate-200 relative">
             <button
               type="button"
               onClick={handleRoleToggle}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              title="Alternar entre perfil Armador y SuperAdmin Rodahmar"
+              className="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition items-center gap-1.5 shadow-2xs cursor-pointer"
+              title={tPortal('Alternar Perfil', lang)}
             >
               <span className="text-slate-500">Ref:</span>
               <span className="font-mono font-bold text-blue-600">{session?.user?.role || 'OWNER'}</span>
@@ -4836,14 +5058,93 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </span>
                           </div>
 
-                          <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
-                            <span>
-                              <strong>{tPortal('Buque solicitado:', lang)}</strong> {inq.vessel?.vesselName || tPortal('Flota Armador', lang)}
-                            </span>
-                            <span>
-                              <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
-                            </span>
-                          </div>
+                          {/* Selector de Buque de la Flota & Matriz de Compatibilidad */}
+                          {(() => {
+                            const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleet);
+                            const effectiveVessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
+                            const currentPosId = effectiveVessel.positionId || effectiveVessel.id || inq.positionId;
+                            const activeCompat = compatList.find((c) => String(c.positionId) === String(currentPosId))
+                              || compatList.find((c) => String(c.imoNumber) === String(effectiveVessel.imoNumber))
+                              || compatList[0];
+                            const warningObj = inq.vettingSnapshot?.compatibilityWarning || inq.vettingSnapshot?.compatibility_warning;
+
+                            return (
+                              <div className="mb-4 bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2">
+                                {/* Aviso si ningún buque en la flota cumplió tipo + DWT */}
+                                {warningObj?.hasWarning && (
+                                  <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] font-medium flex items-start gap-1.5">
+                                    <span className="text-rose-600 font-bold shrink-0">⚠️</span>
+                                    <span>
+                                      <strong>{tPortal('Aviso de Compatibilidad:', lang)}</strong> {warningObj.reason} {tPortal('Selecciona manualmente el buque que prefieras cotizar.', lang)}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                                    <span>🚢</span>
+                                    <span>{tPortal('Buque de la Flota:', lang)}</span>
+                                  </span>
+                                  {activeCompat && (
+                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                      activeCompat.statusBadge === 'COMPATIBLE'
+                                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                        : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                        : 'bg-rose-100 text-rose-800 border border-rose-300'
+                                    }`}>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${
+                                        activeCompat.statusBadge === 'COMPATIBLE'
+                                          ? 'bg-emerald-500'
+                                          : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                                          ? 'bg-amber-500'
+                                          : 'bg-rose-500'
+                                      }`}></span>
+                                      {activeCompat.label}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div>
+                                  <select
+                                    value={currentPosId || ''}
+                                    onChange={(e) => {
+                                      const nextPosId = e.target.value;
+                                      setSelectedVesselPositions((prev) => ({ ...prev, [inq.id]: nextPosId }));
+                                      const chosen = fleet.find((v) => String(v.positionId || v.id) === String(nextPosId) || String(v.imoNumber) === String(nextPosId));
+                                      if (chosen) {
+                                        applyVesselToTechnicalState(chosen, inq);
+                                      }
+                                    }}
+                                    className="w-full bg-white border border-slate-300 hover:border-slate-400 rounded-lg text-xs font-semibold px-2.5 py-1.5 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden shadow-2xs cursor-pointer"
+                                    title={tPortal('Seleccionar buque de la flota para cotizar este viaje', lang)}
+                                  >
+                                    {compatList.length === 0 ? (
+                                      <option value="">{inq.vessel?.vesselName || tPortal('Sin buques en flota', lang)}</option>
+                                    ) : (
+                                      compatList.map((item) => (
+                                        <option key={item.positionId || item.imoNumber} value={item.positionId || item.imoNumber}>
+                                          {item.statusBadge === 'COMPATIBLE' ? '🟢 ' : item.statusBadge === 'COMPATIBLE_OPERATIONAL' ? '🟡 ' : '🔴 '}
+                                          {item.vesselName} (IMO {item.imoNumber || 'N/D'} · {item.dwt ? `${item.dwt.toLocaleString()} MT` : item.vessel.dwtRangeLabel || 'DWT N/D'}) — {item.label}
+                                        </option>
+                                      ))
+                                    )}
+                                  </select>
+                                </div>
+
+                                <div className="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-200/60">
+                                  <span>
+                                    <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
+                                  </span>
+                                  {activeCompat?.openPort && (
+                                    <span>
+                                      Open: <strong className="text-slate-700">{activeCompat.openPort}</strong> {activeCompat.openDate ? `(${activeCompat.openDate})` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
                           <div className="mb-4">
@@ -5617,6 +5918,66 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   <div><strong>Ritmo POD:</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.dischargeRateMtDay) || 2000).toLocaleString()} MT/día</span> ({selectedVettingInquiry.dischargeLaytimeTerms || 'SHINC'})</div>
                 </div>
               </div>
+
+              {/* Buque de Flota Asignado en Vetting */}
+              {(() => {
+                const inq = selectedVettingInquiry;
+                const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleet);
+                const effectiveVessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
+                const currentPosId = effectiveVessel.positionId || effectiveVessel.id || inq.positionId;
+                const activeCompat = compatList.find((c) => String(c.positionId) === String(currentPosId))
+                  || compatList.find((c) => String(c.imoNumber) === String(effectiveVessel.imoNumber))
+                  || compatList[0];
+
+                return (
+                  <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
+                        <span>🚢</span>
+                        <span>Buque de Flota Designado:</span>
+                      </span>
+                      {activeCompat && (
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          activeCompat.statusBadge === 'COMPATIBLE'
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            activeCompat.statusBadge === 'COMPATIBLE'
+                              ? 'bg-emerald-500'
+                              : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                              ? 'bg-amber-500'
+                              : 'bg-rose-500'
+                          }`}></span>
+                          {activeCompat.label}
+                        </span>
+                      )}
+                    </div>
+
+                    <select
+                      value={currentPosId || ''}
+                      onChange={(e) => {
+                        const nextPosId = e.target.value;
+                        setSelectedVesselPositions((prev) => ({ ...prev, [inq.id]: nextPosId }));
+                        const chosen = fleet.find((v) => String(v.positionId || v.id) === String(nextPosId) || String(v.imoNumber) === String(nextPosId));
+                        if (chosen) {
+                          applyVesselToTechnicalState(chosen, inq);
+                        }
+                      }}
+                      className="w-full bg-white border border-slate-300 hover:border-slate-400 rounded-lg text-xs font-semibold px-2.5 py-1.5 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden shadow-2xs cursor-pointer"
+                    >
+                      {compatList.map((item) => (
+                        <option key={item.positionId || item.imoNumber} value={item.positionId || item.imoNumber}>
+                          {item.statusBadge === 'COMPATIBLE' ? '🟢 ' : item.statusBadge === 'COMPATIBLE_OPERATIONAL' ? '🟡 ' : '🔴 '}
+                          {item.vesselName} (IMO {item.imoNumber || 'N/D'} · {item.dwt ? `${item.dwt.toLocaleString()} MT` : item.vessel.dwtRangeLabel || 'DWT N/D'}) — {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

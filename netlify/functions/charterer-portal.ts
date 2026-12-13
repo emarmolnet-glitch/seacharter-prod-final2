@@ -20,6 +20,92 @@ import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 export const ALLOWED_MANDATE_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 export const MAX_MANDATE_PROOF_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB
 
+export function isLiquidCargo(productName: string): boolean {
+  if (!productName) return false;
+  const p = String(productName).toLowerCase();
+  const pattern = /\b(crude?|crudo|petr[oó]leo|petroleum|gasoline|gasolina|gasoil|diesel|fuel|lubricant|chemicals?|acids?|biofuel|bitumen|asphalt|asfalto|naphtha|nafta|gas|lng|lpg|condensate|sludge|bunkers?|cpp|dpp|liquids?|l[ií]quidos?|hidrocarburos?|qu[ií]mic[ao]s?|metanol|ethanol)\b|\boil\b/i;
+  return pattern.test(p);
+}
+
+export function parseDwtNumber(dwtVal: any, dwtLabel?: string): number {
+  if (dwtVal !== undefined && dwtVal !== null) {
+    const num = Number(dwtVal);
+    if (!isNaN(num) && num > 0) return num;
+  }
+  if (!dwtLabel) return 0;
+  const matchK = String(dwtLabel).match(/(\d+(?:\.\d+)?)\s*k/i);
+  if (matchK) return parseFloat(matchK[1]) * 1000;
+  const matchNum = String(dwtLabel).match(/(\d[\d,\.]+)\s*(?:mt|dwt)/i);
+  if (matchNum) return parseFloat(matchNum[1].replace(/,/g, ''));
+  return 0;
+}
+
+export function evaluateVesselCompatibility(
+  cargoIsLiquid: boolean,
+  cargoQty: number,
+  vesselType: string,
+  dwt: number,
+  commercialStatus: string,
+  dwtLabel: string = '',
+  notes: string = ''
+): {
+  isTypeCompatible: boolean;
+  hasSufficientDwt: boolean;
+  isOpen: boolean;
+  tier: number;
+  incompatibilityReason?: string;
+} {
+  const combined = `${vesselType || ''} ${dwtLabel || ''} ${notes || ''}`.toLowerCase();
+  const isTanker = /tanker|chemical|oil|bunker|crude|cpp|dpp/i.test(combined);
+  const isBulkerOrGeneral = /bulk|general cargo|mini-bulker|mini bulker|multipurpose|mpp|cement|coaster|box hold/i.test(combined);
+
+  let isTypeCompatible = true;
+  let reason: string | undefined = undefined;
+
+  if (cargoIsLiquid) {
+    if (!isTanker && isBulkerOrGeneral) {
+      isTypeCompatible = false;
+      reason = 'Buque de carga seca no apto para graneles líquidos o químicos';
+    }
+  } else {
+    // Dry cargo (cemento, big bags, trigo, clinker, minerales, etc.)
+    if (isTanker) {
+      isTypeCompatible = false;
+      reason = 'Tanker / Petrolero no apto para carga seca o granel';
+    } else if (!isBulkerOrGeneral && combined.includes('tanker')) {
+      isTypeCompatible = false;
+      reason = 'Tanker no apto para carga seca';
+    }
+  }
+
+  const requiredDwt = cargoQty * 1.05;
+  const hasSufficientDwt = dwt > 0 ? (dwt >= requiredDwt || dwt >= cargoQty) : true;
+  if (isTypeCompatible && !hasSufficientDwt) {
+    reason = `DWT insuficiente (${dwt ? dwt.toLocaleString() + ' MT' : 'N/D'} < ${Math.round(requiredDwt).toLocaleString()} MT requeridos)`;
+  }
+
+  const isOpen = commercialStatus === 'OPEN';
+
+  let tier = 4;
+  if (isTypeCompatible && hasSufficientDwt && isOpen) {
+    tier = 1;
+  } else if (isTypeCompatible && hasSufficientDwt && !isOpen) {
+    tier = 2;
+  } else if (isTypeCompatible && !hasSufficientDwt) {
+    tier = 3;
+  } else {
+    tier = 4;
+  }
+
+  return {
+    isTypeCompatible,
+    hasSufficientDwt,
+    isOpen,
+    tier,
+    incompatibilityReason: reason
+  };
+}
+
 export function validateAndParseMandateProof(
   dataUrlRaw: unknown,
   declaredNameRaw?: unknown,
@@ -356,10 +442,13 @@ export default async (request: Request, _context: Context) => {
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           o.name as owner_name,
           ovp.dwt_range_label,
-          ovp.public_zone_label
+          ovp.public_zone_label,
+          ovp.imo_number as vessel_imo_number,
+          vm.vessel_name as vessel_master_name
         FROM cargo_inquiries ci
         LEFT JOIN organizations o ON ci.owner_org_id = o.id
         LEFT JOIN owner_vessel_positions ovp ON ci.position_id = ovp.id
+        LEFT JOIN vessels_master vm ON ovp.imo_number::text = vm.imo_number::text
         WHERE ci.charterer_org_id = $1
         ORDER BY ci.created_at DESC;
       `, [targetChartererOrgId]);
@@ -368,6 +457,10 @@ export default async (request: Request, _context: Context) => {
       const inquiries = inqRes.rows.map((row) => {
         const snapshot = row.vetting_snapshot_json || {};
         const ownerDecision = snapshot.ownerDecision;
+
+        const quotedVesselName = ownerDecision?.vesselName || row.vessel_master_name || (row.vessel_imo_number ? `M/V IMO ${row.vessel_imo_number}` : null);
+        const quotedImoNumber = ownerDecision?.selectedImo || ownerDecision?.imoNumber || row.vessel_imo_number || null;
+        const quotedDwtLabel = ownerDecision?.dwtRangeLabel || row.dwt_range_label || null;
 
         let ownerResponse: any = null;
         if (ownerDecision && typeof ownerDecision === 'object') {
@@ -378,6 +471,10 @@ export default async (request: Request, _context: Context) => {
               ? Number(ownerDecision.quoteFreightUsd)
               : null,
             notes: ownerDecision.notes || null,
+            positionId: row.position_id,
+            vesselName: quotedVesselName,
+            imoNumber: quotedImoNumber,
+            dwtRangeLabel: quotedDwtLabel,
           };
         } else if (row.status === 'QUOTED' || row.status === 'REJECTED') {
           ownerResponse = {
@@ -385,6 +482,10 @@ export default async (request: Request, _context: Context) => {
             decidedAt: null,
             quoteFreightUsd: null,
             notes: null,
+            positionId: row.position_id,
+            vesselName: quotedVesselName,
+            imoNumber: quotedImoNumber,
+            dwtRangeLabel: quotedDwtLabel,
           };
         }
 
@@ -440,6 +541,8 @@ export default async (request: Request, _context: Context) => {
           vesselSummary: {
             dwtRangeLabel: row.dwt_range_label || 'Flota Comercial',
             publicZoneLabel: row.public_zone_label || null,
+            vesselName: quotedVesselName || 'Flota Comercial',
+            imoNumber: quotedImoNumber,
           },
           ownerResponse,
         };
@@ -577,23 +680,77 @@ export default async (request: Request, _context: Context) => {
       let positionId = body.position_id || body.positionId;
       let ownerOrgId = body.owner_org_id || body.ownerOrgId;
 
+      let compatibilityWarning: any = null;
+
       if (!positionId) {
-        const posRes = await pool.query(`
-          SELECT id, organization_id
-          FROM owner_vessel_positions
-          WHERE commercial_status = 'OPEN'
-          ORDER BY updated_at DESC
-          LIMIT 1;
+        const cargoIsLiquid = isLiquidCargo(cargoProduct);
+        const allPositionsRes = await pool.query(`
+          SELECT 
+            p.id,
+            p.organization_id,
+            p.imo_number,
+            p.open_port,
+            p.open_date,
+            p.commercial_status,
+            p.dwt_range_label,
+            p.notes,
+            p.updated_at,
+            vm.vessel_name,
+            vm.vessel_type,
+            vm.dwt as master_dwt
+          FROM owner_vessel_positions p
+          LEFT JOIN vessels_master vm ON p.imo_number::text = vm.imo_number::text
+          ORDER BY p.updated_at DESC;
         `);
 
-        if (posRes.rows.length > 0) {
-          positionId = posRes.rows[0].id;
-          ownerOrgId = posRes.rows[0].organization_id;
-        } else {
-          const anyPos = await pool.query(`SELECT id, organization_id FROM owner_vessel_positions LIMIT 1;`);
-          if (anyPos.rows.length > 0) {
-            positionId = anyPos.rows[0].id;
-            ownerOrgId = anyPos.rows[0].organization_id;
+        if (allPositionsRes.rows.length > 0) {
+          const evaluated = allPositionsRes.rows.map((row) => {
+            const dwt = parseDwtNumber(row.master_dwt, row.dwt_range_label);
+            const evalResult = evaluateVesselCompatibility(
+              cargoIsLiquid,
+              cargoQtyMt,
+              row.vessel_type || '',
+              dwt,
+              row.commercial_status,
+              row.dwt_range_label,
+              row.notes
+            );
+            return {
+              ...row,
+              dwt,
+              ...evalResult,
+            };
+          });
+
+          // Sort prioritizing:
+          // 1. Tier 1 (type + DWT + OPEN)
+          // 2. Tier 2 (type + DWT + in operational status)
+          // 3. Tier 3 (type compatible, DWT insufficient)
+          // 4. Tier 4 (incompatible type)
+          evaluated.sort((a, b) => {
+            if (a.tier !== b.tier) return a.tier - b.tier;
+            if (a.tier <= 2 && a.dwt > 0 && b.dwt > 0) {
+              return a.dwt - b.dwt;
+            }
+            return 0;
+          });
+
+          const bestMatch = evaluated[0];
+          positionId = bestMatch.id;
+          ownerOrgId = bestMatch.organization_id;
+
+          // If no candidate fulfills BOTH type AND sufficient DWT (i.e. best match is Tier 3 or 4)
+          if (bestMatch.tier > 2) {
+            compatibilityWarning = {
+              hasWarning: true,
+              reason: bestMatch.incompatibilityReason || 'Ningún buque en la flota cumple simultáneamente compatibilidad de tipo y capacidad DWT suficiente para esta carga.',
+              suggestedManualSelection: true,
+              assignedVesselName: bestMatch.vessel_name || `M/V IMO ${bestMatch.imo_number}`,
+              assignedVesselType: bestMatch.vessel_type || bestMatch.dwt_range_label,
+              assignedDwt: bestMatch.dwt,
+              cargoProduct,
+              cargoQtyMt,
+            };
           }
         }
       }
@@ -678,6 +835,8 @@ export default async (request: Request, _context: Context) => {
         shipper_role: shipperRole,
         verification_status: verificationStatus,
         mandate_proof_name: parsedProofName,
+        compatibilityWarning,
+        compatibility_warning: compatibilityWarning,
       };
 
       const inqInsert = await pool.query(`

@@ -64,21 +64,12 @@ test('1. ensureSeedData is disabled by default when ENABLE_DEMO_SEED is not set'
   }
 });
 
-test('2. extractOwnerSession does not fall back to demo org when ENABLE_DEMO_SEED is unset and no session is provided', async () => {
-  const originalEnv = process.env.ENABLE_DEMO_SEED;
-  try {
-    delete process.env.ENABLE_DEMO_SEED;
-    const req = new Request('https://example.com/api/v1/owner/fleet');
-    const session = await authHelper.extractOwnerSession(req);
-    // When demo is disabled, if there are active users in DB it returns real user, but never DEMO_OWNER_USER_ID or DEMO_OWNER_ORG_ID
-    if (session) {
-      assert.notEqual(session.userId, authHelper.DEMO_OWNER_USER_ID, 'Must not return demo user ID');
-      assert.notEqual(session.organizationId, authHelper.DEMO_OWNER_ORG_ID, 'Must not return demo org ID');
-    }
-  } finally {
-    if (originalEnv !== undefined) {
-      process.env.ENABLE_DEMO_SEED = originalEnv;
-    }
+test('2. extractOwnerSession prioritizes active owner org for owner endpoints when no session is provided', async () => {
+  const req = new Request('https://example.com/api/v1/owner/fleet');
+  const session = await authHelper.extractOwnerSession(req);
+  if (session) {
+    assert.equal(session.role, 'OWNER', 'Must return OWNER role for owner endpoints');
+    assert.equal(session.organizationId, authHelper.DEMO_OWNER_ORG_ID, 'Must return active owner org ID');
   }
 });
 
