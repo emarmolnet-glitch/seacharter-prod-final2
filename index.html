@@ -4388,7 +4388,7 @@
         #weather-section span[class*="bg-emerald-500/20"],
         #view-estimator .satellite-badge,
         .satellite-badge,
-        span[id*="badge"],
+        span[id*="badge"]:not(#databridge-sidebar-badge):not(#sidebar-eye-comfort-badge),
         #btn-weather-margin-ia,
         #btn-consult-bunker,
         .badge-ai {
@@ -10890,6 +10890,131 @@
             height: 32px !important;
         }
 
+        /* Limpieza exhaustiva de cualquier borde, línea o indicador residual sobre/en Data Bridge */
+        #app-navigation-sidebar #btn-toggle-databridge,
+        #btn-toggle-databridge {
+            border: 1px solid transparent !important;
+            border-top: none !important;
+            border-top-width: 0 !important;
+            border-top-color: transparent !important;
+            outline: none !important;
+            box-shadow: none !important;
+            text-decoration: none !important;
+        }
+
+        #app-navigation-sidebar #btn-toggle-databridge:hover,
+        #app-navigation-sidebar #btn-toggle-databridge:focus,
+        #app-navigation-sidebar #btn-toggle-databridge:focus-visible,
+        #app-navigation-sidebar #btn-toggle-databridge:active {
+            border-top: none !important;
+            border-top-width: 0 !important;
+            border-top-color: transparent !important;
+            outline: none !important;
+            box-shadow: none !important;
+        }
+
+        #app-navigation-sidebar #btn-toggle-databridge::before,
+        #app-navigation-sidebar #btn-toggle-databridge::after,
+        #btn-toggle-databridge::before,
+        #btn-toggle-databridge::after {
+            display: none !important;
+            content: none !important;
+            border: none !important;
+            height: 0 !important;
+            width: 0 !important;
+        }
+
+        #sidebar-eye-comfort-container {
+            border-bottom: none !important;
+            border-bottom-width: 0 !important;
+            border-bottom-color: transparent !important;
+            box-shadow: none !important;
+        }
+
+        #sidebar-eye-comfort-container::after {
+            display: none !important;
+            content: none !important;
+        }
+
+        /* Gestión precisa de la insignia PRO / 🔒 PRO en Data Bridge (evita deformación o barras recortadas) */
+        #databridge-sidebar-badge.hidden,
+        #databridge-sidebar-badge:empty {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            width: 0 !important;
+            height: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #btn-toggle-databridge .sidebar-text {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            flex: 1 1 auto !important;
+            min-width: 0 !important;
+            overflow: visible !important;
+        }
+
+        #app-navigation-sidebar.is-expanded #databridge-sidebar-badge:not(.hidden):not(:empty) {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            margin-left: auto !important;
+            padding: 1.5px 5px !important;
+            font-size: 9px !important;
+            font-weight: 800 !important;
+            line-height: 1.1 !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            border-radius: 4px !important;
+        }
+
+        /* En modo compacto (56px), mostrar la insignia PRO / 🔒 PRO legible y sin deformarse */
+        #app-navigation-sidebar.is-compact #btn-toggle-databridge,
+        #app-navigation-sidebar:not(.is-expanded) #btn-toggle-databridge {
+            position: relative !important;
+        }
+
+        #app-navigation-sidebar.is-compact #btn-toggle-databridge .sidebar-text,
+        #app-navigation-sidebar:not(.is-expanded) #btn-toggle-databridge .sidebar-text {
+            display: block !important;
+            position: absolute !important;
+            inset: 0 !important;
+            pointer-events: none !important;
+            overflow: visible !important;
+            width: 100% !important;
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        #app-navigation-sidebar.is-compact #databridge-sidebar-title,
+        #app-navigation-sidebar:not(.is-expanded) #databridge-sidebar-title {
+            display: none !important;
+        }
+
+        #app-navigation-sidebar.is-compact #databridge-sidebar-badge:not(.hidden):not(:empty),
+        #app-navigation-sidebar:not(.is-expanded) #databridge-sidebar-badge:not(.hidden):not(:empty) {
+            display: inline-flex !important;
+            position: absolute !important;
+            top: 2px !important;
+            right: 4px !important;
+            padding: 1px 3.5px !important;
+            font-size: 8px !important;
+            font-weight: 800 !important;
+            line-height: 1 !important;
+            border-radius: 3px !important;
+            margin: 0 !important;
+            white-space: nowrap !important;
+            z-index: 20 !important;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.1) !important;
+        }
+
         /* Modo Compacto 56px */
         #app-navigation-sidebar.is-compact #sidebar-role-pill,
         #app-navigation-sidebar:not(.is-expanded) #sidebar-role-pill,
@@ -11844,7 +11969,8 @@
                     href="https://calm-shortbread-55bcfc.netlify.app/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="sidebar-nav-item flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left"
+                    class="sidebar-nav-item flex items-center justify-center h-9 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left border-transparent border-t-0 outline-none focus:outline-none focus:ring-0"
+                    style="border-top: none !important; outline: none !important; box-shadow: none !important;"
                     title="Abrir Data Bridge"
                     aria-label="Abrir Data Bridge"
                     data-module-name="DataBridge"
@@ -35411,10 +35537,10 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
-                            <span class="truncate">Cargador (120€) · PRO</span>
+                            <span class="truncate">Cargador · PRO</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
-                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">120€</span>
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">PRO</span>
                             ${caretHtml}
                         </span>
                     `;
@@ -35493,12 +35619,19 @@ function createRouteAnchorElement(type) {
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'owner' ? '#c7d2fe' : '#818cf8'}; flex-shrink:0; margin-left:4px;">FLOTA</span>
                     </button>
+                    <button type="button" data-switch-role="BROKER" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#0284c7' : '#1e293b'}; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#f1f5f9'};">
+                        <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                            <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#38bdf8'}; flex-shrink:0;"></span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Bróker</span>
+                        </span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#bae6fd' : '#38bdf8'}; flex-shrink:0; margin-left:4px;">BROKER</span>
+                    </button>
                     <button type="button" data-switch-role="charterer" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'charterer' ? '#047857' : '#1e293b'}; color:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#10b981'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador (120€) · PRO</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador · PRO</span>
                         </span>
-                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">120€</span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">PRO</span>
                     </button>
                     <button type="button" data-switch-role="plan60" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; background:${isMode60 ? '#b45309' : '#1e293b'}; color:${isMode60 ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
@@ -35560,6 +35693,20 @@ function createRouteAnchorElement(type) {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('owner');
                         window.setBrokerGuest?.(false);
+                    } else if (targetMode === 'BROKER' || targetMode === 'broker') {
+                        window.setCharterer60Mode(false);
+                        window.setAccountRoleLock('broker');
+                        sessionStorage.setItem('seacharter_charterer_plan', 'STANDARD');
+                        sessionStorage.setItem('seacharter_plan', 'STANDARD');
+                        window.__seacharter_charterer_plan = 'STANDARD';
+                        if (typeof window.setBrokerGuest === 'function') {
+                            window.setBrokerGuest(false);
+                        } else {
+                            try {
+                                sessionStorage.setItem('seacharter_is_broker_guest', 'false');
+                                window.__seacharter_is_broker_guest = false;
+                            } catch (_) {}
+                        }
                     } else if (targetMode === 'charterer' || targetMode === 'charterer_pro' || targetMode === 'plan120') {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('charterer');
@@ -77835,7 +77982,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     // Cargador (60€) => { role: 'CHARTERER', plan: 'BASIC', isBrokerGuest: false }
                     plan = 'BASIC';
                 } else {
-                    // Cargador (120€) => { role: 'CHARTERER', plan: 'PRO', isBrokerGuest: false }
+                    // Cargador · PRO => { role: 'CHARTERER', plan: 'PRO', isBrokerGuest: false }
                     plan = 'PRO';
                 }
             } else if (accountRole === 'owner') {
@@ -77844,6 +77991,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             } else {
                 role = 'BROKER';
                 plan = 'STANDARD';
+                isBrokerGuest = false;
             }
 
             const sessionRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : '';
@@ -77878,6 +78026,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     badgeSpan.className = 'ml-1.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs';
                     badgeSpan.textContent = '🔒 PRO';
                     badgeSpan.classList.remove('hidden');
+                    badgeSpan.style.display = '';
                 }
                 return;
             }
@@ -77890,6 +78039,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     badgeSpan.className = 'ml-1.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs';
                     badgeSpan.textContent = 'PRO';
                     badgeSpan.classList.remove('hidden');
+                    badgeSpan.style.display = '';
                 }
                 return;
             }
@@ -77901,6 +78051,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 badgeSpan.className = 'ml-1.5 hidden';
                 badgeSpan.textContent = '';
                 badgeSpan.classList.add('hidden');
+                badgeSpan.style.display = 'none';
             }
         }
         window.updateDataBridgeSidebarButton = updateDataBridgeSidebarButton;
