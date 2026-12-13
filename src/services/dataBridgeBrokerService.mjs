@@ -1656,19 +1656,25 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
   } else {
     const raw = data.freightIndication != null ? String(data.freightIndication).trim() : '';
     const num = parseFloat(raw.replace(',', '.').replace(/[^0-9.]/g, ''));
-    if (Number.isFinite(num) && num > 0) {
-      const formattedRate = num.toFixed(2);
-      if (data.currentStatus === 'FIRM_OFFER') {
-        freightDisplay = `USD ${formattedRate}/MT FIRM`;
-      } else {
-        freightDisplay = `TRY USD ${formattedRate}/MT`;
-      }
-    } else if (raw && !/invite owners/i.test(raw) && !/ideas invited/i.test(raw)) {
-      if (data.currentStatus === 'FIRM_OFFER') {
+    if (raw && !/invite owners/i.test(raw) && !/ideas invited/i.test(raw)) {
+      if (raw.toUpperCase().includes('USD') || raw.toUpperCase().includes('/MT')) {
+        freightDisplay = raw.toUpperCase();
+      } else if (Number.isFinite(num) && num > 0) {
+        const formattedRate = num.toFixed(2);
+        if (data.currentStatus === 'FIRM_OFFER') {
+          freightDisplay = `USD ${formattedRate}/MT FIRM`;
+        } else {
+          freightDisplay = `TRY USD ${formattedRate}/MT`;
+        }
+      } else if (data.currentStatus === 'FIRM_OFFER') {
         freightDisplay = `${raw.toUpperCase()} FIRM`;
       } else {
         freightDisplay = raw.toUpperCase().startsWith('TRY') ? raw.toUpperCase() : `TRY ${raw.toUpperCase()}`;
       }
+    } else if (raw && /ideas invited/i.test(raw)) {
+      freightDisplay = raw.toUpperCase();
+    } else if (!raw) {
+      freightDisplay = 'IDEAS INVITED / BEST OFFERS';
     } else {
       freightDisplay = 'INVITE OWNERS\' BEST';
     }

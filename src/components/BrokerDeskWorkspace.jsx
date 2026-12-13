@@ -3662,29 +3662,22 @@ export default function BrokerDeskWorkspace() {
     if (!hasVesselCoords && (hasAis || imo || vesselName)) {
       showNotice(`Consultando telemetría AIS para ${vesselName || 'el buque'}...`, 'info');
       const resolvedAis = await resolveVesselLiveAisCoords(vesselName, imo);
-      if (resolvedAis && resolvedAis.lat != null && resolvedAis.lon != null) {
+      if (resolvedAis && resolvedAis.lat != null && resolvedAis.lon != null && (Number(resolvedAis.lat) !== 0 || Number(resolvedAis.lon) !== 0)) {
         lat = resolvedAis.lat;
         lng = resolvedAis.lon;
         hasVesselCoords = true;
       }
     }
 
-    if (!hasVesselCoords && openPort) {
-      const resolvedOpen = resolvePortCoordinates(openPort);
-      if (resolvedOpen && resolvedOpen.lat != null && resolvedOpen.lon != null) {
-        lat = resolvedOpen.lat;
-        lng = resolvedOpen.lon;
-        hasVesselCoords = true;
-      }
-    }
-
+    // Regla estricta: NUNCA asignar coordenadas fallback del POL (ej. Bejaia) a buques sin señal AIS
     if (!hasVesselCoords) {
-      showNotice(`"${vesselName || 'El buque'}" no tiene posición AIS registrada para localizar en mapa`, 'warning');
+      showNotice(`Posición AIS pendiente para "${vesselName || imo || 'el buque'}"`, 'warning');
       return;
     }
 
     const numLat = Number(lat);
     const numLng = Number(lng);
+    const cleanImo = String(imo || '').replace(/\D/g, '');
 
     const activeOrder = selectedCargo || brokerOrders[0] || null;
     const effectivePolName = polName || activeOrder?.polName || activeOrder?.loadPort || activeOrder?.load_port || '';
@@ -3706,9 +3699,32 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
+    const vLabel = vesselName || 'Buque';
+    const vesselMarker = {
+      name: vLabel,
+      vesselName: vLabel,
+      imo: cleanImo || '',
+      lat: numLat,
+      lon: numLng,
+      lng: numLng,
+      latitude: numLat,
+      longitude: numLng,
+      speed: vesselPayload.speed ?? null,
+      destination: vesselPayload.destination ?? (effectivePodName || ''),
+      openPort: openPort || '',
+      vesselType: vesselPayload.vesselType || vesselPayload.vessel_type || 'General Cargo',
+      has_ais: true
+    };
+
     if (typeof window !== 'undefined') {
       window.lastLocatedFromBrokerDesk = true;
       window.lastJumpedFromBrokerDesk = true;
+      window.lastLocatedVessel = vesselMarker;
+      window.localizedBrokerVessel = vesselMarker;
+      if (window.GlobalStore) {
+        window.GlobalStore.activeVessel = vesselMarker;
+        window.GlobalStore.localizedBrokerVessel = vesselMarker;
+      }
       if (typeof window.switchTab === 'function') {
         window.switchTab('map');
       }
@@ -3724,8 +3740,6 @@ export default function BrokerDeskWorkspace() {
         setTimeout(resolve, 100);
       }
     });
-
-    const vLabel = vesselName || openPort || 'Buque';
 
     if (effectivePolCoords) {
       const portsConfig = {
@@ -3758,26 +3772,27 @@ export default function BrokerDeskWorkspace() {
         console.warn('[BrokerDesk] Aviso al calcular derrotas marítimas:', routingErr);
       }
 
-      if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.setRouteSegments === 'function') {
+      if (window.GlobalFleetGlobe) {
         try {
-          window.GlobalFleetGlobe.setRouteSegments(
-            portsConfig,
-            undefined,
-            { ballastPortName: vLabel, focus: true },
-            { ballast: ballastRoute, laden: ladenRoute }
-          );
-          const vesselMarker = {
-            name: vLabel,
-            imo: imo || '',
-            lat: numLat,
-            lon: numLng,
-            latitude: numLat,
-            longitude: numLng
-          };
+          if (typeof window.GlobalFleetGlobe.setRouteSegments === 'function') {
+            window.GlobalFleetGlobe.setRouteSegments(
+              portsConfig,
+              undefined,
+              { ballastPortName: vLabel, focus: true },
+              { ballast: ballastRoute, laden: ladenRoute }
+            );
+          }
+          if (typeof window.GlobalFleetGlobe.updateVessels === 'function') {
+            window.GlobalFleetGlobe.updateVessels([vesselMarker], 'main');
+            if (window.GlobalFleetGlobe.getInstance('density')) {
+              window.GlobalFleetGlobe.updateVessels([vesselMarker], 'density');
+            }
+          }
+          if (typeof window.GlobalFleetGlobe.focusActiveVessel === 'function') {
+            window.GlobalFleetGlobe.focusActiveVessel(vesselMarker, 'main');
+          }
           if (typeof window.GlobalFleetGlobe.selectVessel === 'function') {
             window.GlobalFleetGlobe.selectVessel(vesselMarker);
-          } else if (typeof window.GlobalFleetGlobe.focusActiveVessel === 'function') {
-            window.GlobalFleetGlobe.focusActiveVessel(vesselMarker);
           }
         } catch (globeErr) {
           console.warn('[BrokerDesk] Aviso al trazar ruta en el globo:', globeErr);
@@ -3785,18 +3800,12 @@ export default function BrokerDeskWorkspace() {
       }
     } else {
       if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.focusCoordinates === 'function') {
-        try {
-          window.GlobalFleetGlobe.focusCoordinates(numLat, numLng, 'map', 0.45, 900, { isVesselFocus: true });
-          if (window.GlobalFleetGlobe.getInstance('main')) {
-            window.GlobalFleetGlobe.focusCoordinates(numLat, numLng, 'main', 0.45, 900, { isVesselFocus: true });
-          }
-        } catch (focusErr) {
-          console.warn('[BrokerDesk] Aviso al enfocar coordenadas en globo:', focusErr);
-        }
+        window.GlobalFleetGlobe.focusCoordinates(numLat, numLng, undefined, 0.04, 700, { isVesselFocus: true });
+        window.GlobalFleetGlobe.selectVessel(vesselMarker);
       }
     }
 
-    showNotice(`Localizando buque ${vLabel} en el visor cartográfico`, 'info');
+    showNotice(`Localizando buque ${vLabel} (IMO: ${cleanImo || 'N/D'}) en el mapa`, 'info');
   };
 
   // Helper para resolver datos de carga candidatos para la Circular Marítima
@@ -6963,7 +6972,7 @@ export default function BrokerDeskWorkspace() {
                                 const vImo = selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number;
 
                                 if (!isLocatable) {
-                                  showNotice(`"${vName}" no tiene posición AIS registrada para localizar en mapa`, 'warning');
+                                  showNotice(`Posición AIS pendiente para "${vName}"`, 'warning');
                                   return;
                                 }
 
@@ -8597,6 +8606,7 @@ export default function BrokerDeskWorkspace() {
                           value={circularData.freightIndication}
                           onChange={(e) => {
                             const val = e.target.value;
+                            handleUpdateCircularField('freightIndication', val);
                             setCircularData((prev) => {
                               const next = { ...prev, freightIndication: val, freightMode: 'WITH_INDICATION' };
                               setCircularText(buildTemplateCircularText(next));

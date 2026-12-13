@@ -334,6 +334,7 @@
         return vessel
             && Number.isFinite(vessel.lat)
             && Number.isFinite(vessel.lng)
+            && !(Math.abs(vessel.lat) < 0.0001 && Math.abs(vessel.lng) < 0.0001)
             && vessel.lat >= -90
             && vessel.lat <= 90
             && vessel.lng >= -180
@@ -413,6 +414,10 @@
         if (!view?.globe || typeof view.globe.globeTileEngineUrl !== 'function' || view.portDetailActive === nextActive) return;
         view.portDetailActive = nextActive;
         view.globe.globeTileEngineUrl(nextActive ? getPortTileUrl : null);
+        applyTacticalLabels(view);
+        if (view.selectedVessel) {
+            updateSelectedMarkerUI(view, view.selectedVessel);
+        }
     }
 
     function configurePortTileEngine(view) {
@@ -447,6 +452,10 @@
     function handleGlobeZoom(view, pointOfView) {
         const altitude = toFiniteNumber(pointOfView?.altitude);
         updatePortDetailForAltitude(view, altitude);
+        applyTacticalLabels(view);
+        if (view.selectedVessel) {
+            updateSelectedMarkerUI(view, view.selectedVessel);
+        }
         const detailActive = Boolean(view?.portDetailActive);
         if (Boolean(window?.DEBUG_LOD_LOGS)) {
             console.log('Altitud:', altitude, 'Modo LOD:', detailActive);
@@ -1045,12 +1054,41 @@
     }
 
     function getTacticalLabels(view) {
-        return Array.isArray(view?.portLabels) ? view.portLabels : [];
+        const rawLabels = Array.isArray(view?.portLabels) ? view.portLabels : [];
+        const alt = getCameraAltitude(view);
+        // Escalado dinámico para mantener un tamaño compacto en píxeles al pasar a vista 2D (alt <= 0.58 down to 0.04):
+        // En vista 3D orbital (alt >= 1.8) se usa el tamaño base (~1.05).
+        // Al acercar la cámara a la superficie (2D), se reduce la escala angular para que
+        // las etiquetas de ruta (POD, POL, LASTRE) no crezcan desproporcionadamente en pantalla.
+        const scale = Math.max(0.02, Math.min(1.0, alt / 1.8));
+        return rawLabels.filter((label) =>
+            label &&
+            typeof label === 'object' &&
+            Number.isFinite(Number(label.lat)) &&
+            Number.isFinite(Number(label.lng)) &&
+            typeof label.text === 'string' &&
+            label.text.trim().length > 0
+        ).map((label) => {
+            const baseSize = Number(label.baseSize ?? label.size ?? 1.05);
+            const baseDotRadius = Number(label.baseDotRadius ?? label.dotRadius ?? 0.32);
+            return {
+                ...label,
+                lat: Number(label.lat),
+                lng: Number(label.lng),
+                altitude: Number.isFinite(Number(label.altitude)) ? Number(label.altitude) : 0.018,
+                size: Math.max(0.018, baseSize * scale),
+                dotRadius: Math.max(0.006, baseDotRadius * scale)
+            };
+        });
     }
 
     function applyTacticalLabels(view) {
-        if (!view?.globe) return;
-        view.globe.labelsData(getTacticalLabels(view));
+        if (!view?.globe || typeof view.globe.labelsData !== 'function') return;
+        try {
+            view.globe.labelsData(getTacticalLabels(view));
+        } catch (error) {
+            console.warn('[GlobalFleetGlobe] Error al aplicar labelsData en globo:', error);
+        }
     }
 
     function normalizeRoutePoint(point) {
@@ -1124,7 +1162,9 @@
             rotation: 0,
             altitude: 0.018,
             size: 1.05,
-            dotRadius: 0.32
+            baseSize: 1.05,
+            dotRadius: 0.32,
+            baseDotRadius: 0.32
         };
     }
 
@@ -1334,9 +1374,18 @@
         const normalized = normalizeVessel(vessel);
         const view = getView(key) || getView(DEFAULT_KEY);
         if (!normalized || !view) return false;
-        view.selectedVessel = findMatchingVessel(view.vessels, normalized) || normalized;
+        let matched = findMatchingVessel(view.vessels, normalized);
+        if (!matched && isRenderableVesselPoint(normalized)) {
+            view.vessels = [normalized, ...(view.vessels || [])];
+            renderVesselLayer(view, view.vessels);
+            matched = normalized;
+        }
+        view.selectedVessel = matched || normalized;
         view.selectedVesselIdentity = getVesselIdentity(normalized);
         updateSelectedMarkerUI(view, view.selectedVessel);
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => updateSelectedMarkerUI(view, view.selectedVessel));
+        }
         applyTacticalLabels(view);
         return Boolean(view.selectedVessel);
     }
@@ -1399,11 +1448,22 @@
         const hasExplicitVessels = _vessels !== null && _vessels !== undefined;
         const centralRadarVessels = getCentralRadarVessels();
         const requestedVessels = hasExplicitVessels ? _vessels : getFilteredVessels();
-        view.vessels = prepareVessels(
+        let prepared = prepareVessels(
             !hasExplicitVessels && Array.isArray(centralRadarVessels) ? centralRadarVessels : requestedVessels,
             getCameraAltitude(view)
         );
-        view.selectedVessel = findMatchingVessel(view.vessels, selectedVessel);
+        const persistentVessel = window.localizedBrokerVessel || window.lastLocatedVessel || view.selectedVessel;
+        if (persistentVessel) {
+            const normalizedPersistent = normalizeVessel(persistentVessel);
+            if (normalizedPersistent && isRenderableVesselPoint(normalizedPersistent)) {
+                const alreadyPresent = findMatchingVessel(prepared, normalizedPersistent);
+                if (!alreadyPresent) {
+                    prepared.unshift(normalizedPersistent);
+                }
+            }
+        }
+        view.vessels = prepared;
+        view.selectedVessel = findMatchingVessel(view.vessels, selectedVessel) || (persistentVessel ? normalizeVessel(persistentVessel) : null);
         try {
             view.lastVesselRenderMode = renderVesselLayer(view, view.vessels);
             applyVesselPolArcs(view);
@@ -1481,7 +1541,7 @@
         if (options?.persist !== false) saveGlobalRouteState(ports, view.routePaths, options?.ballastPortName);
         applyRoutes(view);
         if (view.routePaths.length) setAutoRotate(false, key);
-        if (view.routePaths.length && options.focus !== false) fitRoute(view);
+        if (view.routePaths.length && options.focus !== false && !window.lastLocatedFromBrokerDesk) fitRoute(view);
         return view.routePaths;
     }
 
