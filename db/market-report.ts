@@ -780,6 +780,82 @@ export async function queryBunkerPricesHistory(pool: any): Promise<BunkerMarketH
   }
 }
 
+export type GeopoliticalAlertCategory = "WAR RISK / JWC" | "NAVTEX" | "SANCIONES" | "DISRUPCIÓN";
+
+export function classifyLogbookAlertCategory(r: {
+  categoria?: string | null;
+  titular?: string | null;
+  extracto?: string | null;
+}): GeopoliticalAlertCategory {
+  const cat = String(r.categoria || "").toUpperCase();
+  const tit = String(r.titular || "").toUpperCase();
+  const ext = String(r.extracto || "").toUpperCase();
+  const text = `${tit} ${ext}`;
+
+  // 1. SANCIONES & ARANCELES
+  if (
+    cat.includes("ARANCEL") ||
+    cat.includes("SANCION") ||
+    cat.includes("SANCTION") ||
+    cat.includes("EMBARGO") ||
+    text.includes("SANCTION") ||
+    text.includes("SANCION") ||
+    text.includes("TARIFF") ||
+    text.includes("ARANCEL") ||
+    text.includes("EMBARGO") ||
+    text.includes("OFAC")
+  ) {
+    return "SANCIONES";
+  }
+
+  // 2. WAR RISK / JWC & CONFLICTOS
+  if (
+    cat.includes("GEOPOLITICA") ||
+    cat.includes("WAR") ||
+    cat.includes("JWC") ||
+    cat.includes("CONFLICT") ||
+    cat.includes("JWLA") ||
+    text.includes("WAR") ||
+    text.includes("JWC") ||
+    text.includes("CONFLICT") ||
+    text.includes("GUERRA") ||
+    text.includes("MISSILE") ||
+    text.includes("ATTACK") ||
+    text.includes("ATAQUE") ||
+    text.includes("DRONE") ||
+    text.includes("BAB EL") ||
+    text.includes("RED SEA") ||
+    text.includes("MAR ROJO") ||
+    text.includes("HODEIDAH") ||
+    text.includes("YEMEN") ||
+    text.includes("GULF OF ADEN")
+  ) {
+    return "WAR RISK / JWC";
+  }
+
+  // 3. NAVTEX & AVISOS MARÍTIMOS / METEOROLOGÍA
+  if (
+    cat.includes("SPOT") ||
+    cat.includes("NAVTEX") ||
+    cat.includes("AVISO") ||
+    tit.includes("NAVTEX") ||
+    tit.includes("AVISO") ||
+    tit.includes("MARITIME") ||
+    tit.includes("NOTICE TO MARINERS") ||
+    text.includes("SECURITY ROUTING") ||
+    text.includes("METEOROLOG") ||
+    text.includes("DERROTA") ||
+    text.includes("TEMPORAL") ||
+    text.includes("OLEAJE") ||
+    text.includes("SQUALL")
+  ) {
+    return "NAVTEX";
+  }
+
+  // 4. DISRUPCIÓN / CONGESTIÓN / PUERTOS / DEMORAS / HUELGAS
+  return "DISRUPCIÓN";
+}
+
 export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalLogbookSummary> {
   const defaultSummary: GeopoliticalLogbookSummary = {
     kpis: { navtex: 0, warRiskJwc: 0, disrupciones: 0, sanciones: 0, total: 0 },
@@ -819,55 +895,94 @@ export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalL
       );
     };
 
-    for (const r of res.rows) {
-      if (isNonMaritimeNoise(r.titular, r.extracto)) {
-        continue;
-      }
-      const cat = String(r.categoria || "").toUpperCase();
-      const tit = String(r.titular || "").toUpperCase();
-      if (cat.includes("SPOT") || tit.includes("NAVTEX") || tit.includes("MARITIME") || tit.includes("AVISO")) {
+    const maritimeRows = res.rows
+      .filter((r: any) => !isNonMaritimeNoise(r.titular, r.extracto))
+      .map((r: any) => {
+        const cat = classifyLogbookAlertCategory(r);
+        return { ...r, _category: cat };
+      });
+
+    for (const r of maritimeRows) {
+      if (r._category === "NAVTEX") {
         navtexCount++;
-      } else if (cat.includes("GEOPOLITICA") || tit.includes("WAR") || tit.includes("JWC") || tit.includes("CONFLICT")) {
+      } else if (r._category === "WAR RISK / JWC") {
         warRiskCount++;
-      } else if (cat.includes("CONGESTION") || tit.includes("PORT") || tit.includes("DISRUPT") || tit.includes("STRIKE") || tit.includes("DEMORA")) {
-        disrupcionesCount++;
-      } else if (cat.includes("ARANCEL") || tit.includes("SANCTION") || tit.includes("TARIFF") || tit.includes("EMBARGO")) {
+      } else if (r._category === "SANCIONES") {
         sancionesCount++;
       } else {
         disrupcionesCount++;
       }
     }
 
-    const maritimeRows = res.rows.filter(
-      (r: any) => !isNonMaritimeNoise(r.titular, r.extracto)
-    );
-
-    const getAlertScore = (r: any): number => {
-      const sev = String(r.severidad || "").toUpperCase();
-      const hasValidDate = Boolean(r.fecha_publicacion && !isNaN(new Date(r.fecha_publicacion).getTime()));
-      const isHighOrMed = sev === "ALTA" || sev === "MEDIA";
-      const isHigh = sev === "ALTA";
-
-      if (hasValidDate && isHigh) return 500;
-      if (hasValidDate && isHighOrMed) return 400;
-      if (hasValidDate) return 300;
-      if (isHigh) return 200;
-      if (isHighOrMed) return 100;
-      return 0;
+    const getSevRank = (sev?: string | null): number => {
+      const s = String(sev || "").toUpperCase();
+      if (s === "ALTA" || s === "ALTO" || s === "CRITICO" || s === "CRÍTICO") return 3;
+      if (s === "MEDIA" || s === "MEDIO" || s === "MODERADO") return 2;
+      return 1;
     };
 
-    maritimeRows.sort((a: any, b: any) => {
-      const scoreDiff = getAlertScore(b) - getAlertScore(a);
-      if (scoreDiff !== 0) return scoreDiff;
+    const getDateVal = (dt?: string | Date | null): number => {
+      if (!dt) return 0;
+      const t = new Date(dt).getTime();
+      return isNaN(t) ? 0 : t;
+    };
 
-      const dateA = a.fecha_publicacion ? new Date(a.fecha_publicacion).getTime() : 0;
-      const dateB = b.fecha_publicacion ? new Date(b.fecha_publicacion).getTime() : 0;
+    const compareAlerts = (a: any, b: any): number => {
+      const sevDiff = getSevRank(b.severidad) - getSevRank(a.severidad);
+      if (sevDiff !== 0) return sevDiff;
+
+      const dateA = getDateVal(a.fecha_publicacion);
+      const dateB = getDateVal(b.fecha_publicacion);
       if (dateB !== dateA) return dateB - dateA;
 
       return String(b.id || "").localeCompare(String(a.id || ""));
-    });
+    };
 
-    const top5 = maritimeRows.slice(0, 5).map((r: any) => {
+    maritimeRows.sort(compareAlerts);
+
+    // Selección balanceada de 8 a 10 alertas reales:
+    // Garantizando al menos 2 alertas prioritarias de cada categoría con contador > 0
+    // (empezando por WAR RISK / JWC, NAVTEX y SANCIONES), y completando el resto con las siguientes de mayor severidad.
+    const priorityCategories: GeopoliticalAlertCategory[] = [
+      "WAR RISK / JWC",
+      "NAVTEX",
+      "SANCIONES",
+      "DISRUPCIÓN",
+    ];
+
+    const selectedIds = new Set<string>();
+    const selectedAlerts: any[] = [];
+
+    // Paso 1: Asegurar al menos 2 de cada categoría con contador > 0
+    for (const cat of priorityCategories) {
+      const catAlerts = maritimeRows.filter(
+        (r: any) => r._category === cat && !selectedIds.has(String(r.id))
+      );
+      if (catAlerts.length > 0) {
+        const toPick = catAlerts.slice(0, 2);
+        for (const item of toPick) {
+          selectedIds.add(String(item.id));
+          selectedAlerts.push(item);
+        }
+      }
+    }
+
+    // Paso 2: Completar hasta 8–10 filas (o el total disponible si < 10) con las siguientes de mayor severidad
+    const targetCount = Math.min(10, Math.max(8, selectedAlerts.length, maritimeRows.length));
+    const effectiveLimit = Math.min(targetCount, maritimeRows.length);
+
+    for (const r of maritimeRows) {
+      if (selectedAlerts.length >= effectiveLimit) break;
+      if (!selectedIds.has(String(r.id))) {
+        selectedIds.add(String(r.id));
+        selectedAlerts.push(r);
+      }
+    }
+
+    // Paso 3: Reordenar la lista final priorizando severidad ALTA > MEDIA > BAJA y fecha más reciente
+    selectedAlerts.sort(compareAlerts);
+
+    const topAlerts: LogbookAlertItem[] = selectedAlerts.slice(0, 10).map((r: any) => {
       let dt = "Vigente";
       if (r.fecha_publicacion instanceof Date) {
         dt = r.fecha_publicacion.toISOString().slice(0, 10);
@@ -884,7 +999,12 @@ export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalL
       }
 
       const rawSev = String(r.severidad || "").toUpperCase();
-      const nivel: "ALTA" | "MEDIA" | "BAJA" = rawSev === "ALTA" ? "ALTA" : rawSev === "BAJA" ? "BAJA" : "MEDIA";
+      const nivel: "ALTA" | "MEDIA" | "BAJA" =
+        rawSev === "ALTA" || rawSev === "ALTO" || rawSev === "CRITICO" || rawSev === "CRÍTICO"
+          ? "ALTA"
+          : rawSev === "BAJA" || rawSev === "BAJO"
+          ? "BAJA"
+          : "MEDIA";
 
       return {
         id: String(r.id),
@@ -892,7 +1012,7 @@ export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalL
         corredorPuerto: corridor,
         titular: String(r.titular || "Alerta de Tráfico Marítimo"),
         extracto: String(r.extracto || "").trim(),
-        categoria: String(r.categoria || "OPERACIONAL"),
+        categoria: r._category || classifyLogbookAlertCategory(r),
         nivel,
       };
     });
@@ -905,7 +1025,7 @@ export async function queryGeopoliticalLogbook(pool: any): Promise<GeopoliticalL
         sanciones: sancionesCount,
         total: res.rows.length,
       },
-      topAlerts: top5,
+      topAlerts,
     };
   } catch (err) {
     console.warn("[market-report] Failed to query market_logbook from Neon:", err instanceof Error ? err.message : String(err));

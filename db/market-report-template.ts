@@ -407,6 +407,20 @@ export function renderBunkerPricesSvg(data: MarketReportData): string {
   `;
 }
 
+function getCategoryBadge(categoria?: string | null): { label: string; cssClass: string } {
+  const cat = String(categoria || "").toUpperCase();
+  if (cat.includes("WAR") || cat.includes("JWC") || cat.includes("GEOPOLITICA") || cat.includes("CONFLICT")) {
+    return { label: "WAR RISK", cssClass: "badge-cat-warrisk" };
+  }
+  if (cat.includes("NAVTEX") || cat.includes("AVISO") || cat.includes("SPOT") || cat.includes("METEOROLOG")) {
+    return { label: "NAVTEX", cssClass: "badge-cat-navtex" };
+  }
+  if (cat.includes("SANCION") || cat.includes("SANCTION") || cat.includes("ARANCEL") || cat.includes("TARIFF")) {
+    return { label: "SANCIONES", cssClass: "badge-cat-sanciones" };
+  }
+  return { label: "DISRUPCIÓN", cssClass: "badge-cat-disrupcion" };
+}
+
 export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
   const logbook = data.geopoliticalLogbook;
   const kpis = logbook?.kpis || { navtex: 0, warRiskJwc: 0, disrupciones: 0, sanciones: 0, total: 0 };
@@ -436,13 +450,27 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
   let alertsRowsHtml = "";
   if (topAlerts.length > 0) {
     alertsRowsHtml = topAlerts.map((a) => {
-      const badgeClass = a.nivel === "ALTA" ? "badge-risk-high" : a.nivel === "BAJA" ? "badge-risk-ok" : "badge-risk-warn";
-      const cleanTitular = escapeHtml(a.titular.length > 95 ? a.titular.slice(0, 95) + "..." : a.titular);
-      const cleanExtract = a.extracto ? `<div class="sub-text">${escapeHtml(a.extracto.slice(0, 110))}...</div>` : "";
+      const rawNivel = String(a.nivel || "").toUpperCase();
+      const badgeClass =
+        rawNivel === "ALTA" || rawNivel === "ALTO" || rawNivel === "CRITICO" || rawNivel === "CRÍTICO"
+          ? "badge-risk-high"
+          : rawNivel === "BAJA" || rawNivel === "BAJO"
+          ? "badge-risk-ok"
+          : "badge-risk-warn";
+
+      const catBadge = getCategoryBadge(a.categoria);
+      const cleanTitular = escapeHtml(a.titular.length > 220 ? a.titular.slice(0, 220) + "..." : a.titular);
+      const cleanExtract = a.extracto
+        ? `<div class="sub-text" style="font-size: 6.8pt; line-height: 1.35; margin-top: 2px;">${escapeHtml(a.extracto.length > 280 ? a.extracto.slice(0, 280) + "..." : a.extracto)}</div>`
+        : "";
+
       return `
         <tr>
           <td class="col-center font-mono text-muted" style="white-space: nowrap;">${escapeHtml(a.fechaPublicacion)}</td>
-          <td class="col-cat"><strong>${escapeHtml(a.corredorPuerto)}</strong></td>
+          <td class="col-cat">
+            <div style="margin-bottom: 2px;"><span class="badge-cat ${catBadge.cssClass}">${catBadge.label}</span></div>
+            <strong>${escapeHtml(a.corredorPuerto)}</strong>
+          </td>
           <td><strong>${cleanTitular}</strong>${cleanExtract}</td>
           <td class="col-center"><span class="badge ${badgeClass}">${a.nivel}</span></td>
         </tr>
@@ -465,7 +493,7 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
       <thead>
         <tr>
           <th style="width: 75px;" class="col-center">Fecha</th>
-          <th style="width: 140px;">Corredor / Puerto</th>
+          <th style="width: 155px;">Categoría & Corredor / Puerto</th>
           <th>Titular & Contexto Operativo</th>
           <th class="col-center" style="width: 85px;">Nivel / Impacto</th>
         </tr>
@@ -638,10 +666,10 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
     })
     .join("");
 
-  // Top Hub Bunkers Table (Max 4 rows for clean A4 fit)
+  // Top Hub Bunkers Table (Show up to 6-8 rows with Page 2 space)
   const hubRows = data.marketBenchmarks?.topHubBunkers && data.marketBenchmarks.topHubBunkers.length > 0
     ? data.marketBenchmarks.topHubBunkers
-        .slice(0, 4)
+        .slice(0, 8)
         .map(
           (h) => `
         <tr>
@@ -879,8 +907,8 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
       background: #FFFFFF;
       border: 1px solid #E2E8F0;
       border-radius: 5px;
-      padding: 4px 8px;
-      margin-bottom: 5px;
+      padding: 6px 10px;
+      margin-bottom: 7px;
       break-inside: avoid;
       page-break-inside: avoid;
     }
@@ -946,6 +974,20 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
     .logbook-kpi-val { font-size: 7pt; font-weight: 800; color: #0F172A; }
     .logbook-table th { font-size: 6.5pt; padding: 3px 6px; }
     .logbook-table td { font-size: 7pt; padding: 3px 6px; }
+    .badge-cat {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-size: 6pt;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .badge-cat-warrisk { background: #FEE2E2; color: #991B1B; border: 1px solid #FECACA; }
+    .badge-cat-navtex { background: #E0F2FE; color: #075985; border: 1px solid #BAE6FD; }
+    .badge-cat-sanciones { background: #F3E8FF; color: #6B21A8; border: 1px solid #E9D5FF; }
+    .badge-cat-disrupcion { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
     .kpi-label {
       font-size: 6.5pt;
       text-transform: uppercase;
@@ -1243,7 +1285,7 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
         <strong>SeaCharter Core PRO</strong> · Operaciones auditadas en Neon (${data.totalSimulations} registros) · Política Zero-Fake
       </div>
       <div class="footer-right">
-        Página 1 de 2 · Continúa en Página 2 con Inteligencia DataBridge
+        Página 1 de 3 · Continúa en Página 2 con Inteligencia DataBridge
       </div>
     </footer>
 
@@ -1252,7 +1294,7 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
   <!-- ===================================================================== -->
   <!-- PÁGINA 2: INTELIGENCIA DE MERCADO REAL (DATABRIDGE & NEON LOGS)       -->
   <!-- ===================================================================== -->
-  <div class="page-break"></div>
+  <div class="page-break" style="page-break-before: always; break-before: page;"></div>
   <div class="top-accent-line"></div>
   <header class="header">
     <div class="header-logo-group">
@@ -1308,17 +1350,51 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
       </tbody>
     </table>
 
+    <!-- Footer Página 2 -->
+    <footer class="footer">
+      <div class="footer-left">
+        <strong>SeaCharter Core PRO</strong> · Telemetría sincronizada de DataBridge & Registro de Búnkers · Política Zero-Fake
+      </div>
+      <div class="footer-right">
+        Página 2 de 3 · Continúa en Página 3 con Geopolítica & NAVTEX
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PÁGINA 3: GEOPOLÍTICA, AVISOS NAVTEX & LOGBOOK DE MERCADO              -->
+  <!-- ===================================================================== -->
+  <div class="page-break" style="page-break-before: always; break-before: page;"></div>
+  <div class="top-accent-line"></div>
+  <header class="header">
+    <div class="header-logo-group">
+      <div class="header-logo-badge">SC</div>
+      <div class="header-brand">
+        <h1>SeaCharter Core PRO</h1>
+        <p>Alertas Operativas, Inteligencia Geopolítica & Avisos NAVTEX</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="header-report-id">${data.reportId}</div>
+      <div class="header-date">Monitoreo: Market Logbook & Telemetría Satelital</div>
+      <div class="header-date">Periodo: ${data.periodStart} al ${data.periodEnd}</div>
+    </div>
+  </header>
+
+  <div class="container">
+
     <!-- Bloque 3: Alertas Operativas, Geopolítica & NAVTEX (market_logbook) -->
     ${geopoliticalHtml}
     ${legacyJwcRows}
 
-    <!-- Footer Página 2 -->
+    <!-- Footer Página 3 -->
     <footer class="footer">
       <div class="footer-left">
-        <strong>SeaCharter Core PRO</strong> · Datos agregados de operaciones reales en Neon (${data.totalSimulations} registros) y telemetría sincronizada de DataBridge · Política Zero-Fake
+        <strong>SeaCharter Core PRO</strong> · Inteligencia operativa y geopolítica marítima en Neon (${data.totalSimulations} registros auditados) · Política Zero-Fake
       </div>
       <div class="footer-right">
-        Página 2 de 2 · Informe Técnico Certificado
+        Página 3 de 3 · Informe Técnico Certificado
       </div>
     </footer>
 
