@@ -34,6 +34,6 @@ test('4. UI no muestra mención a "Tarifa All-In: $X / RT (W/M)" en la tarjeta f
 test('5. Cabecera estática "UNIVERSAL FORWARDING / B2B MODULE" ha sido eliminada y sustituida', () => {
   assert.doesNotMatch(workspaceSource, /Universal Forwarding\s*\/\s*B2B Module/);
   assert.doesNotMatch(workspaceSource, /UNIVERSAL FORWARDING\s*\/\s*B2B MODULE/);
-  assert.match(workspaceSource, /RODAHMAR SHIPPING SL/);
+  assert.match(workspaceSource, /RODAHMAR SHIPPING SL|OPERADOR LOGÍSTICO/);
   assert.match(workspaceSource, /OFERTA COMERCIAL - PROJECT CARGO/);
 });

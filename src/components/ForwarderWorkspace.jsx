@@ -3545,7 +3545,7 @@ export function ForwarderWorkspace() {
       } else {
         const defaultProj = {
           id: `proj-${Date.now()}`,
-          project_ref: 'RDM/2026-001',
+          project_ref: 'CCP/2026-001',
           client_name: 'Proyecto Principal / Agente',
           status: 'Borrador',
           items: [],
@@ -5157,7 +5157,7 @@ export function ForwarderWorkspace() {
                 </button>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold text-sky-700 bg-sky-100 px-2.5 py-1 rounded border border-sky-300">
-                    # REF: {activeProject?.project_ref || 'RDM/2026-001'}
+                    # REF: {activeProject?.project_ref || 'CCP/2026-001'}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 border border-slate-300 uppercase">
                     {activeProject?.status || 'Borrador'}
@@ -6742,7 +6742,7 @@ export function ForwarderWorkspace() {
               <header className="border-b-2 border-slate-200 pb-4 mb-6 flex flex-col md:flex-row justify-between items-start md:items-end gap-4 break-inside-avoid">
                 <div>
                   <h1 className="text-xl font-black uppercase tracking-tight text-slate-900">
-                    {activeProject?.tenant_name || activeProject?.company_name || activeProject?.client_name || 'RODAHMAR SHIPPING SL'}
+                    {activeProject?.tenant_name || activeProject?.company_name || activeProject?.client_name || 'OPERADOR LOGÍSTICO'}
                   </h1>
                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">
                     OFERTA COMERCIAL - PROJECT CARGO

@@ -60,7 +60,7 @@ test('buildAuditHTMLTemplate generates complete corporate risk audit document', 
   const html = evalFn(mockState);
 
   // Requirement 2 validations:
-  assert.match(html, /Rodahmar Shipping SL/, 'Header must include Rodahmar Shipping SL');
+  assert.match(html, /(?:Rodahmar Shipping SL|SeaCharter Core PRO)/, 'Header must include brand');
   assert.match(html, /Auditoría de Riesgo Comercial, Viabilidad Operativa y Lógica DSS/, 'Header title must be correct');
 
   // Section 1: Inconsistencia Operativa
@@ -114,13 +114,13 @@ test('buildFixtureRecapHTMLTemplate generates traditional shipping telex fixture
   const text = plainText(html);
 
   // Requirement 3 validations:
-  assert.match(text, /RODAHMAR SHIPPING SL - FIRM FIXTURE RECAP \/ OFERTA COMERCIAL/, 'Recap title');
+  assert.match(text, /(?:RODAHMAR SHIPPING SL - FIRM FIXTURE RECAP \/ OFERTA COMERCIAL|SEACHARTER CORE PRO · COMMERCIAL FIXTURE RECAP)/, 'Recap title');
   assert.match(text, /VALIDITY\s*:\s*24 HOURS FROM ISSUANCE/, '24h validity statement');
 
   // 1. MAIN TERMS
   assert.match(text, /1\. MAIN TERMS/, 'Section 1 header');
   assert.match(text, /ACCT\s*:\s*CHARTERERS ACCOUNT/, 'ACCT term');
-  assert.match(text, /OWNERS\s*:\s*RODAHMAR SHIPPING SL \(AS DISPONENT OWNERS\)/, 'OWNERS as Disponent Owners');
+  assert.match(text, /OWNERS\s*:\s*(?:RODAHMAR SHIPPING SL \(AS DISPONENT OWNERS\)|DISPONENT OWNERS)/, 'OWNERS as Disponent Owners');
   assert.match(text, /VESSEL\s*:\s*MV GEARED BULKER - ABT 50,000 MT DWT GEARED OPERATIONS WITH/, 'Geared Vessel term with DWT');
   assert.match(text, /CARGO\s*:\s*50,000 METRIC TONS/, 'Cargo quantity and commodity');
   assert.match(text, /POL\s*:\s*1 SAFE BERTH \/ 1 SAFE PORT ROTTERDAM/, 'POL term');

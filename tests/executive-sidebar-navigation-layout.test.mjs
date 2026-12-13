@@ -47,7 +47,7 @@ test('4. Header is simplified to single row preserving logo, bridge indicator, I
   for (const [name, content] of [['index.html', indexHtml], ['dist/index.html', distIndexHtml]]) {
     // Logo
     assert.match(content, /SeaCharter Core PRO/, `Brand name in ${name}`);
-    assert.match(content, /RODAHMAR ENGINE/, `Engine subtitle in ${name}`);
+    assert.match(content, /(?:RODAHMAR|CORE PRO) ENGINE/, `Engine subtitle in ${name}`);
 
     // Status bridge
     assert.match(content, /id="connection-status-root"/, `Bridge indicator in ${name}`);
