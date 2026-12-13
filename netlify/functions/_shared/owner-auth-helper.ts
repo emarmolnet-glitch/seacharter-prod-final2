@@ -328,7 +328,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
 
   if (rows.length === 0) {
     if (candidateRole === 'OWNER') {
-      const resReal = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.organization_id <> $1 AND u.is_active = true LIMIT 1;`, [DEMO_OWNER_ORG_ID]);
+      const resReal = await pool.query(`${query} WHERE u.role = 'OWNER' AND u.is_active = true ORDER BY (CASE WHEN u.organization_id = $1 THEN 1 ELSE 2 END), u.id ASC LIMIT 1;`, [DEMO_OWNER_ORG_ID]);
       if (resReal.rows.length > 0) {
         rows = resReal.rows;
       } else if (allowDemoFallback) {
@@ -381,14 +381,17 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
       // Default fallback: check for real SUPER_ADMIN / ADMIN or OWNER accounts
       const isOwnerEndpoint = url.pathname.includes('/owner/');
       const preferredRoles = isOwnerEndpoint ? ['OWNER', 'SUPER_ADMIN', 'ADMIN'] : ['SUPER_ADMIN', 'ADMIN', 'OWNER'];
+      const orderClause = isOwnerEndpoint
+        ? `ORDER BY (CASE WHEN u.role = 'OWNER' THEN 1 WHEN u.role = 'SUPER_ADMIN' THEN 2 ELSE 3 END), (CASE WHEN u.organization_id = $2 THEN 1 ELSE 2 END), u.id ASC`
+        : `ORDER BY (CASE WHEN u.role = 'SUPER_ADMIN' THEN 1 WHEN u.role = 'ADMIN' THEN 2 ELSE 3 END), u.id ASC`;
+      const queryParams = isOwnerEndpoint ? [preferredRoles, DEMO_OWNER_ORG_ID] : [preferredRoles];
       const resReal = await pool.query(`
         ${query} 
         WHERE u.role = ANY($1::text[]) 
-          AND u.organization_id <> $2 
           AND u.is_active = true 
-        ORDER BY (CASE WHEN u.role = 'SUPER_ADMIN' THEN 1 WHEN u.role = 'ADMIN' THEN 2 ELSE 3 END), u.id ASC
+        ${orderClause}
         LIMIT 1;
-      `, [preferredRoles, DEMO_OWNER_ORG_ID]);
+      `, queryParams);
 
       if (resReal.rows.length > 0) {
         rows = resReal.rows;

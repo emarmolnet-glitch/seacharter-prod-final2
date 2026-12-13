@@ -294,9 +294,66 @@ export default async (request: Request, context: Context) => {
     // GET /api/v1/owner/inquiries -> List cargo inquiries with vetting snapshots
     // ------------------------------------------------------------------------
     if (request.method === 'GET') {
+      const isSuperAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
+      const queryOrg = url.searchParams.get('organization_id')?.trim();
+      const hasExplicitOrg = Boolean(queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg));
       const effectiveOrgId = resolveEffectiveOrgId(request, session);
 
-      const inqRes = await pool.query(`
+      const inqRes = (isSuperAdmin && !hasExplicitOrg)
+        ? await pool.query(`
+        SELECT 
+          ci.id,
+          ci.position_id,
+          ci.owner_org_id,
+          ci.charterer_org_id,
+          ci.cargo_product,
+          ci.cargo_qty_mt,
+          ci.pol_name,
+          ci.pod_name,
+          ci.laycan_start,
+          ci.laycan_end,
+          ci.load_rate_mt_day,
+          ci.discharge_rate_mt_day,
+          ci.load_laytime_terms,
+          ci.discharge_laytime_terms,
+          ci.freight_terms,
+          ci.vetting_snapshot_json,
+          ci.status,
+          ci.charterer_response_status,
+          ci.counter_offer_rate,
+          ci.counter_offer_notes,
+          ci.counter_offer_at,
+          ci.accepted_by_charterer_at,
+          ci.contact_unlocked_at,
+          ci.contact_unlocked_by,
+          ci.owner_contact_snapshot,
+          ci.charterer_contact_snapshot,
+          ci.created_at,
+          ci.mandate_proof_name,
+          ci.mandate_proof_mime,
+          ci.mandate_proof_size,
+          (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
+          p.imo_number,
+          p.open_port,
+          p.open_date,
+          p.commercial_status,
+          p.dwt_range_label,
+          o.name as charterer_name,
+          o.vetting_status as charterer_vetting_status,
+          o.databridge_company_id,
+          o.tax_id_vat,
+          o.country_code,
+          o.fiscal_address,
+          o.contact_email,
+          o.kyc_level,
+          o.kyc_status,
+          o.kyc_valid_until
+        FROM cargo_inquiries ci
+        JOIN owner_vessel_positions p ON ci.position_id = p.id
+        LEFT JOIN organizations o ON ci.charterer_org_id = o.id
+        ORDER BY ci.created_at DESC;
+      `)
+        : await pool.query(`
         SELECT 
           ci.id,
           ci.position_id,
@@ -351,14 +408,26 @@ export default async (request: Request, context: Context) => {
         ORDER BY ci.created_at DESC;
       `, [effectiveOrgId]);
 
-      // Enrich with vessel name from vessels_master
+      // Enrich with vessel particulars from vessels_master
       const inquiries = await Promise.all(inqRes.rows.map(async (row) => {
         let vesselName = `M/V IMO ${row.imo_number}`;
+        let dwt: number | null = null;
+        let vesselType = 'Bulk Carrier';
+        let draftMeters: number | null = null;
         const imoInt = parseInt(String(row.imo_number), 10);
         if (!isNaN(imoInt)) {
-          const vm = await pool.query('SELECT vessel_name FROM vessels_master WHERE imo_number = $1 LIMIT 1;', [imoInt]);
+          const vm = await pool.query('SELECT vessel_name, dwt, vessel_type, draft_meters FROM vessels_master WHERE imo_number = $1 LIMIT 1;', [imoInt]);
           if (vm.rows[0]?.vessel_name) {
             vesselName = vm.rows[0].vessel_name;
+          }
+          if (vm.rows[0]?.dwt != null) {
+            dwt = Number(vm.rows[0].dwt);
+          }
+          if (vm.rows[0]?.vessel_type) {
+            vesselType = vm.rows[0].vessel_type;
+          }
+          if (vm.rows[0]?.draft_meters != null) {
+            draftMeters = Number(vm.rows[0].draft_meters);
           }
         }
 
@@ -434,12 +503,16 @@ export default async (request: Request, context: Context) => {
           quotedFreightRate: snapshot.ownerDecision?.quoteFreightUsd ?? null,
           createdAt: row.created_at,
           vessel: {
+            positionId: row.position_id,
             imoNumber: row.imo_number,
             vesselName,
             openPort: row.open_port,
             openDate: row.open_date ? String(row.open_date).slice(0, 10) : null,
             commercialStatus: row.commercial_status,
             dwtRangeLabel: row.dwt_range_label,
+            dwt,
+            vesselType,
+            draftMeters,
           }
         };
       }));
@@ -731,6 +804,35 @@ export default async (request: Request, context: Context) => {
       const rawQuote = body.quote_freight_usd ?? body.quoteFreightUsd ?? body.quoted_freight_rate ?? body.quotedFreightRate ?? body.freight_rate ?? body.freightRate ?? body.rate;
       const quoteFreightUsd = rawQuote !== undefined && rawQuote !== null && !isNaN(Number(rawQuote)) ? Number(rawQuote) : null;
 
+      const rawPosId = body.selected_position_id ?? body.selectedPositionId ?? body.position_id ?? body.positionId;
+      const rawImo = body.selected_imo ?? body.selectedImo ?? body.imo_number ?? body.imoNumber;
+
+      let resolvedPositionId = existing.position_id;
+      let chosenVesselName: string | null = null;
+      let chosenDwtLabel: string | null = null;
+
+      if (rawPosId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(rawPosId))) {
+        const checkPos = await pool.query(
+          'SELECT p.id, p.imo_number, p.dwt_range_label, vm.vessel_name FROM owner_vessel_positions p LEFT JOIN vessels_master vm ON p.imo_number::text = vm.imo_number::text WHERE p.id = $1 AND p.organization_id = $2 LIMIT 1;',
+          [rawPosId, existing.owner_org_id]
+        );
+        if (checkPos.rows.length > 0) {
+          resolvedPositionId = checkPos.rows[0].id;
+          chosenVesselName = checkPos.rows[0].vessel_name || `M/V IMO ${checkPos.rows[0].imo_number}`;
+          chosenDwtLabel = checkPos.rows[0].dwt_range_label;
+        }
+      } else if (rawImo) {
+        const checkImo = await pool.query(
+          'SELECT p.id, p.imo_number, p.dwt_range_label, vm.vessel_name FROM owner_vessel_positions p LEFT JOIN vessels_master vm ON p.imo_number::text = vm.imo_number::text WHERE p.imo_number = $1 AND p.organization_id = $2 LIMIT 1;',
+          [String(rawImo).trim(), existing.owner_org_id]
+        );
+        if (checkImo.rows.length > 0) {
+          resolvedPositionId = checkImo.rows[0].id;
+          chosenVesselName = checkImo.rows[0].vessel_name || `M/V IMO ${checkImo.rows[0].imo_number}`;
+          chosenDwtLabel = checkImo.rows[0].dwt_range_label;
+        }
+      }
+
       // Update vetting_snapshot_json with decision details if provided
       let currentSnapshot = existing.vetting_snapshot_json || {};
       if (typeof currentSnapshot === 'object') {
@@ -743,6 +845,10 @@ export default async (request: Request, context: Context) => {
             decidedByEmail: session.email,
             notes: body.notes || null,
             quoteFreightUsd,
+            selectedPositionId: resolvedPositionId,
+            selectedImo: rawImo || undefined,
+            vesselName: chosenVesselName || undefined,
+            dwtRangeLabel: chosenDwtLabel || undefined,
           }
         };
       }
@@ -752,10 +858,11 @@ export default async (request: Request, context: Context) => {
         SET 
           status = $1,
           charterer_response_status = $1,
-          vetting_snapshot_json = $2::jsonb
-        WHERE id = $3
+          vetting_snapshot_json = $2::jsonb,
+          position_id = $3
+        WHERE id = $4
         RETURNING *;
-      `, [decision, JSON.stringify(currentSnapshot), inquiryId]);
+      `, [decision, JSON.stringify(currentSnapshot), resolvedPositionId, inquiryId]);
 
       const updated = updateRes.rows[0];
 
