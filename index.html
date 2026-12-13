@@ -11859,7 +11859,7 @@
                             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
                         </svg>
                     </div>
-                    <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Data Bridge</span></span>
+                    <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span id="databridge-sidebar-title"><span>Data Bridge</span></span><span id="databridge-sidebar-badge" class="ml-1.5 hidden"></span></span>
                 </a>
 
                 <!-- Land Charter Core PRO -->
@@ -19683,6 +19683,81 @@
                     <span>Verificar e Iniciar Sincronización</span>
                 </button>
             </form>
+        </div>
+    </div>
+
+    <!-- Modal Light UI: Desbloquea DataBridge Inteligencia Operativa (Plan Cargador PRO) -->
+    <div id="databridge-charterer-pro-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs select-none" role="dialog" aria-modal="true" aria-labelledby="databridge-pro-modal-title">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col text-slate-800">
+            <!-- Header (Light UI) -->
+            <div class="px-6 py-5 border-b border-slate-100 flex items-start justify-between bg-slate-50/80">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 text-lg shrink-0 mt-0.5">
+                        🔒
+                    </div>
+                    <div>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-200 mb-1">
+                            Plan Cargador PRO
+                        </span>
+                        <h3 id="databridge-pro-modal-title" class="text-base font-bold text-slate-900 leading-snug">
+                            Desbloquea DataBridge Inteligencia Operativa (Plan Cargador PRO)
+                        </h3>
+                    </div>
+                </div>
+                <button type="button" onclick="closeDataBridgeChartererProModal()" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition text-lg leading-none cursor-pointer" aria-label="Cerrar">&times;</button>
+            </div>
+
+            <!-- Body con los 4 puntos de valor -->
+            <div class="p-6 space-y-4 bg-white text-xs">
+                <p class="text-slate-600 leading-relaxed">
+                    Accede a herramientas avanzadas de inteligencia operativa marítima diseñadas específicamente para el control y mitigación de riesgos de fletamento:
+                </p>
+
+                <div class="grid grid-cols-1 gap-2.5">
+                    <div class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <span class="text-base shrink-0">🌊</span>
+                        <div>
+                            <div class="font-bold text-slate-900 text-xs">Verificador de Puertos &amp; Calados</div>
+                            <div class="text-[11px] text-slate-500">Restricciones de calado dinámico, densidad de agua y mareas por muelle.</div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <span class="text-base shrink-0">⏱️</span>
+                        <div>
+                            <div class="font-bold text-slate-900 text-xs">Simulador de Demoras &amp; Fondeo</div>
+                            <div class="text-[11px] text-slate-500">Estimación probabilística de congestión y cálculo preventivo de demurrage.</div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <span class="text-base shrink-0">🛰️</span>
+                        <div>
+                            <div class="font-bold text-slate-900 text-xs">Alertas Geopolíticas &amp; NAVTEX</div>
+                            <div class="text-[11px] text-slate-500">Avisos a los navegantes, zonas de riesgo bélico JWC y primas de seguro extra.</div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                        <span class="text-base shrink-0">⚖️</span>
+                        <div>
+                            <div class="font-bold text-slate-900 text-xs">Auditoría de Cláusulas BIMCO (postura Cargador)</div>
+                            <div class="text-[11px] text-slate-500">Blindaje legal de charterparty frente a armadores y prevención de disputas.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-3">
+                <button type="button" onclick="closeDataBridgeChartererProModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition shadow-2xs cursor-pointer">
+                    Cerrar
+                </button>
+                <button type="button" id="btn-upgrade-databridge-pro" onclick="handleUpgradeToChartererPro()" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-sm flex items-center gap-1.5 cursor-pointer">
+                    <span>⭐</span>
+                    <span>Mejorar a Plan Cargador PRO</span>
+                </button>
+            </div>
         </div>
     </div>
 
@@ -35220,11 +35295,12 @@ function createRouteAnchorElement(type) {
         // GESTOR GLOBAL DE ACCESO Y MODO PLAN 60 € (CARGO PUBLISHER)
         // =========================================================================
         (function initSeaCharterAccessGuard() {
+            if (typeof window === 'undefined') return;
             const STORAGE_KEY = 'seacharter_access_mode';
             const ROLE_LOCK_KEY = 'seacharter_account_role';
             const PRIVILEGED_KEY = 'seacharter_is_superadmin';
 
-            if (!document.getElementById('superadmin-role-switcher-style')) {
+            if (typeof document !== 'undefined' && typeof document.createElement === 'function' && !document.getElementById('superadmin-role-switcher-style')) {
                 const style = document.createElement('style');
                 style.id = 'superadmin-role-switcher-style';
                 style.textContent = `
@@ -35233,7 +35309,9 @@ function createRouteAnchorElement(type) {
                         display: none !important;
                     }
                 `;
-                document.head.appendChild(style);
+                if (document.head && typeof document.head.appendChild === 'function') {
+                    document.head.appendChild(style);
+                }
             }
 
             function isPrivilegedSession() {
@@ -35309,7 +35387,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
-                            <span class="truncate">Cargador • Plan 60 €</span>
+                            <span class="truncate">Cargador (60€) · Solo Portal</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-200/70 font-mono text-amber-800">60€</span>
@@ -35333,10 +35411,10 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
-                            <span class="truncate">Cargador (CHR)</span>
+                            <span class="truncate">Cargador (120€) · PRO</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
-                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">CARGAS</span>
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">120€</span>
                             ${caretHtml}
                         </span>
                     `;
@@ -35345,7 +35423,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-purple-600 shrink-0"></span>
-                            <span class="truncate">Super User • Libre</span>
+                            <span class="truncate">Super User · Libre</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-purple-100 font-mono text-purple-700">ROOT</span>
@@ -35404,7 +35482,7 @@ function createRouteAnchorElement(type) {
                     <button type="button" data-switch-role="super_admin" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'super_admin' ? '#7e22ce' : '#1e293b'}; color:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#a855f7'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Super User / Broker (Libre)</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Super User · Libre</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'super_admin' ? '#e9d5ff' : '#c084fc'}; flex-shrink:0; margin-left:4px;">ROOT</span>
                     </button>
@@ -35418,14 +35496,14 @@ function createRouteAnchorElement(type) {
                     <button type="button" data-switch-role="charterer" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'charterer' ? '#047857' : '#1e293b'}; color:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#10b981'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Cargador (CHR)</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador (120€) · PRO</span>
                         </span>
-                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">CARGAS</span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">120€</span>
                     </button>
                     <button type="button" data-switch-role="plan60" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; background:${isMode60 ? '#b45309' : '#1e293b'}; color:${isMode60 ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${isMode60 ? '#ffffff' : '#f59e0b'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Plan 60 € (🔒)</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador (60€) · Solo Portal</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${isMode60 ? '#fde68a' : '#fbbf24'}; flex-shrink:0; margin-left:4px;">60€</span>
                     </button>
@@ -35443,7 +35521,8 @@ function createRouteAnchorElement(type) {
                 }
             }
 
-            document.addEventListener('click', function(e) {
+            if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                document.addEventListener('click', function(e) {
                 // 1. Clic en pill para desplegar el menú
                 const pill = e.target.closest('#sidebar-role-pill');
                 if (pill) {
@@ -35474,15 +35553,25 @@ function createRouteAnchorElement(type) {
                     if (targetMode === 'super_admin') {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('super_admin');
+                        sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
+                        window.__seacharter_charterer_plan = 'PRO';
+                        window.setBrokerGuest?.(false);
                     } else if (targetMode === 'owner') {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('owner');
-                    } else if (targetMode === 'charterer') {
+                        window.setBrokerGuest?.(false);
+                    } else if (targetMode === 'charterer' || targetMode === 'charterer_pro' || targetMode === 'plan120') {
                         window.setCharterer60Mode(false);
                         window.setAccountRoleLock('charterer');
+                        sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
+                        window.__seacharter_charterer_plan = 'PRO';
+                        window.setBrokerGuest?.(false);
                     } else if (targetMode === 'plan60') {
                         window.setAccountRoleLock('charterer');
                         window.setCharterer60Mode(true);
+                        sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
+                        window.__seacharter_charterer_plan = 'BASIC';
+                        window.setBrokerGuest?.(false);
                     }
                     if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                         window.applyRoleAndPlanRestrictions();
@@ -35502,6 +35591,7 @@ function createRouteAnchorElement(type) {
                     closeRoleSwitcherMenu();
                 }
             });
+            }
 
             window.applyRoleAndPlanRestrictions = function() {
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
@@ -35509,6 +35599,9 @@ function createRouteAnchorElement(type) {
 
                 if (typeof window.updateSidebarRolePill === 'function') {
                     window.updateSidebarRolePill();
+                }
+                if (typeof window.updateDataBridgeSidebarButton === 'function') {
+                    window.updateDataBridgeSidebarButton();
                 }
 
                 const btnOwn = document.getElementById('btn-view-mode-owner');
@@ -35708,7 +35801,7 @@ function createRouteAnchorElement(type) {
                 // CASO A: Plan 60 €
                 if (isMode60) {
                     // Permitir interacciones dentro del portal cargador, modal de upgrade o elementos marcados
-                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('[data-allow-charterer-60]')) {
+                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('#databridge-charterer-pro-modal') || e.target.closest('[data-allow-charterer-60]')) {
                         return;
                     }
 
@@ -35724,6 +35817,14 @@ function createRouteAnchorElement(type) {
                     const clickable = e.target.closest('button, a, [role="button"], .tab-btn, .sidebar-nav-item, #sea-assistant-toggle, .sea-assistant-fab');
                     if (clickable) {
                         if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER') {
+                            return;
+                        }
+                        if (clickable.id === 'btn-toggle-databridge' || clickable.closest('#btn-toggle-databridge')) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (typeof window.openDataBridgeChartererProModal === 'function') {
+                                window.openDataBridgeChartererProModal();
+                            }
                             return;
                         }
                         e.preventDefault();
@@ -36000,7 +36101,13 @@ function createRouteAnchorElement(type) {
                     window.renderAuditorVesselDossier(inheritedVessel);
                 }
             }
-            if (tabId === 'estimator' || tabId === 'map') {
+            if (tabId === 'estimator') {
+                window.SeaAssistantAlerts?.evaluateCurrentContext?.();
+                if (typeof updateBrokerReturnButtonsVisibility === 'function') {
+                    updateBrokerReturnButtonsVisibility();
+                }
+            }
+            if (tabId === 'map') {
                 window.SeaAssistantAlerts?.evaluateCurrentContext?.();
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
@@ -77697,7 +77804,223 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
         }
         window.buildEcosystemUrl = buildEcosystemUrl;
 
+        function getDataBridgeProfile() {
+            const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+            const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+
+            // Invitado de broker (isBrokerGuest)
+            let isBrokerGuest = false;
+            try {
+                if (window.__seacharter_is_broker_guest !== undefined) {
+                    isBrokerGuest = Boolean(window.__seacharter_is_broker_guest);
+                } else {
+                    const stored = sessionStorage.getItem('seacharter_is_broker_guest') || sessionStorage.getItem('isBrokerGuest');
+                    const urlParams = new URLSearchParams(window.location.search);
+                    isBrokerGuest = stored === 'true' || urlParams.get('guest') === 'true' || urlParams.get('isBrokerGuest') === 'true';
+                }
+            } catch (_) {}
+
+            let role = 'BROKER';
+            let plan = 'STANDARD';
+
+            if (accountRole === 'super_admin') {
+                // Super User · Libre => { role: 'SUPER_ADMIN', plan: 'PRO', isBrokerGuest: false }
+                role = 'SUPER_ADMIN';
+                plan = 'PRO';
+                isBrokerGuest = false;
+            } else if (accountRole === 'charterer' || isMode60) {
+                role = 'CHARTERER';
+                const storedPlan = String(window.__seacharter_charterer_plan || sessionStorage.getItem('seacharter_charterer_plan') || sessionStorage.getItem('seacharter_plan') || '').toUpperCase();
+                if (isMode60 || storedPlan === 'BASIC' || storedPlan === '60' || storedPlan === 'PLAN60') {
+                    // Cargador (60€) => { role: 'CHARTERER', plan: 'BASIC', isBrokerGuest: false }
+                    plan = 'BASIC';
+                } else {
+                    // Cargador (120€) => { role: 'CHARTERER', plan: 'PRO', isBrokerGuest: false }
+                    plan = 'PRO';
+                }
+            } else if (accountRole === 'owner') {
+                role = 'OWNER';
+                plan = 'PRO';
+            } else {
+                role = 'BROKER';
+                plan = 'STANDARD';
+            }
+
+            const sessionRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : '';
+
+            return { role, plan, isBrokerGuest, sessionRef };
+        }
+        window.getDataBridgeProfile = getDataBridgeProfile;
+
+        function updateDataBridgeSidebarButton() {
+            const btn = document.getElementById('btn-toggle-databridge');
+            if (!btn) return;
+
+            const profile = getDataBridgeProfile();
+            const badgeSpan = document.getElementById('databridge-sidebar-badge');
+
+            // 1. Si es CHARTERER invitado de bróker -> ocultar completamente en el DOM (hidden / display: none)
+            if (profile.role === 'CHARTERER' && profile.isBrokerGuest) {
+                btn.classList.add('hidden');
+                btn.style.display = 'none';
+                return;
+            }
+
+            // Visible para los demás
+            btn.classList.remove('hidden');
+            btn.style.display = '';
+
+            // 2. Si es CHARTERER SaaS Básico (plan !== 'PRO')
+            if (profile.role === 'CHARTERER' && String(profile.plan).toUpperCase() !== 'PRO') {
+                btn.setAttribute('title', 'Data Bridge 🔒 PRO (Desbloquea Inteligencia Operativa)');
+                btn.setAttribute('aria-label', 'Data Bridge 🔒 PRO');
+                if (badgeSpan) {
+                    badgeSpan.className = 'ml-1.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-300 shadow-2xs';
+                    badgeSpan.textContent = '🔒 PRO';
+                    badgeSpan.classList.remove('hidden');
+                }
+                return;
+            }
+
+            // 3. Si es CHARTERER SaaS PRO (plan === 'PRO')
+            if (profile.role === 'CHARTERER' && String(profile.plan).toUpperCase() === 'PRO') {
+                btn.setAttribute('title', 'Data Bridge (Plan Cargador PRO)');
+                btn.setAttribute('aria-label', 'Data Bridge PRO');
+                if (badgeSpan) {
+                    badgeSpan.className = 'ml-1.5 px-1.5 py-0.5 text-[9px] font-bold rounded bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs';
+                    badgeSpan.textContent = 'PRO';
+                    badgeSpan.classList.remove('hidden');
+                }
+                return;
+            }
+
+            // 4. SUPER_ADMIN, BROKER, OWNER -> Activo y sin restricciones
+            btn.setAttribute('title', 'Abrir Data Bridge');
+            btn.setAttribute('aria-label', 'Abrir Data Bridge');
+            if (badgeSpan) {
+                badgeSpan.className = 'ml-1.5 hidden';
+                badgeSpan.textContent = '';
+                badgeSpan.classList.add('hidden');
+            }
+        }
+        window.updateDataBridgeSidebarButton = updateDataBridgeSidebarButton;
+
+        function openDataBridgeChartererProModal() {
+            const modal = document.getElementById('databridge-charterer-pro-modal');
+            if (modal) {
+                modal.classList.remove('hidden');
+            }
+        }
+        window.openDataBridgeChartererProModal = openDataBridgeChartererProModal;
+
+        function closeDataBridgeChartererProModal() {
+            const modal = document.getElementById('databridge-charterer-pro-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+            }
+        }
+        window.closeDataBridgeChartererProModal = closeDataBridgeChartererProModal;
+
+        function handleUpgradeToChartererPro() {
+            closeDataBridgeChartererProModal();
+            if (typeof window.openPlanUpgradeModal === 'function') {
+                window.openPlanUpgradeModal('DataBridge Inteligencia Operativa (Plan Cargador PRO)');
+            } else if (typeof showToast === 'function') {
+                showToast('Solicitud de actualización al Plan Cargador PRO enviada con éxito.', false, 'success');
+            }
+        }
+        window.handleUpgradeToChartererPro = handleUpgradeToChartererPro;
+
+        window.setChartererPlan = function(plan) {
+            sessionStorage.setItem('seacharter_charterer_plan', plan);
+            window.__seacharter_charterer_plan = plan;
+            if (typeof updateDataBridgeSidebarButton === 'function') updateDataBridgeSidebarButton();
+        };
+
+        window.setBrokerGuest = function(isGuest) {
+            sessionStorage.setItem('seacharter_is_broker_guest', isGuest ? 'true' : 'false');
+            window.__seacharter_is_broker_guest = Boolean(isGuest);
+            if (typeof updateDataBridgeSidebarButton === 'function') updateDataBridgeSidebarButton();
+        };
+
+        async function handleDataBridgeButtonClick(event) {
+            if (event) {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                if (typeof event.stopPropagation === 'function') event.stopPropagation();
+            }
+
+            const profile = typeof getDataBridgeProfile === 'function'
+                ? getDataBridgeProfile()
+                : { role: 'BROKER', plan: 'STANDARD', isBrokerGuest: false, sessionRef: '' };
+
+            // 1. Si es CHARTERER invitado de bróker -> ocultar y bloquear
+            if (profile.role === 'CHARTERER' && profile.isBrokerGuest) {
+                const btn = document.getElementById('btn-toggle-databridge');
+                if (btn) {
+                    btn.classList.add('hidden');
+                    btn.style.display = 'none';
+                }
+                return false;
+            }
+
+            // 2. Si es CHARTERER SaaS Básico (plan !== 'PRO') -> modal limpio Light UI
+            if (profile.role === 'CHARTERER' && String(profile.plan || '').toUpperCase() !== 'PRO') {
+                openDataBridgeChartererProModal();
+                return false;
+            }
+
+            // 3. SUPER_ADMIN, BROKER, OWNER o CHARTERER PRO -> llama al endpoint y abre URL en nueva pestaña
+            const isChartererPro = profile.role === 'CHARTERER' && String(profile.plan || '').toUpperCase() === 'PRO';
+
+            try {
+                const sessionRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : (profile.sessionRef || '');
+                const res = await fetch('/api/create-databridge-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        role: profile.role,
+                        plan: profile.plan || (isChartererPro ? 'PRO' : 'STANDARD'),
+                        isBrokerGuest: Boolean(profile.isBrokerGuest),
+                        sessionRef: sessionRef || '',
+                    }),
+                });
+
+                if (res.status === 403) {
+                    const btn = document.getElementById('btn-toggle-databridge');
+                    if (btn) {
+                        btn.classList.add('hidden');
+                        btn.style.display = 'none';
+                    }
+                    return false;
+                }
+
+                const data = await res.json();
+
+                if (data?.allowed && data?.url) {
+                    let targetUrl = data.url;
+                    if (isChartererPro && !targetUrl.includes('tab=') && !targetUrl.includes('view=')) {
+                        targetUrl += (targetUrl.includes('#') ? '&' : '#') + 'tab=bitacora';
+                    }
+                    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    return true;
+                } else if (data?.upgradeRequired) {
+                    openDataBridgeChartererProModal();
+                    return false;
+                }
+            } catch (err) {
+                console.warn('[DataBridge] Error comunicando con /api/create-databridge-token, usando fallback:', err);
+                const currentRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : '';
+                const fallbackUrl = buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef);
+                window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+            }
+            return false;
+        }
+        window.handleDataBridgeButtonClick = handleDataBridgeButtonClick;
+
         function handleEcosystemLinkClick(event, baseUrl) {
+            if (baseUrl && baseUrl.includes('calm-shortbread-55bcfc')) {
+                return handleDataBridgeButtonClick(event);
+            }
             if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
                 if (event && typeof event.preventDefault === 'function') event.preventDefault();
                 if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
@@ -77729,17 +78052,16 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             if (landCharterLink) {
                 landCharterLink.setAttribute('href', buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef));
             }
+            if (typeof updateDataBridgeSidebarButton === 'function') {
+                updateDataBridgeSidebarButton();
+            }
         }
         window.updateEcosystemMenuLinks = updateEcosystemMenuLinks;
 
         function openDataBridgeDashboard() {
-            if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
-                if (typeof window.openPlanUpgradeModal === 'function') window.openPlanUpgradeModal('DataBridge');
-                return;
-            }
-            const targetUrl = buildEcosystemUrl(DATA_BRIDGE_FRONTEND_URL);
-            window.open(targetUrl, '_blank', 'noopener');
+            return handleDataBridgeButtonClick();
         }
+        window.openDataBridgeDashboard = openDataBridgeDashboard;
 
         function openLandCharterDashboard() {
             if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
@@ -77959,7 +78281,26 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
 
             updateDataBridgeConnectionIndicator();
             updatePendingFrozenReportButton();
+            if (typeof updateDataBridgeSidebarButton === 'function') {
+                updateDataBridgeSidebarButton();
+            }
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (typeof closeDataBridgeChartererProModal === 'function') {
+                    closeDataBridgeChartererProModal();
+                }
+            }
+        });
+        document.addEventListener('click', (e) => {
+            const modal = document.getElementById('databridge-charterer-pro-modal');
+            if (modal && !modal.classList.contains('hidden') && e.target === modal) {
+                if (typeof closeDataBridgeChartererProModal === 'function') {
+                    closeDataBridgeChartererProModal();
+                }
+            }
+        });
 
         window.toggleDataBridge = toggleDataBridge;
         window.openDataBridgeDashboard = openDataBridgeDashboard;
