@@ -6576,19 +6576,19 @@
         #global-view-mode-switch[data-active-mode="owner"],
         .theme-light #global-view-mode-switch[data-active-mode="owner"],
         body.theme-light #global-view-mode-switch[data-active-mode="owner"] {
-            border-color: rgba(255, 255, 255, 0.25) !important;
+            border-color: rgba(99, 102, 241, 0.45) !important;
         }
 
         #global-view-mode-switch[data-active-mode="charterer"],
         .theme-light #global-view-mode-switch[data-active-mode="charterer"],
         body.theme-light #global-view-mode-switch[data-active-mode="charterer"] {
-            border-color: rgba(255, 255, 255, 0.25) !important;
+            border-color: rgba(16, 185, 129, 0.45) !important;
         }
 
         #global-view-mode-switch[data-active-mode="broker"],
         .theme-light #global-view-mode-switch[data-active-mode="broker"],
         body.theme-light #global-view-mode-switch[data-active-mode="broker"] {
-            border-color: rgba(255, 255, 255, 0.25) !important;
+            border-color: rgba(14, 165, 233, 0.45) !important;
         }
 
         /* Botones inactivos */
@@ -6632,11 +6632,12 @@
         #global-view-mode-switch #btn-view-mode-owner[aria-pressed="true"],
         .theme-light #global-view-mode-switch #btn-view-mode-owner[aria-pressed="true"],
         body.theme-light #global-view-mode-switch #btn-view-mode-owner[aria-pressed="true"] {
-            background-color: #1E3A5F !important;
+            background-color: #4F46E5 !important;
             background-image: none !important;
-            border-color: rgba(255, 255, 255, 0.2) !important;
+            border: 1px solid #6366F1 !important;
+            border-color: #6366F1 !important;
             color: #FFFFFF !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+            box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.25), 0 1px 3px rgba(79, 70, 229, 0.4) !important;
         }
 
         #global-view-mode-switch #btn-view-mode-owner[aria-pressed="true"] span,
@@ -6652,11 +6653,12 @@
         #global-view-mode-switch #btn-view-mode-charterer[aria-pressed="true"],
         .theme-light #global-view-mode-switch #btn-view-mode-charterer[aria-pressed="true"],
         body.theme-light #global-view-mode-switch #btn-view-mode-charterer[aria-pressed="true"] {
-            background-color: #1E3A5F !important;
+            background-color: #059669 !important;
             background-image: none !important;
-            border-color: rgba(255, 255, 255, 0.2) !important;
+            border: 1px solid #10B981 !important;
+            border-color: #10B981 !important;
             color: #FFFFFF !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+            box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.25), 0 1px 3px rgba(5, 150, 105, 0.4) !important;
         }
 
         #global-view-mode-switch #btn-view-mode-charterer[aria-pressed="true"] span,
@@ -6672,11 +6674,12 @@
         #global-view-mode-switch #btn-view-mode-broker[aria-pressed="true"],
         .theme-light #global-view-mode-switch #btn-view-mode-broker[aria-pressed="true"],
         body.theme-light #global-view-mode-switch #btn-view-mode-broker[aria-pressed="true"] {
-            background-color: #1E3A5F !important;
+            background-color: #0284C7 !important;
             background-image: none !important;
-            border-color: rgba(255, 255, 255, 0.2) !important;
+            border: 1px solid #0EA5E9 !important;
+            border-color: #0EA5E9 !important;
             color: #FFFFFF !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.28), 0 1px 3px rgba(2, 132, 199, 0.4) !important;
         }
 
         #global-view-mode-switch #btn-view-mode-broker[aria-pressed="true"] span,
@@ -10039,6 +10042,9 @@
             pointer-events: auto !important;
         }
 
+        header.app-header #btn-collapse-header.header-toggle-collapse-btn,
+        header.app-header #btn-collapse-header,
+        #btn-collapse-header.header-toggle-collapse-btn,
         #btn-collapse-header,
         #btn-expand-header {
             display: none !important;
@@ -11496,8 +11502,8 @@
             </button>
 
             <!-- Badge / Pill de modo de negocio activo -->
-            <div id="global-view-mode-badge" class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-2xs h-8 select-none transition-all" style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #E2E8F0;">
-                <span id="global-view-mode-badge-dot" class="w-2 h-2 rounded-full bg-indigo-400 transition-colors"></span>
+            <div id="global-view-mode-badge" class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-2xs h-8 select-none transition-all" style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid #6366F1; color: #E2E8F0;">
+                <span id="global-view-mode-badge-dot" class="w-2 h-2 rounded-full transition-colors" style="background-color: #6366F1;"></span>
                 <span id="global-view-mode-badge-text" class="tracking-wide">Armador</span>
             </div>
 
@@ -11507,7 +11513,6 @@
                     type="button"
                     id="btn-view-mode-owner"
                     class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-                    style="color: #FFFFFF; background-color: #1E3A5F;"
                     translate="no"
                     onclick="setGlobalViewMode('owner')"
                     aria-pressed="true"
@@ -11520,7 +11525,6 @@
                     type="button"
                     id="btn-view-mode-charterer"
                     class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-                    style="color: #E2E8F0;"
                     translate="no"
                     onclick="setGlobalViewMode('charterer')"
                     aria-pressed="false"
@@ -11533,7 +11537,6 @@
                     type="button"
                     id="btn-view-mode-broker"
                     class="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-                    style="color: #E2E8F0;"
                     translate="no"
                     onclick="setGlobalViewMode('broker')"
                     aria-pressed="false"
@@ -11548,8 +11551,8 @@
             <button
                 type="button"
                 id="btn-collapse-header"
-                class="header-toggle-collapse-btn inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none"
-                style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #E2E8F0;"
+                class="header-toggle-collapse-btn hidden inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none"
+                style="display: none !important; background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #E2E8F0;"
                 onclick="toggleHeaderVisibility()"
                 title="Ocultar barra de navegación (Alt+H)"
                 aria-label="Ocultar barra de navegación"
@@ -85207,17 +85210,20 @@ window.actualizarGrabCapacityVisibility = function() {
                 const badgeText = document.getElementById('global-view-mode-badge-text');
                 if (badge && badgeDot && badgeText) {
                     if (mode === 'charterer') {
-                        badgeDot.className = 'w-2 h-2 rounded-full bg-emerald-600 transition-colors';
+                        badgeDot.className = 'w-2 h-2 rounded-full transition-colors';
+                        badgeDot.style.backgroundColor = '#10B981';
                         badgeText.textContent = 'Fletador';
-                        badge.style.borderColor = 'rgba(5, 150, 105, 0.35)';
+                        badge.style.borderColor = '#10B981';
                     } else if (mode === 'broker') {
-                        badgeDot.className = 'w-2 h-2 rounded-full bg-sky-600 transition-colors';
+                        badgeDot.className = 'w-2 h-2 rounded-full transition-colors';
+                        badgeDot.style.backgroundColor = '#0EA5E9';
                         badgeText.textContent = 'Broker';
-                        badge.style.borderColor = 'rgba(2, 132, 199, 0.35)';
+                        badge.style.borderColor = '#0EA5E9';
                     } else {
-                        badgeDot.className = 'w-2 h-2 rounded-full bg-indigo-600 transition-colors';
+                        badgeDot.className = 'w-2 h-2 rounded-full transition-colors';
+                        badgeDot.style.backgroundColor = '#6366F1';
                         badgeText.textContent = 'Armador';
-                        badge.style.borderColor = 'rgba(79, 70, 229, 0.35)';
+                        badge.style.borderColor = '#6366F1';
                     }
                 }
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {

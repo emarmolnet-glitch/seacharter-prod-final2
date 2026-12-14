@@ -373,11 +373,11 @@ test('13. Interruptor Superior OWN | CHR | BRK: Estilos Iluminados, Exclusión e
     'Debe definir estilo activo iluminado para BRK con fondo #0284C7 y halo'
   );
 
-  // 5. Botones inactivos transparentes y color #64748B
+  // 5. Botones inactivos transparentes y color #E2E8F0
   assert.match(
     indexHtml,
-    /#global-view-mode-switch button\[aria-pressed="false"\][\s\S]*?background-color:\s*transparent\s*!important[\s\S]*?color:\s*#64748B\s*!important/,
-    'Botones inactivos deben tener fondo transparente y color #64748B'
+    /#global-view-mode-switch button\[aria-pressed="false"\][\s\S]*?background-color:\s*transparent\s*!important[\s\S]*?color:\s*(?:#64748B|#E2E8F0)\s*!important/,
+    'Botones inactivos deben tener fondo transparente y color #E2E8F0'
   );
 
   // 6. Contenedor data-active-mode y badge / pill

@@ -932,6 +932,16 @@ export const SHOW_HEADER_FAQ = false;
 export function TopNav() {
   const { activeProjectRef, setActiveProjectRef } = useProject();
   const [isMadreOpen, setIsMadreOpen] = useState(false);
+  const [activeViewMode, setActiveViewMode] = useState(() => (typeof window !== 'undefined' && typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : 'owner'));
+
+  useEffect(() => {
+    const handleModeChange = (event) => {
+      const nextMode = event?.detail?.mode;
+      if (nextMode) setActiveViewMode(nextMode);
+    };
+    window.addEventListener('globalviewmodechange', handleModeChange);
+    return () => window.removeEventListener('globalviewmodechange', handleModeChange);
+  }, []);
 
   useEffect(() => {
     const handleToggle = () => setIsMadreOpen((prev) => !prev);
@@ -1124,18 +1134,24 @@ export function TopNav() {
             className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-2xs h-8 select-none transition-all"
             style={{
               backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              border: '1px solid rgba(255, 255, 255, 0.16)',
+              border: `1px solid ${activeViewMode === 'charterer' ? '#10B981' : activeViewMode === 'broker' ? '#0EA5E9' : '#6366F1'}`,
               color: '#E2E8F0'
             }}
           >
-            <span id="global-view-mode-badge-dot" className="w-2 h-2 rounded-full bg-indigo-400 transition-colors"></span>
-            <span id="global-view-mode-badge-text" className="tracking-wide">Armador</span>
+            <span
+              id="global-view-mode-badge-dot"
+              className="w-2 h-2 rounded-full transition-colors"
+              style={{ backgroundColor: activeViewMode === 'charterer' ? '#10B981' : activeViewMode === 'broker' ? '#0EA5E9' : '#6366F1' }}
+            ></span>
+            <span id="global-view-mode-badge-text" className="tracking-wide">
+              {activeViewMode === 'charterer' ? 'Fletador' : activeViewMode === 'broker' ? 'Broker' : 'Armador'}
+            </span>
           </div>
 
           {/* OWN / CHR / BRK Switch */}
           <div
             id="global-view-mode-switch"
-            data-active-mode="owner"
+            data-active-mode={activeViewMode}
             className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 shadow-2xs h-8 notranslate"
             translate="no"
             role="group"
@@ -1149,10 +1165,10 @@ export function TopNav() {
               type="button"
               id="btn-view-mode-owner"
               className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={{ color: '#FFFFFF', backgroundColor: '#1E3A5F' }}
+              style={activeViewMode === 'owner' ? { backgroundColor: '#4F46E5', borderColor: '#6366F1', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('owner')}
-              aria-pressed="true"
+              aria-pressed={activeViewMode === 'owner'}
               title="Vista Armador (Shipowner)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
@@ -1162,10 +1178,10 @@ export function TopNav() {
               type="button"
               id="btn-view-mode-charterer"
               className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={{ color: '#E2E8F0' }}
+              style={activeViewMode === 'charterer' ? { backgroundColor: '#059669', borderColor: '#10B981', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('charterer')}
-              aria-pressed="false"
+              aria-pressed={activeViewMode === 'charterer'}
               title="Vista Fletador (Charterer)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
@@ -1175,10 +1191,10 @@ export function TopNav() {
               type="button"
               id="btn-view-mode-broker"
               className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={{ color: '#E2E8F0' }}
+              style={activeViewMode === 'broker' ? { backgroundColor: '#0284C7', borderColor: '#0EA5E9', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('broker')}
-              aria-pressed="false"
+              aria-pressed={activeViewMode === 'broker'}
               title="Vista Broker (Shipbroker)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
@@ -1190,8 +1206,9 @@ export function TopNav() {
           <button
             type="button"
             id="btn-collapse-header"
-            className="header-toggle-collapse-btn inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none"
+            className="header-toggle-collapse-btn hidden inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-lg shadow-2xs cursor-pointer transition-all shrink-0 focus:outline-none"
             style={{
+              display: 'none',
               backgroundColor: 'rgba(255, 255, 255, 0.08)',
               border: '1px solid rgba(255, 255, 255, 0.16)',
               color: '#E2E8F0'
