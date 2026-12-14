@@ -11274,14 +11274,24 @@
             border-right: 3px solid #0f766e !important;
         }
 
-        html[dir="rtl"] .sea-assistant-fab,
-        html[dir="rtl"] #sea-assistant-toggle,
         html[dir="rtl"] #sea-assistant-panel,
         html[dir="rtl"] .sca-panel,
         html[dir="rtl"] #global-madre-drawer-root aside,
         html[dir="rtl"] .global-madre-drawer {
             left: 1rem !important;
             right: auto !important;
+        }
+
+        html[dir="rtl"] .sea-assistant-fab,
+        html[dir="rtl"] #sea-assistant-toggle {
+            left: 0 !important;
+            right: auto !important;
+            border-top-left-radius: 0 !important;
+            border-bottom-left-radius: 0 !important;
+            border-top-right-radius: 8px !important;
+            border-bottom-right-radius: 8px !important;
+            border-left: none !important;
+            border-right: 1px solid #1E293B !important;
         }
 
         /* Contenedor Unificado del Panel Izquierdo (Input Geográfico + Predictive Congestion Shield) */
@@ -17686,7 +17696,7 @@
             <div id="broker-desk-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
-        <!-- BOTÓN FLOTANTE (FAB) DEL ASISTENTE IA -->
+        <!-- PESTAÑA / FLECHITA LATERAL DEL ASISTENTE IA -->
         <button
             id="sea-assistant-toggle"
             type="button"
@@ -17696,7 +17706,7 @@
             aria-expanded="false"
             aria-controls="sea-assistant-panel"
         >
-            <i class="fa-solid fa-comments text-xl" aria-hidden="true"></i>
+            <i class="fa-solid fa-chevron-left sca-toggle-chevron" aria-hidden="true"></i>
             <span class="sea-assistant-alert-badge" hidden aria-live="polite"></span>
         </button>
     </main>
