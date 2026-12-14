@@ -28,8 +28,8 @@ test('2. Header retains exclusively Logo/Title, Connection status, Search bar an
     const header = headerMatch[1];
 
     // Logo & Title
-    assert.match(header, /SeaCharter Core PRO/, `Logo/Title present in ${name}`);
-    assert.match(header, /RODAHMAR ENGINE/, `Engine subtitle present in ${name}`);
+    assert.match(header, /SeaCharter Core/, `Logo/Title present in ${name}`);
+    assert.match(header, /(?:RODAHMAR|CORE PRO) ENGINE/i, `Engine subtitle present in ${name}`);
 
     // Indicators of connection
     assert.match(header, /id="connection-status-root"/, `Connection indicator present in ${name}`);
@@ -66,8 +66,8 @@ test('3. Sidebar integrates Añadir (+) and Generar Informe Master below main na
     // Labels & tooltips
     assert.match(sidebar, /title="Nueva Estimación"/, `Nueva Estimación title in ${name}`);
     assert.match(sidebar, /title="Generar Informe Master"/, `Informe Master title in ${name}`);
-    assert.match(sidebar, /<span>Nueva Estimación<\/span>/, `Nueva Estimación label in ${name}`);
-    assert.match(sidebar, /<span>Informe Master<\/span>/, `Informe Master label in ${name}`);
+    assert.match(sidebar, /<span[^>]*>Nueva Estim(?:\.|ación)<\/span>/, `Nueva Estimación label in ${name}`);
+    assert.match(sidebar, /<span[^>]*>Informe Master<\/span>/, `Informe Master label in ${name}`);
   }
 });
 
@@ -80,17 +80,17 @@ test('4. Sidebar footer groups Configuración (gear) and Opciones (3 dots) at th
     // Gear button and menu
     assert.match(footer, /id="advanced-modules-btn"/, `Gear button in sidebar footer in ${name}`);
     assert.match(footer, /id="advanced-modules-menu"/, `Gear dropdown menu in sidebar footer in ${name}`);
-    assert.match(footer, /title="Herramientas Avanzadas"/, `Gear button title in ${name}`);
+    assert.match(footer, /title="(?:Opciones y )?Herramientas Avanzadas"/, `Gear button title in ${name}`);
 
     // Three dots button and menu
     assert.match(footer, /id="mobile-session-menu-btn"/, `Three dots button in sidebar footer in ${name}`);
     assert.match(footer, /id="tools-dropdown-menu"/, `Session tools menu in sidebar footer in ${name}`);
-    assert.match(footer, /title="Utilidades de Sesión"/, `Three dots title in ${name}`);
+    assert.match(footer, /title="(?:Configuración y Sesión|Utilidades de Sesión)"/, `Three dots title in ${name}`);
     assert.match(footer, /id="load-session-file-input"/, `Hidden file input in sidebar footer in ${name}`);
 
     // Labels
-    assert.match(footer, /<span>Configuración<\/span>/, `Configuración label in ${name}`);
-    assert.match(footer, /<span>Opciones<\/span>/, `Opciones label in ${name}`);
+    assert.match(footer, /<span[^>]*>Configuración<\/span>/, `Configuración label in ${name}`);
+    assert.match(footer, /<span[^>]*>Opciones<\/span>/, `Opciones label in ${name}`);
   }
 });
 

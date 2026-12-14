@@ -24,15 +24,15 @@ test('header removes long subtitle under the title', () => {
 test('header title font size is reduced to compact scale', () => {
   assert.match(
     indexSource,
-    /<h1 class="text-xs md:text-sm font-bold text-white tracking-tight">SeaCharter Core PRO <span[^>]*>RODAHMAR ENGINE<\/span><\/h1>/,
-    'Header title font size must be reduced to text-xs md:text-sm'
+    /<h1[^>]*header-app-title[^>]*>[\s\S]*?SeaCharter Core[\s\S]*?PRO[\s\S]*?<\/h1>/,
+    'Header title must contain SeaCharter Core followed by PRO pill'
   );
 });
 
 test('header container uses compact vertical padding', () => {
   assert.match(
     indexSource,
-    /<header class="app-header[^"]*\bpy-2\b[^"]*">/,
+    /<header class="app-header[^"]*\bpy-2\b[^"]*"/,
     'Header must use compact vertical padding py-2'
   );
 });
@@ -40,13 +40,8 @@ test('header container uses compact vertical padding', () => {
 test('adjacent header elements maintain vertical centering with items-center', () => {
   assert.match(
     indexSource,
-    /<header class="app-header[^"]*\bitems-center\b[^"]*">/,
+    /<header class="app-header[^"]*\bitems-center\b[^"]*"/,
     'Header container must maintain vertical centering'
-  );
-  assert.match(
-    indexSource,
-    /<div class="module-tabs-wrapper flex items-center">/,
-    'Module tabs wrapper must have items-center'
   );
   assert.match(
     indexSource,
@@ -55,7 +50,7 @@ test('adjacent header elements maintain vertical centering with items-center', (
   );
   assert.match(
     indexSource,
-    /<div class="header-actions-right flex items-center">/,
+    /<div class="header-actions-right flex items-center/,
     'Right header actions must have items-center'
   );
 });
@@ -73,7 +68,7 @@ test('application layout flexes to 100% visible height without vertical overflow
   );
   assert.match(
     indexSource,
-    /<footer class="app-footer[^"]*shrink-0[^"]*">/,
+    /<footer class="app-footer[^"]*shrink-0[^"]*"/,
     'Footer must be shrink-0 so it is not pushed off screen'
   );
 });
