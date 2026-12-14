@@ -492,72 +492,6 @@ export async function querySpotMarketHistory(pool: any): Promise<SpotMarketHisto
   };
 
   try {
-    // 1. Query BDI KPI: prioritize market_intel_indices, then market_spot_rates
-    let bdiVal: number | null = null;
-    let bdiChange: number | null = null;
-    let bdiSource = "Baltic Exchange";
-    let bdiDate: string | null = null;
-
-    try {
-      const intelRes = await pool.query(`
-        SELECT bdi, record_date, source
-        FROM market_intel_indices
-        WHERE bdi IS NOT NULL AND bdi > 0
-        ORDER BY record_date DESC, created_at DESC
-        LIMIT 1;
-      `);
-      if (intelRes.rows && intelRes.rows.length > 0) {
-        bdiVal = Number(intelRes.rows[0].bdi);
-        bdiDate = intelRes.rows[0].record_date instanceof Date
-          ? intelRes.rows[0].record_date.toISOString().slice(0, 10)
-          : String(intelRes.rows[0].record_date).slice(0, 10);
-        bdiSource = intelRes.rows[0].source || "Baltic Intel";
-      }
-    } catch (_) {}
-
-    if (bdiVal === null || bdiVal <= 0) {
-      try {
-        const spotBdiRes = await pool.query(`
-          SELECT spot_rate, daily_change_pct, record_date
-          FROM market_spot_rates
-          WHERE index_name = 'BDI' AND spot_rate > 0
-          ORDER BY record_date DESC, created_at DESC
-          LIMIT 1;
-        `);
-        if (spotBdiRes.rows && spotBdiRes.rows.length > 0) {
-          bdiVal = Number(spotBdiRes.rows[0].spot_rate);
-          bdiChange = spotBdiRes.rows[0].daily_change_pct !== null ? Number(spotBdiRes.rows[0].daily_change_pct) : null;
-          bdiDate = spotBdiRes.rows[0].record_date instanceof Date
-            ? spotBdiRes.rows[0].record_date.toISOString().slice(0, 10)
-            : String(spotBdiRes.rows[0].record_date).slice(0, 10);
-          bdiSource = "Baltic Exchange";
-        }
-      } catch (_) {}
-    }
-
-    // 2. Query spot rates for the 4 classes and BDI in the last 30 days
-    const query = `
-      WITH window_anchor AS (
-        SELECT COALESCE(
-          MAX(record_date) FILTER (WHERE record_date >= NOW() - INTERVAL '30 days'),
-          MAX(record_date),
-          NOW()::date
-        ) AS anchor_date
-        FROM market_spot_rates
-        WHERE index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
-      )
-      SELECT
-        index_name,
-        record_date,
-        spot_rate::float8 AS spot_rate,
-        daily_change_pct::float8 AS daily_change_pct
-      FROM market_spot_rates, window_anchor
-      WHERE record_date >= (anchor_date - INTERVAL '30 days')
-        AND index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
-      ORDER BY record_date ASC, created_at ASC;
-    `;
-    const res = await pool.query(query).catch(() => ({ rows: [] }));
-
     const seriesByClass: Record<string, Array<{ date: string; rate: number }>> = {
       Capesize: [],
       Panamax: [],
@@ -566,25 +500,161 @@ export async function querySpotMarketHistory(pool: any): Promise<SpotMarketHisto
       BDI: [],
     };
 
-    for (const row of res.rows) {
-      const raw = String(row.index_name || "").toUpperCase();
-      const dt = row.record_date instanceof Date
-        ? row.record_date.toISOString().slice(0, 10)
-        : String(row.record_date).slice(0, 10);
-      const rate = Number(row.spot_rate);
-      if (!Number.isFinite(rate) || rate <= 0) continue;
+    let bdiVal: number | null = null;
+    let bdiChange: number | null = null;
+    let bdiSource = "Baltic Exchange";
+    let bdiDate: string | null = null;
 
-      if (raw.includes("CAPE") || raw === "BCI") {
-        seriesByClass.Capesize.push({ date: dt, rate });
-      } else if (raw.includes("PANAMAX") || raw === "BPI") {
-        seriesByClass.Panamax.push({ date: dt, rate });
-      } else if (raw.includes("SUPRAMAX") || raw === "BSI") {
-        seriesByClass.Supramax.push({ date: dt, rate });
-      } else if (raw.includes("HANDY") || raw === "BHSI") {
-        seriesByClass.Handysize.push({ date: dt, rate });
-      } else if (raw === "BDI" || raw.includes("BALTIC DRY INDEX")) {
-        seriesByClass.BDI.push({ date: dt, rate });
+    // 1. Prioritize real 30-day history from market_intelligence_logs
+    try {
+      const intelLogsQuery = `
+        SELECT
+          record_date,
+          COALESCE(NULLIF(bdi_index, 0), NULLIF(bdi, 0))::float8 AS bdi_val,
+          capesize_tce_spot::float8 AS capesize_rate,
+          panamax_tce_spot::float8 AS panamax_rate,
+          supramax_tce_spot::float8 AS supramax_rate,
+          handysize_tce_spot::float8 AS handysize_rate,
+          source
+        FROM market_intelligence_logs
+        WHERE record_date >= (
+          SELECT COALESCE(MAX(record_date), CURRENT_DATE) - INTERVAL '30 days'
+          FROM market_intelligence_logs
+        )
+        ORDER BY record_date ASC;
+      `;
+      const intelLogsRes = await pool.query(intelLogsQuery);
+      if (intelLogsRes && Array.isArray(intelLogsRes.rows) && intelLogsRes.rows.length > 0) {
+        for (const row of intelLogsRes.rows) {
+          const dt = row.record_date instanceof Date
+            ? row.record_date.toISOString().slice(0, 10)
+            : String(row.record_date).slice(0, 10);
+
+          const cape = Number(row.capesize_rate);
+          if (Number.isFinite(cape) && cape > 0) {
+            seriesByClass.Capesize.push({ date: dt, rate: cape });
+          }
+
+          const pan = Number(row.panamax_rate);
+          if (Number.isFinite(pan) && pan > 0) {
+            seriesByClass.Panamax.push({ date: dt, rate: pan });
+          }
+
+          const supra = Number(row.supramax_rate);
+          if (Number.isFinite(supra) && supra > 0) {
+            seriesByClass.Supramax.push({ date: dt, rate: supra });
+          }
+
+          const handy = Number(row.handysize_rate);
+          if (Number.isFinite(handy) && handy > 0) {
+            seriesByClass.Handysize.push({ date: dt, rate: handy });
+          }
+
+          const bdi = Number(row.bdi_val);
+          if (Number.isFinite(bdi) && bdi > 0) {
+            seriesByClass.BDI.push({ date: dt, rate: bdi });
+            bdiVal = bdi;
+            bdiDate = dt;
+            bdiSource = row.source || "DataBridge Intelligence";
+          }
+        }
       }
+    } catch (_) {
+      // market_intelligence_logs query failed or table not available; fallback will handle
+    }
+
+    // 2. Query BDI KPI fallback if not obtained from market_intelligence_logs
+    if (bdiVal === null || bdiVal <= 0) {
+      try {
+        const intelRes = await pool.query(`
+          SELECT bdi, record_date, source
+          FROM market_intel_indices
+          WHERE bdi IS NOT NULL AND bdi > 0
+          ORDER BY record_date DESC, created_at DESC
+          LIMIT 1;
+        `);
+        if (intelRes.rows && intelRes.rows.length > 0) {
+          bdiVal = Number(intelRes.rows[0].bdi);
+          bdiDate = intelRes.rows[0].record_date instanceof Date
+            ? intelRes.rows[0].record_date.toISOString().slice(0, 10)
+            : String(intelRes.rows[0].record_date).slice(0, 10);
+          bdiSource = intelRes.rows[0].source || "Baltic Intel";
+        }
+      } catch (_) {}
+
+      if (bdiVal === null || bdiVal <= 0) {
+        try {
+          const spotBdiRes = await pool.query(`
+            SELECT spot_rate, daily_change_pct, record_date
+            FROM market_spot_rates
+            WHERE index_name = 'BDI' AND spot_rate > 0
+            ORDER BY record_date DESC, created_at DESC
+            LIMIT 1;
+          `);
+          if (spotBdiRes.rows && spotBdiRes.rows.length > 0) {
+            bdiVal = Number(spotBdiRes.rows[0].spot_rate);
+            bdiChange = spotBdiRes.rows[0].daily_change_pct !== null ? Number(spotBdiRes.rows[0].daily_change_pct) : null;
+            bdiDate = spotBdiRes.rows[0].record_date instanceof Date
+              ? spotBdiRes.rows[0].record_date.toISOString().slice(0, 10)
+              : String(spotBdiRes.rows[0].record_date).slice(0, 10);
+            bdiSource = "Baltic Exchange";
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 3. Fallback to market_spot_rates for any class or BDI missing data
+    const missingCapesize = seriesByClass.Capesize.length === 0;
+    const missingPanamax = seriesByClass.Panamax.length === 0;
+    const missingSupramax = seriesByClass.Supramax.length === 0;
+    const missingHandysize = seriesByClass.Handysize.length === 0;
+    const missingBdi = seriesByClass.BDI.length === 0;
+
+    if (missingCapesize || missingPanamax || missingSupramax || missingHandysize || missingBdi) {
+      try {
+        const query = `
+          WITH window_anchor AS (
+            SELECT COALESCE(
+              MAX(record_date) FILTER (WHERE record_date >= NOW() - INTERVAL '30 days'),
+              MAX(record_date),
+              NOW()::date
+            ) AS anchor_date
+            FROM market_spot_rates
+            WHERE index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
+          )
+          SELECT
+            index_name,
+            record_date,
+            spot_rate::float8 AS spot_rate,
+            daily_change_pct::float8 AS daily_change_pct
+          FROM market_spot_rates, window_anchor
+          WHERE record_date >= (anchor_date - INTERVAL '30 days')
+            AND index_name ILIKE ANY(ARRAY['%Capesize%', '%Panamax%', '%Supramax%', '%Handysize%', '%BCI%', '%BPI%', '%BSI%', '%BHSI%', '%BDI%'])
+          ORDER BY record_date ASC, created_at ASC;
+        `;
+        const res = await pool.query(query).catch(() => ({ rows: [] }));
+
+        for (const row of res.rows) {
+          const raw = String(row.index_name || "").toUpperCase();
+          const dt = row.record_date instanceof Date
+            ? row.record_date.toISOString().slice(0, 10)
+            : String(row.record_date).slice(0, 10);
+          const rate = Number(row.spot_rate);
+          if (!Number.isFinite(rate) || rate <= 0) continue;
+
+          if (missingCapesize && (raw.includes("CAPE") || raw === "BCI")) {
+            seriesByClass.Capesize.push({ date: dt, rate });
+          } else if (missingPanamax && (raw.includes("PANAMAX") || raw === "BPI")) {
+            seriesByClass.Panamax.push({ date: dt, rate });
+          } else if (missingSupramax && (raw.includes("SUPRAMAX") || raw === "BSI")) {
+            seriesByClass.Supramax.push({ date: dt, rate });
+          } else if (missingHandysize && (raw.includes("HANDY") || raw === "BHSI")) {
+            seriesByClass.Handysize.push({ date: dt, rate });
+          } else if (missingBdi && (raw === "BDI" || raw.includes("BALTIC DRY INDEX"))) {
+            seriesByClass.BDI.push({ date: dt, rate });
+          }
+        }
+      } catch (_) {}
     }
 
     function cleanAndDedupe(arr: Array<{ date: string; rate: number }>) {
@@ -683,6 +753,11 @@ export async function querySpotMarketHistory(pool: any): Promise<SpotMarketHisto
     } else {
       trendLabel = "N/D";
       marketBalance = "SIN_DATOS";
+    }
+
+    if ((bdiVal === null || bdiVal <= 0) && bdiCleaned.length > 0) {
+      bdiVal = bdiCleaned[bdiCleaned.length - 1].rate;
+      bdiDate = bdiCleaned[bdiCleaned.length - 1].date;
     }
 
     return {

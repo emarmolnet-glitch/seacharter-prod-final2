@@ -38,6 +38,7 @@ const pdfMod = loadTs('./db/market-report-pdf.ts');
 const {
   extractDossierFinancials,
   queryGeopoliticalLogbook,
+  querySpotMarketHistory,
   DEFAULT_SPOT_HISTORY,
   DEFAULT_BUNKER_HISTORY,
   DEFAULT_GEOPOLITICAL_LOGBOOK,
@@ -673,4 +674,151 @@ test('8. Geopolitical Logbook & Page 3: Balanced selection of 8-10 alerts and Pa
   // Hub bunkers shows up to 6 rows from sampleData
   assert.ok(html.includes('Rotterdam'));
   assert.ok(html.includes('Houston'));
+});
+
+test('9. querySpotMarketHistory extracts 30-day multiline history and deltaPct from market_intelligence_logs, and renderSpotRatesSvg renders multiline curves and circles', async () => {
+  const mockIntelRows = [
+    {
+      record_date: '2026-11-15',
+      bdi_val: 1500,
+      capesize_rate: 20000,
+      panamax_rate: 14000,
+      supramax_rate: 12000,
+      handysize_rate: 9500,
+      source: 'DataBridge',
+    },
+    {
+      record_date: '2026-11-22',
+      bdi_val: 1550,
+      capesize_rate: 20800,
+      panamax_rate: 14300,
+      supramax_rate: 12200,
+      handysize_rate: 9600,
+      source: 'DataBridge',
+    },
+    {
+      record_date: '2026-11-29',
+      bdi_val: 1600,
+      capesize_rate: 21500,
+      panamax_rate: 14600,
+      supramax_rate: 12500,
+      handysize_rate: 9800,
+      source: 'DataBridge',
+    },
+    {
+      record_date: '2026-12-06',
+      bdi_val: 1620,
+      capesize_rate: 22000,
+      panamax_rate: 14800,
+      supramax_rate: 12700,
+      handysize_rate: 9900,
+      source: 'DataBridge',
+    },
+    {
+      record_date: '2026-12-13',
+      bdi_val: 1680,
+      capesize_rate: 23100,
+      panamax_rate: 15200,
+      supramax_rate: 13100,
+      handysize_rate: 10200,
+      source: 'DataBridge',
+    },
+  ];
+
+  const mockPool = {
+    query: async (sql) => {
+      const sqlStr = typeof sql === 'string' ? sql : sql?.text || '';
+      if (sqlStr.includes('market_intelligence_logs')) {
+        return { rows: mockIntelRows };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const spotHistory = await querySpotMarketHistory(mockPool);
+
+  // 1. Validate classes series extraction from market_intelligence_logs
+  assert.equal(spotHistory.classes.capesize.rates.length, 5);
+  assert.equal(spotHistory.classes.panamax.rates.length, 5);
+  assert.equal(spotHistory.classes.supramax.rates.length, 5);
+  assert.equal(spotHistory.classes.handysize.rates.length, 5);
+
+  assert.equal(spotHistory.classes.capesize.latestRate, 23100);
+  assert.equal(spotHistory.classes.panamax.latestRate, 15200);
+  assert.equal(spotHistory.classes.supramax.latestRate, 13100);
+  assert.equal(spotHistory.classes.handysize.latestRate, 10200);
+
+  // 2. Validate deltaPct calculation (comparing Dec 13 vs Dec 6 ~7 days before)
+  // Capesize: (23100 - 22000) / 22000 * 100 = 5.0%
+  assert.equal(spotHistory.classes.capesize.deltaPct, 5.0);
+  // Panamax: (15200 - 14800) / 14800 * 100 = 2.7%
+  assert.equal(spotHistory.classes.panamax.deltaPct, 2.7);
+  // Supramax: (13100 - 12700) / 12700 * 100 = 3.1%
+  assert.equal(spotHistory.classes.supramax.deltaPct, 3.1);
+  // Handysize: (10200 - 9900) / 9900 * 100 = 3.0%
+  assert.equal(spotHistory.classes.handysize.deltaPct, 3.0);
+
+  // 3. Validate BDI KPI calculation
+  assert.ok(spotHistory.bdiKpi !== null);
+  assert.equal(spotHistory.bdiKpi.value, 1680);
+  // BDI delta: (1680 - 1620) / 1620 * 100 = 3.7%
+  assert.equal(spotHistory.bdiKpi.changePct, 3.7);
+  assert.equal(spotHistory.bdiKpi.recordDate, '2026-12-13');
+  assert.equal(spotHistory.bdiKpi.source, 'DataBridge');
+
+  // 4. Validate trend and market balance
+  assert.equal(spotHistory.trendLabel, '▲ Alcista');
+  assert.equal(spotHistory.marketBalance, "FAVORECE AL ARMADOR (Owners' Market)");
+
+  // 5. Validate renderSpotRatesSvg produces multiline SVG with <path> and <circle>
+  const reportData = {
+    spotHistory,
+    marketBenchmarks: {
+      dataBridgeSynced: true,
+      bdi: null,
+      tceSpotByClass: {},
+      globalBunkers: null,
+      topHubBunkers: [],
+      carbonPrice: null,
+    },
+  };
+
+  const svg = renderSpotRatesSvg(reportData);
+  assert.ok(svg.includes('<svg'), 'SVG container rendered');
+  assert.ok(svg.includes('<path'), 'Multiline path rendered');
+  assert.ok(svg.includes('<circle'), 'Data point circles rendered');
+  assert.ok(svg.includes('Capesize'), 'Capesize legend present');
+  assert.ok(svg.includes('$23,100/d'), 'Latest Capesize rate formatted');
+  assert.ok(svg.includes('(+5.0%)'), 'Capesize deltaPct formatted');
+  assert.ok(svg.includes('Panamax'), 'Panamax legend present');
+  assert.ok(svg.includes('Supramax'), 'Supramax legend present');
+  assert.ok(svg.includes('Handysize'), 'Handysize legend present');
+  assert.ok(svg.includes('BDI: <strong>1,680 pts</strong> (+3.7%)'), 'BDI KPI badge present');
+  assert.ok(!svg.includes('NaN'), 'No NaN artifacts in SVG');
+
+  // 6. Validate fallback to market_spot_rates when market_intelligence_logs returns empty
+  const fallbackMockPool = {
+    query: async (sql) => {
+      const sqlStr = typeof sql === 'string' ? sql : sql?.text || '';
+      if (sqlStr.includes('market_intelligence_logs')) {
+        return { rows: [] };
+      }
+      if (sqlStr.includes('market_spot_rates')) {
+        return {
+          rows: [
+            { index_name: 'Capesize Spot', record_date: '2026-12-10', spot_rate: 21500, daily_change_pct: 1.2 },
+            { index_name: 'Capesize Spot', record_date: '2026-12-12', spot_rate: 22000, daily_change_pct: 2.3 },
+            { index_name: 'Panamax Spot', record_date: '2026-12-12', spot_rate: 14500, daily_change_pct: 0.8 },
+          ],
+        };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const fallbackHistory = await querySpotMarketHistory(fallbackMockPool);
+  assert.equal(fallbackHistory.classes.capesize.rates.length, 2);
+  assert.equal(fallbackHistory.classes.capesize.latestRate, 22000);
+  assert.equal(fallbackHistory.classes.panamax.rates.length, 1);
+  assert.equal(fallbackHistory.classes.panamax.latestRate, 14500);
 });
