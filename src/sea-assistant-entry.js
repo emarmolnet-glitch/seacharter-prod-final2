@@ -2775,22 +2775,24 @@ function createAiAlertsStore(toggleButton) {
   return store;
 }
 
-function createProactiveGreeting(moduleKey, lang = "es") {
+function createProactiveGreeting(moduleName) {
+  const lang = arguments.length > 1 ? arguments[1] : (typeof getUILanguage === "function" ? getUILanguage() : "es");
   const normalizedLang = String(lang || "").toLowerCase().startsWith("en") ? "en" : "es";
   const dict = MODULE_LABELS[normalizedLang] || MODULE_LABELS.es;
   const esDict = MODULE_LABELS.es;
 
-  let moduleName = dict[moduleKey];
-  if (!moduleName) {
+  let resolvedModuleName = dict[moduleName];
+  if (!resolvedModuleName) {
     const foundKey = Object.keys(esDict).find(
-      (k) => esDict[k] === moduleKey || MODULE_LABELS.en?.[k] === moduleKey
+      (k) => esDict[k] === moduleName || MODULE_LABELS.en?.[k] === moduleName
     );
-    moduleName = foundKey ? dict[foundKey] : (dict[moduleKey] || esDict[moduleKey] || moduleKey);
+    resolvedModuleName = foundKey ? dict[foundKey] : (dict[moduleName] || esDict[moduleName] || moduleName);
   }
 
   if (normalizedLang === "en") {
-    return `Hello! I see you are working in the ${moduleName} section. Do you want us to analyze if any data is missing, check if everything is correct, or look out for what you should modify according to your commercial strategy?`;
+    return `Hello! I see you are working in the ${resolvedModuleName} section. Do you want us to analyze if any data is missing, check if everything is correct, or look out for what you should modify according to your commercial strategy?`;
   }
+  moduleName = resolvedModuleName || moduleName;
   return `¡Hola! Veo que estás trabajando en la sección de ${moduleName}. ¿Quieres que analicemos si falta algún dato, comprobemos si todo es correcto, o velemos por lo que deberías modificar según tu estrategia comercial?`;
 }
 
@@ -3264,6 +3266,16 @@ const fileInput = root.querySelector("#sca-file-input");
     panel.hidden = !open;
     toggleButton.setAttribute("aria-expanded", String(open));
     toggleButton.setAttribute("aria-label", open ? "Ocultar Asistente SeaCharter" : "Abrir Asistente SeaCharter");
+    const chevron = toggleButton.querySelector(".sca-toggle-chevron");
+    if (chevron) {
+      if (open) {
+        chevron.classList.remove("fa-chevron-left");
+        chevron.classList.add("fa-chevron-right");
+      } else {
+        chevron.classList.remove("fa-chevron-right");
+        chevron.classList.add("fa-chevron-left");
+      }
+    }
     if (open) {
       panel.classList.remove("is-minimized");
       minimizeButton.setAttribute("aria-expanded", "true");
@@ -3318,7 +3330,38 @@ const fileInput = root.querySelector("#sca-file-input");
     syncStopControl();
   };
 
-  toggleButton.addEventListener("click", () => setOpen(panel.hidden));
+  let hoverOpenTimer = null;
+
+  toggleButton.addEventListener("mouseenter", () => {
+    if (!panel.hidden) return;
+    hoverOpenTimer = setTimeout(() => {
+      setOpen(true);
+    }, 120);
+  });
+
+  toggleButton.addEventListener("mouseleave", () => {
+    if (hoverOpenTimer) {
+      clearTimeout(hoverOpenTimer);
+      hoverOpenTimer = null;
+    }
+  });
+
+  toggleButton.addEventListener("click", () => {
+    if (hoverOpenTimer) {
+      clearTimeout(hoverOpenTimer);
+      hoverOpenTimer = null;
+    }
+    setOpen(panel.hidden);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (panel.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (panel.contains(target) || toggleButton.contains(target)) return;
+    if (target.closest?.(".dossier-modal, .swal2-container, #dossier-save-modal, .modal, .pac-container")) return;
+    setOpen(false);
+  });
   speechToggle.addEventListener("click", () => setSpeechEnabled(!speechEnabled));
   minimizeButton.addEventListener("click", () => {
     const minimized = panel.classList.toggle("is-minimized");
