@@ -19,6 +19,7 @@ import {
   parseH16PortSheet,
   resolvePortH16Profile,
 } from "../shared/port-h16-sheet.mjs";
+import { normalizeMaritimePortQuery } from "../shared/port-alias-resolver.mjs";
 
 const BUFFER_STORAGE_KEY = "seacharter.portRestrictionBufferDays";
 const PORT_CARD_TARGETS = [
@@ -131,8 +132,35 @@ export function resolveActiveVessel(state = window.State || {}) {
 
 function findPortRecord(name) {
   if (!name) return null;
-  if (typeof window.findPortData === "function") return window.findPortData(name) || null;
-  return window.PORT_DB?.[name] || null;
+  if (typeof window.findPortData === "function") {
+    const found = window.findPortData(name);
+    if (found) return found;
+  }
+  if (window.PORT_DB?.[name]) return window.PORT_DB[name];
+
+  const norm = normalizeMaritimePortQuery(name);
+  const candidates = [
+    norm.cleanName,
+    norm.normalizedName,
+    norm.unlocode,
+    ...(norm.countryCode && norm.cleanName ? [`${norm.cleanName} (${norm.countryCode})`] : [])
+  ].filter(Boolean);
+
+  for (const cand of candidates) {
+    if (typeof window.findPortData === "function") {
+      const found = window.findPortData(cand);
+      if (found) return found;
+    }
+    if (window.PORT_DB?.[cand]) return window.PORT_DB[cand];
+  }
+
+  if (window.PORT_DB && (norm.cleanName || norm.normalizedName)) {
+    const target = (norm.normalizedName || norm.cleanName).toLowerCase();
+    const foundKey = Object.keys(window.PORT_DB).find((key) => key.toLowerCase().includes(target) || target.includes(key.toLowerCase()));
+    if (foundKey) return window.PORT_DB[foundKey];
+  }
+
+  return null;
 }
 
 export function evaluateCurrentRoute(state = window.State || {}) {
@@ -212,8 +240,7 @@ function buildCardHtml(profile, fit, role) {
     alertHtml = `
       <div class="h16-port-alert h16-port-alert--amber" role="alert">
         <div class="h16-port-alert__amber-row">
-          <span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(fit.amberNotice || "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.")}</span>
-          <button type="button" class="h16-port-alert__btn" onclick="window.openPortInfoDrawer?.('${inputId}')">Port Info</button>
+          <span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Calado pendiente de auditoría (estimación WPI). Usa el botón Port Info superior para sanear con Hija 16 o indicar el calado del agente.</span>
         </div>
       </div>`;
   } else if (role !== "BALLAST" && fit?.isAuditVerified && fit?.hasData && fit.adjustedDraftM !== null && fit.draftMarginM !== null) {

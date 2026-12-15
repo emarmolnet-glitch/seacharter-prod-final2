@@ -310,3 +310,48 @@ test("broker override with portKey DZMOS does not leak when active port changes 
   assert.equal(pod.profile.hasBrokerOverride, false);
   assert.equal(pod.fit.isCritical, true, "10.0m draft exceeds 9.5m effective draft on verified port without override");
 });
+
+test("Regression: Kotka VERIFIED V2 flat columns win over legacy V1 h16_port_sheet", () => {
+  const legacyV1Sheet = {
+    restrictions_and_tides: {
+      berth_draft_m: 5.49,
+      night_navigation_allowed: false,
+    },
+    quoting_and_operations: {
+      max_loa_m: 120,
+      max_beam_m: 18.5,
+      operational_warnings: ["Sin navegación nocturna"],
+    },
+  };
+
+  const kotka = {
+    unlocode: "FIKTK",
+    port_name: "KOTKA",
+    country_code: "FI",
+    berth_draft_m: 15.3,
+    max_loa_m: 300,
+    max_beam_m: null,
+    night_navigation_allowed: true,
+    audit_status: "VERIFIED",
+    h16Sheet: legacyV1Sheet,
+  };
+
+  const profile = resolvePortH16Profile(kotka);
+  assert.equal(profile.berthDraftM, 15.3);
+  assert.equal(profile.effectiveDraftM, 15.3);
+  assert.equal(profile.maxLoaM, 300);
+  assert.equal(profile.maxBeamM, null);
+  assert.equal(profile.nightNavigationAllowed, true);
+  assert.equal(profile.operationalWarnings.includes("Sin navegación nocturna"), false);
+
+  // Evaluate against a vessel that would violate the legacy sheet (draft 7.0m, LOA 130m, beam 20m)
+  // but is well within Kotka V2 verified capacity
+  const evaluation = evaluateRoutePortRestrictions(
+    [{ role: "POL", name: "Kotka (FI)", port: kotka }],
+    { draftM: 7.0, loaM: 130, beamM: 20 },
+  );
+
+  const pol = evaluation.ports[0];
+  assert.equal(pol.fit.isCritical, false, "Kotka V2 verified capacity must clear critical alert");
+  assert.equal(evaluation.hasCritical, false);
+});

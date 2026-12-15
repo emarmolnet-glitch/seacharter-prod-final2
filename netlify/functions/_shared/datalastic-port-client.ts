@@ -1,4 +1,5 @@
 import { resolvePortH16Profile, parseH16PortSheet } from "../../../shared/port-h16-sheet.mjs";
+import { normalizeMaritimePortQuery } from "../../../shared/port-alias-resolver.mjs";
 
 const DEFAULT_DATALASTIC_BASE_URL = "https://api.datalastic.com/api/v0";
 const DEFAULT_NOMINATIM_BASE_URL = "https://nominatim.openstreetmap.org";
@@ -179,6 +180,13 @@ export function normalizeNominatimLocation(value: unknown): GeoResolutionRecord 
   const address = asRecord(record.address);
   const countryCode = cleanText(address.country_code ?? record.country_code ?? record.countryCode).toUpperCase();
   const countryName = cleanText(address.country ?? record.country ?? record.countryName);
+
+  const rawClass = cleanText(record.class).toLowerCase();
+  const rawType = cleanText(record.type).toLowerCase();
+  const isRoadway = rawClass === "highway" || rawClass === "route"
+    || ["motorway", "trunk", "primary", "secondary", "tertiary", "road", "residential"].includes(rawType)
+    || cleanText(record.display_name).toLowerCase().includes("evitement");
+  if (isRoadway) return null;
 
   const rawName = cleanText(record.name ?? address.city ?? address.town ?? address.port ?? address.harbour ?? displayName.split(",")[0]);
   const portName = rawName || displayName.split(",")[0].trim() || displayName;
@@ -375,6 +383,11 @@ export async function findNeonPorts(query: string, limit = 12): Promise<GeoResol
   const pool = await getNeonPool();
   if (!pool) return [];
 
+  const normalized = normalizeMaritimePortQuery(trimmed);
+  const unlocodeCandidate = normalized.unlocode || null;
+  const nameCandidate = normalized.normalizedName || normalized.cleanName || trimmed;
+  const altNameCandidate = normalized.cleanName && normalized.cleanName !== nameCandidate ? normalized.cleanName : null;
+
   try {
     const sql = `
       SELECT wpi_index, unlocode, port_name, country_code, lat, lon,
@@ -386,19 +399,26 @@ export async function findNeonPorts(query: string, limit = 12): Promise<GeoResol
              fecha_ultima_actualizacion,
              source_payload->'h16_port_sheet' AS h16_sheet
       FROM ports_master
-      WHERE LOWER(port_name) LIKE LOWER($1)
-         OR LOWER(COALESCE(unlocode, '')) = LOWER($2)
+      WHERE ($1::text IS NOT NULL AND LOWER(COALESCE(unlocode, '')) = LOWER($1))
+         OR LOWER(port_name) = LOWER($2)
+         OR LOWER(port_name) LIKE LOWER($3)
+         OR ($4::text IS NOT NULL AND (LOWER(port_name) = LOWER($4) OR LOWER(port_name) LIKE LOWER($5)))
       ORDER BY
-        CASE WHEN LOWER(port_name) = LOWER($2) THEN 0 ELSE 1 END,
+        CASE
+          WHEN $1::text IS NOT NULL AND LOWER(COALESCE(unlocode, '')) = LOWER($1) THEN 0
+          WHEN LOWER(port_name) = LOWER($2) THEN 1
+          WHEN $4::text IS NOT NULL AND LOWER(port_name) = LOWER($4) THEN 2
+          ELSE 3
+        END,
         priority_tier ASC,
         port_name ASC
-      LIMIT $3;
+      LIMIT $6;
     `;
-    const searchPattern = `%${trimmed}%`;
-    const exactQuery = trimmed;
+    const searchPattern = `%${nameCandidate}%`;
+    const altPattern = altNameCandidate ? `%${altNameCandidate}%` : null;
     const safeLimit = Math.max(1, Math.min(50, limit));
 
-    const result = await pool.query(sql, [searchPattern, exactQuery, safeLimit]);
+    const result = await pool.query(sql, [unlocodeCandidate, nameCandidate, searchPattern, altNameCandidate, altPattern, safeLimit]);
     return ((result as { rows?: unknown[] })?.rows || [])
       .map(normalizeNeonPort)
       .filter((port): port is GeoResolutionRecord => Boolean(port));

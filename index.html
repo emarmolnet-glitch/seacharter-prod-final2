@@ -21741,8 +21741,34 @@
             if (!data) {
                 const lowerPort = portName.toLowerCase().trim();
                 if (!lowerPort) return null;
-                const foundKey = Object.keys(PORT_DB).find(key => key.toLowerCase().includes(lowerPort));
+                const normPort = typeof normalizePortSearchText === 'function' ? normalizePortSearchText(portName) : lowerPort;
+                const foundKey = Object.keys(PORT_DB).find(key => {
+                    const lowerKey = key.toLowerCase();
+                    const normKey = typeof normalizePortSearchText === 'function' ? normalizePortSearchText(key) : lowerKey;
+                    return lowerKey === lowerPort
+                        || normKey === normPort
+                        || lowerKey.includes(lowerPort)
+                        || normKey.includes(normPort)
+                        || (normPort && normPort.length >= 3 && normKey.includes(normPort));
+                });
                 if (foundKey) data = PORT_DB[foundKey];
+            }
+            if (!data && typeof lookupPortLimits === 'function') {
+                const limit = lookupPortLimits(portName);
+                if (limit) {
+                    data = {
+                        name: limit.name,
+                        unlocode: limit.unlocode,
+                        maxDraft: limit.maxDraft,
+                        maxLoa: limit.maxLoa,
+                        maxBeam: limit.maxBeam,
+                        berth_draft_m: limit.maxDraft,
+                        channel_draft_high_m: limit.maxDraft,
+                        channel_draft_low_m: limit.maxDraft,
+                        terminal: limit.terminal,
+                        audit_status: limit.unlocode === 'DZMOS' || limit.unlocode === 'FIKTK' ? 'VERIFIED' : 'WPI_ESTIMATED',
+                    };
+                }
             }
             return data;
         }
@@ -33119,13 +33145,20 @@ function createRouteAnchorElement(type) {
         const portSearchStates = new WeakMap();
         window.geographicSearchState = window.geographicSearchState || {};
 
+        const ROAD_PREFIXES_SEARCH_REGEX = /^(?:evitement\s+(?:nord|sud|est|ouest)?\s*(?:de\s+|del\s+|d['’])?|contournement\s+(?:nord|sud|est|ouest)?\s*(?:de\s+|del\s+|d['’])?|voie\s+(?:express|rapide)\s*(?:de\s+|d['’])?|bypass\s+(?:of\s+)?|carretera\s+(?:de\s+|del\s+|d['’])?|autovia\s+(?:de\s+|del\s+|d['’])?|autopista\s+(?:de\s+|del\s+|d['’])?|route\s+(?:nationale\s+|national\s+)?(?:de\s+|du\s+|des\s+|d['’])?|estrada\s+(?:de\s+|do\s+|da\s+)?)+/i;
+        const MARITIME_PREFIXES_SEARCH_REGEX = /^(?:port\s+of\s+|port\s+(?:de\s+|du\s+|des\s+|d['’])|puerto\s+(?:de\s+|del\s+)|porto\s+(?:di\s+|de\s+|do\s+)|harbour\s+of\s+|harbor\s+of\s+)+/i;
+
         function normalizePortSearchText(value) {
-            return String(value || '')
+            let str = String(value || '')
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
                 .toLowerCase()
+                .replace(/\s*\([^)]*\)/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim();
+            str = str.replace(ROAD_PREFIXES_SEARCH_REGEX, '').replace(MARITIME_PREFIXES_SEARCH_REGEX, '').trim();
+            str = str.replace(/gh/g, 'g').replace(/ph/g, 'f');
+            return str;
         }
 
         function prioritizeDatalasticPortResults(ports = []) {
@@ -43680,16 +43713,32 @@ function createRouteAnchorElement(type) {
         };
 
         const PORT_ALIAS_TO_UNLOCODE = {
+            MOSTAGHANEM: 'DZMOS',
+            MOSTAGANEM: 'DZMOS',
+            MESTGHANEM: 'DZMOS',
+            MUSTAGHANIM: 'DZMOS',
             BEJAIA: 'DZBJA',
+            BEJAÏA: 'DZBJA',
+            BÉJAÏA: 'DZBJA',
             BJA: 'DZBJA',
             BOUGIE: 'DZBJA',
+            BGAYET: 'DZBJA',
             AVEIRO: 'PTAVE',
             ORAN: 'DZORN',
+            ORÁN: 'DZORN',
+            WAHRAN: 'DZORN',
             BARCELONA: 'ESBCN',
-            MOSTAGANEM: 'DZMOS',
             ALGIERS: 'DZALG',
             ARGEL: 'DZALG',
             ALGER: 'DZALG',
+            SKIKDA: 'DZSKI',
+            PHILIPPEVILLE: 'DZSKI',
+            ANNABA: 'DZAAE',
+            BONE: 'DZAAE',
+            DJENDJEN: 'DZDJE',
+            GHAZAOUET: 'DZGHZ',
+            NEMOURS: 'DZGHZ',
+            KOTKA: 'FIKTK',
             TAMPA: 'USTPA',
             PORTMANATEE: 'USPME',
             MANATEE: 'USPME',
@@ -43706,37 +43755,48 @@ function createRouteAnchorElement(type) {
 
         function lookupPortLimits(rawName) {
             if (!rawName) return null;
-            const cleaned = String(rawName).trim();
-            const normalized = cleaned
+            let cleaned = String(rawName).trim();
+            // Limpieza de prefijos viales y marítimos accidentales
+            const withoutParens = cleaned.replace(/\s*\([^)]*\)/g, ' ').trim();
+            const deRoaded = withoutParens
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '')
-                .toUpperCase();
+                .replace(/^(?:evitement\s+(?:nord|sud|est|ouest)?\s*(?:de\s+|del\s+|d['’])?|contournement\s+(?:nord|sud|est|ouest)?\s*(?:de\s+|del\s+|d['’])?|voie\s+(?:express|rapide)\s*(?:de\s+|d['’])?|bypass\s+(?:of\s+)?|carretera\s+(?:de\s+|del\s+|d['’])?|autovia\s+(?:de\s+|del\s+|d['’])?|autopista\s+(?:de\s+|del\s+|d['’])?|route\s+(?:nationale\s+|national\s+)?(?:de\s+|du\s+|des\s+|d['’])?|estrada\s+(?:de\s+|do\s+|da\s+)?)+/i, '')
+                .replace(/^(?:port\s+of\s+|port\s+(?:de\s+|du\s+|des\s+|d['’])|puerto\s+(?:de\s+|del\s+)|porto\s+(?:di\s+|de\s+|do\s+)|harbour\s+of\s+|harbor\s+of\s+)+/i, '')
+                .trim();
+            const phonetic = deRoaded.replace(/gh/g, 'g').replace(/GH/g, 'G').replace(/ph/g, 'f').replace(/PH/g, 'F');
+            const normalized = phonetic.toUpperCase();
 
-            const locodeMatch = normalized.match(/\b([A-Z]{2}[A-Z0-9]{3})\b/);
+            const locodeMatch = String(rawName).toUpperCase().match(/\b([A-Z]{2}[A-Z0-9]{3})\b/);
             if (locodeMatch && FALLBACK_PORT_LIMITS[locodeMatch[1]]) {
                 return FALLBACK_PORT_LIMITS[locodeMatch[1]];
             }
 
             const alphaOnly = normalized.replace(/[^A-Z]/g, '');
             for (const [alias, code] of Object.entries(PORT_ALIAS_TO_UNLOCODE)) {
-                if (alphaOnly === alias || (alphaOnly.length >= 3 && (alphaOnly.includes(alias) || alias.includes(alphaOnly)))) {
+                const normAlias = alias.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+                if (alphaOnly === normAlias || (alphaOnly.length >= 3 && (alphaOnly.includes(normAlias) || normAlias.includes(alphaOnly)))) {
                     return FALLBACK_PORT_LIMITS[code];
                 }
             }
 
             // Búsqueda por subcadena o clave en FALLBACK_PORT_LIMITS
-            for (const [code, info] of Object.entries(FALLBACK_PORT_LIMITS)) {
-                const infoNorm = info.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-                if (normalized.includes(code) || infoNorm.includes(normalized) || normalized.includes(infoNorm.split(' ')[0])) {
-                    return info;
+            if (normalized.length >= 3) {
+                for (const [code, info] of Object.entries(FALLBACK_PORT_LIMITS)) {
+                    const infoNorm = info.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+                    if (normalized.includes(code) || infoNorm.includes(normalized) || normalized.includes(infoNorm.split(' ')[0])) {
+                        return info;
+                    }
                 }
             }
 
             return null;
         }
-        window.FALLBACK_PORT_LIMITS = FALLBACK_PORT_LIMITS;
-        window.PORT_ALIAS_TO_UNLOCODE = PORT_ALIAS_TO_UNLOCODE;
-        window.lookupPortLimits = lookupPortLimits;
+        if (typeof window !== 'undefined') {
+            window.FALLBACK_PORT_LIMITS = FALLBACK_PORT_LIMITS;
+            window.PORT_ALIAS_TO_UNLOCODE = PORT_ALIAS_TO_UNLOCODE;
+            window.lookupPortLimits = lookupPortLimits;
+        }
 
         function getPdaPortRestrictions(inputId, vessel) {
             const portName = document.getElementById(inputId)?.value || (inputId === 'port-pol' ? (State.pol || 'POL') : (State.pod || 'POD'));
@@ -55256,8 +55316,18 @@ function scheduleReactiveEngine() {
                         audit_status: data.audit_status,
                         audit_confidence: data.audit_confidence,
                         audit_source: data.audit_source,
-                        terminales_json: data.terminales_json
+                        terminales_json: data.terminales_json,
+                        h16Sheet: null,
+                        h16_sheet: null
                     };
+                }
+
+                // Refresh port cards and calculator engine
+                if (window.SeaCharterPortH16?.refreshPortCards) {
+                    window.SeaCharterPortH16.refreshPortCards();
+                }
+                if (typeof window.runEngine === 'function') {
+                    window.runEngine();
                 }
 
                 renderPortInfoDrawer(data, role, inputId);
@@ -55514,7 +55584,9 @@ function scheduleReactiveEngine() {
                         audit_status: updatedData.audit_status,
                         audit_confidence: updatedData.audit_confidence,
                         audit_source: updatedData.audit_source,
-                        terminales_json: updatedData.terminales_json
+                        terminales_json: updatedData.terminales_json,
+                        h16Sheet: null,
+                        h16_sheet: null
                     };
                 }
 

@@ -73,6 +73,9 @@ export function parseH16PortSheet(raw) {
 function locateRawSheet(input) {
   const record = asRecord(input);
   if (!record) return input;
+  if ((record.h16Sheet === null || record.h16_sheet === null) && !record.h16Sheet && !record.h16_sheet) {
+    return null;
+  }
   const sourcePayload = record.source_payload ?? record.sourcePayload;
   const parsedPayload = typeof sourcePayload === "string" ? parseH16PortSheet(sourcePayload) : null;
   return firstDefined(
@@ -176,11 +179,39 @@ export function resolvePortH16Profile(input, options = {}) {
     ? "MANUAL_OVERRIDE"
     : (rawAuditStatus ? String(rawAuditStatus).trim().toUpperCase() : null);
 
+  const isV2Audited = isPortAuditVerified(auditStatus, hasBrokerOverride);
+
+  const subPort = asRecord(record.port) || {};
+  const hasRecordProp = (key1, key2) => (
+    (key1 in record && record[key1] !== undefined) ||
+    (key2 in record && record[key2] !== undefined) ||
+    (key1 in subPort && subPort[key1] !== undefined) ||
+    (key2 in subPort && subPort[key2] !== undefined)
+  );
+
+  const getRecordProp = (key1, key2) => firstDefined(
+    record[key1],
+    record[key2],
+    subPort[key1],
+    subPort[key2]
+  );
+
+  const recordBerthDraft = positiveNumber(getRecordProp("berth_draft_m", "berthDraftM"));
   const berthDraftM = overrideBerthDraft
     ?? selectedTerminalDraft
-    ?? positiveNumber(firstDefined(restrictions.berth_draft_m, record.berth_draft_m, record.berthDraftM));
-  const channelDraftHighM = positiveNumber(firstDefined(restrictions.channel_draft_high_m, record.channel_draft_high_m, record.channelDraftHighM));
-  const channelDraftLowM = positiveNumber(firstDefined(restrictions.channel_draft_low_m, record.channel_draft_low_m, record.channelDraftLowM));
+    ?? (isV2Audited && hasRecordProp("berth_draft_m", "berthDraftM")
+      ? recordBerthDraft
+      : (recordBerthDraft ?? positiveNumber(restrictions.berth_draft_m)));
+
+  const recordChannelDraftHigh = positiveNumber(getRecordProp("channel_draft_high_m", "channelDraftHighM"));
+  const channelDraftHighM = isV2Audited && hasRecordProp("channel_draft_high_m", "channelDraftHighM")
+    ? recordChannelDraftHigh
+    : (recordChannelDraftHigh ?? positiveNumber(restrictions.channel_draft_high_m));
+
+  const recordChannelDraftLow = positiveNumber(getRecordProp("channel_draft_low_m", "channelDraftLowM"));
+  const channelDraftLowM = isV2Audited && hasRecordProp("channel_draft_low_m", "channelDraftLowM")
+    ? recordChannelDraftLow
+    : (recordChannelDraftLow ?? positiveNumber(restrictions.channel_draft_low_m));
 
   const candidates = [];
   if (overrideBerthDraft !== null) {
@@ -200,10 +231,67 @@ export function resolvePortH16Profile(input, options = {}) {
     ? round(channelDraftLowM, 2)
     : null;
 
-  const warningsRaw = firstDefined(operations.operational_warnings, record.operational_warnings, record.operationalWarnings);
-  const operationalWarnings = Array.isArray(warningsRaw)
+  const recordMaxLoa = positiveNumber(getRecordProp("max_loa_m", "maxLoaM"));
+  const maxLoaM = overrideMaxLoa ?? (
+    isV2Audited && hasRecordProp("max_loa_m", "maxLoaM")
+      ? recordMaxLoa
+      : (recordMaxLoa ?? positiveNumber(operations.max_loa_m))
+  );
+
+  const recordMaxBeam = positiveNumber(getRecordProp("max_beam_m", "maxBeamM"));
+  const maxBeamM = overrideMaxBeam ?? (
+    isV2Audited && hasRecordProp("max_beam_m", "maxBeamM")
+      ? recordMaxBeam
+      : (recordMaxBeam ?? positiveNumber(operations.max_beam_m))
+  );
+
+  const recordMaxDwt = positiveNumber(getRecordProp("max_dwt", "maxDwt"));
+  const maxDwt = isV2Audited && hasRecordProp("max_dwt", "maxDwt")
+    ? recordMaxDwt
+    : (recordMaxDwt ?? positiveNumber(operations.max_dwt));
+
+  const recordWaterDensity = positiveNumber(getRecordProp("water_density", "waterDensity"));
+  const waterDensity = isV2Audited && hasRecordProp("water_density", "waterDensity")
+    ? recordWaterDensity
+    : (recordWaterDensity ?? positiveNumber(restrictions.water_density));
+
+  const recordTidalRange = nullableNumber(getRecordProp("tidal_range_m", "tidalRangeM"));
+  const tidalRangeM = isV2Audited && hasRecordProp("tidal_range_m", "tidalRangeM")
+    ? recordTidalRange
+    : (recordTidalRange ?? nullableNumber(restrictions.tidal_range_m));
+
+  const recordTidalWindow = nullableBoolean(getRecordProp("tidal_window_required", "tidalWindowRequired"));
+  const tidalWindowRequired = isV2Audited && hasRecordProp("tidal_window_required", "tidalWindowRequired")
+    ? recordTidalWindow
+    : (recordTidalWindow ?? nullableBoolean(restrictions.tidal_window_required));
+
+  const recordNightNav = nullableBoolean(getRecordProp("night_navigation_allowed", "nightNavigationAllowed"));
+  const nightNavigationAllowed = isV2Audited && hasRecordProp("night_navigation_allowed", "nightNavigationAllowed")
+    ? recordNightNav
+    : (recordNightNav ?? nullableBoolean(restrictions.night_navigation_allowed));
+
+  const recordGeared = nullableBoolean(getRecordProp("geared_vessel_required", "gearedVesselRequired"));
+  const gearedVesselRequired = isV2Audited && hasRecordProp("geared_vessel_required", "gearedVesselRequired")
+    ? recordGeared
+    : (recordGeared ?? nullableBoolean(operations.geared_vessel_required));
+
+  const hasExplicitWarnings = hasRecordProp("operational_warnings", "operationalWarnings");
+  const warningsRaw = (isV2Audited && hasExplicitWarnings)
+    ? getRecordProp("operational_warnings", "operationalWarnings")
+    : firstDefined(
+        getRecordProp("operational_warnings", "operationalWarnings"),
+        operations.operational_warnings
+      );
+
+  let operationalWarnings = Array.isArray(warningsRaw)
     ? warningsRaw.map((item) => String(item ?? "").trim()).filter(Boolean)
     : [];
+
+  if (nightNavigationAllowed === true) {
+    operationalWarnings = operationalWarnings.filter(
+      (w) => !/sin\s+nav(?:egaci[oó]n)?\s+nocturna/i.test(w) && !/no\s+night\s+nav/i.test(w)
+    );
+  }
 
   const hasSheet = Boolean(sheet);
   const hasData = hasSheet || effectiveDraftM !== null;
@@ -212,8 +300,8 @@ export function resolvePortH16Profile(input, options = {}) {
     hasSheet,
     hasData,
     auditStatus,
-    auditConfidence: sheet?.data_confidence ? String(sheet.data_confidence) : (record.audit_confidence ? String(record.audit_confidence) : null),
-    auditSource: record.audit_source ? String(record.audit_source) : (sheet?.audit_source ? String(sheet?.audit_source) : null),
+    auditConfidence: sheet?.data_confidence ? String(sheet.data_confidence) : (getRecordProp("audit_confidence", "auditConfidence") ? String(getRecordProp("audit_confidence", "auditConfidence")) : null),
+    auditSource: getRecordProp("audit_source", "auditSource") ? String(getRecordProp("audit_source", "auditSource")) : (sheet?.audit_source ? String(sheet?.audit_source) : null),
     dataConfidence: sheet?.data_confidence ? String(sheet.data_confidence) : null,
     hasBrokerOverride,
     brokerOverride,
@@ -225,16 +313,16 @@ export function resolvePortH16Profile(input, options = {}) {
     berthDraftM,
     channelDraftHighM,
     channelDraftLowM,
-    maxLoaM: overrideMaxLoa ?? positiveNumber(firstDefined(operations.max_loa_m, record.max_loa_m, record.maxLoaM)),
-    maxBeamM: overrideMaxBeam ?? positiveNumber(firstDefined(operations.max_beam_m, record.max_beam_m, record.maxBeamM)),
-    maxDwt: positiveNumber(firstDefined(operations.max_dwt, record.max_dwt, record.maxDwt)),
-    waterDensity: positiveNumber(firstDefined(restrictions.water_density, record.water_density, record.waterDensity)),
-    tidalRangeM: nullableNumber(firstDefined(restrictions.tidal_range_m, record.tidal_range_m, record.tidalRangeM)),
-    tidalWindowRequired: nullableBoolean(firstDefined(restrictions.tidal_window_required, record.tidal_window_required, record.tidalWindowRequired)),
-    nightNavigationAllowed: nullableBoolean(firstDefined(restrictions.night_navigation_allowed, record.night_navigation_allowed, record.nightNavigationAllowed)),
-    gearedVesselRequired: nullableBoolean(firstDefined(operations.geared_vessel_required, record.geared_vessel_required, record.gearedVesselRequired)),
+    maxLoaM,
+    maxBeamM,
+    maxDwt,
+    waterDensity,
+    tidalRangeM,
+    tidalWindowRequired,
+    nightNavigationAllowed,
+    gearedVesselRequired,
     operationalWarnings,
-    terminalesJson: record.terminales_json || record.terminalesJson || sheet?.terminals || [],
+    terminalesJson: getRecordProp("terminales_json", "terminalesJson") || sheet?.terminals || [],
   };
 }
 
