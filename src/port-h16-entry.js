@@ -291,70 +291,48 @@ export function renderPortCard(target, portData, role = "POL", state = window.St
   return true;
 }
 
+import {
+  countryRiskCache,
+  currentRouteCountryRisk,
+  FREELY_CONVERTIBLE_COUNTRY_CODES,
+  isFreelyConvertibleCurrency,
+  hasExchangeControlOrPaymentDelays,
+  COUNTRY_DISPLAY_NAMES,
+  getCountryDisplayName,
+  extractCountryCode,
+  fetchCountryRisk,
+  fetchCountryRisks,
+  resolveRouteCountryRisk,
+  getCountryCompliancePreference,
+  setCountryCompliancePreference,
+  buildCountryComplianceCardHtml,
+  buildRouteCountryComplianceSectionHtml,
+  buildRouteCountryComplianceTextSummary
+} from "./executive-country-compliance.mjs";
+
+export {
+  countryRiskCache,
+  currentRouteCountryRisk,
+  FREELY_CONVERTIBLE_COUNTRY_CODES,
+  isFreelyConvertibleCurrency,
+  hasExchangeControlOrPaymentDelays,
+  COUNTRY_DISPLAY_NAMES,
+  getCountryDisplayName,
+  extractCountryCode,
+  fetchCountryRisk,
+  fetchCountryRisks,
+  resolveRouteCountryRisk,
+  getCountryCompliancePreference,
+  setCountryCompliancePreference,
+  buildCountryComplianceCardHtml,
+  buildRouteCountryComplianceSectionHtml,
+  buildRouteCountryComplianceTextSummary
+};
+
 // In-memory session cache for country risk evaluation
-export const countryRiskCache = (typeof window !== "undefined" && window.countryRiskCache) || new Map();
-if (typeof window !== "undefined") window.countryRiskCache = countryRiskCache;
-export const currentRouteCountryRisk = (typeof window !== "undefined" && window.currentRouteCountryRisk) || {};
-if (typeof window !== "undefined") window.currentRouteCountryRisk = currentRouteCountryRisk;
-
-export function extractCountryCode(portName, portRecord = null) {
-  if (portRecord?.country_code && String(portRecord.country_code).trim().length === 2) {
-    return String(portRecord.country_code).toUpperCase().trim();
-  }
-  if (portRecord?.countryCode && String(portRecord.countryCode).trim().length === 2) {
-    return String(portRecord.countryCode).toUpperCase().trim();
-  }
-  if (!portName) return "";
-  const parenMatch = String(portName).match(/\(([A-Za-z]{2})\)/);
-  if (parenMatch) return parenMatch[1].toUpperCase();
-
-  if (typeof window !== "undefined" && window.PORT_DB?.[portName]?.country_code) {
-    return String(window.PORT_DB[portName].country_code).toUpperCase();
-  }
-  const norm = normalizeMaritimePortQuery(portName);
-  if (norm?.countryCode && norm.countryCode.length === 2) {
-    return norm.countryCode.toUpperCase();
-  }
-  return "";
-}
-
-export async function fetchCountryRisk(countryCode) {
-  if (!countryCode) return null;
-  const code = String(countryCode).toUpperCase().trim();
-  if (countryRiskCache.has(code)) {
-    return countryRiskCache.get(code);
-  }
-  try {
-    const res = await fetch(`/api/country-risk?code=${encodeURIComponent(code)}`);
-    if (res.ok) {
-      const data = await res.json();
-      countryRiskCache.set(code, data);
-      return data;
-    }
-  } catch (err) {
-    console.warn(`[CountryRisk] Error consultando /api/country-risk?code=${code}:`, err);
-  }
-  const fallback = {
-    country_code: code,
-    country_name_es: code,
-    country_name_en: code,
-    risk_level: "LOW",
-    ofac_regime: "NONE",
-    eu_regime: "NONE",
-    un_regime: "NONE",
-    uk_ofsi_regime: "NONE",
-    jwc_war_risk: false,
-    jwc_notes: null,
-    maritime_restrictions: "Sin restricciones marítimas en vigor.",
-    banking_pi_impact: "Operativa bancaria estándar.",
-    sensitive_cargoes: [],
-    recommended_bimco_clauses: [],
-    summary_es: "Riesgo bajo.",
-    audit_status: "VERIFIED",
-    audit_source: "OFAC / UE / UN / UK OFSI"
-  };
-  countryRiskCache.set(code, fallback);
-  return fallback;
+if (typeof window !== "undefined") {
+  window.countryRiskCache = countryRiskCache;
+  window.currentRouteCountryRisk = currentRouteCountryRisk;
 }
 
 export function buildCountryRiskBannerHtml(risk) {
@@ -543,16 +521,40 @@ const api = {
   updatePortCountryRisk,
   countryRiskCache,
   currentRouteCountryRisk,
+  FREELY_CONVERTIBLE_COUNTRY_CODES,
+  isFreelyConvertibleCurrency,
+  hasExchangeControlOrPaymentDelays,
+  COUNTRY_DISPLAY_NAMES,
+  getCountryDisplayName,
+  fetchCountryRisks,
+  resolveRouteCountryRisk,
+  getCountryCompliancePreference,
+  setCountryCompliancePreference,
+  buildCountryComplianceCardHtml,
+  buildRouteCountryComplianceSectionHtml,
+  buildRouteCountryComplianceTextSummary,
 };
 
 window.SeaCharterPortH16 = api;
 window.SeaCharterCountryRisk = {
   fetchCountryRisk,
+  fetchCountryRisks,
+  resolveRouteCountryRisk,
   updatePortCountryRisk,
   buildCountryRiskBannerHtml,
   extractCountryCode,
   countryRiskCache,
   currentRouteCountryRisk,
+  FREELY_CONVERTIBLE_COUNTRY_CODES,
+  isFreelyConvertibleCurrency,
+  hasExchangeControlOrPaymentDelays,
+  COUNTRY_DISPLAY_NAMES,
+  getCountryDisplayName,
+  getCountryCompliancePreference,
+  setCountryCompliancePreference,
+  buildCountryComplianceCardHtml,
+  buildRouteCountryComplianceSectionHtml,
+  buildRouteCountryComplianceTextSummary,
 };
 window.dispatchEvent(new CustomEvent("seacharter:port-h16-ready"));
 // Cards may have been rendered by the legacy path before this module loaded.

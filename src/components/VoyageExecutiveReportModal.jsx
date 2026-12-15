@@ -10,6 +10,13 @@ import {
 } from '../dry-bulk-clause-matrix.mjs';
 import { formatMadreStrategicReportEnglish } from '../madre-report-translator.mjs';
 import { buildPortRestrictionReportModel, resolveReportPortRestrictions } from '../report-port-restrictions.mjs';
+import {
+  getCountryCompliancePreference,
+  setCountryCompliancePreference,
+  buildRouteCountryComplianceSectionHtml,
+  buildRouteCountryComplianceTextSummary,
+  resolveRouteCountryRisk
+} from '../executive-country-compliance.mjs';
 
 export { buildVoyageStowagePlan };
 
@@ -95,6 +102,17 @@ export default function VoyageExecutiveReportModal({
   );
   const [printPending, setPrintPending] = useState(false);
   const isPrintingRef = useRef(false);
+  const [includeCompliance, setIncludeCompliance] = useState(() => {
+    if (typeof getCountryCompliancePreference === 'function') {
+      return getCountryCompliancePreference();
+    }
+    return true;
+  });
+  const [copiedOffer, setCopiedOffer] = useState(false);
+  const [routeCountryRisk, setRouteCountryRisk] = useState(() => ({
+    POL: (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POL) || null,
+    POD: (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POD) || null
+  }));
 
   // Extraer estado del viaje desde props o desde window.State
   const data = voyageData ?? (typeof window !== 'undefined' ? window.State || {} : {});
@@ -127,6 +145,68 @@ export default function VoyageExecutiveReportModal({
   const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
 
   const resolvedDemurrage = resolveDemurrageRate(data);
+
+  useEffect(() => {
+    const onToggle = (e) => {
+      if (e.detail?.enabled !== undefined) {
+        setIncludeCompliance(Boolean(e.detail.enabled));
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('executive-compliance-toggled', onToggle);
+      return () => window.removeEventListener('executive-compliance-toggled', onToggle);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && typeof resolveRouteCountryRisk === 'function') {
+      resolveRouteCountryRisk(pol, pod).then((resolved) => {
+        if (resolved && (resolved.POL || resolved.POD)) {
+          setRouteCountryRisk(resolved);
+        }
+      }).catch(() => {});
+    }
+  }, [pol, pod]);
+
+  const handleCopyOffer = () => {
+    const freightSellVal = Number(data.freightSell || 0).toFixed(2);
+    const cargoQtyVal = cargoTons.toLocaleString('en-US');
+
+    const offerSummary = [
+      `=== SEACHARTER CORE PRO — ${isClientMode ? 'PROPUESTA COMERCIAL' : 'REPORTE EJECUTIVO'} ===`,
+      `ID Estimación / Ref: ${estId}`,
+      `Buque: ${vesselName} (${vesselDescription})`,
+      `Carga: ${cargoQtyVal} ${currentLang === 'en' ? 'MT' : 'TM'} - ${cargoType}`,
+      `Ruta: ${pol} ➔ ${pod} (${distTotal.toLocaleString('en-US')} NM, ~${totalDays.toFixed(2)} ${currentLang === 'en' ? 'days' : 'días'})`,
+      `Póliza: ${cpStandard}`,
+      `Flete Venta Sugerido: $${freightSellVal} / ${currentLang === 'en' ? 'MT' : 'TM'}`,
+      `Demoras: $${Number(resolvedDemurrage || 0).toLocaleString('en-US')} / ${currentLang === 'en' ? 'day' : 'día'}`,
+      `Validez indicativa: 48h (Sujeto a confirmación final de fixture y póliza formal)`
+    ];
+
+    if (includeCompliance && typeof buildRouteCountryComplianceTextSummary === 'function') {
+      const polRisk = routeCountryRisk.POL || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POL);
+      const podRisk = routeCountryRisk.POD || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POD);
+      const complianceText = buildRouteCountryComplianceTextSummary(polRisk, podRisk, { lang: currentLang, enabled: true });
+      if (complianceText) {
+        offerSummary.push('', complianceText);
+      }
+    }
+
+    const fullOfferText = offerSummary.join('\n');
+    if (typeof navigator !== 'undefined' && navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(fullOfferText).then(() => {
+        setCopiedOffer(true);
+        setTimeout(() => setCopiedOffer(false), 2500);
+      }).catch(() => {
+        setCopiedOffer(true);
+        setTimeout(() => setCopiedOffer(false), 2500);
+      });
+    } else {
+      setCopiedOffer(true);
+      setTimeout(() => setCopiedOffer(false), 2500);
+    }
+  };
 
   // Catálogo inicial de cláusulas modulares
   const [clauses, setClauses] = useState(() => {
@@ -651,6 +731,33 @@ export default function VoyageExecutiveReportModal({
               </button>
             </div>
 
+            {/* Selector de Inclusión de Ficha País */}
+            <label
+              htmlFor="toggle-exec-country-compliance-modal"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg cursor-pointer transition select-none"
+              title={currentLang === 'en' ? 'Include Country Compliance (Sanctions, JWC & Payment Risk POL/POD)' : 'Incluir Ficha País (Sanciones, JWC y Riesgo de Pago POL/POD)'}
+            >
+              <input
+                type="checkbox"
+                id="toggle-exec-country-compliance-modal"
+                checked={includeCompliance}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setIncludeCompliance(val);
+                  if (typeof setCountryCompliancePreference === 'function') {
+                    setCountryCompliancePreference(val);
+                  }
+                }}
+                className="w-3.5 h-3.5 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer"
+              />
+              <span className="hidden sm:inline">
+                {currentLang === 'en' ? 'Country Compliance (POL/POD)' : 'Ficha País (Sanciones & Pago)'}
+              </span>
+              <span className="sm:hidden">
+                {currentLang === 'en' ? 'Compliance' : 'Ficha País'}
+              </span>
+            </label>
+
             <button
               type="button"
               onClick={onClose}
@@ -1021,6 +1128,23 @@ export default function VoyageExecutiveReportModal({
                 )}
               </details>
 
+              {/* 5. CUMPLIMIENTO REGULATORIO, SANCIONES Y CONDICIONES DE PAGO */}
+              {includeCompliance && (
+                <div
+                  id="executive-country-compliance-section"
+                  className="break-inside-avoid print:break-inside-avoid"
+                  dangerouslySetInnerHTML={{
+                    __html: typeof buildRouteCountryComplianceSectionHtml === 'function'
+                      ? buildRouteCountryComplianceSectionHtml(
+                          routeCountryRisk.POL || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POL),
+                          routeCountryRisk.POD || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POD),
+                          { lang: currentLang, enabled: true }
+                        )
+                      : ''
+                  }}
+                />
+              )}
+
               {/* 5. CLÁUSULAS ESTIPULADAS DINÁMICAS (DEL CONSTRUCTOR DE CLÁUSULAS) */}
               <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 print:p-2.5 rounded-xl border border-slate-200 break-inside-avoid">
                 <div className="flex items-center gap-2 mb-3 print:mb-1.5 border-b border-slate-200 pb-2 print:pb-1">
@@ -1182,6 +1306,17 @@ export default function VoyageExecutiveReportModal({
             >
               <i className="fa-solid fa-print"></i>
               <span>👤 Imprimir Reporte Cliente</span>
+            </button>
+
+            <button
+              id="btn-copy-executive-offer"
+              type="button"
+              onClick={handleCopyOffer}
+              className="flex items-center gap-1.5 rounded-lg px-3.5 py-2.5 text-xs font-bold bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 transition shadow-sm"
+              title={currentLang === 'en' ? 'Copy offer summary to clipboard' : 'Copiar propuesta comercial al portapapeles'}
+            >
+              <i className={copiedOffer ? "fa-solid fa-check text-emerald-600" : "fa-solid fa-copy"}></i>
+              <span>{copiedOffer ? (currentLang === 'en' ? 'Copied!' : '¡Copiado!') : (currentLang === 'en' ? '📋 Copy Offer' : '📋 Copiar Oferta')}</span>
             </button>
           </div>
         </div>
