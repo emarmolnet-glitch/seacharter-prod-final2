@@ -91,27 +91,107 @@ const DRAFT_SOURCE_LABELS = {
   channel_high: "Canal pleamar",
   berth: "Muelle",
   channel_low: "Canal bajamar",
+  terminal: "Terminal seleccionada",
+  manual_override: "Anulación manual del bróker",
 };
+
+export const AUDIT_WHITELIST = new Set(["VERIFIED", "AI_AUDITED", "MANUAL_OVERRIDE"]);
+
+export function isPortAuditVerified(auditStatus, hasBrokerOverride = false) {
+  if (hasBrokerOverride) return true;
+  if (!auditStatus) return false;
+  return AUDIT_WHITELIST.has(String(auditStatus).trim().toUpperCase());
+}
 
 /**
  * Normalizes every operational field of the H16 sheet (falling back to the
  * flattened ports_master columns when present on the record).
  */
-export function resolvePortH16Profile(input) {
+export function resolvePortH16Profile(input, options = {}) {
   const sheet = parseH16PortSheet(locateRawSheet(input));
   const record = asRecord(input) || {};
   const restrictions = asRecord(sheet?.restrictions_and_tides) || {};
   const operations = asRecord(sheet?.quoting_and_operations) || {};
+  const role = String(record.role || options?.role || "").toUpperCase();
 
-  const berthDraftM = positiveNumber(firstDefined(restrictions.berth_draft_m, record.berth_draft_m, record.berthDraftM));
+  const rawPortName = firstDefined(record.port_name, record.portName, record.name, record.port?.port_name, record.port?.portName, record.port?.name);
+  const cleanPortName = rawPortName ? String(rawPortName).replace(/\s*\([^)]*\)/g, "").trim().toUpperCase() : "";
+  const currentUnlocode = String(record.unlocode || record.unlocode_code || record.port?.unlocode || "").trim().toUpperCase();
+  const currentPortKey = currentUnlocode || cleanPortName;
+
+  let brokerOverride = asRecord(record.brokerOverride)
+    || asRecord(record.broker_override)
+    || asRecord(options?.brokerOverride)
+    || (typeof window !== "undefined" && role && asRecord(window.portBrokerOverrides?.[role]))
+    || null;
+
+  if (brokerOverride && brokerOverride.portKey && currentPortKey) {
+    const overrideKey = String(brokerOverride.portKey).replace(/\s*\([^)]*\)/g, "").trim().toUpperCase();
+    if (overrideKey !== currentPortKey && overrideKey !== currentUnlocode && overrideKey !== cleanPortName) {
+      brokerOverride = null;
+    }
+  }
+
+  const hasBrokerOverride = Boolean(
+    brokerOverride && (
+      positiveNumber(brokerOverride.berthDraftM ?? brokerOverride.berth_draft_m) !== null ||
+      positiveNumber(brokerOverride.maxLoaM ?? brokerOverride.max_loa_m) !== null ||
+      positiveNumber(brokerOverride.maxBeamM ?? brokerOverride.max_beam_m) !== null
+    )
+  );
+
+  let activeTerminal = asRecord(record.selectedTerminal)
+    || (typeof window !== "undefined" && role && asRecord(window.selectedPortTerminals?.[role]))
+    || null;
+
+  if (activeTerminal && activeTerminal.portKey && currentPortKey) {
+    const terminalKey = String(activeTerminal.portKey).replace(/\s*\([^)]*\)/g, "").trim().toUpperCase();
+    if (terminalKey !== currentPortKey && terminalKey !== currentUnlocode && terminalKey !== cleanPortName) {
+      activeTerminal = null;
+    }
+  }
+
+  const selectedTerminalDraft = positiveNumber(firstDefined(
+    record.selectedTerminalDraft,
+    record.selected_terminal_draft,
+    activeTerminal?.max_draft_m,
+    activeTerminal?.maxDraft,
+    options?.selectedTerminalDraft
+  ));
+
+  const overrideBerthDraft = positiveNumber(brokerOverride?.berthDraftM ?? brokerOverride?.berth_draft_m);
+  const overrideMaxLoa = positiveNumber(brokerOverride?.maxLoaM ?? brokerOverride?.max_loa_m);
+  const overrideMaxBeam = positiveNumber(brokerOverride?.maxBeamM ?? brokerOverride?.max_beam_m);
+
+  const rawAuditStatus = firstDefined(
+    record.audit_status,
+    record.auditStatus,
+    record.port?.audit_status,
+    record.port?.auditStatus,
+    sheet?.audit_status,
+    sheet?.auditStatus
+  );
+
+  const auditStatus = hasBrokerOverride
+    ? "MANUAL_OVERRIDE"
+    : (rawAuditStatus ? String(rawAuditStatus).trim().toUpperCase() : null);
+
+  const berthDraftM = overrideBerthDraft
+    ?? selectedTerminalDraft
+    ?? positiveNumber(firstDefined(restrictions.berth_draft_m, record.berth_draft_m, record.berthDraftM));
   const channelDraftHighM = positiveNumber(firstDefined(restrictions.channel_draft_high_m, record.channel_draft_high_m, record.channelDraftHighM));
   const channelDraftLowM = positiveNumber(firstDefined(restrictions.channel_draft_low_m, record.channel_draft_low_m, record.channelDraftLowM));
 
-  const candidates = [
-    channelDraftHighM !== null ? { source: "channel_high", meters: channelDraftHighM } : null,
-    berthDraftM !== null ? { source: "berth", meters: berthDraftM } : null,
-  ].filter(Boolean);
-  if (!candidates.length && channelDraftLowM !== null) candidates.push({ source: "channel_low", meters: channelDraftLowM });
+  const candidates = [];
+  if (overrideBerthDraft !== null) {
+    candidates.push({ source: "manual_override", meters: overrideBerthDraft });
+  } else if (selectedTerminalDraft !== null) {
+    candidates.push({ source: "terminal", meters: selectedTerminalDraft });
+  } else {
+    if (channelDraftHighM !== null) candidates.push({ source: "channel_high", meters: channelDraftHighM });
+    if (berthDraftM !== null) candidates.push({ source: "berth", meters: berthDraftM });
+    if (!candidates.length && channelDraftLowM !== null) candidates.push({ source: "channel_low", meters: channelDraftLowM });
+  }
   candidates.sort((left, right) => left.meters - right.meters);
   const limiting = candidates[0] || null;
   const effectiveDraftM = limiting ? round(limiting.meters, 2) : null;
@@ -131,7 +211,13 @@ export function resolvePortH16Profile(input) {
   return {
     hasSheet,
     hasData,
+    auditStatus,
+    auditConfidence: sheet?.data_confidence ? String(sheet.data_confidence) : (record.audit_confidence ? String(record.audit_confidence) : null),
+    auditSource: record.audit_source ? String(record.audit_source) : (sheet?.audit_source ? String(sheet?.audit_source) : null),
     dataConfidence: sheet?.data_confidence ? String(sheet.data_confidence) : null,
+    hasBrokerOverride,
+    brokerOverride,
+    selectedTerminalDraft,
     effectiveDraftM,
     effectiveDraftSource: limiting?.source || null,
     effectiveDraftLabel: limiting ? DRAFT_SOURCE_LABELS[limiting.source] : null,
@@ -139,14 +225,16 @@ export function resolvePortH16Profile(input) {
     berthDraftM,
     channelDraftHighM,
     channelDraftLowM,
-    maxLoaM: positiveNumber(firstDefined(operations.max_loa_m, record.max_loa_m, record.maxLoaM)),
-    maxBeamM: positiveNumber(firstDefined(operations.max_beam_m, record.max_beam_m, record.maxBeamM)),
+    maxLoaM: overrideMaxLoa ?? positiveNumber(firstDefined(operations.max_loa_m, record.max_loa_m, record.maxLoaM)),
+    maxBeamM: overrideMaxBeam ?? positiveNumber(firstDefined(operations.max_beam_m, record.max_beam_m, record.maxBeamM)),
+    maxDwt: positiveNumber(firstDefined(operations.max_dwt, record.max_dwt, record.maxDwt)),
     waterDensity: positiveNumber(firstDefined(restrictions.water_density, record.water_density, record.waterDensity)),
     tidalRangeM: nullableNumber(firstDefined(restrictions.tidal_range_m, record.tidal_range_m, record.tidalRangeM)),
     tidalWindowRequired: nullableBoolean(firstDefined(restrictions.tidal_window_required, record.tidal_window_required, record.tidalWindowRequired)),
     nightNavigationAllowed: nullableBoolean(firstDefined(restrictions.night_navigation_allowed, record.night_navigation_allowed, record.nightNavigationAllowed)),
     gearedVesselRequired: nullableBoolean(firstDefined(operations.geared_vessel_required, record.geared_vessel_required, record.gearedVesselRequired)),
     operationalWarnings,
+    terminalesJson: record.terminales_json || record.terminalesJson || sheet?.terminals || [],
   };
 }
 
@@ -198,26 +286,47 @@ export function evaluateVesselPortFit(profile, vessel = {}, options = {}) {
   const densityCorrectionApplied = vesselDraftM !== null && density !== null && density < STANDARD_SEAWATER_DENSITY;
   const adjustedDraftM = vesselDraftM !== null ? adjustDraftForWaterDensity(vesselDraftM, density) : null;
 
+  const isAuditVerified = isPortAuditVerified(profile.auditStatus, profile.hasBrokerOverride);
+  let draftPendingAudit = !isAuditVerified;
+  let amberNotice = !isAuditVerified
+    ? "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente."
+    : null;
+
   const breaches = [];
   let draftExcessM = 0;
   let draftOvercapacityPct = 0;
   if (adjustedDraftM !== null && profile.effectiveDraftM !== null && adjustedDraftM > profile.effectiveDraftM + 1e-9) {
     draftExcessM = adjustedDraftM - profile.effectiveDraftM;
     draftOvercapacityPct = (draftExcessM / profile.effectiveDraftM) * 100;
-    breaches.push({
-      type: "draft",
-      excess: round(draftExcessM, 2),
-      unit: "m",
-      message: `Calado ${densityCorrectionApplied ? "corregido (FWA) " : ""}${adjustedDraftM.toFixed(2)} m > calado efectivo ${profile.effectiveDraftM.toFixed(2)} m (${profile.effectiveDraftLabel || "puerto"}): exceso ${draftExcessM.toFixed(2)} m (+${draftOvercapacityPct.toFixed(1)}%).`,
-    });
+    if (isAuditVerified) {
+      breaches.push({
+        type: "draft",
+        excess: round(draftExcessM, 2),
+        unit: "m",
+        message: `Calado ${densityCorrectionApplied ? "corregido (FWA) " : ""}${adjustedDraftM.toFixed(2)} m > calado efectivo ${profile.effectiveDraftM.toFixed(2)} m (${profile.effectiveDraftLabel || "puerto"}): exceso ${draftExcessM.toFixed(2)} m (+${draftOvercapacityPct.toFixed(1)}%).`,
+      });
+    } else {
+      draftPendingAudit = true;
+      amberNotice = "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.";
+    }
   }
   if (vesselLoaM !== null && profile.maxLoaM !== null && vesselLoaM > profile.maxLoaM + 1e-9) {
     const excess = vesselLoaM - profile.maxLoaM;
-    breaches.push({ type: "loa", excess: round(excess, 2), unit: "m", message: `Eslora ${vesselLoaM.toFixed(1)} m > eslora máx. ${profile.maxLoaM.toFixed(1)} m: exceso ${excess.toFixed(2)} m.` });
+    if (isAuditVerified) {
+      breaches.push({ type: "loa", excess: round(excess, 2), unit: "m", message: `Eslora ${vesselLoaM.toFixed(1)} m > eslora máx. ${profile.maxLoaM.toFixed(1)} m: exceso ${excess.toFixed(2)} m.` });
+    } else {
+      draftPendingAudit = true;
+      if (!amberNotice) amberNotice = "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.";
+    }
   }
   if (vesselBeamM !== null && profile.maxBeamM !== null && vesselBeamM > profile.maxBeamM + 1e-9) {
     const excess = vesselBeamM - profile.maxBeamM;
-    breaches.push({ type: "beam", excess: round(excess, 2), unit: "m", message: `Manga ${vesselBeamM.toFixed(2)} m > manga máx. ${profile.maxBeamM.toFixed(2)} m: exceso ${excess.toFixed(2)} m.` });
+    if (isAuditVerified) {
+      breaches.push({ type: "beam", excess: round(excess, 2), unit: "m", message: `Manga ${vesselBeamM.toFixed(2)} m > manga máx. ${profile.maxBeamM.toFixed(2)} m: exceso ${excess.toFixed(2)} m.` });
+    } else {
+      draftPendingAudit = true;
+      if (!amberNotice) amberNotice = "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.";
+    }
   }
 
   // Cargo cut needed to bring the vessel down to the effective draft.
@@ -251,9 +360,15 @@ export function evaluateVesselPortFit(profile, vessel = {}, options = {}) {
   const hasAdvisory = buildPortH16Badges(profile).length > 0 || tidalAdvisory;
 
   return {
-    status: isCritical ? "critical" : hasAdvisory ? "warning" : "ok",
+    status: isCritical ? "critical" : (draftPendingAudit || hasAdvisory) ? "warning" : "ok",
     hasData: true,
     isCritical,
+    isAuditVerified,
+    draftPendingAudit,
+    amberNotice,
+    auditStatus: profile.auditStatus,
+    hasBrokerOverride: profile.hasBrokerOverride,
+    selectedTerminalDraft: profile.selectedTerminalDraft,
     vesselDraftM,
     adjustedDraftM: adjustedDraftM !== null ? round(adjustedDraftM, 2) : null,
     densityCorrectionApplied,
@@ -281,7 +396,7 @@ export function evaluateRoutePortRestrictions(ports = [], vessel = {}, options =
   const evaluated = (Array.isArray(ports) ? ports : [])
     .filter((entry) => entry && entry.port)
     .map((entry) => {
-      const profile = resolvePortH16Profile(entry.port);
+      const profile = resolvePortH16Profile(entry.port, { role: entry.role, ...options });
       const fit = evaluateVesselPortFit(profile, vessel, options);
       return { role: String(entry.role || "").toUpperCase(), name: String(entry.name || ""), profile, fit };
     })

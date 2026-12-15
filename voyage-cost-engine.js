@@ -1736,11 +1736,18 @@
             }
             if (fit.bufferDays > 0) breachItems.push(`<li>Buffer operativo: +${toNumber(fit.bufferDays).toFixed(2)} días (${escapeHtml(fit.bufferReasons.join(' · '))})</li>`);
             const warnings = (profile.operationalWarnings || []).map((item) => `<li>${escapeHtml(item)}</li>`);
+            const amberNoticeHtml = fit.draftPendingAudit ? `
+                <div class="port-restriction-impact__amber-notice" style="background:#fef3c7; border:1px solid #f59e0b; color:#92400e; padding:6px 10px; border-radius:6px; margin-top:6px; font-size:10px; display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                    <span><i class="fa-solid fa-triangle-exclamation" style="color:#d97706; margin-right:4px;"></i> ${escapeHtml(fit.amberNotice || "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.")}</span>
+                    <button type="button" onclick="window.openPortInfoDrawer?.('${entry.role === 'POL' ? 'port-pol' : 'port-pod'}')" style="background:#d97706; color:#fff; border:none; padding:3px 8px; border-radius:4px; font-weight:bold; cursor:pointer; font-size:9px; white-space:nowrap;">Port Info</button>
+                </div>
+            ` : '';
             return `
                 <div class="port-restriction-impact__port ${fit.isCritical ? 'port-restriction-impact__port--critical' : ''}">
                     <h4>${escapeHtml(entry.role)} · ${escapeHtml(entry.name || 'Puerto')} ${fit.isCritical ? '· <span class="is-critical">ALERTA CRÍTICA</span>' : ''}</h4>
                     <div>${lines.join('<br>')}</div>
                     ${breachItems.length ? `<ul>${breachItems.join('')}</ul>` : ''}
+                    ${amberNoticeHtml}
                     ${warnings.length ? `<ul>${warnings.join('')}</ul>` : ''}
                 </div>
             `;

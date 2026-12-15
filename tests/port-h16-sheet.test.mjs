@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const DOUALA_SHEET = {
   h16_version: "1.0",
   data_confidence: "OFFICIAL_WPI",
+  audit_status: "VERIFIED",
   quoting_and_operations: {
     max_loa_m: 225,
     max_beam_m: 34.6,
@@ -39,6 +40,7 @@ const DOUALA_SHEET = {
 const ORAN_SHEET = {
   h16_version: "1.0",
   data_confidence: "OFFICIAL_WPI",
+  audit_status: "VERIFIED",
   quoting_and_operations: { max_loa_m: 175, max_beam_m: 26.9, operational_warnings: [], geared_vessel_required: false },
   restrictions_and_tides: {
     berth_draft_m: 10.06,
@@ -192,4 +194,119 @@ test("port restriction keeps blocking save when the stress scenario is loss-maki
   const loss = engine.evaluateRisk({ fleteBruto: 1000000 }, { beneficioNeto: -5000 }, {}, portRestrictions);
   assert.equal(loss.portRestricted, true);
   assert.equal(loss.blocksSave, true);
+});
+
+test("strict whitelist: WPI_ESTIMATED does NOT trigger critical red alert and sets amber advisory", () => {
+  const kotkaLegacy = {
+    unlocode: "FIKTK",
+    port_name: "KOTKA",
+    country_code: "FI",
+    berth_draft_m: 5.49,
+    channel_draft_high_m: 15.24,
+    audit_status: "WPI_ESTIMATED",
+  };
+  const result = evaluateRoutePortRestrictions(
+    [{ role: "POL", name: "Kotka (FI)", port: kotkaLegacy }],
+    { draftM: 6.5, cargoTons: 5000 },
+  );
+  assert.equal(result.hasCritical, false, "Must not flag critical unviability for WPI_ESTIMATED");
+  const pol = result.ports[0];
+  assert.equal(pol.fit.isCritical, false);
+  assert.equal(pol.fit.draftPendingAudit, true);
+  assert.equal(pol.fit.status, "warning");
+  assert.match(pol.fit.amberNotice, /Calado del puerto pendiente de auditoría/);
+});
+
+test("Kotka saneado (AI_AUDITED) -> Mostaganem (VERIFIED) for 5.000 MT clears all red alerts", () => {
+  const kotkaSanitized = {
+    unlocode: "FIKTK",
+    port_name: "KOTKA",
+    country_code: "FI",
+    berth_draft_m: 10.0,
+    channel_draft_high_m: 15.3,
+    audit_status: "AI_AUDITED",
+  };
+  const mostaganem = {
+    unlocode: "DZMOS",
+    port_name: "MOSTAGANEM",
+    country_code: "DZ",
+    berth_draft_m: 8.23,
+    channel_draft_high_m: 12.0,
+    audit_status: "VERIFIED",
+  };
+  const result = evaluateRoutePortRestrictions(
+    [
+      { role: "POL", name: "Kotka (FI)", port: kotkaSanitized },
+      { role: "POD", name: "Mostaganem (DZ)", port: mostaganem },
+    ],
+    { draftM: 6.2, cargoTons: 5000 },
+  );
+  assert.equal(result.hasCritical, false, "Kotka saneado + Mostaganem must have zero critical breaches");
+  assert.equal(result.criticalPorts.length, 0);
+  assert.equal(result.ports[0].fit.isCritical, false);
+  assert.equal(result.ports[0].fit.draftPendingAudit, false);
+  assert.equal(result.ports[1].fit.isCritical, false);
+  assert.equal(result.ports[1].fit.draftPendingAudit, false);
+});
+
+test("broker manual override triggers verified evaluation and updates effective draft", () => {
+  const kotkaWithOverride = {
+    unlocode: "FIKTK",
+    port_name: "KOTKA",
+    berth_draft_m: 5.49,
+    audit_status: "WPI_ESTIMATED",
+    brokerOverride: { berthDraftM: 9.5 },
+  };
+  const result = evaluateRoutePortRestrictions(
+    [{ role: "POL", name: "Kotka (FI)", port: kotkaWithOverride }],
+    { draftM: 6.5 },
+  );
+  const pol = result.ports[0];
+  assert.equal(pol.profile.auditStatus, "MANUAL_OVERRIDE");
+  assert.equal(pol.profile.effectiveDraftM, 9.5);
+  assert.equal(pol.fit.isCritical, false);
+  assert.equal(pol.fit.draftPendingAudit, false);
+  assert.equal(pol.fit.status, "ok");
+});
+
+test("WPI_ESTIMATED port with vessel draft less than estimated returns draftPendingAudit === true and status === 'warning'", () => {
+  const kotkaLegacy = {
+    unlocode: "FIKTK",
+    port_name: "KOTKA",
+    country_code: "FI",
+    berth_draft_m: 5.49,
+    channel_draft_high_m: 15.24,
+    audit_status: "WPI_ESTIMATED",
+  };
+  // Buque con calado 4.5m < 5.49m estimado
+  const result = evaluateRoutePortRestrictions(
+    [{ role: "POL", name: "Kotka (FI)", port: kotkaLegacy }],
+    { draftM: 4.5, cargoTons: 3000 },
+  );
+  const pol = result.ports[0];
+  assert.equal(pol.fit.isCritical, false, "Must not be critical");
+  assert.equal(pol.fit.draftPendingAudit, true, "Must flag draftPendingAudit even when vessel draft is below estimate");
+  assert.equal(pol.fit.status, "warning", "Status must be warning, not ok, to prevent misleading green check");
+  assert.match(pol.fit.amberNotice, /Calado del puerto pendiente de auditoría/);
+});
+
+test("broker override with portKey DZMOS does not leak when active port changes to PTAVE", () => {
+  const aveiroPort = {
+    unlocode: "PTAVE",
+    port_name: "AVEIRO",
+    country_code: "PT",
+    berth_draft_m: 9.5,
+    audit_status: "VERIFIED",
+    brokerOverride: { portKey: "DZMOS", berthDraftM: 14.0 },
+  };
+  const result = evaluateRoutePortRestrictions(
+    [{ role: "POD", name: "Aveiro (PT)", port: aveiroPort }],
+    { draftM: 10.0 },
+  );
+  const pod = result.ports[0];
+  // Override from DZMOS must be ignored for PTAVE
+  assert.notEqual(pod.profile.effectiveDraftM, 14.0);
+  assert.equal(pod.profile.effectiveDraftM, 9.5);
+  assert.equal(pod.profile.hasBrokerOverride, false);
+  assert.equal(pod.fit.isCritical, true, "10.0m draft exceeds 9.5m effective draft on verified port without override");
 });
