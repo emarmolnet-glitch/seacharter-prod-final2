@@ -10,10 +10,15 @@ async function loadPortClientModule() {
   );
   const transpiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace(
-    /(["'])\.\.\/\.\.\/\.\.\/shared\/port-h16-sheet\.mjs\1/,
-    JSON.stringify(new URL("../shared/port-h16-sheet.mjs", import.meta.url).href),
-  );
+  }).outputText
+    .replace(
+      /(["'])\.\.\/\.\.\/\.\.\/shared\/port-h16-sheet\.mjs\1/,
+      JSON.stringify(new URL("../shared/port-h16-sheet.mjs", import.meta.url).href),
+    )
+    .replace(
+      /(["'])\.\.\/\.\.\/\.\.\/shared\/port-alias-resolver\.mjs\1/,
+      JSON.stringify(new URL("../shared/port-alias-resolver.mjs", import.meta.url).href),
+    );
   return import(`data:text/javascript;base64,${Buffer.from(transpiled).toString("base64")}`);
 }
 

@@ -1,5 +1,5 @@
-import type { Config } from "@netlify/functions";
 import { getPool } from "../../db/index.js";
+import { normalizeMaritimePortQuery } from "../../shared/port-alias-resolver.mjs";
 
 interface PortInfoQuery {
   unlocode?: string | null;
@@ -46,17 +46,16 @@ export default async function portInfoHandler(request: Request) {
     }
   }
 
-  const unlocode = (cleanText(params.unlocode) || cleanText(url.searchParams.get("unlocode")) || cleanText(url.searchParams.get("code"))).toUpperCase();
+  const unlocodeParam = (cleanText(params.unlocode) || cleanText(url.searchParams.get("unlocode")) || cleanText(url.searchParams.get("code"))).toUpperCase();
   const rawPortName = cleanText(params.port_name) || cleanText(params.name) || cleanText(params.query)
     || cleanText(url.searchParams.get("port_name")) || cleanText(url.searchParams.get("name"))
     || cleanText(url.searchParams.get("port")) || cleanText(url.searchParams.get("q"));
 
-  let countryCode = (cleanText(params.country_code) || cleanText(url.searchParams.get("country_code"))).toUpperCase();
-  const parenMatch = rawPortName.match(/\(([A-Za-z]{2,3})\)/);
-  if (!countryCode && parenMatch) {
-    countryCode = parenMatch[1].toUpperCase();
-  }
-  const cleanPortName = rawPortName.replace(/\s*\([^)]*\)/g, "").trim();
+  const normalized = normalizeMaritimePortQuery(rawPortName);
+  const unlocode = unlocodeParam || normalized.unlocode || "";
+  let countryCode = (cleanText(params.country_code) || cleanText(url.searchParams.get("country_code")) || normalized.countryCode || "").toUpperCase();
+  const cleanPortName = normalized.cleanName || rawPortName.replace(/\s*\([^)]*\)/g, "").trim();
+  const normalizedCandidate = normalized.normalizedName || cleanPortName.toLowerCase();
 
   const forceRefresh = params.force_refresh === true || params.force_refresh === "true"
     || url.searchParams.get("force_refresh") === "true" || url.searchParams.get("force") === "true";
@@ -143,18 +142,27 @@ export default async function portInfoHandler(request: Request) {
       FROM ports_master
       WHERE ($1::text IS NOT NULL AND unlocode = $1)
          OR ($2::text IS NOT NULL AND LOWER(port_name) = LOWER($2))
+         OR ($3::text IS NOT NULL AND LOWER(port_name) = LOWER($3))
          OR ($2::text IS NOT NULL AND LOWER(port_name) LIKE '%' || LOWER($2) || '%')
+         OR ($3::text IS NOT NULL AND LOWER(port_name) LIKE '%' || LOWER($3) || '%')
       ORDER BY
         CASE
           WHEN $1::text IS NOT NULL AND unlocode = $1 THEN 0
-          WHEN $2::text IS NOT NULL AND LOWER(port_name) = LOWER($2) AND ($3::text IS NULL OR country_code = $3) THEN 1
-          WHEN $2::text IS NOT NULL AND LOWER(port_name) = LOWER($2) THEN 2
-          ELSE 3
+          WHEN $2::text IS NOT NULL AND LOWER(port_name) = LOWER($2) AND ($4::text IS NULL OR country_code = $4) THEN 1
+          WHEN $3::text IS NOT NULL AND LOWER(port_name) = LOWER($3) AND ($4::text IS NULL OR country_code = $4) THEN 2
+          WHEN $2::text IS NOT NULL AND LOWER(port_name) = LOWER($2) THEN 3
+          WHEN $3::text IS NOT NULL AND LOWER(port_name) = LOWER($3) THEN 4
+          ELSE 5
         END,
         priority_tier ASC
       LIMIT 1;
     `;
-    const result = await pool.query(selectSql, [unlocode || null, cleanPortName || null, countryCode || null]);
+    const result = await pool.query(selectSql, [
+      unlocode || null,
+      cleanPortName || null,
+      normalizedCandidate || null,
+      countryCode || null,
+    ]);
 
     if (!result.rows || result.rows.length === 0) {
       return Response.json(
@@ -219,7 +227,3 @@ function formatPortInfoResponse(row: Record<string, unknown>) {
       : new Date().toISOString(),
   };
 }
-
-export const config: Config = {
-  path: ["/api/port-info", "/api/v1/port-info"],
-};
