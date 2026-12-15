@@ -974,6 +974,52 @@ export function TopNav() {
 
   return (
     <>
+      <style>{`
+        #header-vessel-search-input,
+        #quick-ref {
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          outline: none !important;
+          box-shadow: none !important;
+          color: #F8FAFC !important;
+          -webkit-text-fill-color: #F8FAFC !important;
+        }
+        #header-vessel-search-input::placeholder,
+        #header-vessel-search-input::-webkit-input-placeholder,
+        #quick-ref::placeholder,
+        #quick-ref::-webkit-input-placeholder {
+          color: #94A3B8 !important;
+          -webkit-text-fill-color: #94A3B8 !important;
+          opacity: 1;
+        }
+        #header-vessel-search-input:-webkit-autofill,
+        #header-vessel-search-input:-webkit-autofill:hover,
+        #header-vessel-search-input:-webkit-autofill:focus,
+        #header-vessel-search-input:-webkit-autofill:active,
+        #quick-ref:-webkit-autofill,
+        #quick-ref:-webkit-autofill:hover,
+        #quick-ref:-webkit-autofill:focus,
+        #quick-ref:-webkit-autofill:active {
+          -webkit-box-shadow: inset 0 0 0 1000px #0B1F3A !important;
+          box-shadow: inset 0 0 0 1000px #0B1F3A !important;
+          -webkit-text-fill-color: #F8FAFC !important;
+          color: #F8FAFC !important;
+          transition: background-color 5000s ease-in-out 0s;
+        }
+        #header-vessel-search-btn {
+          background-color: rgba(255, 255, 255, 0.12) !important;
+          color: #E2E8F0 !important;
+        }
+        #header-vessel-search-btn:hover {
+          background-color: rgba(255, 255, 255, 0.2) !important;
+          color: #FFFFFF !important;
+        }
+        #header-vessel-search-btn svg {
+          stroke: currentColor;
+          color: inherit;
+        }
+      `}</style>
       <header
         className="app-header bg-[#0B1F3A] border-b border-[#1E293B] px-4 py-2 md:px-6 flex items-center justify-end md:justify-between shadow-md shrink-0 no-print z-50 h-14"
         role="banner"
@@ -1013,7 +1059,13 @@ export function TopNav() {
               type="text"
               id="header-vessel-search-input"
               className="bg-transparent font-sans text-xs font-semibold focus:outline-none w-full placeholder:text-[#94A3B8]"
-              style={{ color: '#F8FAFC' }}
+              style={{
+                background: 'transparent',
+                backgroundColor: 'transparent',
+                border: 'none',
+                color: '#F8FAFC',
+                WebkitTextFillColor: '#F8FAFC'
+              }}
               placeholder="Buscar buque por IMO o nombre..."
               data-i18n-ph="Buscar buque por IMO o nombre..."
               aria-label="Buscar buque en base de datos"
@@ -1027,7 +1079,11 @@ export function TopNav() {
                   window.handleHeaderVesselSearch(val);
                 }
               }}
-              className="text-[10px] bg-sky-600 hover:bg-sky-500 text-white font-bold px-2 py-0.5 rounded transition shrink-0 cursor-pointer"
+              className="text-[10px] font-bold px-2 py-0.5 rounded transition shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: 'rgba(255, 255, 255, 0.12)',
+                color: '#E2E8F0'
+              }}
               title="Buscar buque en Data Bridge / Neon"
             >
               <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1066,8 +1122,14 @@ export function TopNav() {
               id="quick-ref"
               value={activeProjectRef || ''}
               onChange={handleRefChange}
-              className="bg-transparent font-mono text-xs font-bold focus:outline-none focus:ring-1 focus:ring-sky-500 rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-[#94A3B8] notranslate"
-              style={{ color: '#F8FAFC' }}
+              className="bg-transparent font-mono text-xs font-bold focus:outline-none rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-[#94A3B8] notranslate"
+              style={{
+                background: 'transparent',
+                backgroundColor: 'transparent',
+                border: 'none',
+                color: '#F8FAFC',
+                WebkitTextFillColor: '#F8FAFC'
+              }}
               translate="no"
               placeholder="RDM/2026-..."
               title="Referencia Única del Expediente (project_ref)"
