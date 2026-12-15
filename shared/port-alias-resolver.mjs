@@ -20,6 +20,7 @@ export const MARITIME_PORT_ALIASES = {
   "bougie": { name: "Bejaia", unlocode: "DZBJA", country: "DZ" },
   "bgayet": { name: "Bejaia", unlocode: "DZBJA", country: "DZ" },
   "bugia": { name: "Bejaia", unlocode: "DZBJA", country: "DZ" },
+  "dzbja": { name: "Bejaia", unlocode: "DZBJA", country: "DZ" },
 
   // Oran (Algeria - DZORN / DZ2ON)
   "oran": { name: "Oran", unlocode: "DZORN", country: "DZ" },
@@ -167,30 +168,33 @@ export function normalizeMaritimePortQuery(input) {
   const stripped = cleanRoadAndMaritimePrefixes(withoutParens);
   const lowerStripped = stripped.toLowerCase();
 
+  // Is the stripped string directly a 5-char UNLOCODE?
+  const isUnlocode = /^[A-Za-z]{2}[A-Za-z0-9]{3}$/.test(stripped);
+
   // Check alias dictionary
   const aliasMatch = MARITIME_PORT_ALIASES[lowerStripped] || MARITIME_PORT_ALIASES[stripAccents(lowerStripped)];
-  let unlocode = aliasMatch?.unlocode || null;
-  if (!countryCode && aliasMatch?.country) {
-    countryCode = aliasMatch.country;
-  }
+  let unlocode = aliasMatch?.unlocode || (isUnlocode ? stripped.toUpperCase() : null);
 
   // Apply phonetic rules
   const phonetic = applyPhoneticPortRules(stripAccents(lowerStripped));
   const phoneticAliasMatch = !aliasMatch ? MARITIME_PORT_ALIASES[phonetic] : null;
-  if (!unlocode && phoneticAliasMatch?.unlocode) {
-    unlocode = phoneticAliasMatch.unlocode;
-  }
-  if (!countryCode && phoneticAliasMatch?.country) {
-    countryCode = phoneticAliasMatch.country;
+
+  // Unlocode fallback lookup
+  let unlocodeMatch = null;
+  if (!aliasMatch && !phoneticAliasMatch && unlocode) {
+    unlocodeMatch = Object.values(MARITIME_PORT_ALIASES).find((entry) => entry.unlocode === unlocode) || null;
   }
 
-  // Is the stripped string directly a 5-char UNLOCODE?
-  const isUnlocode = /^[A-Za-z]{2}[A-Za-z0-9]{3}$/.test(stripped);
-  if (isUnlocode && !unlocode) {
-    unlocode = stripped.toUpperCase();
+  const effectiveMatch = aliasMatch || phoneticAliasMatch || unlocodeMatch;
+
+  if (!unlocode && effectiveMatch?.unlocode) {
+    unlocode = effectiveMatch.unlocode;
+  }
+  if (!countryCode && effectiveMatch?.country) {
+    countryCode = effectiveMatch.country;
   }
 
-  const cleanName = aliasMatch?.name || (phoneticAliasMatch?.name) || stripped;
+  const cleanName = effectiveMatch?.name || stripped;
   const normalizedName = phonetic;
 
   // Build unique search terms
