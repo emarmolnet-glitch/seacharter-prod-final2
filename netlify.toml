@@ -1,4 +1,10 @@
 [[redirects]]
+  from = "/api/country-risk"
+  to = "/.netlify/functions/country-risk"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/port-info"
   to = "/.netlify/functions/port-info"
   status = 200

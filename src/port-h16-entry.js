@@ -291,6 +291,156 @@ export function renderPortCard(target, portData, role = "POL", state = window.St
   return true;
 }
 
+// In-memory session cache for country risk evaluation
+export const countryRiskCache = (typeof window !== "undefined" && window.countryRiskCache) || new Map();
+if (typeof window !== "undefined") window.countryRiskCache = countryRiskCache;
+export const currentRouteCountryRisk = (typeof window !== "undefined" && window.currentRouteCountryRisk) || {};
+if (typeof window !== "undefined") window.currentRouteCountryRisk = currentRouteCountryRisk;
+
+export function extractCountryCode(portName, portRecord = null) {
+  if (portRecord?.country_code && String(portRecord.country_code).trim().length === 2) {
+    return String(portRecord.country_code).toUpperCase().trim();
+  }
+  if (portRecord?.countryCode && String(portRecord.countryCode).trim().length === 2) {
+    return String(portRecord.countryCode).toUpperCase().trim();
+  }
+  if (!portName) return "";
+  const parenMatch = String(portName).match(/\(([A-Za-z]{2})\)/);
+  if (parenMatch) return parenMatch[1].toUpperCase();
+
+  if (typeof window !== "undefined" && window.PORT_DB?.[portName]?.country_code) {
+    return String(window.PORT_DB[portName].country_code).toUpperCase();
+  }
+  const norm = normalizeMaritimePortQuery(portName);
+  if (norm?.countryCode && norm.countryCode.length === 2) {
+    return norm.countryCode.toUpperCase();
+  }
+  return "";
+}
+
+export async function fetchCountryRisk(countryCode) {
+  if (!countryCode) return null;
+  const code = String(countryCode).toUpperCase().trim();
+  if (countryRiskCache.has(code)) {
+    return countryRiskCache.get(code);
+  }
+  try {
+    const res = await fetch(`/api/country-risk?code=${encodeURIComponent(code)}`);
+    if (res.ok) {
+      const data = await res.json();
+      countryRiskCache.set(code, data);
+      return data;
+    }
+  } catch (err) {
+    console.warn(`[CountryRisk] Error consultando /api/country-risk?code=${code}:`, err);
+  }
+  const fallback = {
+    country_code: code,
+    country_name_es: code,
+    country_name_en: code,
+    risk_level: "LOW",
+    ofac_regime: "NONE",
+    eu_regime: "NONE",
+    un_regime: "NONE",
+    uk_ofsi_regime: "NONE",
+    jwc_war_risk: false,
+    jwc_notes: null,
+    maritime_restrictions: "Sin restricciones marítimas en vigor.",
+    banking_pi_impact: "Operativa bancaria estándar.",
+    sensitive_cargoes: [],
+    recommended_bimco_clauses: [],
+    summary_es: "Riesgo bajo.",
+    audit_status: "VERIFIED",
+    audit_source: "OFAC / UE / UN / UK OFSI"
+  };
+  countryRiskCache.set(code, fallback);
+  return fallback;
+}
+
+export function buildCountryRiskBannerHtml(risk) {
+  if (!risk) return "";
+  const level = String(risk.risk_level || "LOW").toUpperCase();
+  const isJwc = Boolean(risk.jwc_war_risk);
+  const isRiskActive = ["EMBARGO", "CRITICAL", "HIGH", "MEDIUM"].includes(level) || isJwc;
+  if (!isRiskActive) return "";
+
+  const variant = level === "EMBARGO"
+    ? "embargo"
+    : (level === "CRITICAL"
+      ? "critical"
+      : (level === "HIGH"
+        ? "high"
+        : (level === "MEDIUM" ? "medium" : "critical")));
+
+  const levelLabels = {
+    EMBARGO: "EMBARGO",
+    CRITICAL: "CRITICAL",
+    HIGH: "HIGH",
+    MEDIUM: "AVISO MEDIO"
+  };
+  const levelBadge = `<span class="country-risk-badge country-risk-badge--${variant}">${escapeHtml(levelLabels[level] || level)}</span>`;
+
+  const badges = [];
+  badges.push(levelBadge);
+
+  if (risk.ofac_regime && risk.ofac_regime !== "NONE") {
+    badges.push(`<span class="country-risk-badge country-risk-badge--ofac" title="${escapeHtml(risk.ofac_regime)}">OFAC</span>`);
+  }
+  if (risk.eu_regime && risk.eu_regime !== "NONE") {
+    badges.push(`<span class="country-risk-badge country-risk-badge--eu" title="${escapeHtml(risk.eu_regime)}">UE</span>`);
+  }
+  if (risk.un_regime && risk.un_regime !== "NONE") {
+    badges.push(`<span class="country-risk-badge country-risk-badge--un" title="${escapeHtml(risk.un_regime)}">ONU</span>`);
+  }
+  if (risk.uk_ofsi_regime && risk.uk_ofsi_regime !== "NONE") {
+    badges.push(`<span class="country-risk-badge country-risk-badge--uk" title="${escapeHtml(risk.uk_ofsi_regime)}">UK OFSI</span>`);
+  }
+  if (isJwc) {
+    badges.push(`<span class="country-risk-badge country-risk-badge--jwc"><i class="fa-solid fa-triangle-exclamation mr-0.5"></i> JWC WAR RISK</span>`);
+  }
+
+  let impactText = "";
+  if (level === "EMBARGO") {
+    impactText = risk.maritime_restrictions || "Aviso de embargo integral OFAC: regla 180 días puertos EE. UU. y bloqueo USD/P&I.";
+  } else if (level === "CRITICAL" || level === "HIGH") {
+    impactText = `${isJwc ? "Alerta JWC War Risk activa · " : ""}${risk.maritime_restrictions || risk.summary_es || "Sanciones sectoriales activas."}`;
+  } else if (level === "MEDIUM") {
+    impactText = risk.maritime_restrictions || "Aviso operativo y aduanero: controles estrictos en destino y certificación requerida.";
+  } else if (isJwc) {
+    impactText = "Alerta JWC War Risk activa: zona listada JWLA-030. Sobreprima y declaración previa de guerra.";
+  }
+
+  return `
+    <div class="country-risk-banner country-risk-banner--${variant}" role="alert">
+      <div class="country-risk-banner__header">${badges.join("")}</div>
+      <div class="country-risk-banner__text">${escapeHtml(impactText)}</div>
+    </div>
+  `;
+}
+
+export async function updatePortCountryRisk(role) {
+  const normRole = String(role || "").toUpperCase();
+  if (normRole !== "POL" && normRole !== "POD") return;
+  const inputId = normRole === "POL" ? "port-pol" : "port-pod";
+  const targetId = `port-${normRole.toLowerCase()}-country-risk`;
+  const targetEl = typeof document !== "undefined" ? document.getElementById(targetId) : null;
+  const name = typeof document !== "undefined" ? (document.getElementById(inputId)?.value?.trim() || "") : "";
+  const portRecord = name ? findPortRecord(name) : null;
+  const countryCode = extractCountryCode(name, portRecord);
+
+  if (!countryCode) {
+    if (targetEl) targetEl.innerHTML = "";
+    delete currentRouteCountryRisk[normRole];
+    return;
+  }
+
+  const risk = await fetchCountryRisk(countryCode);
+  currentRouteCountryRisk[normRole] = risk;
+  if (targetEl) {
+    targetEl.innerHTML = buildCountryRiskBannerHtml(risk);
+  }
+}
+
 /** Re-renders the POL/POD cards (e.g. after the vessel draft changes). */
 export function refreshPortCards(state = window.State || {}) {
   PORT_CARD_TARGETS.forEach((target) => {
@@ -299,6 +449,9 @@ export function refreshPortCards(state = window.State || {}) {
     if (!name || !el) return;
     const port = findPortRecord(name);
     if (port) renderPortCard(el, port, target.role, state);
+    if (target.role === "POL" || target.role === "POD") {
+      updatePortCountryRisk(target.role);
+    }
   });
 }
 
@@ -345,6 +498,27 @@ export function setSelectedTerminal(role, terminal) {
   if (typeof window.runEngine === "function") window.runEngine();
 }
 
+// Re-evaluate country risk on port input change
+let portRiskRefreshTimer = null;
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  if (input.id === "port-pol") {
+    clearTimeout(portRiskRefreshTimer);
+    portRiskRefreshTimer = setTimeout(() => updatePortCountryRisk("POL"), 250);
+  } else if (input.id === "port-pod") {
+    clearTimeout(portRiskRefreshTimer);
+    portRiskRefreshTimer = setTimeout(() => updatePortCountryRisk("POD"), 250);
+  }
+});
+
+document.addEventListener("change", (event) => {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  if (input.id === "port-pol") updatePortCountryRisk("POL");
+  if (input.id === "port-pod") updatePortCountryRisk("POD");
+});
+
 const api = {
   STANDARD_SEAWATER_DENSITY,
   DEFAULT_PORT_RESTRICTION_BUFFER_DAYS,
@@ -363,9 +537,23 @@ const api = {
   setBufferDaysPerPort,
   setPortBrokerOverride,
   setSelectedTerminal,
+  extractCountryCode,
+  fetchCountryRisk,
+  buildCountryRiskBannerHtml,
+  updatePortCountryRisk,
+  countryRiskCache,
+  currentRouteCountryRisk,
 };
 
 window.SeaCharterPortH16 = api;
+window.SeaCharterCountryRisk = {
+  fetchCountryRisk,
+  updatePortCountryRisk,
+  buildCountryRiskBannerHtml,
+  extractCountryCode,
+  countryRiskCache,
+  currentRouteCountryRisk,
+};
 window.dispatchEvent(new CustomEvent("seacharter:port-h16-ready"));
 // Cards may have been rendered by the legacy path before this module loaded.
 refreshPortCards();

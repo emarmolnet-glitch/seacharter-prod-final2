@@ -12455,6 +12455,7 @@
                                 </div>
                                 <input type="text" id="port-pol" class="input-gc text-emerald-300 font-bold" value="" placeholder="Ej: Buenos Aires" autocomplete="off" inputmode="text" spellcheck="false">
                                 <div id="port-pol-limits" class="text-[10px] text-emerald-500/80 font-medium mt-1"></div>
+                                <div id="port-pol-country-risk" class="port-country-risk-container mt-1"></div>
                                 <div class="grid grid-cols-2 gap-2 mt-1.5 hidden">
                                     <div>
                                         <label class="text-[9px] font-bold text-slate-400 uppercase">Calado Máx (m)</label>
@@ -12475,6 +12476,7 @@
                                 </div>
                                 <input type="text" id="port-pod" class="input-gc text-emerald-300 font-bold" value="" placeholder="Ej: Monopoli" autocomplete="off" inputmode="text" spellcheck="false">
                                 <div id="port-pod-limits" class="text-[10px] text-emerald-500/80 font-medium mt-1"></div>
+                                <div id="port-pod-country-risk" class="port-country-risk-container mt-1"></div>
                                 <div class="grid grid-cols-2 gap-2 mt-1.5 hidden">
                                     <div>
                                         <label class="text-[9px] font-bold text-slate-400 uppercase">Calado Máx (m)</label>
@@ -51660,10 +51662,74 @@ function scheduleReactiveEngine() {
                 ['NOTICES', '5 / 3 / 2 / 1 DAYS APPROXIMATE NOTICE AND 24 HOURS DEFINITE NOTICE OF READINESS (NOR) TO BE TENDERED AT POL AND POD.']
             ];
 
+            // Compliance & Sanciones BIMCO Clause Injection
+            const polRisk = safeState.polCountryRisk
+                || safeState.countryRisk?.pol
+                || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POL)
+                || null;
+            const podRisk = safeState.podCountryRisk
+                || safeState.countryRisk?.pod
+                || (typeof window !== 'undefined' && window.currentRouteCountryRisk?.POD)
+                || null;
+
+            let resolvedPolRisk = polRisk;
+            if (!resolvedPolRisk && typeof window !== 'undefined' && window.countryRiskCache) {
+                const paren = pol.match(/\(([A-Za-z]{2})\)/);
+                const code = paren ? paren[1].toUpperCase() : null;
+                if (code && window.countryRiskCache.has(code)) {
+                    resolvedPolRisk = window.countryRiskCache.get(code);
+                }
+            }
+            let resolvedPodRisk = podRisk;
+            if (!resolvedPodRisk && typeof window !== 'undefined' && window.countryRiskCache) {
+                const paren = pod.match(/\(([A-Za-z]{2})\)/);
+                const code = paren ? paren[1].toUpperCase() : null;
+                if (code && window.countryRiskCache.has(code)) {
+                    resolvedPodRisk = window.countryRiskCache.get(code);
+                }
+            }
+
+            const complianceClausesRows = [];
+            const addedClauseKeys = new Set();
+
+            [resolvedPolRisk, resolvedPodRisk].forEach((cRisk) => {
+                if (!cRisk) return;
+                const level = String(cRisk.risk_level || '').toUpperCase();
+                const isWarRisk = Boolean(cRisk.jwc_war_risk);
+                if (['EMBARGO', 'CRITICAL', 'HIGH'].includes(level) || isWarRisk) {
+                    const clauses = Array.isArray(cRisk.recommended_bimco_clauses)
+                        ? cRisk.recommended_bimco_clauses
+                        : [];
+                    clauses.forEach((c) => {
+                        const trimmed = String(c).trim();
+                        if (!trimmed || addedClauseKeys.has(trimmed.toUpperCase())) return;
+                        addedClauseKeys.add(trimmed.toUpperCase());
+
+                        if (/sanctions/i.test(trimmed)) {
+                            complianceClausesRows.push([
+                                'BIMCO SANCTIONS CLAUSE',
+                                'BIMCO SANCTIONS CLAUSE FOR VOYAGE CHARTER PARTIES 2020 TO APPLY STRICTLY. CHARTERERS AND OWNERS WARRANT FULL COMPLIANCE WITH APPLICABLE TRADE SANCTIONS, EMBARGOES AND ASSET CONTROLS.'
+                            ]);
+                        } else if (/conwartime|voywar|war risk/i.test(trimmed)) {
+                            complianceClausesRows.push([
+                                'BIMCO WAR RISKS CLAUSE',
+                                'BIMCO CONWARTIME 2013 / VOYWAR 2013 WAR RISKS CLAUSE TO APPLY IN FULL. ANY ADDITIONAL WAR RISK INSURANCE PREMIUMS (AWRP) OR CREW BONUSES TO BE FOR CHARTERERS ACCOUNT.'
+                            ]);
+                        } else {
+                            complianceClausesRows.push([
+                                trimmed.toUpperCase(),
+                                `${trimmed.toUpperCase()} IS EXPRESSLY INCORPORATED INTO AND FORMS AN INTEGRAL PART OF THIS CHARTER PARTY.`
+                            ]);
+                        }
+                    });
+                }
+            });
+
             const specialClauses = [
                 operations.equipmentClause,
                 ['WEATHER CLAUSE', 'TIME LOST DUE TO ADVERSE WEATHER, BAD SEA CONDITIONS, OR FORCE MAJEURE EVENTS PREVENTING SAFE LOADING/DISCHARGING OPERATIONS SHALL NOT COUNT AS LAYTIME UNLESS THE VESSEL IS ALREADY ON DEMURRAGE.'],
                 ...jwcClauseRows,
+                ...complianceClausesRows,
                 ['C/P FORM', 'GENCON 1994 CHARTERPARTY FORM AS REVISED, INCORPORATING BIMCO WAR RISKS CLAUSE (VOYWAR 2025), SANCTIONS CLAUSE, AND EU CBAM COMPLIANCE CLAUSE.'],
                 ['ARBITRATION', 'THIS RECAP AND SUBSEQUENT CHARTERPARTY SHALL BE GOVERNED BY ENGLISH LAW AND ANY DISPUTE ARISEN SHALL BE REFERRED TO ARBITRATION IN LONDON IN ACCORDANCE WITH LMAA TERMS.']
             ];
@@ -55449,6 +55515,9 @@ function scheduleReactiveEngine() {
                     </button>
                 </div>
 
+                <!-- Sección Cumplimiento y Sanciones del País -->
+                <div id="drawer-country-risk-container-${role}"></div>
+
                 <!-- Cuadrícula náutica -->
                 <div>
                     <div class="port-info-section-title"><i class="fa-solid fa-compass"></i> Parámetros Náuticos y Operativos</div>
@@ -55543,7 +55612,217 @@ function scheduleReactiveEngine() {
                     </div>
                 </div>
             `;
+
+            populateDrawerCountryRisk(data.country_code, role);
         }
+
+        function buildCountryRiskDrawerHtml(risk, role) {
+            if (!risk) return '';
+            const level = String(risk.risk_level || 'LOW').toUpperCase();
+            const isJwc = Boolean(risk.jwc_war_risk);
+
+            let levelBg = '#d1fae5';
+            let levelColor = '#065f46';
+            let levelBorder = '#10b981';
+            let levelLabel = 'BAJO RIESGO / CLEAR';
+
+            if (level === 'EMBARGO') {
+                levelBg = '#881337';
+                levelColor = '#ffffff';
+                levelBorder = '#4c0519';
+                levelLabel = 'EMBARGO INTEGRAL OFAC';
+            } else if (level === 'CRITICAL') {
+                levelBg = '#fee2e2';
+                levelColor = '#991b1b';
+                levelBorder = '#ef4444';
+                levelLabel = 'RIESGO CRÍTICO';
+            } else if (level === 'HIGH') {
+                levelBg = '#ffedd5';
+                levelColor = '#9a3412';
+                levelBorder = '#ea580c';
+                levelLabel = 'RIESGO ALTO';
+            } else if (level === 'MEDIUM') {
+                levelBg = '#fef3c7';
+                levelColor = '#92400e';
+                levelBorder = '#f59e0b';
+                levelLabel = 'RIESGO MEDIO / ADUANERO';
+            }
+
+            const jwcBanner = isJwc
+                ? `<div style="margin-top:8px; background:#fef2f2; border:1px solid #ef4444; color:#991b1b; padding:8px 10px; border-radius:6px; font-size:11px; font-weight:700; display:flex; align-items:center; gap:6px;">
+                     <i class="fa-solid fa-triangle-exclamation text-red-600"></i>
+                     <div>
+                       <div>Alerta JWC WAR RISK: Listado en JWLA-030</div>
+                       ${risk.jwc_notes ? `<div style="font-size:10px; font-weight:500; color:#7f1d1d; margin-top:2px;">${escapePortInfoHtml(risk.jwc_notes)}</div>` : ''}
+                     </div>
+                   </div>`
+                : `<div style="margin-top:8px; background:#f0fdf4; border:1px solid #86efac; color:#166534; padding:6px 10px; border-radius:6px; font-size:11px; font-weight:600; display:flex; align-items:center; gap:6px;">
+                     <i class="fa-solid fa-circle-check text-emerald-600"></i> JWC War Risk: Fuera de zonas listadas JWLA (Riesgo bélico estándar)
+                   </div>`;
+
+            const regimeItem = (title, val, activeColor = '#b91c1c') => {
+                const isNone = !val || val === 'NONE';
+                return `
+                    <div class="compliance-matrix-item">
+                        <strong>${escapePortInfoHtml(title)}</strong>
+                        ${isNone
+                            ? '<span style="color:#16a34a; font-weight:700; font-size:10.5px;"><i class="fa-solid fa-check mr-0.5"></i> Sin sanciones activas</span>'
+                            : `<span style="color:${activeColor}; font-weight:800; font-size:10.5px;"><i class="fa-solid fa-circle-exclamation mr-0.5"></i> ${escapePortInfoHtml(val)}</span>`}
+                    </div>
+                `;
+            };
+
+            const sensitiveBadges = Array.isArray(risk.sensitive_cargoes) && risk.sensitive_cargoes.length > 0
+                ? risk.sensitive_cargoes.map(c => `<span style="background:#fee2e2; color:#991b1b; border:1px solid #fecaca; font-size:9.5px; font-weight:700; padding:1px 6px; border-radius:3px;">${escapePortInfoHtml(c)}</span>`).join(' ')
+                : '<span style="color:#64748b; font-size:11px;">Ninguna identificada</span>';
+
+            const bimcoBadges = Array.isArray(risk.recommended_bimco_clauses) && risk.recommended_bimco_clauses.length > 0
+                ? risk.recommended_bimco_clauses.map(c => `<span style="background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; font-size:10px; font-weight:700; padding:2px 7px; border-radius:4px; display:inline-flex; align-items:center; gap:4px;"><i class="fa-solid fa-file-contract"></i> ${escapePortInfoHtml(c)}</span>`).join(' ')
+                : '<span style="color:#64748b; font-size:11px;">Ruta estándar: no requiere cláusulas especiales de guerra o sanciones.</span>';
+
+            const lastUpdated = risk.last_verified_at ? new Date(risk.last_verified_at).toLocaleString('es-ES') : 'N/A';
+
+            return `
+                <details open class="port-info-compliance-box">
+                    <summary style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <i class="fa-solid fa-shield-halved text-sky-600"></i>
+                            <span style="font-size:12px; font-weight:900; color:#0f172a; text-transform:uppercase;">Cumplimiento y Sanciones (${escapePortInfoHtml(risk.country_code)})</span>
+                        </div>
+                        <span style="background:${levelBg}; color:${levelColor}; border:1px solid ${levelBorder}; font-weight:800; font-size:10px; padding:2px 8px; border-radius:9999px;">
+                            ${escapePortInfoHtml(levelLabel)}
+                        </span>
+                    </summary>
+
+                    <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px;">
+                        ${jwcBanner}
+
+                        <div class="compliance-matrix-grid">
+                            ${regimeItem('OFAC (EE. UU.)', risk.ofac_regime, '#b91c1c')}
+                            ${regimeItem('Unión Europea (UE)', risk.eu_regime, '#1d4ed8')}
+                            ${regimeItem('Naciones Unidas (ONU)', risk.un_regime, '#4338ca')}
+                            ${regimeItem('UK OFSI (Reino Unido)', risk.uk_ofsi_regime, '#7e22ce')}
+                        </div>
+
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; font-size:11px; line-height:1.4;">
+                            <div style="margin-bottom:4px;">
+                                <strong style="color:#0f172a;">Restricciones Marítimas:</strong>
+                                <span style="color:#334155;">${escapePortInfoHtml(risk.maritime_restrictions || 'Sin restricciones marítimas en vigor.')}</span>
+                            </div>
+                            <div style="margin-bottom:4px;">
+                                <strong style="color:#0f172a;">Impacto Bancario (USD) / P&I:</strong>
+                                <span style="color:#334155;">${escapePortInfoHtml(risk.banking_pi_impact || 'Operatividad bancaria plena en divisas internacionales.')}</span>
+                            </div>
+                            <div style="margin-bottom:4px;">
+                                <strong style="color:#0f172a;">Cargas Sensibles:</strong>
+                                <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:2px;">${sensitiveBadges}</div>
+                            </div>
+                            <div>
+                                <strong style="color:#0f172a;">Cláusulas BIMCO Recomendadas:</strong>
+                                <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:2px;">${bimcoBadges}</div>
+                            </div>
+                        </div>
+
+                        <div style="font-size:10px; color:#64748b; display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+                            <div><strong>Fuente:</strong> ${escapePortInfoHtml(risk.audit_source || 'OFAC / UE / UN / UK OFSI')}</div>
+                            <div><strong>Verificado:</strong> ${lastUpdated}</div>
+                        </div>
+
+                        <button type="button" id="btn-verify-country-risk-${role}" onclick="verificarSancionesEnVivo('${role}', '${escapePortInfoAttr(risk.country_code)}')" style="width:100%; margin-top:4px; background:#0284c7; color:#ffffff; border:none; padding:8px 12px; border-radius:6px; font-weight:800; font-size:11px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; box-shadow:0 1px 2px rgba(0,0,0,0.05); transition:background 0.15s;">
+                            <i class="fa-solid fa-arrows-rotate"></i> Verificar sanciones en vivo (DataBridge Proxy)
+                        </button>
+                    </div>
+                </details>
+            `;
+        }
+
+        async function populateDrawerCountryRisk(countryCode, role) {
+            const container = document.getElementById(`drawer-country-risk-container-${role}`);
+            if (!container || !countryCode) return;
+            const code = String(countryCode).toUpperCase().trim();
+
+            if (window.countryRiskCache && window.countryRiskCache.has(code)) {
+                container.innerHTML = buildCountryRiskDrawerHtml(window.countryRiskCache.get(code), role);
+                return;
+            }
+
+            container.innerHTML = `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; font-size:11px; color:#0284c7; display:flex; align-items:center; gap:8px;">
+                    <i class="fa-solid fa-spinner fa-spin"></i>
+                    <span>Consultando cumplimiento y sanciones de ${escapePortInfoHtml(code)}...</span>
+                </div>
+            `;
+
+            try {
+                let risk = null;
+                if (window.SeaCharterPortH16?.fetchCountryRisk) {
+                    risk = await window.SeaCharterPortH16.fetchCountryRisk(code);
+                } else {
+                    const res = await fetch(`/api/country-risk?code=${encodeURIComponent(code)}`);
+                    if (res.ok) risk = await res.json();
+                }
+                if (risk) {
+                    if (window.countryRiskCache) window.countryRiskCache.set(code, risk);
+                    container.innerHTML = buildCountryRiskDrawerHtml(risk, role);
+                }
+            } catch (err) {
+                container.innerHTML = `
+                    <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:10px; font-size:11px; color:#991b1b;">
+                        <i class="fa-solid fa-circle-exclamation mr-1"></i> No se pudo cargar el análisis de riesgo país para ${escapePortInfoHtml(code)}.
+                    </div>
+                `;
+            }
+        }
+
+        async function verificarSancionesEnVivo(role, countryCode) {
+            const btn = document.getElementById(`btn-verify-country-risk-${role}`);
+            const originalText = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Consultando DataBridge en vivo...';
+            }
+            try {
+                const response = await fetch('/api/country-risk', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ country_code: countryCode, force_refresh: true })
+                });
+                if (!response.ok) {
+                    const errJson = await response.json().catch(() => ({}));
+                    throw new Error(errJson.error || `Error ${response.status} en proxy DataBridge`);
+                }
+                const updatedRisk = await response.json();
+                const code = String(countryCode || '').toUpperCase();
+                if (window.countryRiskCache) {
+                    window.countryRiskCache.set(code, updatedRisk);
+                }
+                if (window.currentRouteCountryRisk) {
+                    window.currentRouteCountryRisk[role] = updatedRisk;
+                }
+                if (window.SeaCharterPortH16?.updatePortCountryRisk) {
+                    window.SeaCharterPortH16.updatePortCountryRisk(role);
+                }
+                const container = document.getElementById(`drawer-country-risk-container-${role}`);
+                if (container) {
+                    container.innerHTML = buildCountryRiskDrawerHtml(updatedRisk, role);
+                }
+                if (typeof showToast === 'function') {
+                    showToast('✅ Sanciones del país actualizadas en caliente vía DataBridge');
+                }
+            } catch (err) {
+                console.error('[verificarSancionesEnVivo] Error:', err);
+                if (typeof showToast === 'function') {
+                    showToast(`⚠️ No se pudo verificar en vivo: ${err.message}`);
+                } else {
+                    alert(`No se pudo verificar en vivo con DataBridge: ${err.message}`);
+                }
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalText || '<i class="fa-solid fa-arrows-rotate"></i> Verificar sanciones en vivo (DataBridge Proxy)';
+                }
+            }
+        }
+        window.verificarSancionesEnVivo = verificarSancionesEnVivo;
 
         async function sanearPuertoConHija16(role, unlocode, portName) {
             const btn = document.getElementById('btn-sanear-h16');

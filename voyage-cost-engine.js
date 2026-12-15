@@ -1680,15 +1680,114 @@
         return clauses.length ? ` <strong>Restricciones H16:</strong> ${clauses.join(' ')}` : '';
     }
 
+    function resolveRouteCountryRisk(baseResult) {
+        const pol = String(baseResult?.pol || '');
+        const pod = String(baseResult?.pod || '');
+        let polRisk = baseResult?.polCountryRisk
+            || baseResult?.countryRisk?.pol
+            || baseResult?.countryRisk?.POL
+            || (typeof root !== 'undefined' && root.currentRouteCountryRisk?.POL)
+            || null;
+        let podRisk = baseResult?.podCountryRisk
+            || baseResult?.countryRisk?.pod
+            || baseResult?.countryRisk?.POD
+            || (typeof root !== 'undefined' && root.currentRouteCountryRisk?.POD)
+            || null;
+
+        if (!polRisk && typeof root !== 'undefined' && root.countryRiskCache) {
+            const paren = pol.match(/\(([A-Za-z]{2})\)/);
+            const code = paren ? paren[1].toUpperCase() : null;
+            if (code && root.countryRiskCache.has(code)) {
+                polRisk = root.countryRiskCache.get(code);
+            }
+        }
+        if (!podRisk && typeof root !== 'undefined' && root.countryRiskCache) {
+            const paren = pod.match(/\(([A-Za-z]{2})\)/);
+            const code = paren ? paren[1].toUpperCase() : null;
+            if (code && root.countryRiskCache.has(code)) {
+                podRisk = root.countryRiskCache.get(code);
+            }
+        }
+        return { polRisk, podRisk };
+    }
+
+    function buildComplianceClauseAdvice(baseResult) {
+        const { polRisk, podRisk } = resolveRouteCountryRisk(baseResult);
+        const affected = [];
+        const clauses = [];
+
+        [ { role: 'POL', risk: polRisk }, { role: 'POD', risk: podRisk } ].forEach(({ role, risk }) => {
+            if (!risk) return;
+            const level = String(risk.risk_level || '').toUpperCase();
+            const isJwc = Boolean(risk.jwc_war_risk);
+            if (['EMBARGO', 'CRITICAL', 'HIGH'].includes(level) || isJwc) {
+                const tag = `${role} (${risk.country_code || risk.country_name_es}): ${level}${isJwc ? ' / WAR RISK' : ''}`;
+                affected.push(tag);
+                const rClauses = Array.isArray(risk.recommended_bimco_clauses)
+                    ? risk.recommended_bimco_clauses
+                    : (typeof risk.recommended_bimco_clauses === 'string' ? [risk.recommended_bimco_clauses] : []);
+                rClauses.forEach((c) => {
+                    const tr = String(c).trim();
+                    if (tr && !clauses.includes(tr)) clauses.push(tr);
+                });
+            }
+        });
+
+        if (!affected.length) return '';
+
+        const clauseText = clauses.length
+            ? ` Cláusulas BIMCO recomendadas añadidas al Recap: ${clauses.join(', ')}.`
+            : '';
+        return ` <strong>Aviso de Cumplimiento (${affected.join(' · ')}):</strong> Verificar sanciones vigentes y restricciones marítimas/bancarias en destino.${clauseText}`;
+    }
+
+    function renderComplianceRiskSection(baseResult) {
+        const { polRisk, podRisk } = resolveRouteCountryRisk(baseResult);
+        const affected = [];
+        const notes = [];
+        [ { role: 'POL', risk: polRisk }, { role: 'POD', risk: podRisk } ].forEach(({ role, risk }) => {
+            if (!risk) return;
+            const level = String(risk.risk_level || '').toUpperCase();
+            const isJwc = Boolean(risk.jwc_war_risk);
+            if (['EMBARGO', 'CRITICAL', 'HIGH'].includes(level) || isJwc) {
+                affected.push(`${role} (${risk.country_code}): ${level}${isJwc ? ' / JWC WAR RISK' : ''}`);
+                if (risk.summary_es || risk.maritime_restrictions) {
+                    notes.push(`<strong>${risk.country_code}:</strong> ${escapeHtml(risk.summary_es || risk.maritime_restrictions)}`);
+                }
+            }
+        });
+
+        if (!affected.length) return '';
+
+        return `
+            <section class="compliance-risk-impact" style="margin-top: 12px; border: 1px solid #fecaca; border-radius: 12px; background: #fff1f2; padding: 12px 14px; color: #881337;" aria-label="Advertencia de Cumplimiento y Sanciones">
+                <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;">
+                    <div>
+                        <span style="font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.12em; color: #be123c;">Cumplimiento Legal & Sanciones</span>
+                        <h3 style="margin: 2px 0 0; font-size: 13px; font-weight: 900; color: #9f1239;">Alerta Geopolítica / Sanciones en Ruta (${affected.join(' · ')})</h3>
+                    </div>
+                    <span style="border-radius: 6px; border: 1px solid #f87171; padding: 2px 8px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #991b1b; background: #ffffff; white-space: nowrap;">
+                        REVISIÓN OBLIGATORIA
+                    </span>
+                </div>
+                <div style="margin-top: 8px; font-size: 11px; line-height: 1.45; color: #881337;">
+                    ${notes.length ? `<div style="margin-bottom: 4px;">${notes.join(' · ')}</div>` : ''}
+                    <div>Cláusulas BIMCO recomendadas inyectadas en el Fixture Recap sin alteración de fletes ni costes calculados.</div>
+                </div>
+            </section>
+        `;
+    }
+
     function buildFixtureClauseAdvice(baseResult, forecast, portRestrictions = null) {
         const pod = escapeHtml(baseResult.pod || 'POD no informado');
         const referenceWave = forecast.podWaveHeight || forecast.maxWaveHeight;
         const portAdvice = buildPortRestrictionClauseAdvice(portRestrictions);
+        const complianceAdvice = buildComplianceClauseAdvice(baseResult);
         const stressDays = 2 + Math.max(0, toNumber(portRestrictions?.totalBufferDays));
         if (forecast.weatherRiskDetected) {
-            return `Riesgo climático detectado en POD (${pod})${referenceWave > 0 ? `, con oleaje previsto de hasta ${referenceWave.toFixed(1)} m` : ''}. Sugerencia: añadir cláusula WWD (Weather Working Days) estricta, protección WIPON/WIBON y BAF para absorber la variación del bunker.${portAdvice}`;
+            return `Riesgo climático detectado en POD (${pod})${referenceWave > 0 ? `, con oleaje previsto de hasta ${referenceWave.toFixed(1)} m` : ''}. Sugerencia: añadir cláusula WWD (Weather Working Days) estricta, protección WIPON/WIBON y BAF para absorber la variación del bunker.${portAdvice}${complianceAdvice}`;
         }
-        return `Escenario preventivo para POD (${pod}): reservar +${stressDays.toFixed(stressDays % 1 ? 1 : 0)} días por demora portuaria y +5% de bunker. Sugerencia: incorporar BAF y definir WWD/WIPON-WIBON antes de cerrar el Fixture Recap.${portAdvice}`;
+        return `Escenario preventivo para POD (${pod}): reservar +${stressDays.toFixed(stressDays % 1 ? 1 : 0)} días por demora portuaria y +5% de bunker. Sugerencia: incorporar BAF y definir WWD/WIPON-WIBON antes de cerrar el Fixture Recap.${portAdvice}${complianceAdvice}`;
     }
 
     function resolveLivePortRestrictions(baseResult) {
@@ -1911,6 +2010,7 @@
                     ${meteoceanContent}
                 </section>
                 ${renderPortRestrictionSection(portRestrictions, batch)}
+                ${renderComplianceRiskSection(hydratedBaseResult)}
                 <aside class="fixture-clause-advice">
                     <span class="fixture-clause-advice__icon"><i class="fa-solid fa-file-signature" aria-hidden="true"></i></span>
                     <div>
@@ -2446,6 +2546,9 @@
         renderSmartAdvisor,
         evaluateRisk,
         buildFixtureClauseAdvice,
+        resolveRouteCountryRisk,
+        buildComplianceClauseAdvice,
+        renderComplianceRiskSection,
         calculateMeteoceanRisk,
         renderAutomaticRiskMatrix,
         VoyageCostDomController
