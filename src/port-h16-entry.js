@@ -140,7 +140,8 @@ export function evaluateCurrentRoute(state = window.State || {}) {
     .filter((target) => target.role !== "BALLAST")
     .map((target) => {
       const name = document.getElementById(target.inputId)?.value?.trim() || "";
-      return { role: target.role, name, port: name ? findPortRecord(name) : null };
+      const portRecord = name ? findPortRecord(name) : null;
+      return { role: target.role, name, port: portRecord ? { ...portRecord, role: target.role } : null };
     });
   const vessel = resolveActiveVessel(state);
   const evaluation = evaluateRoutePortRestrictions(ports, vessel, { bufferDaysPerPort: getBufferDaysPerPort() });
@@ -179,11 +180,24 @@ function buildCardHtml(profile, fit, role) {
   const beam = profile.maxBeamM !== null
     ? ` <span class="h16-port-card__muted">· Manga Máx: ${escapeHtml(formatMeters(profile.maxBeamM))}</span>`
     : "";
-  const badges = buildPortH16Badges(profile)
-    .map((badge) => `<span class="h16-port-badge h16-port-badge--${escapeHtml(badge.tone)}">${escapeHtml(badge.label)}</span>`)
-    .join("");
+  const auditBadges = [];
+  if (profile.auditStatus) {
+    const tone = profile.auditStatus === "VERIFIED"
+      ? "verified"
+      : profile.auditStatus === "AI_AUDITED"
+        ? "audited"
+        : profile.auditStatus === "MANUAL_OVERRIDE"
+          ? "override"
+          : "estimated";
+    auditBadges.push(`<span class="h16-port-badge h16-port-badge--${tone}">${escapeHtml(profile.auditStatus)}</span>`);
+  }
+  const badges = [
+    ...auditBadges,
+    ...buildPortH16Badges(profile).map((badge) => `<span class="h16-port-badge h16-port-badge--${escapeHtml(badge.tone)}">${escapeHtml(badge.label)}</span>`)
+  ].join("");
 
   let alertHtml = "";
+  const inputId = role === "POD" ? "port-pod" : (role === "POL" ? "port-pol" : "port-ballast");
   if (role !== "BALLAST" && fit?.isCritical) {
     const breaches = fit.breaches.map((breach) => `<li>${escapeHtml(breach.message)}</li>`).join("");
     const cargoCut = fit.cargoCutTons
@@ -194,7 +208,15 @@ function buildCardHtml(profile, fit, role) {
         <strong><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> RESTRICCIÓN DE PUERTO · NO VIABLE A PLENA CARGA</strong>
         <ul>${breaches}${cargoCut}</ul>
       </div>`;
-  } else if (role !== "BALLAST" && fit?.hasData && fit.adjustedDraftM !== null && fit.draftMarginM !== null) {
+  } else if (role !== "BALLAST" && fit?.draftPendingAudit) {
+    alertHtml = `
+      <div class="h16-port-alert h16-port-alert--amber" role="alert">
+        <div class="h16-port-alert__amber-row">
+          <span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(fit.amberNotice || "Calado del puerto pendiente de auditoría (estimación WPI). Pulsa Port Info para sanear con Hija 16 o introducir el calado del agente.")}</span>
+          <button type="button" class="h16-port-alert__btn" onclick="window.openPortInfoDrawer?.('${inputId}')">Port Info</button>
+        </div>
+      </div>`;
+  } else if (role !== "BALLAST" && fit?.isAuditVerified && fit?.hasData && fit.adjustedDraftM !== null && fit.draftMarginM !== null) {
     const fwa = fit.densityCorrectionApplied ? ` (FWA ${fit.adjustedDraftM.toFixed(2)} m)` : "";
     alertHtml = `<div class="h16-port-card__ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Calado buque ${escapeHtml(fit.vesselDraftM.toFixed(2))} m${escapeHtml(fwa)} · margen ${escapeHtml(fit.draftMarginM.toFixed(2))} m${fit.tidalAdvisory ? " · requiere marea" : ""}</div>`;
   }
@@ -218,7 +240,7 @@ function buildCardHtml(profile, fit, role) {
  * so the caller can fall back to the legacy WPI rendering.
  */
 export function renderPortCard(target, portData, role = "POL", state = window.State || {}) {
-  const profile = resolvePortH16Profile(portData);
+  const profile = resolvePortH16Profile(portData ? { ...portData, role } : portData, { role });
   if (!profile.hasData) return false;
   const el = typeof target === "string" ? document.getElementById(target) : target;
   const fit = role === "BALLAST"
@@ -272,6 +294,30 @@ document.addEventListener("change", (event) => {
   if (typeof window.runEngine === "function") window.runEngine();
 });
 
+export function setPortBrokerOverride(role, override) {
+  const normRole = String(role || "").toUpperCase();
+  window.portBrokerOverrides = window.portBrokerOverrides || {};
+  if (override === null || override === undefined) {
+    delete window.portBrokerOverrides[normRole];
+  } else {
+    window.portBrokerOverrides[normRole] = { ...override };
+  }
+  refreshPortCards();
+  if (typeof window.runEngine === "function") window.runEngine();
+}
+
+export function setSelectedTerminal(role, terminal) {
+  const normRole = String(role || "").toUpperCase();
+  window.selectedPortTerminals = window.selectedPortTerminals || {};
+  if (terminal === null || terminal === undefined) {
+    delete window.selectedPortTerminals[normRole];
+  } else {
+    window.selectedPortTerminals[normRole] = { ...terminal };
+  }
+  refreshPortCards();
+  if (typeof window.runEngine === "function") window.runEngine();
+}
+
 const api = {
   STANDARD_SEAWATER_DENSITY,
   DEFAULT_PORT_RESTRICTION_BUFFER_DAYS,
@@ -288,6 +334,8 @@ const api = {
   refreshPortCards,
   getBufferDaysPerPort,
   setBufferDaysPerPort,
+  setPortBrokerOverride,
+  setSelectedTerminal,
 };
 
 window.SeaCharterPortH16 = api;

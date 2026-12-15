@@ -1,4 +1,10 @@
 [[redirects]]
+  from = "/api/port-info"
+  to = "/.netlify/functions/port-info"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/market/manual-update"
   to = "/.netlify/functions/marketdata-update"
   status = 200

@@ -1,3 +1,4 @@
+/api/port-info /.netlify/functions/port-info 200!
 /api/settings /.netlify/functions/settings 200!
 /api/settings/* /.netlify/functions/settings/:splat 200!
 /api/get-bunker-prices /.netlify/functions/get-bunker-prices 200!

@@ -41,6 +41,17 @@ export interface GeoResolutionRecord {
   maxBeamM?: number | null;
   operationalWarnings?: string[];
   h16Sheet?: unknown;
+  audit_status?: string | null;
+  auditStatus?: string | null;
+  auditConfidence?: string | null;
+  auditSource?: string | null;
+  terminales_json?: unknown;
+  terminalesJson?: unknown;
+  maxDwt?: number | null;
+  lwDraftM?: number | null;
+  hwDraftM?: number | null;
+  ukcMinM?: number | null;
+  fechaUltimaActualizacion?: string | null;
 }
 
 export type DatalasticPortRecord = GeoResolutionRecord;
@@ -339,10 +350,21 @@ export function normalizeNeonPort(value: unknown): GeoResolutionRecord | null {
     effectiveDraftSource: h16.effectiveDraftSource,
     effectiveDraftLabel: h16.effectiveDraftLabel,
     lowWaterDraftM: h16.lowWaterDraftM,
-    maxLoaM: h16.maxLoaM,
-    maxBeamM: h16.maxBeamM,
+    maxLoaM: positiveNumber(record.max_loa_m) ?? h16.maxLoaM,
+    maxBeamM: positiveNumber(record.max_beam_m) ?? h16.maxBeamM,
     operationalWarnings: h16.operationalWarnings,
     h16Sheet,
+    audit_status: cleanText(record.audit_status) || null,
+    auditStatus: cleanText(record.audit_status) || null,
+    auditConfidence: cleanText(record.audit_confidence) || null,
+    auditSource: cleanText(record.audit_source) || null,
+    terminales_json: record.terminales_json || null,
+    terminalesJson: record.terminales_json || null,
+    maxDwt: positiveNumber(record.max_dwt),
+    lwDraftM: positiveNumber(record.lw_draft_m) ?? h16.lowWaterDraftM,
+    hwDraftM: positiveNumber(record.hw_draft_m),
+    ukcMinM: positiveNumber(record.ukc_min_m),
+    fechaUltimaActualizacion: record.fecha_ultima_actualizacion ? String(record.fecha_ultima_actualizacion) : null,
   };
 }
 
@@ -358,7 +380,11 @@ export async function findNeonPorts(query: string, limit = 12): Promise<GeoResol
       SELECT wpi_index, unlocode, port_name, country_code, lat, lon,
              channel_draft_low_m, channel_draft_high_m, berth_draft_m,
              tidal_range_m, tidal_window_required, water_density,
-             geared_vessel_required, source_payload->'h16_port_sheet' AS h16_sheet
+             geared_vessel_required, max_loa_m, max_beam_m, max_dwt,
+             lw_draft_m, hw_draft_m, ukc_min_m, night_navigation_allowed,
+             terminales_json, audit_status, audit_confidence, audit_source,
+             fecha_ultima_actualizacion,
+             source_payload->'h16_port_sheet' AS h16_sheet
       FROM ports_master
       WHERE LOWER(port_name) LIKE LOWER($1)
          OR LOWER(COALESCE(unlocode, '')) = LOWER($2)

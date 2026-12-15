@@ -12449,8 +12449,8 @@
                             <div class="space-y-1">
                                 <div class="flex justify-between items-center w-full min-h-[28px]">
                                     <label id="label-port-pol" data-i18n="label_port_pol" class="text-[10px] font-bold text-emerald-400 uppercase flex items-center">Puerto de Carga (POL)</label>
-                                    <button onclick="getAIPortInfo('port-pol')" class="badge-ai text-[10px] text-sky-400 hover:text-sky-300 transition" title="Info IA del Puerto">
-                                        <i class="fa-solid fa-robot mr-0.5"></i> Port Info
+                                    <button type="button" onclick="openPortInfoDrawer('port-pol')" class="badge-ai text-[10px] text-sky-400 hover:text-sky-300 transition cursor-pointer" title="Ficha Técnica Portuaria (DataBridge Hija 16)">
+                                        <i class="fa-solid fa-anchor mr-0.5"></i> Port Info
                                     </button>
                                 </div>
                                 <input type="text" id="port-pol" class="input-gc text-emerald-300 font-bold" value="" placeholder="Ej: Buenos Aires" autocomplete="off" inputmode="text" spellcheck="false">
@@ -12469,8 +12469,8 @@
                             <div class="space-y-1">
                                 <div class="flex justify-between items-center w-full min-h-[28px]">
                                     <label id="label-port-pod" data-i18n="label_port_pod" class="text-[10px] font-bold text-emerald-400 uppercase flex items-center">Puerto de Descarga (POD)</label>
-                                    <button onclick="getAIPortInfo('port-pod')" class="badge-ai text-[10px] text-sky-400 hover:text-sky-300 transition" title="Info IA del Puerto">
-                                        <i class="fa-solid fa-robot mr-0.5"></i> Port Info
+                                    <button type="button" onclick="openPortInfoDrawer('port-pod')" class="badge-ai text-[10px] text-sky-400 hover:text-sky-300 transition cursor-pointer" title="Ficha Técnica Portuaria (DataBridge Hija 16)">
+                                        <i class="fa-solid fa-anchor mr-0.5"></i> Port Info
                                     </button>
                                 </div>
                                 <input type="text" id="port-pod" class="input-gc text-emerald-300 font-bold" value="" placeholder="Ej: Monopoli" autocomplete="off" inputmode="text" spellcheck="false">
@@ -33335,6 +33335,20 @@ function createRouteAnchorElement(type) {
             delete input.dataset.selectedPortUnlocode;
             delete input.dataset.selectedPortDraft;
             const role = getUniversalPortRole(input.id);
+            if (role === 'POL' || role === 'POD') {
+                if (window.SeaCharterPortH16?.setPortBrokerOverride) {
+                    window.SeaCharterPortH16.setPortBrokerOverride(role, null);
+                } else if (window.portBrokerOverrides) {
+                    delete window.portBrokerOverrides[role];
+                }
+                if (window.SeaCharterPortH16?.setSelectedTerminal) {
+                    window.SeaCharterPortH16.setSelectedTerminal(role, null);
+                } else if (window.selectedPortTerminals) {
+                    delete window.selectedPortTerminals[role];
+                }
+                if (window.currentPortInfoData) delete window.currentPortInfoData[role];
+                delete input.dataset.activePortKey;
+            }
             if (role === 'BALLAST') {
                 SeaCharterStore.set({
                     portBallast: input.value,
@@ -33492,6 +33506,24 @@ function createRouteAnchorElement(type) {
 
             if (!input.id.startsWith('tracking-input-')) {
                 const role = getUniversalPortRole(input.id);
+                const newPortKey = String(result.unlocode || result.port?.unlocode || result.placeName || label || '').replace(/\s*\([^)]*\)/g, '').trim().toUpperCase();
+                if (role === 'POL' || role === 'POD') {
+                    const prevKey = input.dataset.activePortKey || '';
+                    if (prevKey && prevKey !== newPortKey) {
+                        if (window.SeaCharterPortH16?.setPortBrokerOverride) {
+                            window.SeaCharterPortH16.setPortBrokerOverride(role, null);
+                        } else if (window.portBrokerOverrides) {
+                            delete window.portBrokerOverrides[role];
+                        }
+                        if (window.SeaCharterPortH16?.setSelectedTerminal) {
+                            window.SeaCharterPortH16.setSelectedTerminal(role, null);
+                        } else if (window.selectedPortTerminals) {
+                            delete window.selectedPortTerminals[role];
+                        }
+                        if (window.currentPortInfoData) delete window.currentPortInfoData[role];
+                    }
+                    input.dataset.activePortKey = newPortKey;
+                }
                 if (role === 'BALLAST') {
                     const coordinates = { lat: parseFloat(String(lat)), lon: parseFloat(String(lon)) };
                     SeaCharterStore.set({
@@ -43633,7 +43665,7 @@ function createRouteAnchorElement(type) {
             PTAVE: { name: 'Aveiro (PT)', unlocode: 'PTAVE', maxDraft: 9.5, maxLoa: 180, maxBeam: 28.0, terminal: 'Terminal Norte (Graneles / Carga General) · Calado máx. 9.5m sujeto a marea' },
             DZORN: { name: 'Orán (DZ)', unlocode: 'DZORN', maxDraft: 11.0, maxLoa: 200, maxBeam: 30.0, terminal: 'Terminal Comercial y Muelle de Graneles' },
             ESBCN: { name: 'Barcelona (ES)', unlocode: 'ESBCN', maxDraft: 14.5, maxLoa: 300, maxBeam: 45.0, terminal: 'Muelle Adosado / Terminal de Sólidos y Carga General' },
-            DZMOS: { name: 'Mostaganem (DZ)', unlocode: 'DZMOS', maxDraft: 8.8, maxLoa: 165, maxBeam: 24.0, terminal: 'Muelles Interiores (Límite calado / eslora)' },
+            DZMOS: { name: 'Mostaganem (DZ)', unlocode: 'DZMOS', maxDraft: 8.23, maxLoa: 195, maxBeam: 24.0, terminal: 'Dársenas comerciales (Calado máx. 8.23 m)' },
             DZALG: { name: 'Algiers / Argel (DZ)', unlocode: 'DZALG', maxDraft: 10.5, maxLoa: 205, maxBeam: 32.0, terminal: 'Terminal Comercial El Djedid / Moulay Slimane' },
             USTPA: { name: 'Tampa (US)', unlocode: 'USTPA', maxDraft: 10.4, maxLoa: 230, maxBeam: 32.3, terminal: 'Canal principal Tampa Bay (Gálibo aéreo 54.8m)' },
             USPME: { name: 'Port Manatee (US)', unlocode: 'USPME', maxDraft: 12.2, maxLoa: 250, maxBeam: 35.0, terminal: 'Muelles 6 a 11 (Terminal de Graneles y Carga Pesada)' },
@@ -55103,118 +55135,483 @@ function scheduleReactiveEngine() {
             showToast(`Terminal aplicada: ${terminalName} | Calado: ${draftValue}`, true);
         }
 
-        async function getAIPortInfo(inputId) {
-            const portName = document.getElementById(inputId).value;
-            const currentLang = window.currentExecutiveReportLang || document.getElementById('language-selector')?.value || 'es';
-            const cargoContext = getPortInfoCargoContext(inputId);
-            const caladoRequerido = getPortInfoRequiredDraft();
+        // =========================================================================
+        // PORT INFO DRAWER (DataBridge Hija 16 V2.0 Integration)
+        // =========================================================================
+        window.currentPortInfoData = window.currentPortInfoData || {};
+        window.portBrokerOverrides = window.portBrokerOverrides || {};
+        window.selectedPortTerminals = window.selectedPortTerminals || {};
 
-            if(!portName) {
-                if (currentLang === 'en') return alert("Please enter a port name first.");
-                if (currentLang === 'fr') return alert("Veuillez saisir un nom de port d'abord.");
-                return alert("Escribe un nombre de puerto primero.");
+        function escapePortInfoHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+        function escapePortInfoAttr(str) {
+            return String(str ?? '').replace(/"/g, '&quot;').replace(/'/g, "\\'");
+        }
+        function formatPortValue(val) {
+            const num = Number(val);
+            return Number.isFinite(num) && num > 0 ? num.toFixed(2) : 'N/A';
+        }
+
+        function ensurePortInfoDrawerRoot() {
+            let root = document.getElementById('port-info-drawer-root');
+            if (!root) {
+                root = document.createElement('div');
+                root.id = 'port-info-drawer-root';
+                root.className = 'port-info-drawer-backdrop';
+                root.onclick = (e) => {
+                    if (e.target === root) closePortInfoDrawer();
+                };
+                root.innerHTML = `
+                    <div class="port-info-drawer-panel" onclick="event.stopPropagation()">
+                        <div class="port-info-drawer-header">
+                            <div>
+                                <div style="font-size:10px; font-weight:800; text-transform:uppercase; color:#0284c7; letter-spacing:0.06em;">
+                                    <i class="fa-solid fa-anchor mr-1"></i> DataBridge · Ficha Técnica Portuaria (Hija 16 V2.0)
+                                </div>
+                                <h2 id="port-info-drawer-title" style="margin:2px 0 0; font-size:18px; font-weight:900; color:#0f172a;">Port Info</h2>
+                            </div>
+                            <button type="button" onclick="closePortInfoDrawer()" style="background:none; border:none; font-size:20px; color:#64748b; cursor:pointer; padding:4px 8px; border-radius:6px;" title="Cerrar">&times;</button>
+                        </div>
+                        <div id="port-info-drawer-body" class="port-info-drawer-body">
+                            <!-- Dynamic content -->
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(root);
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && root.classList.contains('is-open')) {
+                        closePortInfoDrawer();
+                    }
+                });
             }
+            return root;
+        }
 
-            showToast("Actualizando datos del motor SeaCharter Core PRO...", true);
-
-            window.selectedPortInfoTerminals = window.selectedPortInfoTerminals || {};
-            delete window.selectedPortInfoTerminals[inputId];
-
-            let modalTitle = `Port Info: ${portName}`;
-            let loaderText = "Actualizando datos del motor SeaCharter Core PRO...";
-            let prompt = `Consulta Port Info para SeaCharter Core PRO.
-            PUERTO: ${portName}
-            CARGA: ${cargoContext.tipo}
-            MÉTODO DE ${cargoContext.operacion.toUpperCase()}: ${cargoContext.metodo}
-            ESTADO CALCULADORA: módulo protegido; no modifiques, describas ni interfieras con ninguna calculadora, fórmula matemática o lógica contable. Si se solicita modificar lógica de costes, responde exactamente: "${PORT_INFO_CALCULATOR_DENIED_MESSAGE}"
-            Sigue estrictamente la separación del sistema: informacion_general usa conocimiento experto del puerto comercial; terminales debe listar los muelles comerciales principales conocidos. Si un muelle no es compatible o no tiene calado exacto 100% seguro, inclúyelo igualmente con "calado": "N/A" y "compatible": false para proteger la calculadora.
-            Devuelve exclusivamente JSON puro con esta estructura:
-            {
-              "puerto": "Nombre del puerto",
-              "informacion_general": {
-                "calado_maximo": "Resumen del calado general del puerto...",
-                "restricciones_eslora": "Detalles sobre restricciones de LOA...",
-                "clima": "Detalles sobre vientos, mareas o clima...",
-                "cargas_principales": "Resumen de granel seco, líquido, etc."
-              },
-              "terminales": [
-                {"nombre": "Nombre de la terminal", "calado": "10.5", "compatible": true, "origen_dato": "Tiempo Real"}
-              ]
-            }`;
-
-            if (currentLang === 'en') {
-                modalTitle = `Port Info: ${portName}`;
-                loaderText = "Updating SeaCharter Core PRO engine data...";
-                prompt = `SeaCharter Core PRO Port Info query.
-                PORT: ${portName}
-                CARGO: ${cargoContext.tipo}
-                ${cargoContext.operacion.toUpperCase()} METHOD: ${cargoContext.metodo}
-                CALCULATOR STATUS: protected module; do not modify, describe, or interfere with any calculator, mathematical formula, or accounting logic.
-                Follow the system separation strictly: informacion_general uses expert knowledge about the commercial port; terminales must list the known main commercial berths. If a berth is not compatible or its exact draft is not 100% certain, include it anyway with "calado": "N/A" and "compatible": false to protect the calculator.
-                Return only pure JSON with this structure:
-                {
-                  "puerto": "Port name",
-                  "informacion_general": {
-                    "calado_maximo": "General port draft summary...",
-                    "restricciones_eslora": "LOA restriction details...",
-                    "clima": "Wind, tide, or weather details...",
-                    "cargas_principales": "Dry bulk, liquid bulk, and other main cargo summary..."
-                  },
-                  "terminales": [
-                    {"nombre": "Terminal name", "calado": "10.5", "compatible": true, "origen_dato": "Tiempo Real"}
-                  ]
-                }`;
-            } else if (currentLang === 'fr') {
-                modalTitle = `Port Info : ${portName}`;
-                loaderText = "Mise à jour des données du moteur SeaCharter Core PRO...";
-                prompt = `Requête Port Info pour SeaCharter Core PRO.
-                PORT : ${portName}
-                CARGAISON : ${cargoContext.tipo}
-                MÉTHODE DE ${cargoContext.operacion.toUpperCase()} : ${cargoContext.metodo}
-                STATUT CALCULATRICE : module protégé ; ne modifiez, ne décrivez et n'interférez avec aucune calculatrice, formule mathématique ou logique comptable.
-                Respectez strictement la séparation du système : informacion_general utilise la connaissance experte du port commercial ; terminales doit lister les principaux postes commerciaux connus. Si un poste n'est pas compatible ou si son tirant d'eau exact n'est pas certain à 100 %, incluez-le quand même avec "calado": "N/A" et "compatible": false pour protéger la calculatrice.
-                Retournez uniquement un JSON pur avec cette structure :
-                {
-                  "puerto": "Nom du port",
-                  "informacion_general": {
-                    "calado_maximo": "Résumé du tirant d'eau général du port...",
-                    "restricciones_eslora": "Détails sur les restrictions LOA...",
-                    "clima": "Détails sur vents, marées ou météo...",
-                    "cargas_principales": "Résumé des vracs secs, liquides, etc."
-                  },
-                  "terminales": [
-                    {"nombre": "Nom du terminal", "calado": "10.5", "compatible": true, "origen_dato": "Tiempo Real"}
-                  ]
-                }`;
+        function closePortInfoDrawer() {
+            const root = document.getElementById('port-info-drawer-root');
+            if (root) {
+                root.classList.remove('is-open');
             }
+        }
+        window.closePortInfoDrawer = closePortInfoDrawer;
 
-            openAIModal(modalTitle, loaderText);
+        async function openPortInfoDrawer(roleOrInputId) {
+            const root = ensurePortInfoDrawerRoot();
+            const role = String(roleOrInputId || '').toLowerCase().includes('pod') ? 'POD' : 'POL';
+            const inputId = role === 'POD' ? 'port-pod' : 'port-pol';
+            const input = document.getElementById(inputId);
+            const portName = input?.value?.trim() || (role === 'POD' ? State.pod : State.pol) || '';
+            const unlocode = input?.dataset?.selectedPortUnlocode || '';
 
-            const cacheKey = `${normalizarClaveCachePuerto(portName)}::draft:${caladoRequerido ?? 'na'}`;
-            if (cachePuertos[cacheKey]) {
-                mostrarPortInfoData(cachePuertos[cacheKey], inputId, portName, true);
-                showToast("Port Info cargado desde caché local.", true);
+            if (!portName && !unlocode) {
+                alert('Por favor, introduce o selecciona un puerto primero.');
                 return;
             }
 
+            const titleEl = document.getElementById('port-info-drawer-title');
+            if (titleEl) titleEl.textContent = `${portName || unlocode} (${role})`;
+
+            const bodyEl = document.getElementById('port-info-drawer-body');
+            if (bodyEl) {
+                bodyEl.innerHTML = `
+                    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding:60px 20px; gap:12px; color:#0284c7;">
+                        <i class="fa-solid fa-spinner fa-spin fa-2xl"></i>
+                        <span style="font-size:13px; font-weight:700; color:#334155;">Consultando ficha oficial DataBridge Hija 16...</span>
+                    </div>
+                `;
+            }
+
+            root.classList.add('is-open');
+
             try {
-                const payload = {
-                    contents: [{ parts: [{ text: prompt }] }],
-                    calado_requerido: caladoRequerido
-                };
-                const data = await executeGeminiRequest(payload);
-                let rawText = data.candidates[0].content.parts[0].text;
-                const portInfoData = parsePortInfoJson(rawText, portName);
-                if (!portInfoData.carga_analizada.tipo) portInfoData.carga_analizada.tipo = `${cargoContext.tipo} | Método: ${cargoContext.metodo}`;
-                portInfoData.terminales = portInfoData.terminales_disponibles;
-                cachePuertos[cacheKey] = portInfoData;
-                mostrarPortInfoData(portInfoData, inputId, portName, false);
-            } catch(e) {
-                document.getElementById('ai-modal-content').innerHTML = `<div class="text-red-400">Error: ${e.message}</div>`;
-                document.getElementById('ai-modal-loader').classList.add('hidden');
-                document.getElementById('ai-modal-content').classList.remove('hidden');
+                const queryParams = new URLSearchParams();
+                if (unlocode) queryParams.set('unlocode', unlocode);
+                if (portName) queryParams.set('port_name', portName);
+
+                const response = await fetch(`/api/port-info?${queryParams.toString()}`);
+                if (!response.ok) {
+                    const errJson = await response.json().catch(() => ({}));
+                    throw new Error(errJson.error || `Error ${response.status} consultando ficha portuaria`);
+                }
+                const data = await response.json();
+                window.currentPortInfoData[role] = data;
+
+                // Sync data back to PORT_DB if available
+                const portLabel = input?.value || `${data.port_name} (${data.country_code})`;
+                if (typeof PORT_DB !== 'undefined') {
+                    PORT_DB[portLabel] = {
+                        ...(PORT_DB[portLabel] || {}),
+                        ...data,
+                        berth_draft_m: data.berth_draft_m,
+                        channel_draft_high_m: data.channel_draft_high_m,
+                        channel_draft_low_m: data.channel_draft_low_m,
+                        max_loa_m: data.max_loa_m,
+                        max_beam_m: data.max_beam_m,
+                        audit_status: data.audit_status,
+                        audit_confidence: data.audit_confidence,
+                        audit_source: data.audit_source,
+                        terminales_json: data.terminales_json
+                    };
+                }
+
+                renderPortInfoDrawer(data, role, inputId);
+            } catch (err) {
+                if (bodyEl) {
+                    bodyEl.innerHTML = `
+                        <div style="background:#fef2f2; border:1px solid #f87171; color:#991b1b; padding:16px; border-radius:8px; font-size:12px;">
+                            <strong><i class="fa-solid fa-triangle-exclamation mr-1"></i> No se pudo cargar la ficha del puerto</strong>
+                            <p style="margin:6px 0 0;">${escapePortInfoHtml(err.message)}</p>
+                            <button type="button" onclick="openPortInfoDrawer('${inputId}')" style="margin-top:12px; background:#dc2626; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:bold; cursor:pointer;">Reintentar</button>
+                        </div>
+                    `;
+                }
             }
         }
+        window.openPortInfoDrawer = openPortInfoDrawer;
+
+        async function getAIPortInfo(inputId) {
+            return openPortInfoDrawer(inputId);
+        }
+        window.getAIPortInfo = getAIPortInfo;
+
+        function renderPortInfoDrawer(data, role, inputId) {
+            const bodyEl = document.getElementById('port-info-drawer-body');
+            if (!bodyEl) return;
+
+            const brokerOverride = window.portBrokerOverrides?.[role] || null;
+            const hasBrokerOverride = Boolean(brokerOverride && (brokerOverride.berthDraftM || brokerOverride.maxLoaM || brokerOverride.maxBeamM));
+
+            // Status badge logic
+            let badgeBg = '#fef3c7';
+            let badgeColor = '#92400e';
+            let badgeBorder = '#f59e0b';
+            let badgeText = data.audit_status || 'MISSING_DATA';
+
+            if (hasBrokerOverride) {
+                badgeBg = '#f3e8ff';
+                badgeColor = '#581c87';
+                badgeBorder = '#a855f7';
+                badgeText = 'MANUAL_OVERRIDE';
+            } else if (data.audit_status === 'VERIFIED') {
+                badgeBg = '#d1fae5';
+                badgeColor = '#065f46';
+                badgeBorder = '#10b981';
+            } else if (data.audit_status === 'AI_AUDITED') {
+                badgeBg = '#e0f2fe';
+                badgeColor = '#0369a1';
+                badgeBorder = '#0ea5e9';
+            }
+
+            const unlocodeBadge = data.unlocode ? `<span style="background:#f1f5f9; color:#475569; padding:2px 6px; border-radius:4px; font-family:monospace; font-weight:800; font-size:11px;">[${data.unlocode}]</span>` : '';
+            const updatedDate = data.fecha_ultima_actualizacion ? new Date(data.fecha_ultima_actualizacion).toLocaleString('es-ES') : 'N/A';
+
+            // Selected terminal
+            const activeTerminal = window.selectedPortTerminals?.[role] || null;
+
+            // Terminals list
+            const terminals = Array.isArray(data.terminales_json) ? data.terminales_json : [];
+            let terminalsHtml = '';
+            if (terminals.length > 0) {
+                terminalsHtml = terminals.map((t, idx) => {
+                    const isSelected = activeTerminal && activeTerminal.name === t.name;
+                    const cargoBadge = Array.isArray(t.cargo_types)
+                        ? t.cargo_types.map(c => `<span style="background:#f1f5f9; color:#475569; font-size:9px; padding:1px 5px; border-radius:3px; font-weight:600;">${escapePortInfoHtml(c)}</span>`).join(' ')
+                        : (t.cargo_types ? `<span style="background:#f1f5f9; color:#475569; font-size:9px; padding:1px 5px; border-radius:3px; font-weight:600;">${escapePortInfoHtml(String(t.cargo_types))}</span>` : '');
+                    const draftRange = t.max_draft_m ? `${t.min_draft_m ? t.min_draft_m + ' – ' : ''}${t.max_draft_m} m` : 'No especificado';
+                    return `
+                        <div class="port-info-terminal-card" style="${isSelected ? 'border-color:#10b981; background:#f0fdf4;' : ''}">
+                            <div style="flex:1;">
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <strong style="font-size:12px; color:#0f172a;">${escapePortInfoHtml(t.name || `Terminal ${idx + 1}`)}</strong>
+                                    ${isSelected ? '<span style="background:#10b981; color:#fff; font-size:8px; font-weight:800; padding:1px 4px; border-radius:3px;">ACTIVA</span>' : ''}
+                                </div>
+                                <div style="margin-top:3px; display:flex; flex-wrap:wrap; gap:4px;">${cargoBadge}</div>
+                                <div style="font-size:11px; margin-top:3px; color:#334155;">
+                                    <strong>Calado:</strong> <span style="font-weight:700; color:#0284c7;">${draftRange}</span>
+                                </div>
+                                ${t.notes ? `<div style="font-size:10px; color:#64748b; margin-top:2px;">${escapePortInfoHtml(t.notes)}</div>` : ''}
+                            </div>
+                            ${t.max_draft_m ? `
+                                <button type="button" onclick="applyTerminalDraft('${role}', '${escapePortInfoAttr(t.name)}', ${t.max_draft_m})" style="background:${isSelected ? '#059669' : '#0284c7'}; color:#ffffff; border:none; padding:6px 10px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer; white-space:nowrap; transition:all 0.15s;">
+                                    ${isSelected ? '<i class="fa-solid fa-check mr-1"></i> Aplicada' : 'Aplicar (' + t.max_draft_m + 'm)'}
+                                </button>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                terminalsHtml = `
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; text-align:center; color:#64748b; font-size:11px;">
+                        <i class="fa-solid fa-info-circle mr-1"></i> No constan dársenas o terminales segregadas en la ficha (se aplica calado general del muelle).
+                    </div>
+                `;
+            }
+
+            bodyEl.innerHTML = `
+                <!-- Cabecera -->
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span style="font-size:16px; font-weight:900; color:#0f172a;">${escapePortInfoHtml(data.port_name)}</span>
+                            <span style="font-weight:700; color:#64748b; font-size:13px;">(${escapePortInfoHtml(data.country_code)})</span>
+                            ${unlocodeBadge}
+                        </div>
+                        <span style="background:${badgeBg}; color:${badgeColor}; border:1px solid ${badgeBorder}; font-weight:800; font-size:11px; padding:2px 8px; border-radius:9999px;">
+                            ${escapePortInfoHtml(badgeText)}
+                        </span>
+                    </div>
+                    <div style="font-size:11px; color:#64748b; margin-top:8px; line-height:1.4;">
+                        <div><strong>Fuente:</strong> ${escapePortInfoHtml(data.audit_source || 'WPI Legacy')} · <strong>Confianza:</strong> ${escapePortInfoHtml(data.audit_confidence || 'STANDARD')}</div>
+                        <div><strong>Última actualización:</strong> ${updatedDate}</div>
+                    </div>
+                </div>
+
+                <!-- Botón Sanear con Hija 16 -->
+                <div>
+                    <button type="button" id="btn-sanear-h16" onclick="sanearPuertoConHija16('${role}', '${escapePortInfoAttr(data.unlocode || '')}', '${escapePortInfoAttr(data.port_name)}')" style="width:100%; background:#059669; color:#ffffff; border:none; padding:10px 14px; border-radius:8px; font-weight:800; font-size:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 1px 3px rgba(0,0,0,0.1); transition:background 0.15s;">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Sanear ahora con Hija 16 (Rescate On-Demand)
+                    </button>
+                </div>
+
+                <!-- Cuadrícula náutica -->
+                <div>
+                    <div class="port-info-section-title"><i class="fa-solid fa-compass"></i> Parámetros Náuticos y Operativos</div>
+                    <div class="port-info-grid">
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Canal (Bajamar – Pleamar)</div>
+                            <div class="port-info-metric-val">${formatPortValue(data.channel_draft_low_m)} – ${formatPortValue(data.channel_draft_high_m)} m</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Calado Muelle</div>
+                            <div class="port-info-metric-val" style="color:#0284c7;">${formatPortValue(data.berth_draft_m)} m</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Bajamar / Pleamar</div>
+                            <div class="port-info-metric-val">${formatPortValue(data.lw_draft_m)} / ${formatPortValue(data.hw_draft_m)} m</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Amplitud Marea / Ventana</div>
+                            <div class="port-info-metric-val">${data.tidal_range_m !== null ? data.tidal_range_m + ' m' : '-'} · ${data.tidal_window_required ? 'Req. Pleamar' : 'Sin ventana'}</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Eslora Máxima (LOA)</div>
+                            <div class="port-info-metric-val">${formatPortValue(data.max_loa_m)} m</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Manga Máxima (Beam)</div>
+                            <div class="port-info-metric-val">${formatPortValue(data.max_beam_m)} m</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">DWT Máximo</div>
+                            <div class="port-info-metric-val">${data.max_dwt ? Number(data.max_dwt).toLocaleString('es-ES') + ' MT' : 'N/A'}</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Densidad de Agua</div>
+                            <div class="port-info-metric-val">${(data.water_density !== null && data.water_density !== undefined) ? data.water_density + ' t/m³' : 'No informada'}</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">UKC Mínimo</div>
+                            <div class="port-info-metric-val">${(data.ukc_min_m !== null && data.ukc_min_m !== undefined) ? data.ukc_min_m + ' m' : '0.50 m (estándar)'}</div>
+                        </div>
+                        <div class="port-info-metric-card">
+                            <div class="port-info-metric-label">Navegación Nocturna</div>
+                            <div class="port-info-metric-val">${data.night_navigation_allowed === false ? 'No permitida' : (data.night_navigation_allowed === true ? 'Permitida' : 'No informada')}</div>
+                        </div>
+                        <div class="port-info-metric-card" style="grid-column: span 2;">
+                            <div class="port-info-metric-label">Requerimiento de Grúas</div>
+                            <div class="port-info-metric-val">${data.geared_vessel_required === true ? '⚠️ Requiere Buque con Grúas Propias (Geared)' : (data.geared_vessel_required === false ? 'No requiere grúas propias (Gearless admitido)' : 'No informado')}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla de Dársenas / Terminales -->
+                <div>
+                    <div class="port-info-section-title"><i class="fa-solid fa-layer-group"></i> Dársenas y Terminales (${terminals.length})</div>
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        ${terminalsHtml}
+                    </div>
+                </div>
+
+                <!-- Bloque Anulación Manual del Bróker -->
+                <div class="port-info-override-box">
+                    <div style="display:flex; align-items:center; justify-content:space-between;">
+                        <span style="font-size:11px; font-weight:900; text-transform:uppercase; color:#581c87;">
+                            <i class="fa-solid fa-pen-to-square mr-1"></i> Anulación manual del bróker (solo este expediente)
+                        </span>
+                        ${hasBrokerOverride ? '<span style="background:#f3e8ff; color:#581c87; font-size:9px; font-weight:800; padding:1px 5px; border-radius:3px;">OVERRIDE ACTIVO</span>' : ''}
+                    </div>
+                    <p style="font-size:10px; color:#64748b; margin:4px 0 10px;">Sobrescribe calado, eslora o manga con el dato confirmado por el agente local. Guarda el dato exclusivamente en el expediente activo sin alterar la base de datos.</p>
+                    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+                        <div>
+                            <label style="display:block; font-size:9px; font-weight:700; color:#475569; margin-bottom:2px;">Calado Muelle (m)</label>
+                            <input type="number" step="0.01" id="override-draft-input-${role}" value="${brokerOverride?.berthDraftM || ''}" placeholder="Ej: 8.50" style="width:100%; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:12px; font-weight:700; color:#0f172a;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:9px; font-weight:700; color:#475569; margin-bottom:2px;">Eslora Máx (m)</label>
+                            <input type="number" step="1" id="override-loa-input-${role}" value="${brokerOverride?.maxLoaM || ''}" placeholder="Ej: 190" style="width:100%; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:12px; font-weight:700; color:#0f172a;">
+                        </div>
+                        <div>
+                            <label style="display:block; font-size:9px; font-weight:700; color:#475569; margin-bottom:2px;">Manga Máx (m)</label>
+                            <input type="number" step="0.1" id="override-beam-input-${role}" value="${brokerOverride?.maxBeamM || ''}" placeholder="Ej: 26.0" style="width:100%; border:1px solid #cbd5e1; border-radius:6px; padding:6px 8px; font-size:12px; font-weight:700; color:#0f172a;">
+                        </div>
+                    </div>
+                    <div style="margin-top:10px; display:flex; gap:8px;">
+                        <button type="button" onclick="applyPortBrokerOverride('${role}')" style="flex:1; background:#7c3aed; color:#fff; border:none; padding:7px 12px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">
+                            Aplicar anulación
+                        </button>
+                        ${hasBrokerOverride ? `
+                            <button type="button" onclick="resetPortBrokerOverride('${role}')" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:7px 10px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
+                                Restablecer
+                            </button>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        async function sanearPuertoConHija16(role, unlocode, portName) {
+            const btn = document.getElementById('btn-sanear-h16');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Saneando con Hija 16 V2.0...';
+            }
+
+            try {
+                const response = await fetch('/api/port-info', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ unlocode, port_name: portName, force_refresh: true })
+                });
+
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.error || `Error ${response.status}`);
+                }
+
+                const updatedData = await response.json();
+                window.currentPortInfoData[role] = updatedData;
+
+                // Sync back to PORT_DB
+                const inputId = role === 'POD' ? 'port-pod' : 'port-pol';
+                const input = document.getElementById(inputId);
+                const portLabel = input?.value || `${updatedData.port_name} (${updatedData.country_code})`;
+
+                if (typeof PORT_DB !== 'undefined') {
+                    PORT_DB[portLabel] = {
+                        ...(PORT_DB[portLabel] || {}),
+                        ...updatedData,
+                        berth_draft_m: updatedData.berth_draft_m,
+                        channel_draft_high_m: updatedData.channel_draft_high_m,
+                        channel_draft_low_m: updatedData.channel_draft_low_m,
+                        max_loa_m: updatedData.max_loa_m,
+                        max_beam_m: updatedData.max_beam_m,
+                        audit_status: updatedData.audit_status,
+                        audit_confidence: updatedData.audit_confidence,
+                        audit_source: updatedData.audit_source,
+                        terminales_json: updatedData.terminales_json
+                    };
+                }
+
+                // Refresh port cards and calculator engine
+                if (window.SeaCharterPortH16?.refreshPortCards) {
+                    window.SeaCharterPortH16.refreshPortCards();
+                }
+                if (typeof window.runEngine === 'function') {
+                    window.runEngine();
+                }
+
+                renderPortInfoDrawer(updatedData, role, inputId);
+                showToast(`Puerto ${updatedData.port_name} saneado con éxito por Hija 16 V2.0 (${updatedData.audit_status}).`, true);
+            } catch (err) {
+                alert(`No fue posible sanear el puerto con Hija 16: ${err.message}`);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Sanear ahora con Hija 16 (Rescate On-Demand)';
+                }
+            }
+        }
+        window.sanearPuertoConHija16 = sanearPuertoConHija16;
+
+        function applyPortBrokerOverride(role) {
+            const draftInput = document.getElementById(`override-draft-input-${role}`);
+            const loaInput = document.getElementById(`override-loa-input-${role}`);
+            const beamInput = document.getElementById(`override-beam-input-${role}`);
+
+            const draftVal = parseFloat(draftInput?.value) || null;
+            const loaVal = parseFloat(loaInput?.value) || null;
+            const beamVal = parseFloat(beamInput?.value) || null;
+
+            if (!draftVal && !loaVal && !beamVal) {
+                alert('Introduce al menos un valor de calado, eslora o manga para aplicar la anulación.');
+                return;
+            }
+
+            const data = window.currentPortInfoData?.[role];
+            const inputId = role === 'POD' ? 'port-pod' : 'port-pol';
+            const input = document.getElementById(inputId);
+            const portKey = String(data?.unlocode || input?.dataset?.selectedPortUnlocode || data?.port_name || input?.value || '').replace(/\s*\([^)]*\)/g, '').trim().toUpperCase();
+
+            const override = {
+                portKey,
+                berthDraftM: draftVal,
+                maxLoaM: loaVal,
+                maxBeamM: beamVal
+            };
+
+            if (window.SeaCharterPortH16?.setPortBrokerOverride) {
+                window.SeaCharterPortH16.setPortBrokerOverride(role, override);
+            } else {
+                window.portBrokerOverrides = window.portBrokerOverrides || {};
+                window.portBrokerOverrides[role] = override;
+            }
+
+            if (data) {
+                renderPortInfoDrawer(data, role, role === 'POD' ? 'port-pod' : 'port-pol');
+            }
+            showToast(`Anulación manual aplicada para ${role}. Alertas de calado recalculadas.`, true);
+        }
+        window.applyPortBrokerOverride = applyPortBrokerOverride;
+
+        function resetPortBrokerOverride(role) {
+            if (window.SeaCharterPortH16?.setPortBrokerOverride) {
+                window.SeaCharterPortH16.setPortBrokerOverride(role, null);
+            } else {
+                delete window.portBrokerOverrides?.[role];
+            }
+            const data = window.currentPortInfoData[role];
+            if (data) {
+                renderPortInfoDrawer(data, role, role === 'POD' ? 'port-pod' : 'port-pol');
+            }
+            showToast(`Anulación manual eliminada para ${role}. Datos oficiales restaurados.`, true);
+        }
+        window.resetPortBrokerOverride = resetPortBrokerOverride;
+
+        function applyTerminalDraft(role, terminalName, maxDraft) {
+            const data = window.currentPortInfoData?.[role];
+            const inputId = role === 'POD' ? 'port-pod' : 'port-pol';
+            const input = document.getElementById(inputId);
+            const portKey = String(data?.unlocode || input?.dataset?.selectedPortUnlocode || data?.port_name || input?.value || '').replace(/\s*\([^)]*\)/g, '').trim().toUpperCase();
+
+            const terminalPayload = { portKey, name: terminalName, maxDraft };
+            if (window.SeaCharterPortH16?.setSelectedTerminal) {
+                window.SeaCharterPortH16.setSelectedTerminal(role, terminalPayload);
+            } else {
+                window.selectedPortTerminals = window.selectedPortTerminals || {};
+                window.selectedPortTerminals[role] = terminalPayload;
+            }
+
+            if (data) {
+                renderPortInfoDrawer(data, role, role === 'POD' ? 'port-pod' : 'port-pol');
+            }
+            showToast(`Terminal aplicada: ${terminalName} | Calado operativo: ${maxDraft} m`, true);
+        }
+        window.applyTerminalDraft = applyTerminalDraft;
         async function autoClassifyVessel() {
             const cargoName = document.getElementById('gc-add-cargo').value.trim();
             const tonnage = State.cargo || 0;
@@ -55359,6 +55756,8 @@ function scheduleReactiveEngine() {
 
             const getPortDepthLimitLocal = (p, cType) => {
                 if (!p) return null;
+                if (p.berth_draft_m && Number(p.berth_draft_m) > 0) return Number(p.berth_draft_m);
+                if (p.effectiveDraftM && Number(p.effectiveDraftM) > 0) return Number(p.effectiveDraftM);
                 const dCode = cType === 'Granel Líquido (Liquid Bulk)' ? p.oilDepth : p.cargoDepth;
                 if (!dCode) return null;
                 const codeMap = {
