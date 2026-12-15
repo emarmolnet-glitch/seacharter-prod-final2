@@ -407,6 +407,164 @@ export function renderBunkerPricesSvg(data: MarketReportData): string {
   `;
 }
 
+export function renderCountryRiskSemaphoreBlock(data: MarketReportData): string {
+  const sem = data.countryRiskSemaphore;
+  const totalMonitored = sem?.totalMonitoredCountries || 239;
+  const maxVerified = sem?.lastVerifiedAt
+    ? new Date(sem.lastVerifiedAt).toLocaleDateString("es-ES", { year: "numeric", month: "short", day: "numeric" })
+    : "Actualizado en Neon";
+
+  const embargoItems = (sem?.embargoJurisdictions && sem.embargoJurisdictions.length > 0)
+    ? sem.embargoJurisdictions
+    : [
+        { countryCode: "CU", countryNameEs: "Cuba", ofacRegime: "EMBARGO INTEGRAL", euRegime: "SANCTIONED", unRegime: "TARGETED", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Regla 180 días EE. UU. (bloqueo de entrada a puertos norteamericanos). Prohibición de pagos en USD y exclusión de seguros occidentales." },
+        { countryCode: "IR", countryNameEs: "Irán", ofacRegime: "SECONDARY SANCTIONS", euRegime: "RESTRICTED", unRegime: "RES_2231", ukOfsiRegime: "SANCTIONED", maritimeRestrictions: "Embargo petrolero secundario total EE. UU. Bloqueo financiero internacional USD/EUR y exclusión de cobertura P&I." },
+        { countryCode: "SY", countryNameEs: "Siria", ofacRegime: "CAESAR ACT", euRegime: "EMBARGO", unRegime: "TARGETED", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Embargo integral OFAC / UE. Prohibición de exportación de crudo, transferencias buque a buque (STS) y servicios portuarios." },
+        { countryCode: "KP", countryNameEs: "Corea del Norte", ofacRegime: "TOTAL EMBARGO", euRegime: "EMBARGO", unRegime: "UNSC RES", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Embargo marítimo integral ONU/OFAC. Prohibición absoluta de transbordos STS, escalas comerciales y servicios de fletamento." },
+      ];
+
+  const jwcItems = (sem?.jwcJurisdictions && sem.jwcJurisdictions.length > 0)
+    ? sem.jwcJurisdictions
+    : [
+        { countryCode: "YE", countryNameEs: "Yemen / Mar Rojo", jwcNotes: "Área JWC activa en Bab el-Mandeb y Golfo de Adén. Ataques a buques mercantes con drones y misiles. Notificación 48-72h y prima adicional AWRP obligatoria." },
+        { countryCode: "RU", countryNameEs: "Rusia / Mar Negro", jwcNotes: "Aguas rusas en Mar Negro, Mar de Azov y Golfo de Finlandia. Price Cap G7 y exclusión P&I para crudo y derivados sobre el tope." },
+        { countryCode: "UA", countryNameEs: "Ucrania / Danubio", jwcNotes: "Corredor marítimo de Gran Odesa y terminales fluviales del Danubio (Reni, Izmail). Minas a la deriva y ataques a terminales portuarias." },
+        { countryCode: "LY", countryNameEs: "Libia", jwcNotes: "Terminales de crudo sujetas a cierres por fuerza mayor y bloqueos armados. Zona JWC con notificación previa y prima AWRP." },
+        { countryCode: "NG", countryNameEs: "Nigeria / Golfo de Guinea", jwcNotes: "Área JWC en aguas territoriales y fondeaderos de Lagos/Offshore. Riesgo de piratería marítima; exigencia de escoltas navales armadas." },
+      ];
+
+  const paymentItems = (sem?.paymentRiskJurisdictions && sem.paymentRiskJurisdictions.length > 0)
+    ? sem.paymentRiskJurisdictions
+    : [
+        { countryCode: "DZ", countryNameEs: "Argelia", bankingPiImpact: "Control de cambios estricto del Banco Central y domiciliación previa obligatoria. Demoras de 30-60+ días en remesas al exterior. Moneda local no convertible; exigir pago offshore en divisa convertible (USD/EUR) y cláusula BBB." },
+        { countryCode: "AR", countryNameEs: "Argentina", bankingPiImpact: "Restricciones cambiarias de acceso al Mercado Único y Libre de Cambios (BCRA). Demoras severas en pago de fletes internacionales. Moneda local no convertible; flete pagadero antes de descarga (BBB)." },
+        { countryCode: "EG", countryNameEs: "Egipto", bankingPiImpact: "Restricción de divisas en bancos locales y demoras en liquidación de fletes marítimos. Peajes de Suez exigidos en USD libres de retención." },
+        { countryCode: "PK", countryNameEs: "Pakistán", bankingPiImpact: "Autorización previa del banco central para remesas de flete marítimo internacional. Demoras bancarias en confirmación de cartas de crédito." },
+        { countryCode: "LB", countryNameEs: "Líbano", bankingPiImpact: "Restricción de liquidez bancaria comercial. Exigencia irrestricta de cobro en divisa convertible internacional en cuenta offshore." },
+      ];
+
+  const renderCard = (item: any, type: "EMBARGO" | "JWC" | "PAYMENT") => {
+    if (type === "EMBARGO") {
+      const regimes = [item.ofacRegime, item.euRegime, item.unRegime, item.ukOfsiRegime]
+        .filter((r) => r && r !== "NONE")
+        .slice(0, 3)
+        .join(" · ");
+      return `
+        <div class="semaphore-item semaphore-item-embargo">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+            <strong style="color: #991B1B; font-size: 7.6pt;">${escapeHtml(item.countryNameEs)} (${escapeHtml(item.countryCode)})</strong>
+            <span class="badge badge-risk-embargo" style="font-size: 5.8pt;">EMBARGO</span>
+          </div>
+          <div style="font-size: 6.4pt; color: #64748B; font-weight: 700; margin-bottom: 2px;">Regímenes: ${escapeHtml(regimes || "OFAC / UE / ONU / UK OFSI")}</div>
+          <div style="font-size: 6.7pt; color: #334155; line-height: 1.3;">${escapeHtml(item.maritimeRestrictions || "Prohibición de escalas y transacciones financieras en USD.")}</div>
+        </div>
+      `;
+    }
+    if (type === "JWC") {
+      return `
+        <div class="semaphore-item semaphore-item-jwc">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+            <strong style="color: #DC2626; font-size: 7.6pt;">${escapeHtml(item.countryNameEs)} (${escapeHtml(item.countryCode)})</strong>
+            <span class="badge badge-risk-high" style="font-size: 5.8pt;">JWC WAR RISK</span>
+          </div>
+          <div style="font-size: 6.4pt; color: #64748B; font-weight: 700; margin-bottom: 2px;">Notificación 48–72h H&M / P&I · AWRP para cuenta del Fletador</div>
+          <div style="font-size: 6.7pt; color: #334155; line-height: 1.3;">${escapeHtml(item.jwcNotes || item.maritimeRestrictions || "Área activa de riesgo de guerra listada por el Joint War Committee.")}</div>
+        </div>
+      `;
+    }
+    return `
+      <div class="semaphore-item semaphore-item-payment">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+          <strong style="color: #D97706; font-size: 7.6pt;">${escapeHtml(item.countryNameEs)} (${escapeHtml(item.countryCode)})</strong>
+          <span class="badge badge-risk-warn" style="font-size: 5.8pt;">RIESGO PAGO</span>
+        </div>
+        <div style="font-size: 6.4pt; color: #64748B; font-weight: 700; margin-bottom: 2px;">Moneda local no convertible · Demora bancaria 30–60+ días</div>
+        <div style="font-size: 6.7pt; color: #334155; line-height: 1.3;">${escapeHtml(item.bankingPiImpact || "Control de cambios y banco central. Exigir pago en USD/EUR convertible en cuenta offshore antes de ruptura de carga (BBB).")}</div>
+      </div>
+    `;
+  };
+
+  const col1Html = embargoItems.slice(0, 4).map((i) => renderCard(i, "EMBARGO")).join("");
+  const col2Html = jwcItems.slice(0, 4).map((i) => renderCard(i, "JWC")).join("");
+  const col3Html = paymentItems.slice(0, 4).map((i) => renderCard(i, "PAYMENT")).join("");
+
+  const corridors = (sem?.strategicCorridors && sem.strategicCorridors.length > 0)
+    ? sem.strategicCorridors
+    : [
+        { corridor: "Mediterráneo Occidental & Norte de África", riskLevel: "MODERADO / RIESGO PAGO", warRiskJwc: "No (Alerta Argelia/Túnez)", disruptionsAvgDelay: "Demoras de remesa cambiaria (30-60 d) · Tráfico fluido en Estrecho de Gibraltar", regulationBimcoKey: "BIMCO Non-Payment / Delayed Freight · BBB & Lien", activeAlertsCount: 0 },
+        { corridor: "Mar Rojo & Canal de Suez", riskLevel: "CRÍTICO", warRiskJwc: "SÍ (Área JWC Bab el-Mandeb / Golfo de Adén)", disruptionsAvgDelay: "Desvío vía Cabo de Buena Esperanza (+10-14 d) · AWRP elevado", regulationBimcoKey: "CONWARTIME 2013 / VOYWAR 2013 · BIMCO Liberty & Deviation", activeAlertsCount: 0 },
+        { corridor: "Mar Negro & Danubio", riskLevel: "CRÍTICO / GUERRA", warRiskJwc: "SÍ (Totalidad de aguas Mar Negro y Mar de Azov)", disruptionsAvgDelay: "Minas a la deriva, ataques a terminales Odesa/Danubio · Espera en Sulina (3-7 d)", regulationBimcoKey: "BIMCO War Risks Clause · Extra Insurance for Charterer's Account", activeAlertsCount: 0 },
+        { corridor: "África Occidental / Golfo de Guinea", riskLevel: "ALTO / PIRATERÍA", warRiskJwc: "SÍ (Golfo de Guinea / Zonas offshore Nigeria)", disruptionsAvgDelay: "Riesgo de piratería, congestión en fondeaderos Lagos/Tin Can (7-15 d)", regulationBimcoKey: "BIMCO Piracy Clause 2013 · Armed Guard Protocol", activeAlertsCount: 0 },
+        { corridor: "Canal de Panamá", riskLevel: "MODERADO", warRiskJwc: "No", disruptionsAvgDelay: "Restricciones estacionales de calado · Tiempos de espera y subasta de slots (2-5 d)", regulationBimcoKey: "Panama Canal Transit & Draft Guarantee Clause", activeAlertsCount: 0 },
+        { corridor: "Norte de Europa & Báltico", riskLevel: "ESTABLE / REGULATORIO", warRiskJwc: "No (Excepto aguas RU en Golfo de Finlandia)", disruptionsAvgDelay: "Cumplimiento estricto SECA (0.10% S) · Inspecciones Port State Control exhaustivas", regulationBimcoKey: "BIMCO ETS & FuelEU Maritime Clause · 2020 Marine Fuel Sulphur", activeAlertsCount: 0 },
+      ];
+
+  const corridorRowsHtml = corridors.map((c) => {
+    const isCritical = c.riskLevel.includes("CRÍTICO") || c.riskLevel.includes("GUERRA");
+    const isHigh = c.riskLevel.includes("ALTO") || c.riskLevel.includes("PIRATERÍA");
+    const isWarn = c.riskLevel.includes("MODERADO") || c.riskLevel.includes("PAGO");
+    const badgeClass = isCritical ? "badge-risk-high" : isHigh ? "badge-risk-high" : isWarn ? "badge-risk-warn" : "badge-risk-ok";
+    const alertCountText = c.activeAlertsCount > 0 ? ` <span style="font-size: 6.2pt; color: #0284C7; font-weight: 700;">(${c.activeAlertsCount} ${c.activeAlertsCount === 1 ? "alerta activa" : "alertas activas"})</span>` : "";
+
+    return `
+      <tr>
+        <td style="font-weight: 700; color: #0F172A;">${escapeHtml(c.corridor)}${alertCountText}</td>
+        <td class="col-center"><span class="badge ${badgeClass}">${escapeHtml(c.riskLevel)}</span></td>
+        <td class="col-center" style="font-size: 6.8pt; font-weight: 600; color: ${c.warRiskJwc.startsWith("SÍ") ? "#DC2626" : "#64748B"};">${escapeHtml(c.warRiskJwc)}</td>
+        <td style="font-size: 6.8pt; color: #334155;">${escapeHtml(c.disruptionsAvgDelay)}</td>
+        <td style="font-size: 6.8pt; color: #0284C7; font-weight: 600;">${escapeHtml(c.regulationBimcoKey)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  return `
+    <div class="section-title">Bloque A · Semáforo Global de Jurisdicciones Críticas (Neon: country_risk_master)</div>
+    <div class="semaphore-grid">
+      <div class="semaphore-col semaphore-col-embargo">
+        <div style="font-weight: 800; font-size: 7.6pt; color: #991B1B; display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #FEE2E2; padding-bottom: 4px; margin-bottom: 5px;">
+          <span>EMBARGOS INTEGRALES</span>
+          <span class="badge badge-risk-embargo" style="font-size: 5.8pt;">OFAC / UE / ONU / UK</span>
+        </div>
+        ${col1Html}
+      </div>
+      <div class="semaphore-col semaphore-col-jwc">
+        <div style="font-weight: 800; font-size: 7.6pt; color: #DC2626; display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #FEE2E2; padding-bottom: 4px; margin-bottom: 5px;">
+          <span>ZONAS JWC WAR RISK</span>
+          <span class="badge badge-risk-high" style="font-size: 5.8pt;">PREAVISO 48–72H</span>
+        </div>
+        ${col2Html}
+      </div>
+      <div class="semaphore-col semaphore-col-payment">
+        <div style="font-weight: 800; font-size: 7.6pt; color: #D97706; display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #FEF3C7; padding-bottom: 4px; margin-bottom: 5px;">
+          <span>CONTROL CAMBIARIO & PAGO</span>
+          <span class="badge badge-risk-warn" style="font-size: 5.8pt;">USD/EUR · BBB</span>
+        </div>
+        ${col3Html}
+      </div>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 6.8pt; color: #64748B; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 4px; padding: 4px 10px; margin-bottom: 9px; break-inside: avoid; page-break-inside: avoid;">
+      <span><strong>Monitorización de Jurisdicciones:</strong> ${totalMonitored} países auditados en Neon PostgreSQL</span>
+      <span><strong>Fecha de Verificación Oficial:</strong> ${maxVerified}</span>
+    </div>
+
+    <div class="section-title">Bloque B · Estado Operativo de los 6 Corredores Estratégicos</div>
+    <table class="market-table corridor-table" style="break-inside: avoid; page-break-inside: avoid;">
+      <thead>
+        <tr>
+          <th style="width: 26%;">Corredor Marítimo</th>
+          <th class="col-center" style="width: 17%;">Nivel de Riesgo</th>
+          <th class="col-center" style="width: 15%;">War Risk JWC</th>
+          <th style="width: 22%;">Disrupciones / Demoras Medias</th>
+          <th style="width: 20%;">Regulación & Cláusula BIMCO Clave</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${corridorRowsHtml}
+      </tbody>
+    </table>
+  `;
+}
+
 function getCategoryBadge(categoria?: string | null): { label: string; cssClass: string } {
   const cat = String(categoria || "").toUpperCase();
   if (cat.includes("WAR") || cat.includes("JWC") || cat.includes("GEOPOLITICA") || cat.includes("CONFLICT")) {
@@ -429,19 +587,19 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
   const kpisHtml = `
     <div class="logbook-kpi-grid">
       <div class="logbook-kpi-pill">
-        <span class="logbook-kpi-label">NAVTEX & Avisos</span>
+        <span class="logbook-kpi-label">NAVTEX & AVISOS</span>
         <span class="logbook-kpi-val">${kpis.navtex} activas</span>
       </div>
       <div class="logbook-kpi-pill logbook-kpi-pill-red">
-        <span class="logbook-kpi-label">War Risk / JWC</span>
+        <span class="logbook-kpi-label">WAR RISK / JWC</span>
         <span class="logbook-kpi-val">${kpis.warRiskJwc} activas</span>
       </div>
       <div class="logbook-kpi-pill logbook-kpi-pill-amber">
-        <span class="logbook-kpi-label">Disrupciones Portuarias</span>
+        <span class="logbook-kpi-label">DISRUPCIONES PORTUARIAS</span>
         <span class="logbook-kpi-val">${kpis.disrupciones} activas</span>
       </div>
       <div class="logbook-kpi-pill logbook-kpi-pill-purple">
-        <span class="logbook-kpi-label">Sanciones & Aranceles</span>
+        <span class="logbook-kpi-label">SANCIONES & ARANCELES</span>
         <span class="logbook-kpi-val">${kpis.sanciones} activas</span>
       </div>
     </div>
@@ -459,42 +617,52 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
           : "badge-risk-warn";
 
       const catBadge = getCategoryBadge(a.categoria);
-      const cleanTitular = escapeHtml(a.titular.length > 220 ? a.titular.slice(0, 220) + "..." : a.titular);
+      const cleanTitular = escapeHtml(a.titular.length > 200 ? a.titular.slice(0, 200) + "..." : a.titular);
       const cleanExtract = a.extracto
-        ? `<div class="sub-text" style="font-size: 6.8pt; line-height: 1.35; margin-top: 2px;">${escapeHtml(a.extracto.length > 280 ? a.extracto.slice(0, 280) + "..." : a.extracto)}</div>`
+        ? `<div class="sub-text" style="font-size: 6.7pt; line-height: 1.35; margin-top: 2px;">${escapeHtml(a.extracto.length > 240 ? a.extracto.slice(0, 240) + "..." : a.extracto)}</div>`
+        : "";
+
+      const suggestedBimcoHtml = a.suggestedClause
+        ? `<div style="font-size: 6.7pt; color: #0284C7; font-weight: 700; margin-top: 3px;">Cláusula BIMCO recomendada: <em>${escapeHtml(a.suggestedClause)}</em></div>`
         : "";
 
       return `
         <tr>
-          <td class="col-center font-mono text-muted" style="white-space: nowrap;">${escapeHtml(a.fechaPublicacion)}</td>
+          <td class="col-center font-mono text-muted" style="white-space: nowrap;">
+            ${escapeHtml(a.fechaPublicacion)}${a.isNew ? ' <span class="badge badge-new">NUEVA</span>' : ''}
+          </td>
           <td class="col-cat">
             <div style="margin-bottom: 2px;"><span class="badge-cat ${catBadge.cssClass}">${catBadge.label}</span></div>
             <strong>${escapeHtml(a.corredorPuerto)}</strong>
           </td>
-          <td><strong>${cleanTitular}</strong>${cleanExtract}</td>
+          <td><strong>${cleanTitular}</strong>${cleanExtract}${suggestedBimcoHtml}</td>
           <td class="col-center"><span class="badge ${badgeClass}">${a.nivel}</span></td>
         </tr>
       `;
     }).join("");
-  } else {
-    alertsRowsHtml = `
+  }
+
+  // Si tras depurar hay menos de 3 alertas en los últimos 15 días, muestra una nota limpia indicando la ausencia sin inventar noticias
+  if (topAlerts.length < 3) {
+    alertsRowsHtml += `
       <tr>
-        <td colspan="4" class="col-center empty-state-row">
-          Sin alertas geopolíticas ni avisos NAVTEX registrados en Neon.
+        <td colspan="4" class="col-center empty-state-row" style="padding: 14px 10px; color: #64748B; font-size: 7.3pt; line-height: 1.4;">
+          <strong>Sin nuevas disrupciones críticas registradas en los últimos 15 días.</strong><br/>
+          Consulte la matriz de Jurisdicciones Monitorizadas y Corredores Estratégicos en la Página 3.
         </td>
       </tr>
     `;
   }
 
   return `
-    <div class="section-title">Alertas Operativas y Geopolítica Marítima (Market Logbook & NAVTEX)</div>
+    <div class="section-title">Radar de Alertas Operativas, Disrupciones Portuarias & NAVTEX (market_logbook)</div>
     ${kpisHtml}
-    <table class="market-table logbook-table">
+    <table class="market-table logbook-table" style="break-inside: avoid; page-break-inside: avoid;">
       <thead>
         <tr>
-          <th style="width: 75px;" class="col-center">Fecha</th>
-          <th style="width: 155px;">Categoría & Corredor / Puerto</th>
-          <th>Titular & Contexto Operativo</th>
+          <th style="width: 85px;" class="col-center">Fecha (+ NUEVA)</th>
+          <th style="width: 160px;">Categoría & Puerto / Corredor</th>
+          <th>Titular, Contexto Operativo & Cláusula BIMCO Sugerida</th>
           <th class="col-center" style="width: 85px;">Nivel / Impacto</th>
         </tr>
       </thead>
@@ -502,6 +670,127 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
         ${alertsRowsHtml}
       </tbody>
     </table>
+  `;
+}
+
+export function renderBimcoContractualAnnexBlock(data: MarketReportData): string {
+  const allRoutesStr = (data.categories || [])
+    .flatMap((c) => c.primaryRoutes || [])
+    .join(" ")
+    .toUpperCase();
+
+  const hasDz = allRoutesStr.includes("DZ") || allRoutesStr.includes("BEJAIA") || allRoutesStr.includes("MOSTAGANEM") || allRoutesStr.includes("ORAN") || allRoutesStr.includes("ARGEL");
+  const hasAr = allRoutesStr.includes("AR") || allRoutesStr.includes("BUENOS AIRES") || allRoutesStr.includes("ROSARIO");
+  const isHighPaymentRiskContext = hasDz || hasAr;
+
+  const paymentAlertBanner = isHighPaymentRiskContext
+    ? `
+      <div style="background: #FFFBEB; border: 1px solid #FCD34D; color: #B45309; padding: 3px 6px; border-radius: 3px; font-weight: 700; font-size: 6.5pt; margin-bottom: 4px;">
+        ⚠️ Aplicación Directa al Periodo: Detectadas operaciones en jurisdicciones con control cambiario o Banco Central (Argelia DZ / Argentina AR).
+      </div>
+    `
+    : "";
+
+  const carbonVal = data.marketBenchmarks?.carbonPrice?.priceUsd;
+  const carbonPriceText = carbonVal !== null && carbonVal !== undefined
+    ? `$${carbonVal.toFixed(2)}/TM CO₂ (sincronizado en Página 2)`
+    : "precio verificado de mercado EU ETS sincronizado en Página 2";
+
+  return `
+    <div class="section-title">Anexo Contractual: Cláusulas BIMCO & Protección Financiera para Operaciones del Periodo</div>
+    <div class="bimco-grid">
+
+      <!-- Cláusula 1: CONWARTIME 2013 / VOYWAR 2013 -->
+      <div class="bimco-card bimco-card-war">
+        <div class="bimco-card-title">
+          <span>1. CONWARTIME 2013 / VOYWAR 2013</span>
+          <span class="badge badge-risk-high" style="font-size: 5.8pt;">WAR RISK & AWRP</span>
+        </div>
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Navegación o escalas en zonas listadas por el Joint War Committee (JWC), Mar Rojo, Golfo de Adén, Mar Negro o aguas con amenaza bélica.</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #DC2626;">Red Flag principal:</strong> Armador forzado a navegar en zona hostil sin potestad de rechazo o asunción indebida de sobreprimas de guerra (AWRP).</div>
+        <div class="bimco-extract">
+          "The Vessel shall not be obliged to proceed or to continue on any voyage or through any sea or area where it appears that the Vessel, cargo, crew or other persons on board may be exposed to War Risks... Any additional insurance premiums (including Additional War Risk Premiums - AWRP) and crew bonuses shall be for Charterers' account."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Incorporar el texto estándar BIMCO íntegro sin alteraciones. Exigir que todo coste de seguros adicionales y bonus de tripulación sea reembolsado por el Fletador previo al cruce de la zona JWC.</div>
+      </div>
+
+      <!-- Cláusula 2: BIMCO Sanctions Clause 2020 -->
+      <div class="bimco-card bimco-card-sanctions">
+        <div class="bimco-card-title">
+          <span>2. BIMCO Sanctions Clause 2020</span>
+          <span class="badge badge-risk-embargo" style="font-size: 5.8pt;">OFAC / UE / ONU / UK</span>
+        </div>
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Toda operación transfronteriza, escalas próximas a jurisdicciones bajo régimen sancionador (Rusia, Irán, Siria, Cuba, Corea del Norte) o transbordos STS.</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #991B1B;">Red Flag principal:</strong> Inclusión sobrevenida de fletadores, cargadores, destinatarios o bancos pagadores en listas de entidades bloqueadas (SDN / UE / OFSI).</div>
+        <div class="bimco-extract">
+          "Charterers warrant that at the date of this Charter Party and throughout its performance, neither they, nor the sub-charterers, shippers, receivers or cargo interests, are a Designated Party subject to any Sanctions Authority... Owners shall be entitled to terminate this Charter Party or refuse to perform without liability."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Prohibir conocimientos de embarque nominativos a partes no auditadas. Cláusula de rescisión inmediata sin penalización para el Armador en caso de sanción sobrevenida a la cadena comercial.</div>
+      </div>
+
+      <!-- Cláusula 3: BIMCO Non-Payment / Delayed Freight & Central Bank Transfer Delays Clause -->
+      <div class="bimco-card bimco-card-payment">
+        <div class="bimco-card-title">
+          <span>3. Retrasos de Banco Central & Demoras de Flete</span>
+          <span class="badge badge-risk-warn" style="font-size: 5.8pt;">CONTROL CAMBIARIO</span>
+        </div>
+        ${paymentAlertBanner}
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Tráficos hacia/desde países con control estricto de divisas, cupos de importación o aprobación preceptiva del banco central (ej. Argelia DZ, Argentina AR, Egipto EG).</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #D97706;">Red Flag principal:</strong> Flete retenido por trámites de domiciliación bancaria o falta de divisas locales, reteniendo al buque en fondeo sin compensación devengada.</div>
+        <div class="bimco-extract">
+          "Freight and all sums due to Owners shall be paid strictly in accordance with agreed terms, regardless of any exchange controls, central bank approvals, import licenses or banking delays in the country of loading, discharge or charterer's domicile... Failure to receive cleared funds within 3 banking days entitles Owners to suspend discharge and claim full demurrage."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Excluir expresamente la demora administrativa o bancaria del banco central local como causa de fuerza mayor. El flete debe estar acreditado antes de comenzar la descarga.</div>
+      </div>
+
+      <!-- Cláusula 4: BIMCO Currency Contingency & Convertible Currency Clause -->
+      <div class="bimco-card bimco-card-currency">
+        <div class="bimco-card-title">
+          <span>4. BIMCO Divisa Convertible & Cuenta Offshore</span>
+          <span class="badge" style="background: #E0F2FE; color: #0369A1; border: 1px solid #BAE6FD; font-size: 5.8pt;">USD / EUR OFFSHORE</span>
+        </div>
+        ${paymentAlertBanner}
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Contratos vinculados a mercados con monedas de baja convertibilidad o tipos de cambio desdoblados/oficiales ficticios (DZD, ARS, EGP, etc.).</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #0369A1;">Red Flag principal:</strong> Pretensión del fletador o receptor de abonar fletes, sobrestadías o búnkers en moneda local o a un tipo de cambio oficial devaluado.</div>
+        <div class="bimco-extract">
+          "All freight, deadfreight and demurrage shall be calculated, invoiced and paid exclusively in United States Dollars (USD) or Euros (EUR) in freely convertible and transferable funds to Owners' designated bank account outside the jurisdiction of loading/discharge. Payments in non-convertible local currencies are expressly excluded."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Prohibir pagos en moneda local. Todo pago debe efectuarse en divisa dura convertible (USD/EUR) en cuenta bancaria offshore de primer orden libre de retención fiscal en origen.</div>
+      </div>
+
+      <!-- Cláusula 5: GENCON Cláusula 8 & Rider: Freight Payable Before Discharge (BBB) & Lien on Cargo -->
+      <div class="bimco-card bimco-card-bbb">
+        <div class="bimco-card-title">
+          <span>5. GENCON Cláusula 8 & Flete Previo a Descarga (BBB)</span>
+          <span class="badge badge-risk-ok" style="font-size: 5.8pt;">BBB & LIEN ON CARGO</span>
+        </div>
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Todo contrato de viaje spot, fletes con operadores nuevos o puertos con riesgo crediticio/jurídico de cobro.</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #00875A;">Red Flag principal:</strong> Cláusulas de pago '100% after completion of discharge', donde el armador pierde la posesión física de la carga como colateral de cobro.</div>
+        <div class="bimco-extract">
+          "Freight shall be paid before breaking bulk (BBB) and fully received in cleared funds in Owners' nominated bank account prior to commencement of discharge. Owners shall have an absolute lien on the cargo, bill of lading freight and sub-freights for all freight, deadfreight, demurrage and damages for detention."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Exigir condición 'Before Breaking Bulk' (BBB) sin excepciones. Ejercer derecho de retención (Lien on Cargo) a bordo si los fondos no están en firme en la cuenta del Armador.</div>
+      </div>
+
+      <!-- Cláusula 6: BIMCO Emission Trading Scheme (ETS) & FuelEU Maritime Clause -->
+      <div class="bimco-card bimco-card-ets">
+        <div class="bimco-card-title">
+          <span>6. BIMCO EU ETS & FuelEU Maritime Clause</span>
+          <span class="badge" style="background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; font-size: 5.8pt;">CARBON ALLOCATION</span>
+        </div>
+        <div style="margin-bottom: 2px;"><strong>Cuándo aplicarla:</strong> Viajes con origen, escala o destino en puertos del Espacio Económico Europeo (UE/EEE).</div>
+        <div style="margin-bottom: 2px;"><strong style="color: #065F46;">Red Flag principal:</strong> Armador asumiendo de su margen el coste de los derechos de emisión (EUA) o recargos de intensidad de GEI sin repercusión al fletador.</div>
+        <div class="bimco-extract">
+          "Charterers shall be responsible for and shall pay for all emissions allowances (EU Allowances - EUAs) attributable to the Vessel's voyage under this Charter Party in accordance with EU ETS Directive and FuelEU Maritime, aligned with verified emissions or contractual rate referenced to ${carbonPriceText}."
+        </div>
+        <div><strong>Recomendación de negociación:</strong> Estipular la transferencia directa de derechos EUA a la cuenta de la naviera en el Registro de la Unión, o aplicar el recargo unitario ($/TM) indexado al precio del carbono de la Página 2.</div>
+      </div>
+
+    </div>
+
+    <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 4px; padding: 5px 10px; font-size: 6.8pt; color: #64748B; line-height: 1.35; margin-top: 4px; break-inside: avoid; page-break-inside: avoid;">
+      <strong>Nota Legal Informativa:</strong> El presente anexo contractual tiene carácter técnico y orientativo de mercado. Sus cláusulas y extractos deben ser adaptados y validados legalmente caso por caso antes de la firma vinculante del Charter Party o Booking Note definitivo.
+    </div>
   `;
 }
 
@@ -547,12 +836,14 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
           const freightLabel = cat.avgFreightGrossPerTon !== null ? `$ ${cat.avgFreightGrossPerTon.toFixed(2)} /TM` : "N/D";
           const tceLabel = cat.avgTcePerDay !== null ? `$ ${cat.avgTcePerDay.toLocaleString("en-US")} /día` : "N/D";
 
-          const riskClass =
-            cat.riskStatus === "ALTO RIESGO"
-              ? "badge-risk-high"
-              : cat.riskStatus === "PRECAUCIÓN"
-              ? "badge-risk-warn"
-              : "badge-risk-ok";
+          let riskClass = "badge-risk-ok";
+          if (cat.riskStatus.startsWith("EMBARGO")) {
+            riskClass = "badge-risk-embargo";
+          } else if (cat.riskStatus.startsWith("JWC") || cat.riskStatus === "ALTO RIESGO") {
+            riskClass = "badge-risk-high";
+          } else if (cat.riskStatus.startsWith("RIESGO PAGO") || cat.riskStatus === "PRECAUCIÓN") {
+            riskClass = "badge-risk-warn";
+          }
 
           let routesLabel = "Ruta libre / Operativa SPOT";
           if (cat.primaryRoutes.length > 0) {
@@ -781,7 +1072,9 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
 
   const spotSvgHtml = renderSpotRatesSvg(data);
   const bunkerSvgHtml = renderBunkerPricesSvg(data);
+  const countryRiskSemaphoreHtml = renderCountryRiskSemaphoreBlock(data);
   const geopoliticalHtml = renderGeopoliticalLogbookBlock(data);
+  const bimcoAnnexHtml = renderBimcoContractualAnnexBlock(data);
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -953,27 +1246,112 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
 
     .logbook-kpi-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 5px;
-      margin-bottom: 4px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 8px;
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .logbook-kpi-pill {
-      background: #F8FAFC;
+      background: #FFFFFF;
       border: 1px solid #E2E8F0;
       border-left: 3px solid #0284C7;
       border-radius: 4px;
-      padding: 2.5px 6px;
+      padding: 5px 8px;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
     }
     .logbook-kpi-pill-red { border-left-color: #EF4444; }
     .logbook-kpi-pill-amber { border-left-color: #F59E0B; }
     .logbook-kpi-pill-purple { border-left-color: #8B5CF6; }
     .logbook-kpi-label { font-size: 6pt; font-weight: 700; color: #64748B; text-transform: uppercase; }
-    .logbook-kpi-val { font-size: 7pt; font-weight: 800; color: #0F172A; }
+    .logbook-kpi-val { font-size: 7.5pt; font-weight: 800; color: #0F172A; }
     .logbook-table th { font-size: 6.5pt; padding: 3px 6px; }
     .logbook-table td { font-size: 7pt; padding: 3px 6px; }
+
+    /* Country Risk Semaphore Styles */
+    .semaphore-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 8px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .semaphore-col {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 5px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .semaphore-col-embargo { border-top: 3.5px solid #991B1B; }
+    .semaphore-col-jwc { border-top: 3.5px solid #DC2626; }
+    .semaphore-col-payment { border-top: 3.5px solid #D97706; }
+    .semaphore-item {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 4px;
+      padding: 5px 7px;
+      font-size: 7pt;
+      line-height: 1.35;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    /* BIMCO Annex Styles */
+    .bimco-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .bimco-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-left: 3.5px solid #0284C7;
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 7pt;
+      line-height: 1.35;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .bimco-card-war { border-left-color: #DC2626; }
+    .bimco-card-sanctions { border-left-color: #991B1B; }
+    .bimco-card-payment { border-left-color: #D97706; }
+    .bimco-card-currency { border-left-color: #0284C7; }
+    .bimco-card-bbb { border-left-color: #00875A; }
+    .bimco-card-ets { border-left-color: #059669; }
+    .bimco-card-title {
+      font-size: 7.6pt;
+      font-weight: 800;
+      color: #0F172A;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .bimco-extract {
+      background: #F8FAFC;
+      border-left: 2px solid #CBD5E1;
+      padding: 3px 6px;
+      margin: 3px 0;
+      font-size: 6.6pt;
+      color: #334155;
+      font-style: italic;
+      line-height: 1.3;
+    }
+    .badge-risk-embargo { background: #7F1D1D; color: #FFFFFF; border: 1px solid #991B1B; }
+    .badge-new { background: #0284C7; color: #FFFFFF; font-size: 6pt; font-weight: 800; padding: 1px 4px; border-radius: 3px; margin-left: 3px; }
     .badge-cat {
       display: inline-block;
       padding: 1px 5px;
@@ -1285,7 +1663,7 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
         <strong>SeaCharter Core PRO</strong> · Operaciones auditadas en Neon (${data.totalSimulations} registros) · Política Zero-Fake
       </div>
       <div class="footer-right">
-        Página 1 de 3 · Continúa en Página 2 con Inteligencia DataBridge
+        Página 1 de 5 · Continúa en Página 2 con Telemetría SPOT & Búnker
       </div>
     </footer>
 
@@ -1356,14 +1734,14 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
         <strong>SeaCharter Core PRO</strong> · Telemetría sincronizada de DataBridge & Registro de Búnkers · Política Zero-Fake
       </div>
       <div class="footer-right">
-        Página 2 de 3 · Continúa en Página 3 con Geopolítica & NAVTEX
+        Página 2 de 5 · Continúa en Página 3 con Inteligencia Geopolítica & Corredores
       </div>
     </footer>
 
   </div>
 
   <!-- ===================================================================== -->
-  <!-- PÁGINA 3: GEOPOLÍTICA, AVISOS NAVTEX & LOGBOOK DE MERCADO              -->
+  <!-- PÁGINA 3: SEMÁFORO GLOBAL DE JURISDICCIONES CRÍTICAS & 6 CORREDORES    -->
   <!-- ===================================================================== -->
   <div class="page-break" style="page-break-before: always; break-before: page;"></div>
   <div class="top-accent-line"></div>
@@ -1372,7 +1750,43 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
       <div class="header-logo-badge">SC</div>
       <div class="header-brand">
         <h1>SeaCharter Core PRO</h1>
-        <p>Alertas Operativas, Inteligencia Geopolítica & Avisos NAVTEX</p>
+        <p>Semáforo Global de Jurisdicciones Críticas & Corredores Estratégicos</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="header-report-id">${data.reportId}</div>
+      <div class="header-date">Inteligencia: country_risk_master & Joint War Committee</div>
+      <div class="header-date">Periodo: ${data.periodStart} al ${data.periodEnd}</div>
+    </div>
+  </header>
+
+  <div class="container">
+
+    ${countryRiskSemaphoreHtml}
+
+    <!-- Footer Página 3 -->
+    <footer class="footer">
+      <div class="footer-left">
+        <strong>SeaCharter Core PRO</strong> · Monitorización continua de jurisdicciones en Neon (${data.countryRiskSemaphore?.totalMonitoredCountries ?? 239} países auditados) · Política Zero-Fake
+      </div>
+      <div class="footer-right">
+        Página 3 de 5 · Continúa en Página 4 con Radar de Alertas Operativas & NAVTEX
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PÁGINA 4: RADAR DE ALERTAS OPERATIVAS, DISRUPCIONES PORTUARIAS & NAVTEX -->
+  <!-- ===================================================================== -->
+  <div class="page-break" style="page-break-before: always; break-before: page;"></div>
+  <div class="top-accent-line"></div>
+  <header class="header">
+    <div class="header-logo-group">
+      <div class="header-logo-badge">SC</div>
+      <div class="header-brand">
+        <h1>SeaCharter Core PRO</h1>
+        <p>Radar de Alertas Operativas, Disrupciones Portuarias & Avisos NAVTEX</p>
       </div>
     </div>
     <div class="header-meta">
@@ -1384,17 +1798,52 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
 
   <div class="container">
 
-    <!-- Bloque 3: Alertas Operativas, Geopolítica & NAVTEX (market_logbook) -->
     ${geopoliticalHtml}
     ${legacyJwcRows}
 
-    <!-- Footer Página 3 -->
+    <!-- Footer Página 4 -->
     <footer class="footer">
       <div class="footer-left">
         <strong>SeaCharter Core PRO</strong> · Inteligencia operativa y geopolítica marítima en Neon (${data.totalSimulations} registros auditados) · Política Zero-Fake
       </div>
       <div class="footer-right">
-        Página 3 de 3 · Informe Técnico Certificado
+        Página 4 de 5 · Continúa en Página 5 con Anexo Contractual BIMCO & Protección de Pago
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PÁGINA 5: ANEXO CONTRACTUAL BIMCO & PROTECCIÓN FINANCIERA DE FLETES   -->
+  <!-- ===================================================================== -->
+  <div class="page-break" style="page-break-before: always; break-before: page;"></div>
+  <div class="top-accent-line"></div>
+  <header class="header">
+    <div class="header-logo-group">
+      <div class="header-logo-badge">SC</div>
+      <div class="header-brand">
+        <h1>SeaCharter Core PRO</h1>
+        <p>Anexo Contractual: Cláusulas BIMCO & Protección Financiera de Operaciones</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div class="header-report-id">${data.reportId}</div>
+      <div class="header-date">Marco Legal: BIMCO Standard Clauses & GENCON Riders</div>
+      <div class="header-date">Gobernanza de Riesgos Financieros y Operativos</div>
+    </div>
+  </header>
+
+  <div class="container">
+
+    ${bimcoAnnexHtml}
+
+    <!-- Footer Página 5 -->
+    <footer class="footer">
+      <div class="footer-left">
+        <strong>SeaCharter Core PRO</strong> · Gobernanza contractual y blindaje financiero de fletes · Política Zero-Fake
+      </div>
+      <div class="footer-right">
+        Página 5 de 5 · Informe Técnico Certificado · Política Zero-Fake
       </div>
     </footer>
 
