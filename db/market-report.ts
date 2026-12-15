@@ -13,6 +13,7 @@ export interface CategoryMarketSummary {
   activeJwcAlerts: number;
   riskStatus: "ESTABLE" | "PRECAUCIÓN" | "ALTO RIESGO" | string;
   primaryRoutes: string[];
+  routeCountryCodes?: string[];
 }
 
 export interface CountryRiskMasterRecord {
@@ -948,11 +949,11 @@ export function classifyLogbookAlertCategory(r: {
   // 2. WAR RISK / JWC & CONFLICTOS
   if (
     cat.includes("GEOPOLITICA") ||
-    cat.includes("WAR") ||
+    /\bWAR\b|\bWARS\b/.test(cat) ||
     cat.includes("JWC") ||
     cat.includes("CONFLICT") ||
     cat.includes("JWLA") ||
-    text.includes("WAR") ||
+    /\bWAR\b|\bWARS\b/.test(text) ||
     text.includes("JWC") ||
     text.includes("CONFLICT") ||
     text.includes("GUERRA") ||
@@ -1247,18 +1248,33 @@ export async function queryCountryRiskData(pool: any): Promise<CountryRiskSemaph
         jwcJurisdictions.push(item);
       }
 
-      // Columna 3: Control Cambiario, Banco Central & Riesgo de Pago
-      if (isPaymentRiskCountry(code, r as any)) {
+      // Columna 3: Control Cambiario, Banco Central & Riesgo de Pago (excluyendo países bajo EMBARGO para no duplicar columnas)
+      if (level !== "EMBARGO" && isPaymentRiskCountry(code, r as any)) {
         paymentRiskJurisdictions.push(item);
       }
     }
 
+    const sortByPriority = (items: CountryRiskJurisdictionItem[], priorityCodes: string[]): CountryRiskJurisdictionItem[] => {
+      return [...items].sort((a, b) => {
+        const idxA = priorityCodes.indexOf(a.countryCode);
+        const idxB = priorityCodes.indexOf(b.countryCode);
+        const pA = idxA !== -1 ? idxA : 999;
+        const pB = idxB !== -1 ? idxB : 999;
+        if (pA !== pB) return pA - pB;
+        return a.countryCode.localeCompare(b.countryCode);
+      });
+    };
+
+    const sortedEmbargo = sortByPriority(embargoJurisdictions, ["CU", "IR", "SY", "KP"]);
+    const sortedJwc = sortByPriority(jwcJurisdictions, ["YE", "UA", "RU", "LY", "NG", "IL", "SO", "SD"]);
+    const sortedPayment = sortByPriority(paymentRiskJurisdictions, ["DZ", "AR", "EG", "PK", "LB"]);
+
     return {
       totalMonitoredCountries,
       lastVerifiedAt: maxVerifiedAt,
-      embargoJurisdictions,
-      jwcJurisdictions,
-      paymentRiskJurisdictions,
+      embargoJurisdictions: sortedEmbargo,
+      jwcJurisdictions: sortedJwc,
+      paymentRiskJurisdictions: sortedPayment,
       strategicCorridors: buildStrategicCorridors([]),
       allRows,
     };
@@ -1298,8 +1314,8 @@ export async function queryGeopoliticalLogbook(pool: any, reportDate?: Date | st
     let disrupcionesCount = 0;
     let sancionesCount = 0;
 
-    const isNonMaritimeNoise = (titular?: string | null, extracto?: string | null): boolean => {
-      const combined = `${titular || ""} ${extracto || ""}`.toLowerCase();
+    const isNonMaritimeNoise = (titular?: string | null, extracto?: string | null, resumen?: string | null): boolean => {
+      const combined = `${titular || ""} ${extracto || ""} ${resumen || ""}`.toLowerCase();
       return (
         combined.includes("#trade") ||
         combined.includes("#tariffs") ||
@@ -1335,23 +1351,11 @@ export async function queryGeopoliticalLogbook(pool: any, reportDate?: Date | st
     };
 
     const maritimeRows = res.rows
-      .filter((r: any) => !isNonMaritimeNoise(r.titular, r.extracto))
+      .filter((r: any) => !isNonMaritimeNoise(r.titular, r.extracto, r.resumen))
       .map((r: any) => {
         const cat = classifyLogbookAlertCategory(r);
         return { ...r, _category: cat };
       });
-
-    for (const r of maritimeRows) {
-      if (r._category === "NAVTEX") {
-        navtexCount++;
-      } else if (r._category === "WAR RISK / JWC") {
-        warRiskCount++;
-      } else if (r._category === "SANCIONES") {
-        sancionesCount++;
-      } else {
-        disrupcionesCount++;
-      }
-    }
 
     const repDate = reportDate ? new Date(reportDate) : new Date();
     const nowMs = repDate.getTime();
@@ -1365,6 +1369,18 @@ export async function queryGeopoliticalLogbook(pool: any, reportDate?: Date | st
       const ageMs = nowMs - d.getTime();
       return ageMs >= -24 * 3600 * 1000 && ageMs <= fifteenDaysMs;
     });
+
+    for (const r of recentOperationalRows) {
+      if (r._category === "NAVTEX") {
+        navtexCount++;
+      } else if (r._category === "WAR RISK / JWC") {
+        warRiskCount++;
+      } else if (r._category === "SANCIONES") {
+        sancionesCount++;
+      } else {
+        disrupcionesCount++;
+      }
+    }
 
     const getSevRank = (sev?: string | null): number => {
       const s = String(sev || "").toUpperCase();
@@ -1490,7 +1506,7 @@ export async function queryGeopoliticalLogbook(pool: any, reportDate?: Date | st
         warRiskJwc: warRiskCount,
         disrupciones: disrupcionesCount,
         sanciones: sancionesCount,
-        total: res.rows.length,
+        total: recentOperationalRows.length,
       },
       topAlerts,
       allMaritimeRows: maritimeRows,
@@ -2057,6 +2073,7 @@ export async function aggregateMarketReportData(
       activeJwcAlerts: jAlerts,
       riskStatus,
       primaryRoutes,
+      routeCountryCodes: Array.from(new Set(routeCountries)),
     };
   });
 

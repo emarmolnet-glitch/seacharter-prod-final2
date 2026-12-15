@@ -42,6 +42,7 @@ const {
   buildStrategicCorridors,
   countCorridorAlerts,
   queryGeopoliticalLogbook,
+  queryCountryRiskData,
 } = marketReportMod;
 
 const {
@@ -451,4 +452,124 @@ test("5. Paginación limpia Página 1 de 5 hasta Página 5 de 5, saltos de pági
   // Also verify CSS file / template code has zero bg-slate-900
   const templateCode = fs.readFileSync(path.join(process.cwd(), "db/market-report-template.ts"), "utf8");
   assert.doesNotMatch(templateCode, /bg-slate-900/);
+});
+
+test("6. Hotfix: Barcelona -> Aveiro (ES -> PT) NO dispara el banner de Argelia/Argentina en Página 5 (sin falsos positivos por 'AR')", () => {
+  const reportData = {
+    reportId: "MR-TEST-NO-FALSE-POSITIVE-BARCELONA",
+    generatedAt: new Date().toISOString(),
+    periodStart: "2026-12-08",
+    periodEnd: "2026-12-15",
+    daysAnalyzed: 7,
+    totalSimulations: 1,
+    dossiersCount: 1,
+    inquiriesCount: 0,
+    voyagesCount: 0,
+    globalAvgFreightGross: 24,
+    globalAvgTce: 11000,
+    totalActiveBallastAlerts: 0,
+    totalActiveJwcAlerts: 0,
+    executiveNarrative: "Operaciones regulares en península ibérica.",
+    categories: [
+      {
+        category: "Carga General",
+        dominantVesselType: "Handysize",
+        avgFreightGrossPerTon: 24,
+        weeklyTrendPercent: null,
+        avgTcePerDay: 11000,
+        simulationCount: 1,
+        activeBallastAlerts: 0,
+        activeJwcAlerts: 0,
+        riskStatus: "ESTABLE",
+        primaryRoutes: ["Barcelona -> Aveiro"],
+        routeCountryCodes: ["ES", "PT"],
+      },
+    ],
+    thermometer: { repositioningEfficiencyScore: null, ballastRatioPercent: null, statusLabel: "SIN_DATOS", description: "" },
+    marketBenchmarks: { dataBridgeSynced: false, bdi: null, globalBunkers: null, tceSpotByClass: { capesize: null, panamax: null, supramax: null, handysize: null }, carbonPrice: null, topHubBunkers: [] },
+    riskAlerts: { externalRiskFeedConnected: false, externalFeedNote: "", realOperationalAlerts: [], jwcZones: [], portCongestion: [] },
+  };
+
+  const html = buildMarketReportHtmlTemplate(reportData);
+
+  // Barcelona contains "AR", but because country is ES and not DZ/AR, banner must NOT be triggered
+  assert.doesNotMatch(html, /Aplicación Directa al Periodo: Detectadas operaciones en jurisdicciones con control cambiario/);
+  assert.doesNotMatch(html, /Argelia DZ \/ Argentina AR/);
+});
+
+test("7. Hotfix: queryCountryRiskData con 8 países JWC en orden alfabético conserva YE y UA en los 4 primeros de Columna 2, y DZ en Columna 3 sin duplicar países EMBARGO", async () => {
+  const mockRows = [
+    // 4 Embargo countries
+    { country_code: "KP", country_name_es: "Corea del Norte", risk_level: "EMBARGO", jwc_war_risk: false, banking_pi_impact: "Bloqueo total bancario" },
+    { country_code: "CU", country_name_es: "Cuba", risk_level: "EMBARGO", jwc_war_risk: false, banking_pi_impact: "Control cambiario y bloqueo USD" },
+    { country_code: "IR", country_name_es: "Irán", risk_level: "EMBARGO", jwc_war_risk: true, banking_pi_impact: "Aislamiento bancario" },
+    { country_code: "SY", country_name_es: "Siria", risk_level: "EMBARGO", jwc_war_risk: true, banking_pi_impact: "Sanciones bancarias" },
+    // 8 JWC countries passed in alphabetical order (where UA and YE are at the end)
+    { country_code: "IL", country_name_es: "Israel", risk_level: "LOW", jwc_war_risk: true },
+    { country_code: "LY", country_name_es: "Libia", risk_level: "CRITICAL", jwc_war_risk: true },
+    { country_code: "NG", country_name_es: "Nigeria", risk_level: "LOW", jwc_war_risk: true },
+    { country_code: "RU", country_name_es: "Rusia", risk_level: "CRITICAL", jwc_war_risk: true },
+    { country_code: "SD", country_name_es: "Sudán", risk_level: "LOW", jwc_war_risk: true },
+    { country_code: "SO", country_name_es: "Somalia", risk_level: "LOW", jwc_war_risk: true },
+    { country_code: "UA", country_name_es: "Ucrania", risk_level: "LOW", jwc_war_risk: true },
+    { country_code: "YE", country_name_es: "Yemen", risk_level: "CRITICAL", jwc_war_risk: true },
+    // Payment risk countries
+    { country_code: "DZ", country_name_es: "Argelia", risk_level: "LOW", jwc_war_risk: false, banking_pi_impact: "Control cambiario del Banco Central" },
+    { country_code: "AR", country_name_es: "Argentina", risk_level: "LOW", jwc_war_risk: false, banking_pi_impact: "BCRA restricciones cambiarias" },
+    { country_code: "EG", country_name_es: "Egipto", risk_level: "LOW", jwc_war_risk: false, banking_pi_impact: "Restricción de divisas" },
+    { country_code: "PK", country_name_es: "Pakistán", risk_level: "LOW", jwc_war_risk: false, banking_pi_impact: "Autorización banco central" },
+  ];
+
+  const mockPool = {
+    query: async () => ({ rows: mockRows }),
+  };
+
+  const res = await queryCountryRiskData(mockPool);
+
+  // 1. In Columna 2 (JWC), top 4 items must contain YE and UA (due to maritime priority sorting)
+  const top4JwcCodes = res.jwcJurisdictions.slice(0, 4).map((i) => i.countryCode);
+  assert.equal(top4JwcCodes.includes("YE"), true, "Top 4 JWC jurisdictions must include YE (Yemen)");
+  assert.equal(top4JwcCodes.includes("UA"), true, "Top 4 JWC jurisdictions must include UA (Ucrania)");
+
+  // 2. In Columna 3 (Payment Risk), DZ and AR must be present
+  const top4PaymentCodes = res.paymentRiskJurisdictions.slice(0, 4).map((i) => i.countryCode);
+  assert.equal(top4PaymentCodes.includes("DZ"), true, "Top 4 payment risk jurisdictions must include DZ (Argelia)");
+  assert.equal(top4PaymentCodes.includes("AR"), true, "Top 4 payment risk jurisdictions must include AR (Argentina)");
+
+  // 3. Columna 3 must NEVER duplicate countries under EMBARGO (KP, CU, IR, SY must not be in paymentRiskJurisdictions)
+  const allPaymentCodes = res.paymentRiskJurisdictions.map((i) => i.countryCode);
+  assert.equal(allPaymentCodes.includes("KP"), false, "EMBARGO country KP must not be duplicated in payment risk column");
+  assert.equal(allPaymentCodes.includes("CU"), false, "EMBARGO country CU must not be duplicated in payment risk column");
+  assert.equal(allPaymentCodes.includes("IR"), false, "EMBARGO country IR must not be duplicated in payment risk column");
+  assert.equal(allPaymentCodes.includes("SY"), false, "EMBARGO country SY must not be duplicated in payment risk column");
+});
+
+test("8. Hotfix: En Página 4, kpis.total y los 4 contadores excluyen noticias con ruido (incluyendo en resumen) y noticias > 15 días", async () => {
+  const now = new Date("2026-12-15T12:00:00Z");
+
+  const mockRows = [
+    // Noise in titular: #trade
+    { id: "n1", titular: "Tariff updates #trade", extracto: "", resumen: "", categoria: "SANCIONES", fecha_publicacion: new Date("2026-12-14") },
+    // Noise in resumen: overcapacity in 2027
+    { id: "n2", titular: "Fleet outlook", extracto: "Maritime data", resumen: "Discussion on overcapacity in 2027", categoria: "MERCADO_SPOT", fecha_publicacion: new Date("2026-12-14") },
+    // Alert > 15 days old (Nov 20)
+    { id: "n3", titular: "Major port congestion", extracto: "Delays in terminal", resumen: "Queue of ships", categoria: "CONGESTION_PORTUARIA", fecha_publicacion: new Date("2026-11-20") },
+    // Valid 1: 1 day old (WAR RISK)
+    { id: "v1", titular: "Drone attack reported near Hodeidah", extracto: "JWC updates", resumen: "Security notice", categoria: "WAR RISK / JWC", fecha_publicacion: new Date("2026-12-14") },
+    // Valid 2: 4 days old (NAVTEX)
+    { id: "v2", titular: "NAVTEX Weather Warning", extracto: "Gale force 8", resumen: "Biscay storm", categoria: "NAVTEX", fecha_publicacion: new Date("2026-12-11") },
+  ];
+
+  const mockPool = {
+    query: async () => ({ rows: mockRows }),
+  };
+
+  const logbookRes = await queryGeopoliticalLogbook(mockPool, now);
+
+  // Total must be exactly 2 (excluding the 3 noisy/outdated rows)
+  assert.equal(logbookRes.kpis.total, 2, "kpis.total must count only valid alerts within the 15-day window");
+  assert.equal(logbookRes.kpis.warRiskJwc, 1, "kpis.warRiskJwc must be 1");
+  assert.equal(logbookRes.kpis.navtex, 1, "kpis.navtex must be 1");
+  assert.equal(logbookRes.kpis.disrupciones, 0, "kpis.disrupciones must be 0 (outdated alert was excluded)");
+  assert.equal(logbookRes.kpis.sanciones, 0, "kpis.sanciones must be 0 (#trade was excluded)");
 });

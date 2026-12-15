@@ -409,39 +409,14 @@ export function renderBunkerPricesSvg(data: MarketReportData): string {
 
 export function renderCountryRiskSemaphoreBlock(data: MarketReportData): string {
   const sem = data.countryRiskSemaphore;
-  const totalMonitored = sem?.totalMonitoredCountries || 239;
+  const totalMonitored = sem?.totalMonitoredCountries ?? 0;
   const maxVerified = sem?.lastVerifiedAt
     ? new Date(sem.lastVerifiedAt).toLocaleDateString("es-ES", { year: "numeric", month: "short", day: "numeric" })
-    : "Actualizado en Neon";
+    : "Sin registros verificados";
 
-  const embargoItems = (sem?.embargoJurisdictions && sem.embargoJurisdictions.length > 0)
-    ? sem.embargoJurisdictions
-    : [
-        { countryCode: "CU", countryNameEs: "Cuba", ofacRegime: "EMBARGO INTEGRAL", euRegime: "SANCTIONED", unRegime: "TARGETED", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Regla 180 días EE. UU. (bloqueo de entrada a puertos norteamericanos). Prohibición de pagos en USD y exclusión de seguros occidentales." },
-        { countryCode: "IR", countryNameEs: "Irán", ofacRegime: "SECONDARY SANCTIONS", euRegime: "RESTRICTED", unRegime: "RES_2231", ukOfsiRegime: "SANCTIONED", maritimeRestrictions: "Embargo petrolero secundario total EE. UU. Bloqueo financiero internacional USD/EUR y exclusión de cobertura P&I." },
-        { countryCode: "SY", countryNameEs: "Siria", ofacRegime: "CAESAR ACT", euRegime: "EMBARGO", unRegime: "TARGETED", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Embargo integral OFAC / UE. Prohibición de exportación de crudo, transferencias buque a buque (STS) y servicios portuarios." },
-        { countryCode: "KP", countryNameEs: "Corea del Norte", ofacRegime: "TOTAL EMBARGO", euRegime: "EMBARGO", unRegime: "UNSC RES", ukOfsiRegime: "EMBARGO", maritimeRestrictions: "Embargo marítimo integral ONU/OFAC. Prohibición absoluta de transbordos STS, escalas comerciales y servicios de fletamento." },
-      ];
-
-  const jwcItems = (sem?.jwcJurisdictions && sem.jwcJurisdictions.length > 0)
-    ? sem.jwcJurisdictions
-    : [
-        { countryCode: "YE", countryNameEs: "Yemen / Mar Rojo", jwcNotes: "Área JWC activa en Bab el-Mandeb y Golfo de Adén. Ataques a buques mercantes con drones y misiles. Notificación 48-72h y prima adicional AWRP obligatoria." },
-        { countryCode: "RU", countryNameEs: "Rusia / Mar Negro", jwcNotes: "Aguas rusas en Mar Negro, Mar de Azov y Golfo de Finlandia. Price Cap G7 y exclusión P&I para crudo y derivados sobre el tope." },
-        { countryCode: "UA", countryNameEs: "Ucrania / Danubio", jwcNotes: "Corredor marítimo de Gran Odesa y terminales fluviales del Danubio (Reni, Izmail). Minas a la deriva y ataques a terminales portuarias." },
-        { countryCode: "LY", countryNameEs: "Libia", jwcNotes: "Terminales de crudo sujetas a cierres por fuerza mayor y bloqueos armados. Zona JWC con notificación previa y prima AWRP." },
-        { countryCode: "NG", countryNameEs: "Nigeria / Golfo de Guinea", jwcNotes: "Área JWC en aguas territoriales y fondeaderos de Lagos/Offshore. Riesgo de piratería marítima; exigencia de escoltas navales armadas." },
-      ];
-
-  const paymentItems = (sem?.paymentRiskJurisdictions && sem.paymentRiskJurisdictions.length > 0)
-    ? sem.paymentRiskJurisdictions
-    : [
-        { countryCode: "DZ", countryNameEs: "Argelia", bankingPiImpact: "Control de cambios estricto del Banco Central y domiciliación previa obligatoria. Demoras de 30-60+ días en remesas al exterior. Moneda local no convertible; exigir pago offshore en divisa convertible (USD/EUR) y cláusula BBB." },
-        { countryCode: "AR", countryNameEs: "Argentina", bankingPiImpact: "Restricciones cambiarias de acceso al Mercado Único y Libre de Cambios (BCRA). Demoras severas en pago de fletes internacionales. Moneda local no convertible; flete pagadero antes de descarga (BBB)." },
-        { countryCode: "EG", countryNameEs: "Egipto", bankingPiImpact: "Restricción de divisas en bancos locales y demoras en liquidación de fletes marítimos. Peajes de Suez exigidos en USD libres de retención." },
-        { countryCode: "PK", countryNameEs: "Pakistán", bankingPiImpact: "Autorización previa del banco central para remesas de flete marítimo internacional. Demoras bancarias en confirmación de cartas de crédito." },
-        { countryCode: "LB", countryNameEs: "Líbano", bankingPiImpact: "Restricción de liquidez bancaria comercial. Exigencia irrestricta de cobro en divisa convertible internacional en cuenta offshore." },
-      ];
+  const embargoItems = sem?.embargoJurisdictions || [];
+  const jwcItems = sem?.jwcJurisdictions || [];
+  const paymentItems = sem?.paymentRiskJurisdictions || [];
 
   const renderCard = (item: any, type: "EMBARGO" | "JWC" | "PAYMENT") => {
     if (type === "EMBARGO") {
@@ -484,9 +459,15 @@ export function renderCountryRiskSemaphoreBlock(data: MarketReportData): string 
     `;
   };
 
-  const col1Html = embargoItems.slice(0, 4).map((i) => renderCard(i, "EMBARGO")).join("");
-  const col2Html = jwcItems.slice(0, 4).map((i) => renderCard(i, "JWC")).join("");
-  const col3Html = paymentItems.slice(0, 4).map((i) => renderCard(i, "PAYMENT")).join("");
+  const col1Html = embargoItems.length > 0
+    ? embargoItems.slice(0, 4).map((i) => renderCard(i, "EMBARGO")).join("")
+    : '<div style="font-size: 6.8pt; color: #64748B; padding: 6px;">Sin registros de embargo en Neon.</div>';
+  const col2Html = jwcItems.length > 0
+    ? jwcItems.slice(0, 4).map((i) => renderCard(i, "JWC")).join("")
+    : '<div style="font-size: 6.8pt; color: #64748B; padding: 6px;">Sin zonas JWC activas en Neon.</div>';
+  const col3Html = paymentItems.length > 0
+    ? paymentItems.slice(0, 4).map((i) => renderCard(i, "PAYMENT")).join("")
+    : '<div style="font-size: 6.8pt; color: #64748B; padding: 6px;">Sin alertas de control cambiario en Neon.</div>';
 
   const corridors = (sem?.strategicCorridors && sem.strategicCorridors.length > 0)
     ? sem.strategicCorridors
@@ -674,14 +655,22 @@ export function renderGeopoliticalLogbookBlock(data: MarketReportData): string {
 }
 
 export function renderBimcoContractualAnnexBlock(data: MarketReportData): string {
-  const allRoutesStr = (data.categories || [])
-    .flatMap((c) => c.primaryRoutes || [])
-    .join(" ")
-    .toUpperCase();
+  const categories = data.categories || [];
+  const hasPaymentRiskCategory = categories.some((cat) => {
+    const status = String(cat.riskStatus || "").toUpperCase();
+    if (status.startsWith("RIESGO PAGO")) return true;
+    const codes = ((cat as any).routeCountryCodes || []) as string[];
+    if (codes.some((c) => ["DZ", "AR", "EG", "PK", "LB"].includes(String(c).toUpperCase()))) return true;
+    return false;
+  });
 
-  const hasDz = allRoutesStr.includes("DZ") || allRoutesStr.includes("BEJAIA") || allRoutesStr.includes("MOSTAGANEM") || allRoutesStr.includes("ORAN") || allRoutesStr.includes("ARGEL");
-  const hasAr = allRoutesStr.includes("AR") || allRoutesStr.includes("BUENOS AIRES") || allRoutesStr.includes("ROSARIO");
-  const isHighPaymentRiskContext = hasDz || hasAr;
+  const routesText = categories
+    .flatMap((c) => c.primaryRoutes || [])
+    .join(" ");
+
+  const hasSpecificPortOrCountryRegex = /\b(DZ|AR|ARGELIA|ALGERIA|ARGENTINA|BEJAIA|B[EÉ]JA[IÏ]A|DZBJA|MOSTAGANEM|DZMOS|ORAN|DZORN|ARGEL|ALGIERS|DZALG|BUENOS AIRES|ROSARIO)\b/i.test(routesText);
+
+  const isHighPaymentRiskContext = hasPaymentRiskCategory || hasSpecificPortOrCountryRegex;
 
   const paymentAlertBanner = isHighPaymentRiskContext
     ? `
@@ -1767,7 +1756,7 @@ export function buildMarketReportHtmlTemplate(data: MarketReportData): string {
     <!-- Footer Página 3 -->
     <footer class="footer">
       <div class="footer-left">
-        <strong>SeaCharter Core PRO</strong> · Monitorización continua de jurisdicciones en Neon (${data.countryRiskSemaphore?.totalMonitoredCountries ?? 239} países auditados) · Política Zero-Fake
+        <strong>SeaCharter Core PRO</strong> · Monitorización continua de jurisdicciones en Neon (${data.countryRiskSemaphore?.totalMonitoredCountries ?? 0} países auditados) · Política Zero-Fake
       </div>
       <div class="footer-right">
         Página 3 de 5 · Continúa en Página 4 con Radar de Alertas Operativas & NAVTEX
