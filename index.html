@@ -1136,6 +1136,7 @@
     <script type="module" src="./src/dry-bulk-clause-matrix.js"></script>
     <script type="module" src="./dual-mode-overlay.js"></script>
     <script type="module" src="./src/madre-drawer-entry.jsx"></script>
+    <script type="module" src="./src/cargo-visual-module.js"></script>
     <script type="module" src="./src/utils/maritimeTranslateGuard.mjs"></script>
 
     <style>
@@ -11134,6 +11135,38 @@
             display: none !important;
         }
 
+        /* Resalte ámbar suave para campos auto-rellenados por Carga Visual IA */
+        .visual-cargo-amber-highlight {
+            border-color: #f59e0b !important;
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35) !important;
+            background-color: rgba(254, 243, 199, 0.15) !important;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+        }
+
+        #app-navigation-sidebar.is-compact #cargo-visual-sidebar-card:not(.hidden) {
+            padding: 6px 4px !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            background: transparent !important;
+            border-color: transparent !important;
+        }
+        #app-navigation-sidebar.is-compact #cargo-visual-sidebar-card .sidebar-text,
+        #app-navigation-sidebar.is-compact #cargo-visual-sidebar-card #visual-cargo-card-body {
+            display: none !important;
+        }
+        #app-navigation-sidebar.is-expanded #cargo-visual-sidebar-card:not(.hidden) {
+            display: flex !important;
+            flex-direction: column !important;
+            padding: 8px !important;
+            background: #f8fafc !important;
+            border: 1px solid #e2e8f0 !important;
+        }
+        #app-navigation-sidebar.is-expanded #cargo-visual-sidebar-card:not(.hidden) #visual-cargo-card-body {
+            display: flex !important;
+        }
+
         #app-navigation-sidebar.is-compact #core-modules-accordion,
         #app-navigation-sidebar:not(.is-expanded) #core-modules-accordion {
             border: none !important;
@@ -11792,6 +11825,56 @@
                         <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Nueva Estim.</span></span>
                     </button>
                 </nav>
+
+                <!-- TARJETA CARGA VISUAL · IA -->
+                <div id="cargo-visual-sidebar-card" class="cargo-visual-sidebar-card hidden my-2 p-2 rounded-lg border border-slate-200 bg-slate-50 transition-all select-none relative" style="display: none !important;" data-allow-charterer-60="true" aria-label="Carga Visual IA">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0 text-sky-600 relative" title="Carga Visual · IA">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                                    <circle cx="12" cy="13" r="4"></circle>
+                                </svg>
+                                <span id="visual-cargo-compact-dot" class="w-2 h-2 rounded-full bg-slate-300 absolute -top-0.5 -right-0.5 shrink-0" aria-hidden="true"></span>
+                            </div>
+                            <span class="sidebar-text hidden text-[11px] font-black uppercase tracking-wider text-slate-800 truncate">CARGA VISUAL · IA</span>
+                        </div>
+                        <span id="visual-cargo-confidence-badge" class="confidence-indicator sidebar-text hidden text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-slate-200 bg-white text-slate-500">En espera</span>
+                    </div>
+                    <div id="visual-cargo-card-body" class="sidebar-text hidden flex-col gap-1 mt-1 text-[10px] text-slate-600">
+                        <div id="visual-cargo-thumb-container" class="hidden relative w-full h-24 mb-1 rounded-md overflow-hidden border border-slate-200 group cursor-pointer bg-slate-900/10"></div>
+                        <div id="visual-cargo-detected-info" class="truncate font-bold text-slate-800"></div>
+                        <div id="visual-cargo-specs-info" class="text-[10px] font-bold text-slate-700"></div>
+                        <div id="visual-cargo-badges-row" class="flex flex-wrap items-center gap-1 mt-0.5"></div>
+                        <div id="visual-cargo-context-info" class="text-[9.5px] text-slate-500 italic"></div>
+                        <div id="visual-cargo-ocr-info" class="hidden text-[9px] font-mono text-slate-600 bg-slate-100 px-1 py-0.5 rounded border border-slate-200 truncate"></div>
+                        <div id="visual-cargo-gear-info" class="hidden text-[10px] text-slate-500"></div>
+                        <div id="visual-cargo-actions-container" class="mt-1 flex flex-col gap-1">
+                            <button
+                                type="button"
+                                id="btn-confirm-visual-cargo"
+                                onclick="confirmVisualCargoDetection()"
+                                class="hidden w-full px-2 py-1 text-[11px] font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 active:bg-amber-300 border border-amber-300 rounded shadow-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                aria-label="Confirmar y memorizar"
+                            >
+                                <svg class="w-3.5 h-3.5 text-amber-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                                <span>Confirmar y memorizar</span>
+                            </button>
+                            <button
+                                type="button"
+                                id="btn-goto-h18-cargo-plan"
+                                onclick="window.openStowagePlanH18View?.()"
+                                class="w-full px-2 py-1 text-[11px] font-bold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded shadow-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                aria-label="Ver en Cargo Plan / 3D"
+                            >
+                                <i class="fa-solid fa-boxes-stacked text-teal-600"></i>
+                                <span>Ver en Cargo Plan / 3D</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 <!-- BOTONES DE ACCIÓN OPERATIVA (OCULTO - BOTONES REUBICADOS EN CUADRÍCULA CORE) -->
                 <div class="sidebar-action-buttons-top hidden" style="display: none !important;" aria-hidden="true"></div>
@@ -12824,6 +12907,7 @@
                                         <div>
                                             <label id="label-gruas-swl-pol" for="gruas-swl-pol" class="block text-[10px] font-semibold text-slate-600 mb-0.5">SWL Grúa (MT)</label>
                                             <input type="number" id="gruas-swl-pol" class="input-gc font-bold text-slate-800 text-xs py-1 px-2 w-full" value="0" placeholder="0" min="0" step="0.1" oninput="updateCargoOperationDraft(this.id, this.value)">
+                                            <div id="craneSwlWarning" class="craneSwlWarning hidden text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.5 mt-1 flex items-center gap-1" role="alert"></div>
                                         </div>
                                         <div>
                                             <label for="gruas-tara-pol" class="block text-[10px] font-semibold text-slate-600 mb-0.5">Tara Accesorio (MT)</label>
@@ -12872,6 +12956,7 @@
                                         <div>
                                             <label id="label-gruas-swl-pod" for="gruas-swl-pod" class="block text-[10px] font-semibold text-slate-600 mb-0.5">SWL Grúa (MT)</label>
                                             <input type="number" id="gruas-swl-pod" class="input-gc font-bold text-slate-800 text-xs py-1 px-2 w-full" value="0" placeholder="0" min="0" step="0.1" oninput="updateCargoOperationDraft(this.id, this.value)">
+                                            <div id="craneSwlWarning-pod" class="craneSwlWarning hidden text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.5 mt-1 flex items-center gap-1" role="alert"></div>
                                         </div>
                                         <div>
                                             <label for="gruas-tara-pod" class="block text-[10px] font-semibold text-slate-600 mb-0.5">Tara Accesorio (MT)</label>
@@ -13275,8 +13360,8 @@
                             </div>
                             <div class="input-group">
                                 <label id="label-selected-canal" class="text-sky-400">Canal Seleccionado</label>
-                                <select id="selected-canal" class="input-gc font-bold text-sky-300" onchange="runEngine()">
-                                    <option value="Auto">Auto</option>
+                                <select id="selected-canal" class="input-gc font-bold text-sky-300" onchange="if (this.value === 'Auto') { delete this.dataset.manualUserChoice; } else { this.dataset.manualUserChoice = 'true'; } runEngine();">
+                                    <option value="Auto" selected>Auto</option>
                                     <option value="Ninguno">Ninguno</option>
                                     <option value="Suez">Suez</option>
                                     <option value="Panamá">Panamá</option>
@@ -13599,7 +13684,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <input type="hidden" id="cons-anchorage-aux" value="2.0">
+                            <input type="hidden" id="cons-anchorage-aux" value="0">
                             <div class="flex justify-between"><span id="label-opex-cost-basis" class="font-bold">OPEX Total:</span> <span id="res-cost-opex" class="font-bold text-[#334155]">$0</span></div>
                             <div class="flex justify-between"><span id="label-capex-cost-basis" class="font-bold">CAPEX / Depreciación:</span> <span id="res-cost-capex" class="font-bold text-[#334155]">$0</span></div>
                             <div class="flex justify-between items-center"><span id="label-pda-cost-basis" class="font-bold flex items-center gap-1">PDAs/Puertos <button type="button" onclick="openPdaManualEditModal()" class="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-sky-600 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-1.5 py-0.5 rounded shadow-sm transition" title="Calculado algorítmicamente a partir de GT y LOA. Clic para editar costes">✨ Auto</button>:</span> <span id="res-cost-pda" onclick="openPdaManualEditModal()" class="font-bold text-[#334155] cursor-pointer hover:text-sky-600 transition" title="Clic para modificar costes de puerto">$0</span></div>
@@ -13608,6 +13693,7 @@
                                 <p id="res-cost-stevedoring-note" class="mt-0.5 text-[10px] leading-snug text-slate-500">FIOS: coste $0 para el armador; la estiba corresponde al fletador.</p>
                             </div>
                             <div class="flex justify-between"><span id="label-ets-cost-basis" class="font-bold">ETS Estimado:</span> <span id="res-cost-ets" class="font-bold text-[#1E3A8A]">$0</span></div>
+                            <div id="row-cost-canal" class="flex justify-between items-center"><span id="label-canal-cost-basis" class="font-bold flex items-center gap-1">Canal / Peaje:</span> <span id="res-cost-canal" class="font-bold text-[#1E3A8A]">$0 (0.0 d · Ninguno)</span></div>
 
                             <div class="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm" id="base-cost-break-even-card" aria-live="polite">
                                 <div class="flex items-center justify-between gap-4">
@@ -19620,6 +19706,7 @@
                                         <option value="big_bags" selected>Big Bags 1.00×1.00×1.30 m · 1.50 MT</option>
                                         <option value="europallet">Europallet 1.20×0.80×1.20 m · 1.50 MT</option>
                                         <option value="bobinas">Bobinas 1.50×1.50×1.20 m · 5.00 MT</option>
+                                        <option value="marmol">Bloques de Mármol / Piedra (3.00×2.00×1.80 m - 25.00 MT)</option>
                                         <option value="cajas">Cajas 0.80×0.60×0.60 m · 0.25 MT</option>
                                         <option value="personalizado">Personalizado (Medidas a medida)</option>
                                     </select>
@@ -40890,16 +40977,30 @@ function createRouteAnchorElement(type) {
             ));
 
             if (!hasRealCons) {
-                const cSea = Math.max(3.0, dwt * 0.0006);
-                const cPort = Math.max(0.5, dwt * 0.0001);
+                const fallback = (typeof SeaCharterVoyageCostEngine !== 'undefined' && SeaCharterVoyageCostEngine.estimateFallbackConsumptionsByDwt)
+                    ? SeaCharterVoyageCostEngine.estimateFallbackConsumptionsByDwt(dwt)
+                    : (typeof window !== 'undefined' && window.estimateFallbackConsumptionsByDwt ? window.estimateFallbackConsumptionsByDwt(dwt) : null);
+
+                const cSea = fallback ? fallback.seaLaden : Math.max(7.0, dwt < 8000 ? 7.6 : dwt * 0.00075);
+                const cBallast = fallback ? fallback.seaBallast : Number((cSea * 0.88).toFixed(1));
+                const cPort = fallback ? fallback.port : Math.max(1.0, dwt < 8000 ? 1.3 : dwt * 0.00015);
+                const cAnchorage = fallback ? fallback.anchorage : Math.max(0.6, Number((cPort * 0.65).toFixed(1)));
 
                 const consSeaEl = document.getElementById('cons-sea');
                 if (consSeaEl) {
                     consSeaEl.value = cSea.toFixed(1);
                     consSeaEl.dataset.navigationBase = cSea.toFixed(1);
                 }
+                const consBallastEl = document.getElementById('cons-ballast');
+                if (consBallastEl) {
+                    consBallastEl.placeholder = `Auto ~${cBallast.toFixed(1)} MT/d`;
+                }
                 const consPortEl = document.getElementById('cons-port');
                 if (consPortEl) consPortEl.value = cPort.toFixed(1);
+                const consAnchorageEl = document.getElementById('cons-anchorage');
+                if (consAnchorageEl) consAnchorageEl.value = cAnchorage.toFixed(1);
+                const consAnchorageAuxEl = document.getElementById('cons-anchorage-aux');
+                if (consAnchorageAuxEl) consAnchorageAuxEl.value = '0';
             } else {
                 applyActiveVesselRealConsumptions({ triggerEngine: false });
             }
@@ -47124,8 +47225,8 @@ function scheduleReactiveEngine() {
             const hasScrubber = vesselHasScrubber();
             const pSea = hasScrubber ? ifoPrice : vlsfoPrice;
             const cPort = parseFloat(document.getElementById('cons-port')?.value) || 0;
-            const cAnchorage = parseFloat(document.getElementById('cons-anchorage')?.value) || cPort;
-            const cAnchorageAux = parseFloat(document.getElementById('cons-anchorage-aux')?.value) || 2.0;
+            const cAnchorage = parseFloat(document.getElementById('cons-anchorage')?.value) || (cPort > 0 ? Number((cPort * 0.65).toFixed(1)) : 0);
+            const cAnchorageAux = parseFloat(document.getElementById('cons-anchorage-aux')?.value) || 0;
             const pPort = parseFloat(document.getElementById('price-port')?.value) || 0;
             
             const opex = parseFloat(document.getElementById('opex-daily')?.value) || 0;
@@ -47700,6 +47801,40 @@ function scheduleReactiveEngine() {
             }
             renderStevedoringCostBreakdown(stevedoringAllocation, operationalRisk);
             document.getElementById('res-cost-ets').innerText = `$${Math.round(etsCost).toLocaleString()}`;
+            
+            // Sincronización y desglose de Canal de navegación (Suez / Panamá / Auto)
+            const canalSelectEl = document.getElementById('selected-canal');
+            const canalSelectVal = canalSelectEl ? canalSelectEl.value : 'Auto';
+            const effectiveCanal = (window.SeaCharterVoyageCostEngine?.detectEffectiveCanal
+                ? window.SeaCharterVoyageCostEngine.detectEffectiveCanal({
+                    pol_name: document.getElementById('port-pol')?.value || State.pol,
+                    pod_name: document.getElementById('port-pod')?.value || State.pod,
+                    canal_seleccionado: canalSelectVal
+                })
+                : (canalSelectVal !== 'Auto' ? canalSelectVal : 'Ninguno'));
+
+            const isCanalTransit = effectiveCanal === 'Suez' || effectiveCanal === 'Panamá' || effectiveCanal === 'Panama';
+            const canalDays = isCanalTransit ? 1.0 : 0.0;
+            const canalTollUSD = canalCost;
+
+            State.canal = effectiveCanal;
+            State.canal_efectivo = effectiveCanal;
+            State.canalTollUSD = canalTollUSD;
+            State.canalDays = canalDays;
+
+            const resCostCanal = document.getElementById('res-cost-canal');
+            if (resCostCanal) {
+                if (isCanalTransit && canalTollUSD > 0) {
+                    resCostCanal.innerText = `$${Math.round(canalTollUSD).toLocaleString('en-US')} (${canalDays.toFixed(1)} d · ${effectiveCanal})`;
+                    resCostCanal.className = 'font-bold text-[#1E3A8A]';
+                } else if (isCanalTransit) {
+                    resCostCanal.innerText = `${effectiveCanal} (${canalDays.toFixed(1)} d)`;
+                    resCostCanal.className = 'font-bold text-[#1E3A8A]';
+                } else {
+                    resCostCanal.innerText = `$0 (0.0 d · Ninguno)`;
+                    resCostCanal.className = 'font-bold text-slate-400';
+                }
+            }
             document.getElementById('res-cost-total').innerText = `$${Math.round(adjustedCostTotal).toLocaleString()}`;
 
             // Toggle delay hours container in main left panel
@@ -75794,6 +75929,35 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 validarCompatibilidadMetodo(side);
                 renderMethodPills(side);
             });
+
+            // Respetar Carga Visual IA si exige Grúa Portuaria y no hay override manual del usuario
+            const visualAnalysis = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis) : null);
+            if (visualAnalysis) {
+                const rawGear = String(visualAnalysis.gearSelection || visualAnalysis.gear_selection || '').trim().toUpperCase();
+                const rawWarning = String(visualAnalysis.craneSwlWarning || visualAnalysis.warning || visualAnalysis.gearWarning || '').trim();
+                const isVesselGearless = Boolean(window.State && (window.State.has_gears === false || window.State.is_gearless === true || window.State.gearless === true));
+                const isShoreCraneReq = Boolean(
+                    isVesselGearless ||
+                    rawGear === 'SHORE_CRANE' ||
+                    rawGear.includes('SHORE') ||
+                    rawGear.includes('PORTUARIA') ||
+                    /gr[uú]a portuaria|shore[ -]?crane|gearless|swl insuficiente|insuficiente/i.test(rawWarning)
+                );
+
+                const userOverrides = (typeof window !== 'undefined' ? (window.cargoVisualUserOverrides || window.userManualOverrides) : null) || {};
+                if (isShoreCraneReq) {
+                    ['pol', 'pod'].forEach((side) => {
+                        if (userOverrides[`method_${side}`]) return;
+                        const category = getActiveCargoCategory();
+                        const allowedLabels = [...new Set(equipmentMatrix[category] || Object.values(METHOD_LABEL_BY_VALUE))];
+                        const portOption = allowedLabels.find(l => l.includes('Grúa Portuaria') || l.includes('Portuaria'));
+                        if (portOption) {
+                            selectMethodPill(side, portOption);
+                        }
+                    });
+                }
+            }
+
             if (typeof updateCargoMetricsUi === 'function') updateCargoMetricsUi();
         }
 
@@ -77223,6 +77387,8 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             window.syncEficienciaGrua = syncEficienciaGrua;
             window.renderMethodPills = renderMethodPills;
             window.selectMethodPill = selectMethodPill;
+            window.METHOD_VALUE_BY_LABEL = METHOD_VALUE_BY_LABEL;
+            window.METHOD_LABEL_BY_VALUE = METHOD_LABEL_BY_VALUE;
             window.actualizarSubmoduloGruas = actualizarSubmoduloGruas;
             window.calcularRitmoGrua = calcularRitmoGrua;
             window.calcularRitmoGruaTeorico = calcularRitmoGruaTeorico;
@@ -77672,6 +77838,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                                 <li class="flex justify-between"><span class="text-slate-400">Embarques:</span><span class="font-bold text-white">${shipments.toLocaleString('en-US')}</span></li>
                                 <li class="flex justify-between"><span class="text-slate-400">Distancia Total:</span><span class="font-bold text-white">${((State.distBallast || 0) + (State.distLaden || 0)).toLocaleString('en-US')} NM</span></li>
                                 <li class="flex justify-between"><span class="text-slate-400">Duración por viaje:</span><span class="font-bold text-indigo-300">${m.days}</span></li>
+                                <li class="flex justify-between"><span class="text-slate-400">Canal / Peaje:</span><span class="font-bold ${(State.canal_efectivo && State.canal_efectivo !== 'Ninguno') ? 'text-sky-300' : 'text-slate-300'}">${(State.canal_efectivo && State.canal_efectivo !== 'Ninguno') ? `${State.canal_efectivo} (${(State.canalDays || 1.0).toFixed(1)} d · $${Math.round(State.canalTollUSD || 0).toLocaleString('en-US')})` : 'Ninguno (0.0 d · $0)'}</span></li>
                             </ul>
                         </div>
                     </div>
@@ -78129,8 +78296,8 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             const isolatedHasScrubber = vessel.hasScrubber !== undefined ? Boolean(vessel.hasScrubber) : vesselHasScrubber();
             const pSea = isolatedHasScrubber ? ifoPrice : vlsfoPrice;
             const cPort = parseFloat(document.getElementById('cons-port')?.value) || 0;
-            const cAnchorage = parseFloat(document.getElementById('cons-anchorage')?.value) || cPort;
-            const cAnchorageAux = parseFloat(document.getElementById('cons-anchorage-aux')?.value) || 2.0;
+            const cAnchorage = parseFloat(document.getElementById('cons-anchorage')?.value) || (cPort > 0 ? Number((cPort * 0.65).toFixed(1)) : 0);
+            const cAnchorageAux = parseFloat(document.getElementById('cons-anchorage-aux')?.value) || 0;
             const pPort = parseFloat(document.getElementById('price-port')?.value) || 0;
             
             const opex = parseFloat(document.getElementById('opex-daily')?.value) || 0;

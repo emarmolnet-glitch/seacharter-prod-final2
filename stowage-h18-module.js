@@ -68,6 +68,16 @@ export const CARGO_TEMPLATES_H18 = {
     tiers: 5,
     brokenStowagePct: 10,
   },
+  marmol: {
+    name: 'Bloques de Mármol / Piedra (3.00×2.00×1.80 m - 25.00 MT)',
+    cargoName: 'Bloques de Mármol / Piedra (3.00×2.00×1.80 m - 25.00 MT)',
+    length: 3.0,
+    width: 2.0,
+    height: 1.8,
+    unitWeight: 25.0,
+    tiers: 2,
+    brokenStowagePct: 15,
+  },
   personalizado: {
     name: 'Personalizado (Medidas a medida)',
     cargoName: 'Bulto Personalizado',
@@ -193,6 +203,59 @@ class StowageH18Manager {
     }
     if (window.State?.h18_project_cargo_plan) {
       this.projectCargoResult = window.State.h18_project_cargo_plan;
+    }
+
+    // Propagar metadatos de Carga Visual IA si existen en sesión
+    const visualAnalysis = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis || window.currentVisualAnalysis) : null) || {};
+    const rawArchetype = String(visualAnalysis.visualArchetype3D || visualAnalysis.archetype || visualAnalysis.visual_archetype_3d || '').trim().toLowerCase();
+    let detectedName = visualAnalysis.specificProduct || visualAnalysis.cargoName || visualAnalysis.product || visualAnalysis.commodity || '';
+    const isMarble = rawArchetype === 'marble' || rawArchetype === 'marble_blocks' || /m[aá]rmol|stone|piedra/i.test(detectedName + ' ' + (visualAnalysis.category || ''));
+
+    if (isMarble && (!detectedName || /^(carga general|carga homogénea|homogeneous cargo|general cargo|big bags.*)$/i.test(detectedName.trim()))) {
+      detectedName = 'Bloques de Mármol';
+    }
+
+    if (visualAnalysis.visualArchetype3D || isMarble) this.visualArchetype3D = isMarble ? 'marble' : visualAnalysis.visualArchetype3D;
+    if (visualAnalysis.requiresDunnage !== undefined) this.requiresDunnage = visualAnalysis.requiresDunnage;
+    if (visualAnalysis.requiresLashing !== undefined) this.requiresLashing = visualAnalysis.requiresLashing;
+
+    // Sincronizar automáticamente nombre de mercancía, plantilla y dimensiones desde visualAnalysis
+    if (detectedName) {
+      const nameInput = document.getElementById('h18-input-name');
+      if (nameInput) nameInput.value = detectedName;
+    }
+    const templateSelect = document.getElementById('h18-template-select');
+    if (templateSelect) {
+      if (isMarble) {
+        templateSelect.value = 'marmol';
+      } else if (visualAnalysis.dimensionsM || visualAnalysis.unitWeightMT) {
+        templateSelect.value = 'personalizado';
+      }
+    }
+    const dims = visualAnalysis.dimensionsM || visualAnalysis.dimensions;
+    const el = (id) => document.getElementById(id);
+    if (dims) {
+      if (dims.length && el('h18-input-length')) el('h18-input-length').value = dims.length;
+      if (dims.width && el('h18-input-width')) el('h18-input-width').value = dims.width;
+      if (dims.height && el('h18-input-height')) el('h18-input-height').value = dims.height;
+    } else if (isMarble) {
+      if (el('h18-input-length')) el('h18-input-length').value = 3.0;
+      if (el('h18-input-width')) el('h18-input-width').value = 2.0;
+      if (el('h18-input-height')) el('h18-input-height').value = 1.8;
+    }
+    if (visualAnalysis.unitWeightMT) {
+      const wtInput = document.getElementById('h18-input-weight');
+      if (wtInput) wtInput.value = visualAnalysis.unitWeightMT;
+    } else if (isMarble) {
+      const wtInput = document.getElementById('h18-input-weight');
+      if (wtInput) wtInput.value = 25.0;
+    }
+    if (visualAnalysis.tiers) {
+      const tiersInput = document.getElementById('h18-input-tiers');
+      if (tiersInput) tiersInput.value = visualAnalysis.tiers;
+    } else if (isMarble) {
+      const tiersInput = document.getElementById('h18-input-tiers');
+      if (tiersInput) tiersInput.value = 2;
     }
 
     // Asegurar contraste de botones y colores corporativos
@@ -619,6 +682,13 @@ class StowageH18Manager {
     };
 
     const result = calcularEstibaTentativaH18(inputData);
+    const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis) : null) || {};
+    const archetype = this.visualArchetype3D || visual.visualArchetype3D;
+    const reqDunnage = this.requiresDunnage !== undefined ? this.requiresDunnage : visual.requiresDunnage;
+    const reqLashing = this.requiresLashing !== undefined ? this.requiresLashing : visual.requiresLashing;
+    if (archetype) result.visualArchetype3D = archetype;
+    if (reqDunnage !== undefined) result.requiresDunnage = reqDunnage;
+    if (reqLashing !== undefined) result.requiresLashing = reqLashing;
     this.lastCalculationResult = result;
 
     // Renderizar tarjetas de resultados

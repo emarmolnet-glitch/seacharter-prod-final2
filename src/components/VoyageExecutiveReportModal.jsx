@@ -348,9 +348,20 @@ export default function VoyageExecutiveReportModal({
   // Costes operativos
   const costBunkers = Number(data.costBunkers || data.totalBunkers || data.bunkerCost || 0);
   const costOpex = Number(data.costOpex || data.totalOpex || data.opexCost || (Number(data.opex || data.opexDaily || 0) * totalDays) || 0);
-  const costPda = Number(data.costPda || data.totalPda || data.portCosts || data.portExpenses || 0);
+  const rawCostPda = Number(data.costPda || data.totalPda || data.portCosts || data.portExpenses || 0);
   const costEts = Number(data.costEts || data.etsCost || data.etsTotalCost || 0);
-  const costTotal = Number(data.costTotal || data.totalExpenses || (costBunkers + costOpex + costPda + costEts));
+  const canalName = data.canal_efectivo || data.canal || data.selectedCanal || (typeof window !== 'undefined' ? (window.State?.canal_efectivo || window.State?.canal) : '');
+  const canalTollUSD = Number(data.canalTollUSD || data.canalCost || data.pdaMisc || (typeof window !== 'undefined' ? (window.State?.canalTollUSD || window.State?.canalCost) : 0) || 0);
+  const canalDays = Number(data.canalDays || (canalName && canalName !== 'Ninguno' ? 1.0 : 0.0));
+
+  // Coherencia matemática entre PDAs, Peaje Canal y Total Gastos Estimados:
+  // Si rawCostPda ya englobaba el peaje de canal (pda-misc), lo desagregamos para mostrar la fila de PDAs puras.
+  // La suma de las filas mostradas (Bunkers + OPEX + PDAs + Peaje Canal + ETS) coincide con el Total Gastos Estimados sin duplicar ni omitir canalTollUSD.
+  const costPda = (canalTollUSD > 0 && rawCostPda >= canalTollUSD)
+    ? (rawCostPda - canalTollUSD)
+    : rawCostPda;
+
+  const costTotal = Number(data.costTotal || data.totalExpenses || (costBunkers + costOpex + costPda + canalTollUSD + costEts));
   const opexDaily = Number(data.opexDaily || data.opex || (totalDays > 0 ? costOpex / totalDays : 0));
 
   // Memoizar el plan de estiba para evitar re-cálculos o desmontajes innecesarios
@@ -834,6 +845,7 @@ export default function VoyageExecutiveReportModal({
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Load Port / Discharge Port:' : 'Puerto de Carga / Descarga:'}</span> <span className="font-bold text-slate-900">{pol} ➔ {pod}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Total Distance:' : 'Distancia Total:'}</span> <span className="font-bold text-slate-900">{distTotal.toLocaleString('en-US')} NM</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Estimated Duration:' : 'Duración Estimada:'}</span> <span className="font-bold text-slate-900">{totalDays.toFixed(2)} {currentLang === 'en' ? 'Days' : 'Días'}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Canal / Transit:' : 'Canal / Tránsito:'}</span> <span className="font-bold text-slate-900">{canalName && canalName !== 'Ninguno' ? `${canalName} (${canalDays.toFixed(1)} ${currentLang === 'en' ? 'Days' : 'Días'} · $${Math.round(canalTollUSD).toLocaleString('en-US')})` : (currentLang === 'en' ? 'None (0.0 Days · $0)' : 'Ninguno (0.0 Días · $0)')}</span></li>
                   </ul>
                 </div>
               </div>
@@ -856,6 +868,9 @@ export default function VoyageExecutiveReportModal({
                       <li className="flex justify-between"><span className="text-slate-600">Combustible (Bunkers):</span> <span className="font-bold text-slate-900">${costBunkers.toLocaleString('en-US')}</span></li>
                       <li className="flex justify-between"><span className="text-slate-600">Costo Operativo (OPEX):</span> <span className="font-bold text-slate-900">${costOpex.toLocaleString('en-US')}</span></li>
                       <li className="flex justify-between"><span className="text-slate-600">Tasas / Gastos (PDAs):</span> <span className="font-bold text-slate-900">${costPda.toLocaleString('en-US')}</span></li>
+                      {canalTollUSD > 0 && (
+                        <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? `Canal Toll (${canalName}):` : `Peaje Canal (${canalName}):`}</span> <span className="font-bold text-slate-900">${Math.round(canalTollUSD).toLocaleString('en-US')}</span></li>
+                      )}
                       <li className="flex justify-between"><span className="text-slate-600">Costo ETS Estimado:</span> <span className="font-bold text-slate-900">${costEts.toLocaleString('en-US')}</span></li>
                       <li className="pt-2 mt-2 border-t border-slate-300 flex justify-between font-bold text-amber-900 text-sm">
                         <span>Total Gastos Estimados:</span>
