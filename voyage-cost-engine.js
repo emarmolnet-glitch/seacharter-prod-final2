@@ -739,24 +739,132 @@
         return 'general';
     }
 
-    function detectEffectiveCanal(state) {
-        const pol = toText(state.pol_name);
-        const pod = toText(state.pod_name);
-        const atlMed = ['ORAN', 'DZ', 'ALGERIA', 'SPAIN', 'MED', 'EUROPE', 'ATLANTIC', 'USG', 'HOUSTON', 'BARCELONA', 'ITALY', 'GIBRALTAR', 'EGYPT MED', 'ROTTERDAM', 'TUNISIA', 'NEW ORLEANS', 'BRAZIL', 'CARIBBEAN'];
-        const pacific = ['MANZANILLO', 'MX', 'MEXICO', 'CHILE', 'PERU', 'USWC', 'PACIFIC', 'ECUADOR', 'VALPARAISO', 'CALLAO', 'LOS ANGELES'];
-        const asiaRedSea = ['SINGAPORE', 'SGSIN', 'CHINA', 'INDIA', 'JEDDAH', 'RED SEA', 'SUEZ', 'SHANGHAI', 'MUMBAI', 'PERSIAN GULF'];
+    function matchesIsoCode(value, isoCodes) {
+        const text = toText(value).trim();
+        if (!text) return false;
+        for (const code of isoCodes) {
+            const pattern = new RegExp(`(?:\\b|[(\\[,\\-_\\s])${code}(?:\\b|[)\\]\\-,_\\s])`);
+            if (pattern.test(text)) return true;
+        }
+        return false;
+    }
 
-        const polAtlMed = includesAny(pol, atlMed);
-        const podAtlMed = includesAny(pod, atlMed);
-        const polPacific = includesAny(pol, pacific);
-        const podPacific = includesAny(pod, pacific);
-        const polAsiaRedSea = includesAny(pol, asiaRedSea);
-        const podAsiaRedSea = includesAny(pod, asiaRedSea);
-        if ((polAtlMed && podPacific) || (podAtlMed && polPacific)) {
+    function matchesCanalRegion(portValue, names, isoCodes) {
+        if (!portValue) return false;
+        if (includesAny(portValue, names)) return true;
+        if (matchesIsoCode(portValue, isoCodes)) return true;
+        return false;
+    }
+
+    function detectEffectiveCanal(state) {
+        const manualCanal = toText(state.canal_seleccionado || (typeof document !== 'undefined' ? document.getElementById('selected-canal')?.value : null));
+        if (manualCanal && manualCanal !== 'Auto' && manualCanal !== 'AUTO') {
+            if (manualCanal === 'Suez' || manualCanal === 'SUEZ') return 'Suez';
+            if (manualCanal === 'Panamá' || manualCanal === 'Panama' || manualCanal === 'PANAMA') return 'Panamá';
+            if (manualCanal === 'Ninguno' || manualCanal === 'NONE') return 'Ninguno';
+            return manualCanal;
+        }
+
+        const pol = toText(state.pol_name || state.pol);
+        const pod = toText(state.pod_name || state.pod);
+        if (!pol || !pod) return 'Ninguno';
+
+        // Mediterráneo / Europa / Atlántico / Caribe / Golfo de México (Nombres y códigos ISO evaluados por separado)
+        const atlMedEuropeNames = [
+            'ORAN', 'ALGERIA', 'SPAIN', 'VALENCIA', 'BARCELONA', 'ALGECIRAS', 'BILBAO',
+            'CARTAGENA', 'CASTELLON', 'GIJON', 'HUELVA', 'TARRAGONA', 'VIGO', 'SEVILLE', 'CADIZ',
+            'MED', 'EUROPE', 'FRANCE', 'MARSEILLE', 'FOS', 'LE HAVRE', 'DUNKERQUE', 'BORDEAUX',
+            'ITALY', 'GENOA', 'TRIESTE', 'LIVORNO', 'NAPLES', 'RAVENNA', 'TARANTO', 'CIVITAVECCHIA',
+            'GREECE', 'PIRAEUS', 'THESSALONIKI', 'VOLOS', 'TURKEY', 'TÜRKIYE', 'ALIAGA',
+            'MERSIN', 'ISKENDERUN', 'ISTANBUL', 'IZMIR', 'DILISKELESI', 'NEMRUT', 'GEBZE', 'TUZLA',
+            'BEJAIA', 'SKIKDA', 'ANNABA', 'DJEN DJEN', 'ARZEW', 'GHAZAOUET', 'MOSTAGANEM',
+            'TUNISIA', 'RADES', 'SFAX', 'BIZERTE', 'GABES', 'SOUSSE',
+            'MOROCCO', 'TANGER', 'TANGIER', 'CASABLANCA', 'JORF LASFAR', 'AGADIR', 'NADOR',
+            'EGYPT MED', 'ALEXANDRIA', 'PORT SAID', 'DAMIETTA', 'DEKHEILA',
+            'LIBYA', 'TRIPOLI', 'MISURATA', 'BENGHAZI', 'KHOMS',
+            'MALTA', 'VALLETTA', 'MARSAXLOKK', 'CYPRUS', 'LIMASSOL', 'LARNACA',
+            'CROATIA', 'RIJEKA', 'PLOČE', 'SLOVENIA', 'KOPER',
+            'BLACK SEA', 'ROMANIA', 'CONSTANTA', 'BULGARIA', 'VARNA', 'BURGAS',
+            'UKRAINE', 'ODESSA', 'CHERONOMORSK', 'YUZHNY', 'RUSSIA BLACK SEA', 'NOVOROSSIYSK',
+            'ROTTERDAM', 'NETHERLANDS', 'ANTWERP', 'BELGIUM', 'GHENT', 'ZEEBRUGGE',
+            'HAMBURG', 'GERMANY', 'BREMEN', 'BREMERHAVEN', 'WILHELMSHAVEN', 'ROSTOCK',
+            'UNITED KINGDOM', 'LONDON', 'LIVERPOOL', 'SOUTHAMPTON', 'IMMINGHAM', 'TEESPORT', 'BELFAST',
+            'POLAND', 'GDANSK', 'GDYNIA', 'SZCZECIN', 'SWEDEN', 'GOTHENBURG',
+            'NORWAY', 'OSLO', 'BERGEN', 'BALTIC', 'DENMARK', 'AARHUS', 'COPENHAGEN', 'FINLAND', 'HELSINKI',
+            'ATLANTIC', 'USG', 'US GULF', 'GULF OF MEXICO', 'HOUSTON', 'NEW ORLEANS', 'TAMPA', 'CORPUS CHRISTI', 'MOBILE', 'BATON ROUGE',
+            'USEC', 'NEW YORK', 'SAVANNAH', 'NORFOLK', 'CHARLESTON', 'BALTIMORE', 'PHILADELPHIA', 'MIAMI', 'JACKSONVILLE',
+            'CARIBBEAN', 'CUBA', 'DOMINICAN', 'HAITI', 'JAMAICA', 'KINGSTON', 'PUERTO RICO', 'SAN JUAN',
+            'TRINIDAD', 'VENEZUELA', 'PUERTO CABELLO', 'COLOMBIA ATLANTIC', 'CARTAGENA', 'BARRANQUILLA', 'SANTA MARTA',
+            'BRAZIL', 'SANTOS', 'PARANAGUA', 'RIO', 'ITAGUAI', 'TUBARAO', 'ITAQUI', 'SUAPE',
+            'ARGENTINA', 'BUENOS AIRES', 'ROSARIO', 'SAN LORENZO', 'BAHIA BLANCA', 'URUGUAY', 'MONTEVIDEO'
+        ];
+        const atlMedEuropeIso = [
+            'DZ', 'ES', 'IT', 'GR', 'TR', 'TN', 'MA', 'LY', 'MT', 'CY', 'HR', 'RO', 'BG', 'UA',
+            'NL', 'BE', 'DE', 'UK', 'GB', 'PL', 'SE', 'NO', 'DK', 'BR', 'AR'
+        ];
+
+        // Índico / Golfo / Mar Rojo / Asia / Oceanía
+        const indicoAsiaRedSeaNames = [
+            'SINGAPORE', 'SGSIN', 'CHINA', 'SHANGHAI', 'NINGBO', 'SHENZHEN', 'GUANGZHOU', 'QINGDAO', 'TIANJIN', 'DALIAN', 'XIAMEN', 'HONG KONG',
+            'INDIA', 'MUMBAI', 'JNPT', 'NHAVA SHEVA', 'KANDLA', 'MUNDRA', 'CHENNAI', 'COCHIN', 'VISAKHAPATNAM', 'HALDIA', 'KOLKATA', 'PARADIP', 'MANGALORE', 'GOA',
+            'JEDDAH', 'SAUDI', 'YANBU', 'DAMMAM', 'JUBAIL', 'RAS TANURA', 'RABIGH', 'JIZAN', 'RED SEA', 'SUEZ', 'AIN SUKHNA',
+            'JORDAN', 'AQABA', 'YEMEN', 'HODEIDAH', 'ADEN',
+            'UAE', 'DUBAI', 'JEBEL ALI', 'ABU DHABI', 'SHARJAH', 'FUJAIRAH', 'KHOR FAKKAN', 'RAS AL KHAIMAH',
+            'OMAN', 'SOHAR', 'SALALAH', 'MUSCAT', 'DUQM',
+            'QATAR', 'DOHA', 'MESAIEED', 'HAMAD', 'RAS LAFFAN',
+            'KUWAIT', 'SHUWAIKH', 'SHUAIBA', 'MINA AL AHMADI',
+            'BAHRAIN', 'MINA SALMAN', 'KHALIFA BIN SALMAN',
+            'IRAQ', 'BASRA', 'UMM QASR',
+            'IRAN', 'BANDAR ABBAS', 'BANDAR IMAM', 'CHABAHAR',
+            'PERSIAN GULF', 'ARABIAN GULF',
+            'PAKISTAN', 'KARACHI', 'PORT QASIM', 'GWADAR',
+            'BANGLADESH', 'CHITTAGONG', 'MONGLA',
+            'SRI LANKA', 'COLOMBO', 'HAMBANTOTA',
+            'MALAYSIA', 'PORT KLANG', 'TANJUNG PELEPAS', 'PENANG', 'PASIR GUDANG', 'BINTULU',
+            'INDONESIA', 'JAKARTA', 'SURABAYA', 'BELAWAN', 'SEMARANG',
+            'THAILAND', 'BANGKOK', 'LAEM CHABANG', 'MAP TA PHUT',
+            'VIETNAM', 'HO CHI MINH', 'HAI PHONG', 'DA NANG', 'CAI MEP',
+            'TAIWAN', 'KAOHSIUNG', 'KEELUNG', 'TAICHUNG',
+            'KOREA', 'BUSAN', 'INCHEON', 'GWANGYANG', 'POHANG', 'ULSAN',
+            'JAPAN', 'TOKYO', 'YOKOHAMA', 'KOBE', 'OSAKA', 'NAGOYA', 'CHIBA', 'KITAKYUSHU',
+            'PHILIPPINES', 'MANILA', 'BATANGAS', 'CEBU',
+            'AUSTRALIA', 'SYDNEY', 'MELBOURNE', 'BRISBANE', 'FREMANTLE', 'PORT HEDLAND', 'DAMPIER'
+        ];
+        const indicoAsiaRedSeaIso = [
+            'CN', 'HK', 'IN', 'SA', 'AE', 'OM', 'QA', 'KW', 'BH', 'IQ', 'IR', 'PK', 'BD', 'LK',
+            'MY', 'ID', 'TH', 'VN', 'TW', 'KR', 'JP', 'PH', 'AU'
+        ];
+
+        // Pacífico (América)
+        const pacificAmericasNames = [
+            'MANZANILLO', 'MEXICO', 'LAZARO CARDENAS', 'MAZATLAN', 'ENSENADA', 'GUAYMAS',
+            'USWC', 'LOS ANGELES', 'LONG BEACH', 'OAKLAND', 'SEATTLE', 'TACOMA', 'PORTLAND OR',
+            'VANCOUVER', 'PRINCE RUPERT', 'CANADA PACIFIC',
+            'GUATEMALA PACIFIC', 'PUERTO QUETZAL', 'EL SALVADOR PACIFIC', 'ACAJUTLA',
+            'COSTA RICA PACIFIC', 'CALDERA', 'PANAMA PACIFIC', 'BALBOA',
+            'COLOMBIA PACIFIC', 'BUENAVENTURA',
+            'ECUADOR', 'GUAYAQUIL', 'ESMERALDAS', 'MANTA', 'BOLIVAR EC',
+            'PERU', 'CALLAO', 'MATARANI', 'PAITA', 'SALAVERRY', 'ILO',
+            'CHILE', 'VALPARAISO', 'SAN ANTONIO', 'MEJILLONES', 'IQUIQUE', 'ANTOFAGASTA', 'ARICA', 'CORONEL', 'SAN VICENTE', 'TALCAHUANO', 'PUERTO ANGAMOS', 'LIRQUEN'
+        ];
+        const pacificAmericasIso = [
+            'MX', 'EC', 'PE', 'CL'
+        ];
+
+        const polMed = matchesCanalRegion(pol, atlMedEuropeNames, atlMedEuropeIso);
+        const podMed = matchesCanalRegion(pod, atlMedEuropeNames, atlMedEuropeIso);
+        const polPac = matchesCanalRegion(pol, pacificAmericasNames, pacificAmericasIso);
+        const podPac = matchesCanalRegion(pod, pacificAmericasNames, pacificAmericasIso);
+        const polAsia = matchesCanalRegion(pol, indicoAsiaRedSeaNames, indicoAsiaRedSeaIso);
+        const podAsia = matchesCanalRegion(pod, indicoAsiaRedSeaNames, indicoAsiaRedSeaIso);
+
+        // Pacífico <-> Atlántico / Caribe / Golfo / Europa / Mediterráneo => Panamá
+        if ((polMed && podPac) || (podMed && polPac)) {
             return 'Panamá';
         }
 
-        if ((polAtlMed && podAsiaRedSea) || (podAtlMed && polAsiaRedSea)) {
+        // Mediterráneo / Europa / Atlántico <-> Índico / Golfo / Mar Rojo / Asia => Suez
+        if ((polMed && podAsia) || (podMed && polAsia)) {
             return 'Suez';
         }
 
@@ -805,6 +913,75 @@
         if (value < 65000) return 6100;
         if (value < 85000) return 6600;
         return 7500;
+    }
+
+    /**
+     * Estimación algorítmica de consumos navales realistas para buques genéricos / fallback por DWT
+     * Garantiza estrictamente la invariante física:
+     * consumo_mar >= consumo_lastre > consumo_puerto >= consumo_fondeo > 0
+     */
+    function estimateFallbackConsumptionsByDwt(dwt) {
+        const d = Math.max(1000, toNumber(dwt) || 5750);
+        let seaLaden = 0;
+        let port = 0;
+        let anchorage = 0;
+
+        if (d < 4000) {
+            seaLaden = 5.0 + (d / 4000) * 1.5;
+            port = 0.8 + (d / 4000) * 0.3;
+            anchorage = 0.4 + (d / 4000) * 0.2;
+        } else if (d < 8000) {
+            // Tramo 4,000 - 8,000 DWT (ej. 5,750 DWT a ~10.5 nudos)
+            const t = (d - 4000) / 4000;
+            seaLaden = 6.5 + t * 2.5; // 5,750 DWT => ~7.6 T/D (rango 7.0 - 8.5)
+            port = 1.1 + t * 0.4;     // 5,750 DWT => ~1.3 T/D (rango 1.0 - 1.5)
+            anchorage = 0.6 + t * 0.2; // 5,750 DWT => ~0.7 T/D (rango 0.6 - 0.8)
+        } else if (d < 15000) {
+            // Tramo 8,000 - 15,000 DWT (ej. 10,000 DWT)
+            const t = (d - 8000) / 7000;
+            seaLaden = 9.0 + t * 3.5; // 10,000 DWT => 10.0 T/D
+            port = 1.5 + t * 0.5;     // 10,000 DWT => 1.6 T/D
+            anchorage = 0.8 + t * 0.3; // 10,000 DWT => 0.9 T/D
+        } else if (d < 35000) {
+            // Tramo 15,000 - 35,000 DWT (ej. 30,000 DWT)
+            const t = (d - 15000) / 20000;
+            seaLaden = 12.5 + t * 7.5; // 30,000 DWT => 18.1 T/D
+            port = 2.0 + t * 0.8;      // 30,000 DWT => 2.6 T/D
+            anchorage = 1.1 + t * 0.5; // 30,000 DWT => 1.5 T/D
+        } else if (d < 65000) {
+            const t = (d - 35000) / 30000;
+            seaLaden = 20.0 + t * 6.0;
+            port = 2.8 + t * 1.0;
+            anchorage = 1.6 + t * 0.6;
+        } else if (d < 85000) {
+            const t = (d - 65000) / 20000;
+            seaLaden = 26.0 + t * 4.0;
+            port = 3.8 + t * 0.6;
+            anchorage = 2.2 + t * 0.4;
+        } else {
+            const t = Math.min(1.5, (d - 85000) / 100000);
+            seaLaden = 30.0 + t * 15.0;
+            port = 4.4 + t * 1.6;
+            anchorage = 2.6 + t * 1.0;
+        }
+
+        seaLaden = Number(seaLaden.toFixed(1));
+        let seaBallast = Number((seaLaden * 0.88).toFixed(1));
+        port = Number(port.toFixed(1));
+        anchorage = Number(anchorage.toFixed(1));
+
+        // Garantizar estrictamente: consumo_mar >= consumo_lastre > consumo_puerto >= consumo_fondeo > 0
+        if (seaBallast > seaLaden) seaBallast = Number((seaLaden * 0.88).toFixed(1));
+        if (port >= seaBallast) port = Number((seaBallast * 0.5).toFixed(1));
+        if (anchorage > port) anchorage = Number((port * 0.65).toFixed(1));
+        if (anchorage <= 0) anchorage = 0.5;
+
+        return {
+            seaLaden,
+            seaBallast,
+            port,
+            anchorage
+        };
     }
 
     function inferTugCostByDwt(dwt, manualUnitCost) {
@@ -1071,25 +1248,27 @@
         const tonelajeNeto = toNumber(state.tonelaje_neto);
         const toneladasCarga = toNumber(state.toneladas_carga);
 
-        if (canal === 'Panamá' || canal === 'Panama') {
+        if (canal === 'Panamá' || canal === 'Panama' || canal === 'PANAMA') {
             let baseToll = tonelajeNeto * 5.20;
             const cargoFee = estado === 'Laden' ? toneladasCarga * 3.50 : 0;
             const fixedFees = 15000;
             if (estado === 'Ballast') baseToll *= 0.85;
             const warRiskPremium = calculateWarRiskPremium(canal);
-            return { extras_canal: baseToll + cargoFee + fixedFees + warRiskPremium, war_risk_premium: warRiskPremium, estado, calado_ratio: caladoRatio };
+            const totalToll = baseToll + cargoFee + fixedFees + warRiskPremium;
+            return { extras_canal: totalToll, canalTollUSD: totalToll, dias_canal: 1.0, canalDays: 1.0, war_risk_premium: warRiskPremium, estado, calado_ratio: caladoRatio };
         }
 
-        if (canal === 'Suez') {
+        if (canal === 'Suez' || canal === 'SUEZ') {
             let baseToll = tonelajeNeto * 4.10;
             const cargoFee = estado === 'Laden' ? toneladasCarga * 1.80 : 0;
             const fixedFees = 22000;
             if (estado === 'Ballast') baseToll *= 0.85;
             const warRiskPremium = calculateWarRiskPremium(canal);
-            return { extras_canal: baseToll + cargoFee + fixedFees + warRiskPremium, war_risk_premium: warRiskPremium, estado, calado_ratio: caladoRatio };
+            const totalToll = baseToll + cargoFee + fixedFees + warRiskPremium;
+            return { extras_canal: totalToll, canalTollUSD: totalToll, dias_canal: 1.0, canalDays: 1.0, war_risk_premium: warRiskPremium, estado, calado_ratio: caladoRatio };
         }
 
-        return { extras_canal: 0, war_risk_premium: 0, estado, calado_ratio: caladoRatio };
+        return { extras_canal: 0, canalTollUSD: 0, dias_canal: 0.0, canalDays: 0.0, war_risk_premium: 0, estado, calado_ratio: caladoRatio };
     }
 
     function validateCranes(state) {
@@ -2146,7 +2325,7 @@
                 precio_ifo380: this.readNumber('price-ifo'),
                 consumo_puerto_td: consPort,
                 consumo_fondeo_td: consAnchorage,
-                consumo_auxiliar_fondeo_td: this.readNumber('cons-anchorage-aux') || 2.0,
+                consumo_auxiliar_fondeo_td: this.readNumber('cons-anchorage-aux') || 0,
                 precio_mgo: this.readNumber('price-port'),
                 opex_fijo_diario: this.readPossiblyEstimatedNumber('opex-daily'),
                 pda_pol: this.readNumber('pda-pol'),
@@ -2243,14 +2422,19 @@
             const select = this.el('selected-canal');
             if (!select) return;
             select.classList.add('text-blue-700');
-            select.title = 'Canal deducido automaticamente por Core PRO a partir de POL/POD';
-            this.isWriting = true;
-            try {
-                select.value = canalValue;
-                select.dispatchEvent(new Event('change', { bubbles: true }));
-            } finally {
-                this.isWriting = false;
+            
+            // Configurar AUTO como modo por defecto sin permitir que recálculos sobrescriban a Ninguno
+            if (select.dataset.manualUserChoice !== 'true') {
+                if (select.value !== 'Auto') {
+                    select.value = 'Auto';
+                }
+                select.title = canalValue && canalValue !== 'Ninguno'
+                    ? `Canal automático resuelto por POL/POD: ${canalValue}`
+                    : 'Canal automático (sin tránsito de canal)';
+                return;
             }
+
+            select.title = `Canal fijado manualmente por el usuario: ${select.value}`;
         }
 
         renderFallbacks(fallbacks) {
@@ -2504,6 +2688,7 @@
         estimateCraneSwl,
         estimateGrabCapacity,
         estimateDailyOpexByDwt,
+        estimateFallbackConsumptionsByDwt,
         inferTugCostByDwt,
         applyTechnicalFallbacks,
         calculateCanalToll,

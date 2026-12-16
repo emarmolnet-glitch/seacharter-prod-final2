@@ -949,10 +949,22 @@ function normalizeDataBridgeAssistantResponse(payload, promptText = "") {
     console.groupEnd();
     throw new Error("Data Bridge no devolvió una respuesta analítica para el chat.");
   }
+  const cargoVisualAnalysis = payload?.cargoVisualAnalysis
+    ?? payload?.payload?.cargoVisualAnalysis
+    ?? payload?.data?.cargoVisualAnalysis
+    ?? payload?.data?.payload?.cargoVisualAnalysis;
+
+  const h18AutoFill = payload?.h18AutoFill
+    ?? payload?.payload?.h18AutoFill
+    ?? payload?.data?.h18AutoFill
+    ?? payload?.data?.payload?.h18AutoFill;
+
   const normalizedResponse = {
     success: true,
     respuesta,
     action: effectiveAction,
+    ...(cargoVisualAnalysis ? { cargoVisualAnalysis } : {}),
+    ...(h18AutoFill ? { h18AutoFill } : {}),
   };
   console.log("Respuesta entregada al chat:", normalizedResponse);
   console.groupEnd();
@@ -3458,6 +3470,38 @@ const fileInput = root.querySelector("#sca-file-input");
     resizeInput();
     setPending(true);
 
+    // Guardar en memoria/estado del expediente las miniaturas/DataURLs de las imágenes adjuntas (cargoImages)
+    const attachedImages = [];
+    for (const f of filesToSend) {
+      if (f && (f.type?.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(f.name || ''))) {
+        try {
+          const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(f);
+          });
+          if (dataUrl) {
+            attachedImages.push({
+              name: f.name,
+              url: dataUrl,
+              size: f.size,
+              type: f.type,
+            });
+          }
+        } catch (_) {}
+      }
+    }
+    if (attachedImages.length > 0 && typeof window !== 'undefined') {
+      window.cargoImages = attachedImages;
+      if (window.State) {
+        window.State.cargoImages = attachedImages;
+      }
+      if (window.DossierManager?.activeDossier) {
+        window.DossierManager.activeDossier.cargoImages = attachedImages;
+      }
+    }
+
     const thinkingMessage = createThinkingMessage();
     appendMessage(thinkingMessage);
     const controller = new AbortController();
@@ -3469,6 +3513,17 @@ const fileInput = root.querySelector("#sca-file-input");
       const response = await requestAssistantResponse(userText, history, controller.signal, filesToSend);
       const wasCerebro = !response.local && (iaActiva === 'cerebro');
       console.log("Respuesta recibida por el submit:", response);
+
+      // Invocación reactiva de CARGA VISUAL · IA si llega en la respuesta de cerebro-ia o hay fotos adjuntas
+      const incomingVisualData = response?.cargoVisualAnalysis
+        ?? response?.payload?.cargoVisualAnalysis
+        ?? response?.data?.cargoVisualAnalysis
+        ?? response?.data?.payload?.cargoVisualAnalysis;
+
+      const incomingH18Data = response?.h18AutoFill
+        ?? response?.payload?.h18AutoFill
+        ?? response?.data?.h18AutoFill
+        ?? response?.data?.payload?.h18AutoFill;
 
       const actionableResponse = extractActionableAiResponse(response.respuesta);
       let action = actionableResponse.action;
@@ -3490,6 +3545,31 @@ const fileInput = root.querySelector("#sca-file-input");
         console.log("La acción terminó de ejecutarse.");
       } else {
         console.log("La respuesta no contiene una acción ejecutable.");
+      }
+
+      // Invocación reactiva de CARGA VISUAL · IA DESPUÉS de aplicar action / hidratar la Sección 2
+      // para que el cambio de categoría/producto del chat no reinicie las píldoras a Grúa Barco.
+      if (typeof window !== 'undefined' && typeof window.applyCargoVisualAnalysis === 'function') {
+        if (incomingVisualData) {
+          window.applyCargoVisualAnalysis(incomingVisualData, {
+            images: attachedImages.length > 0 ? attachedImages : (window.cargoImages || []),
+            h18AutoFill: incomingH18Data,
+          });
+        } else if (attachedImages.length > 0) {
+          window.applyCargoVisualAnalysis({
+            photoContext: 'Foto adjunta en expediente',
+            confidence: 'MEDIUM',
+            needsUserConfirmation: true,
+          }, {
+            images: attachedImages,
+            h18AutoFill: incomingH18Data,
+          });
+        } else if (window.cargoVisualAnalysis) {
+          window.applyCargoVisualAnalysis(window.cargoVisualAnalysis, {
+            images: window.cargoImages || [],
+            h18AutoFill: window.h18AutoFill || null,
+          });
+        }
       }
 
       const rawVisible = actionResult?.message || actionableResponse.visibleText || "Acción completada.";

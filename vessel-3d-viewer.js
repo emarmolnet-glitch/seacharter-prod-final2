@@ -193,10 +193,10 @@ export class Vessel3DViewer {
   }
 
   setupLighting(THREE) {
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 0.50);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x64748b, 0.65);
     this.scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffffff, 0.78);
+    const sunLight = new THREE.DirectionalLight(0xffffff, 0.85);
     sunLight.position.set(110, 160, 90);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;
@@ -209,9 +209,14 @@ export class Vessel3DViewer {
     sunLight.shadow.camera.bottom = -120;
     this.scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.25);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.40);
     fillLight.position.set(-90, 50, -70);
     this.scene.add(fillLight);
+
+    // Iluminación interior cenital de bodegas para aclarar el tank top y resaltar la carga
+    const holdLight = new THREE.DirectionalLight(0xfffbeb, 0.45);
+    holdLight.position.set(0, 90, 0);
+    this.scene.add(holdLight);
   }
 
   setupSeaSurface(THREE) {
@@ -243,6 +248,18 @@ export class Vessel3DViewer {
     if (!THREE || !this.scene) return;
 
     this.stowageResult = stowageResult;
+
+    // Propagar metadatos de Carga Visual IA si no vienen en stowageResult
+    const visualAnalysis = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis) : null) || {};
+    if (stowageResult && !stowageResult.visualArchetype3D && visualAnalysis.visualArchetype3D) {
+      stowageResult.visualArchetype3D = visualAnalysis.visualArchetype3D;
+    }
+    if (stowageResult && stowageResult.requiresDunnage === undefined && visualAnalysis.requiresDunnage !== undefined) {
+      stowageResult.requiresDunnage = visualAnalysis.requiresDunnage;
+    }
+    if (stowageResult && stowageResult.requiresLashing === undefined && visualAnalysis.requiresLashing !== undefined) {
+      stowageResult.requiresLashing = visualAnalysis.requiresLashing;
+    }
 
     // Limpiar modelos anteriores
     if (this.hullGroup) this.scene.remove(this.hullGroup);
@@ -348,6 +365,9 @@ export class Vessel3DViewer {
 
     // Actualizar límites dinámicos de cámara y distancias según la geometría y carga en escena
     this.updateCameraLimitsAndBounds();
+
+    // Renderizar HUD Técnico plegable en esquina inferior izquierda
+    this.renderTechnicalHud(stowageResult);
 
     // Encuadre inicial en 3/4 Proa (3D Libre) proporcional a L
     this.setViewPreset('threeQuarter');
@@ -656,11 +676,11 @@ export class Vessel3DViewer {
 
     if (totalInstances <= 0) return;
 
-    // Plancha oscura de fondo de bodega (Tank Top) en hullGroup para dar base visual sólida
+    // Plancha de fondo de bodega (Tank Top) aclarada para contraste e iluminación interior
     const tankTopGeo = new THREE.BoxGeometry(B * 0.76, 0.3, cargoAreaL);
     const tankTopMat = new THREE.MeshStandardMaterial({
-      color: 0x334155, // Pizarra naval oscura
-      roughness: 0.7,
+      color: 0x64748b, // Pizarra naval aclarada para alto contraste
+      roughness: 0.55,
       metalness: 0.2,
     });
     const tankTopMesh = new THREE.Mesh(tankTopGeo, tankTopMat);
@@ -668,30 +688,72 @@ export class Vessel3DViewer {
     tankTopMesh.receiveShadow = true;
     this.hullGroup.add(tankTopMesh);
 
+    // Renderizado de madera de estiba (dunnage) en fondo de bodega
+    const dunnageMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
+    const dunnageBeamsGroup = new THREE.Group();
+    holds.forEach((hold) => {
+      const holdZCenter = cargoStartZ + (holdsCount - hold.holdNumber) * holdL + holdL / 2;
+      for (let s = -holdL * 0.38; s <= holdL * 0.38; s += 2.2) {
+        const beamGeo = new THREE.BoxGeometry(B * 0.70, 0.12, 0.28);
+        const beamMesh = new THREE.Mesh(beamGeo, dunnageMat);
+        beamMesh.position.set(0, tankTopY + 0.06, holdZCenter + s);
+        dunnageBeamsGroup.add(beamMesh);
+      }
+    });
+    this.hullGroup.add(dunnageBeamsGroup);
+
     // Tope de instancias visuales para garantizar 60 FPS
     const MAX_VISUAL_INSTANCES = 15000;
     const stride = totalInstances > MAX_VISUAL_INSTANCES
       ? Math.ceil(totalInstances / MAX_VISUAL_INSTANCES)
       : 1;
 
-    // Colores contrastados y alternados por capa (tier)
+    // Colores contrastados y alternados por capa (tier) según visualArchetype3D
     const cargoNameLower = String(stowageResult?.cargoName || '').toLowerCase();
+    const archetype = String(stowageResult?.visualArchetype3D || '').toLowerCase();
     let colorEvenHex = 0xf59e0b; // Ámbar vivo (capas pares)
     let colorOddHex = 0xb45309;  // Ámbar quemado (capas impares)
 
-    if (cargoNameLower.includes('bobina') || cargoNameLower.includes('acero') || cargoNameLower.includes('coil')) {
+    const isMarble = archetype.includes('marble') || cargoNameLower.includes('marmol') || cargoNameLower.includes('mármol') || cargoNameLower.includes('stone') || cargoNameLower.includes('piedra');
+
+    if (isMarble) {
+      colorEvenHex = 0xf1f5f9; // Tono piedra claro / mármol blanco
+      colorOddHex = 0xcbd5e1;  // Tono piedra medio con aristas visibles
+    } else if (cargoNameLower.includes('bobina') || cargoNameLower.includes('acero') || cargoNameLower.includes('coil') || archetype.includes('steel')) {
       colorEvenHex = 0x475569; // Acero medio
       colorOddHex = 0x1e293b;  // Acero oscuro
-    } else if (cargoNameLower.includes('personalizado') || cargoNameLower.includes('caja') || cargoNameLower.includes('box')) {
+    } else if (cargoNameLower.includes('personalizado') || cargoNameLower.includes('caja') || cargoNameLower.includes('box') || archetype.includes('crate')) {
       colorEvenHex = 0x0d9488; // Teal vivo
       colorOddHex = 0x115e59;  // Teal profundo
     }
     const colorEven = new THREE.Color(colorEvenHex);
     const colorOdd = new THREE.Color(colorOddHex);
 
+    // Trincaje (lashing) en bodegas cuando la carga lo requiere (mármol, acero o heavy lift)
+    if (isMarble || archetype.includes('steel') || cargoNameLower.includes('acero') || cargoNameLower.includes('bobina')) {
+      const lashingMat = new THREE.LineBasicMaterial({ color: 0xd1d5db, linewidth: 2 });
+      const lashingGroup = new THREE.Group();
+      holds.forEach((hold) => {
+        const holdZCenter = cargoStartZ + (holdsCount - hold.holdNumber) * holdL + holdL / 2;
+        const tiers = hold.tiers || 1;
+        const topY = tankTopY + tiers * heightM;
+        for (let s = -holdL * 0.35; s <= holdL * 0.35; s += 3.5) {
+          const points = [
+            new THREE.Vector3(-B * 0.34, tankTopY, holdZCenter + s - 1.2),
+            new THREE.Vector3(0, topY + 0.1, holdZCenter + s),
+            new THREE.Vector3(B * 0.34, tankTopY, holdZCenter + s + 1.2),
+          ];
+          const lashingGeo = new THREE.BufferGeometry().setFromPoints(points);
+          const line = new THREE.Line(lashingGeo, lashingMat);
+          lashingGroup.add(line);
+        }
+      });
+      this.hullGroup.add(lashingGroup);
+    }
+
     const allocatedInstances = Math.min(totalInstances, MAX_VISUAL_INSTANCES + 500);
-    // Bulto unitario con ligera separación (0.90) para distinguir tiers
-    const packageGeo = new THREE.BoxGeometry(widthM * 0.90, heightM * 0.90, lengthM * 0.90);
+    // Bulto unitario con proporciones reales L x W x H
+    const packageGeo = new THREE.BoxGeometry(widthM * 0.94, heightM * 0.94, lengthM * 0.94);
     this.cargoInstancedMesh = new THREE.InstancedMesh(packageGeo, this.cargoMat, allocatedInstances);
     this.cargoInstancedMesh.castShadow = true;
     this.cargoInstancedMesh.receiveShadow = true;
@@ -766,11 +828,11 @@ export class Vessel3DViewer {
     const tankTopY = -draft + 2.0;
     const cargoStartZ = -cargoAreaL / 2 + 10;
 
-    // Plancha oscura de fondo de bodega (Tank Top)
+    // Plancha de fondo de bodega (Tank Top) aclarada
     const tankTopGeo = new THREE.BoxGeometry(B * 0.76, 0.3, cargoAreaL);
     const tankTopMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.7,
+      color: 0x64748b,
+      roughness: 0.55,
       metalness: 0.2,
     });
     const tankTopMesh = new THREE.Mesh(tankTopGeo, tankTopMat);
@@ -1181,6 +1243,94 @@ export class Vessel3DViewer {
 
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  /**
+   * Renderiza el HUD técnico plegable en esquina inferior izquierda
+   */
+  renderTechnicalHud(stowageResult) {
+    if (!this.container || typeof document === 'undefined') return;
+
+    let hudEl = this.container.querySelector('#vessel-3d-hud');
+    if (!hudEl) {
+      hudEl = document.createElement('div');
+      hudEl.id = 'vessel-3d-hud';
+      hudEl.className = 'absolute bottom-3 left-3 z-20 max-w-[320px] select-none font-sans';
+      this.container.style.position = 'relative';
+      this.container.appendChild(hudEl);
+    }
+
+    const v = stowageResult?.vessel || stowageResult?.vesselSpecs || {};
+    const pkg = stowageResult?.package || {};
+    const geom = stowageResult?.geometry || {};
+    const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
+
+    const vesselName = v.vessel_name || v.name || 'Buque Genérico TBN';
+    const imo = v.imo_number || v.imo || '-';
+    const dwt = Number(v.dwt || 0);
+
+    const cargoName = stowageResult?.cargoName || pkg.cargoName || 'Carga Homogénea';
+    const isVerified = stowageResult?.sourceMode === 'PACKING_LIST_VERIFIED' || stowageResult?.origin === 'PACKING_LIST_VERIFIED';
+    const originLabel = isVerified ? 'Verificado · Packing List' : 'Estimado IA';
+
+    const lengthM = Number(pkg.lengthM || pkg.length || 1.0).toFixed(2);
+    const widthM = Number(pkg.widthM || pkg.width || 1.0).toFixed(2);
+    const heightM = Number(pkg.heightM || pkg.height || 1.3).toFixed(2);
+    const unitWeightMT = Number(pkg.weightMT || pkg.unitWeightMT || pkg.unitWeight || 1.5).toFixed(2);
+    const tiers = stowageResult?.tiers || (holds[0]?.tiers) || 1;
+
+    // Presión Tank Top
+    const ttPressure = Number(stowageResult?.results?.tankTopPressureTonM2 || stowageResult?.tankTopPressure || (unitWeightMT * tiers / (Math.max(0.1, lengthM * widthM)))).toFixed(2);
+    const ttLimit = Number(geom.tankTopStrengthTonsM2 || v.tank_top_strength_t_m2 || 20.0).toFixed(2);
+    const isOverPressure = Number(ttPressure) > Number(ttLimit);
+
+    hudEl.innerHTML = `
+      <div class="bg-white/95 text-slate-900 border border-slate-300 shadow-lg rounded-lg p-2.5 backdrop-blur-md text-[11px] space-y-1.5">
+        <div id="vessel-3d-hud-toggle" class="flex items-center justify-between cursor-pointer border-b border-slate-200 pb-1">
+          <span class="font-bold text-sky-700 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+            <i class="fa-solid fa-cube text-sky-600"></i> HUD Técnico · Estiba 3D
+          </span>
+          <span id="hud-chevron" class="text-slate-500 text-xs transition-transform duration-150">▼</span>
+        </div>
+        <div id="vessel-3d-hud-content" class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600 text-[10px]">Buque:</span>
+            <span class="text-slate-900 font-bold truncate text-[10px] text-right">${vesselName} ${imo !== '-' ? '(' + imo + ')' : ''} ${dwt > 0 ? '· ' + dwt.toLocaleString('es-ES') + ' DWT' : ''}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600 text-[10px]">Mercancía:</span>
+            <span class="text-slate-900 font-bold truncate text-[10px] text-right">${cargoName}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600 text-[10px]">Origen:</span>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${isVerified ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-amber-100 text-amber-800 border border-amber-300'}">${originLabel}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600 text-[10px]">Cotas y peso:</span>
+            <span class="text-slate-900 font-bold text-[10px]">${lengthM}×${widthM}×${heightM} m · ${unitWeightMT} MT</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-600 text-[10px]">Tiers (Capas):</span>
+            <span class="text-slate-900 font-bold text-[10px]">${tiers}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
+            <span class="text-slate-600 text-[10px]">Presión Tank Top:</span>
+            <span class="font-bold text-[10px] ${isOverPressure ? 'text-rose-600' : 'text-emerald-700'}">${ttPressure} t/m² <span class="text-slate-500 font-normal">/ Lím: ${ttLimit} t/m²</span></span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const toggleBtn = hudEl.querySelector('#vessel-3d-hud-toggle');
+    const contentEl = hudEl.querySelector('#vessel-3d-hud-content');
+    const chevron = hudEl.querySelector('#hud-chevron');
+    if (toggleBtn && contentEl && chevron) {
+      toggleBtn.onclick = () => {
+        const isCollapsed = contentEl.classList.contains('hidden');
+        contentEl.classList.toggle('hidden', !isCollapsed);
+        chevron.style.transform = isCollapsed ? 'rotate(0deg)' : 'rotate(-90deg)';
+      };
     }
   }
 
