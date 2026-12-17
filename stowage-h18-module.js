@@ -314,6 +314,26 @@ class StowageH18Manager {
       || /cement|pneumatic|silo|cementero/i.test(`${vesselName} ${vesselType} ${specialty}`)
     );
 
+    const isTbn = !isLoaded || !vesselName || /tbn/i.test(vesselName) || !imo || imo === '-';
+
+    const visualTwinProfile = (!isLoaded || isTbn)
+      ? null
+      : (window.State?.visual_twin_profile
+        || window.State?.source_payload?.visual_twin_profile
+        || window.GlobalStore?.activeVessel?.visual_twin_profile
+        || window.GlobalStore?.activeVessel?.source_payload?.visual_twin_profile
+        || window.GlobalStore?.calculatorVessel?.visual_twin_profile
+        || window.GlobalStore?.calculatorVessel?.source_payload?.visual_twin_profile
+        || (typeof window !== 'undefined' && window.selectedVessel?.visual_twin_profile)
+        || (typeof window !== 'undefined' && window.selectedVessel?.source_payload?.visual_twin_profile)
+        || null);
+
+    const sourcePayload = (!isLoaded || isTbn)
+      ? null
+      : (window.State?.source_payload
+        || window.GlobalStore?.activeVessel?.source_payload
+        || null);
+
     this.activeVessel = {
       isLoaded,
       vessel_name: vesselName || 'TBN (Sin Buque Seleccionado)',
@@ -335,6 +355,8 @@ class StowageH18Manager {
       specialty,
       isCementCarrier,
       is_cement_carrier: isCementCarrier,
+      visual_twin_profile: visualTwinProfile,
+      source_payload: sourcePayload,
     };
 
     return this.activeVessel;
@@ -753,6 +775,11 @@ class StowageH18Manager {
         isCementCarrier,
         has_gears: !isCementCarrier && vessel.has_gears,
         is_gearless: isCementCarrier || vessel.is_gearless,
+        loa: vessel.loa_meters,
+        beam: vessel.beam_meters,
+        draft: vessel.draft_meters,
+        visual_twin_profile: vessel.visual_twin_profile || null,
+        source_payload: vessel.source_payload || null,
       }
     };
 
@@ -1117,6 +1144,8 @@ class StowageH18Manager {
         is_shore_crane: vessel.is_shore_crane,
         gear_selection: vessel.gear_selection,
         crane_configuration: vessel.crane_configuration,
+        visual_twin_profile: vessel.visual_twin_profile || null,
+        source_payload: vessel.source_payload || null,
       },
     };
 
@@ -1131,6 +1160,11 @@ class StowageH18Manager {
     if (archetype) result.visualArchetype3D = archetype;
     if (reqDunnage !== undefined) result.requiresDunnage = reqDunnage;
     if (reqLashing !== undefined) result.requiresLashing = reqLashing;
+    result.vessel = {
+      ...inputData.vessel,
+      visual_twin_profile: vessel.visual_twin_profile || inputData.vessel.visual_twin_profile || null,
+      source_payload: vessel.source_payload || inputData.vessel.source_payload || null,
+    };
     this.lastCalculationResult = result;
 
     // Renderizar tarjetas de resultados
@@ -1141,6 +1175,10 @@ class StowageH18Manager {
 
     // Renderizar CAD 2D SVG
     this.renderCadSvg(result);
+
+    if (this.vessel3dViewer) {
+      this.vessel3dViewer.loadStowageData(result);
+    }
 
     // Habilitar botón "Aplicar SF a Calculadora" con contraste sólido teal
     const applyBtn = el('btn-h18-apply-sf');
@@ -1239,6 +1277,8 @@ class StowageH18Manager {
       is_shore_crane: vessel.is_shore_crane,
       gear_selection: vessel.gear_selection,
       crane_configuration: craneConfig,
+      visual_twin_profile: vessel.visual_twin_profile || null,
+      source_payload: vessel.source_payload || null,
     };
 
     const normalizedPackingList = this.packingList.map((item, idx) => normalizePackingListItem(item, idx));
@@ -1277,6 +1317,12 @@ class StowageH18Manager {
 
     // Si viene de DataBridge sin geometry ni holds coherentes, adjuntarlos
     const resVessel = result.vessel || vesselPayload;
+    if (!result.vessel) {
+      result.vessel = vesselPayload;
+    } else {
+      result.vessel.visual_twin_profile = result.vessel.visual_twin_profile || vesselPayload.visual_twin_profile || null;
+      result.vessel.source_payload = result.vessel.source_payload || vesselPayload.source_payload || null;
+    }
     if (!result.geometry) {
       result.geometry = resolverGeometriaBodegas(resVessel);
     }

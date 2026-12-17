@@ -145,6 +145,11 @@ export function serializeVesselRecord(record) {
   const rawHasGears = h15.has_gears ?? record.hasGears ?? record.has_gears ?? null;
   const hasGears = isTanker ? false : rawHasGears;
   const hasScrubber = record.hasScrubber ?? record.has_scrubber ?? null;
+  const visualTwinProfile = record.visualTwinProfile
+    ?? record.visual_twin_profile
+    ?? sourcePayload.visual_twin_profile
+    ?? sourcePayload.visualTwinProfile
+    ?? null;
 
   return {
     imo: record.imoNumber ?? record.imo_number ?? null,
@@ -204,6 +209,8 @@ export function serializeVesselRecord(record) {
     has_scrubber: hasScrubber,
     hasScrubber,
     h15_technical_sheet: hasH15 ? h15 : null,
+    visual_twin_profile: visualTwinProfile,
+    source_payload: sourcePayload,
     audit_status: record.auditStatus ?? record.audit_status ?? null,
     data_source: record.dataSource ?? record.data_source ?? "vessels_master",
   };
