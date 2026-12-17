@@ -1242,6 +1242,7 @@ export function initCargoVisualModule() {
     window.openCargoVisualLightbox = openCargoVisualLightbox;
     window.closeCargoVisualLightbox = closeCargoVisualLightbox;
     window.syncH18FromAutoFill = syncH18FromAutoFill;
+    window.userManualOverrides = userManualOverrides;
 
     // Escuchar evento personalizado
     window.addEventListener('cargo-visual-analysis', (e) => {

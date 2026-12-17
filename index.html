@@ -1137,6 +1137,7 @@
     <script type="module" src="./dual-mode-overlay.js"></script>
     <script type="module" src="./src/madre-drawer-entry.jsx"></script>
     <script type="module" src="./src/cargo-visual-module.js"></script>
+    <script type="module" src="./src/counter-offer-generator.js"></script>
     <script type="module" src="./src/utils/maritimeTranslateGuard.mjs"></script>
 
     <style>
@@ -14728,7 +14729,13 @@
                             <h2 id="negotiation-simulator-title" class="text-sm font-bold uppercase text-slate-950">
                                 <i class="fa-solid fa-comments-dollar mr-2 text-cyan-600"></i> 10. SIMULADOR DE NEGOCIACIÓN Y CONTRAOFERTAS
                             </h2>
-                            <span class="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-cyan-700">Fletador</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" id="btn-generate-counter-offer-header" onclick="openCounterOfferModal()" class="inline-flex items-center gap-1.5 rounded-lg border border-cyan-600 bg-cyan-600 px-3 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-cyan-700 hover:border-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 cursor-pointer" title="Generar Contraoferta Marítima Formal (Email / WhatsApp en EN/ES)">
+                                    <i class="fa-solid fa-paper-plane text-xs"></i>
+                                    <span>Generar Contraoferta (EN/ES)</span>
+                                </button>
+                                <span class="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[9px] font-black uppercase tracking-wide text-cyan-700">Fletador</span>
+                            </div>
                         </div>
 
                         <!-- Feedback de Modo Broker Gestionado por Asistente Core -->
@@ -14840,6 +14847,18 @@
                                     <p id="negotiation-viability-message" class="mt-4 rounded-lg border border-slate-200 bg-white p-3 text-xs font-bold leading-relaxed text-slate-600">Introduce una oferta y un target para evaluar la negociación.</p>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Barra de Acción de Contraoferta -->
+                        <div class="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-cyan-200 bg-cyan-50/60 p-3 sm:px-4">
+                            <div class="flex items-center gap-2 text-xs font-semibold text-cyan-950">
+                                <i class="fa-solid fa-shield-halved text-cyan-600 text-sm"></i>
+                                <span>Blindaje contractual automático: FIOSLSD, OAP, CONWARTIME / AWRP, WIBON y pago BBB integrados.</span>
+                            </div>
+                            <button type="button" id="btn-generate-counter-offer" onclick="openCounterOfferModal()" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-600 bg-cyan-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-cyan-700 hover:border-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 cursor-pointer">
+                                <i class="fa-solid fa-paper-plane"></i>
+                                <span>Generar Contraoferta (EN/ES)</span>
+                            </button>
                         </div>
                     </div>
 

@@ -200,7 +200,7 @@ export async function resolveRouteCountryRisk(polInput, podInput) {
 const COMPLIANCE_STORAGE_KEY = "exec_country_compliance_enabled";
 
 export function getCountryCompliancePreference() {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined" || typeof document === "undefined") return true;
   const el = document.getElementById("toggle-exec-country-compliance");
   if (el) return Boolean(el.checked);
   try {
