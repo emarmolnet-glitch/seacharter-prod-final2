@@ -159,6 +159,28 @@ class StowageH18Manager {
       || window.State?.source_payload?.h17_vessel_dossier
       || null;
 
+    const holdsCount = num('vessel-holds-count')
+      || num('vessel-identity-holds')
+      || Number(window.State?.holds_count || window.State?.holdsCount || window.State?.h15_technical_sheet?.holds_count || window.State?.h17_vessel_dossier?.holds_count || 0);
+
+    const visualAnalysis = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis || window.currentVisualAnalysis) : null) || {};
+    const rawGear = String(visualAnalysis.gearSelection || visualAnalysis.gear_selection || window.State?.gearSelection || '').trim().toUpperCase();
+    const rawWarning = String(visualAnalysis.craneSwlWarning || visualAnalysis.warning || visualAnalysis.gearWarning || '').trim();
+    const isVesselGearless = Boolean(
+      window.State?.is_gearless === true ||
+      window.State?.gearless === true ||
+      window.State?.has_gears === false ||
+      window.State?.h15_technical_sheet?.has_gears === false ||
+      window.State?.h17_vessel_dossier?.has_gears === false
+    );
+    const isShoreCrane = Boolean(
+      isVesselGearless ||
+      rawGear === 'SHORE_CRANE' ||
+      rawGear.includes('SHORE') ||
+      rawGear.includes('PORTUARIA') ||
+      /gr[uú]a portuaria|shore[ -]?crane|gearless/i.test(rawWarning)
+    );
+
     const isLoaded = Boolean(vesselName && vesselName !== 'TBN' && imo && imo !== '-' && dwt > 0);
 
     this.activeVessel = {
@@ -169,7 +191,11 @@ class StowageH18Manager {
       loa_meters: isLoaded ? loa : 0,
       beam_meters: isLoaded ? beam : 0,
       draft_meters: isLoaded ? draft : 0,
-      has_gears: hasGears,
+      holds_count: holdsCount > 0 ? holdsCount : undefined,
+      has_gears: hasGears && !isShoreCrane && !isVesselGearless,
+      is_gearless: isVesselGearless,
+      is_shore_crane: isShoreCrane,
+      gear_selection: isShoreCrane ? 'SHORE_CRANE' : (hasGears ? 'SHIP_CRANES' : 'GEARLESS'),
       crane_configuration: craneConfiguration,
       h17_vessel_dossier: h17VesselDossier,
       targetCargoMT,
@@ -676,12 +702,19 @@ class StowageH18Manager {
         loa: vessel.loa_meters,
         beam: vessel.beam_meters,
         draft: vessel.draft_meters,
+        holds_count: vessel.holds_count,
         has_gears: vessel.has_gears,
+        is_gearless: vessel.is_gearless,
+        is_shore_crane: vessel.is_shore_crane,
+        gear_selection: vessel.gear_selection,
         crane_configuration: vessel.crane_configuration,
       },
     };
 
     const result = calcularEstibaTentativaH18(inputData);
+    result.isShoreCraneActive = Boolean(vessel.is_shore_crane);
+    result.isShoreCraneRequired = Boolean(vessel.is_shore_crane);
+    result.gearSelection = vessel.gear_selection;
     const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis) : null) || {};
     const archetype = this.visualArchetype3D || visual.visualArchetype3D;
     const reqDunnage = this.requiresDunnage !== undefined ? this.requiresDunnage : visual.requiresDunnage;
@@ -790,9 +823,12 @@ class StowageH18Manager {
       beam: vessel.beam_meters || geom.beam,
       depth: geom.depth,
       draft: vessel.draft_meters || geom.draft,
-      holds_count: geom.holdsCount,
+      holds_count: vessel.holds_count || geom.holdsCount,
       has_tweendeck: hasTweendeck,
-      has_gears: Boolean(vessel.has_gears || craneConfig),
+      has_gears: Boolean(vessel.has_gears && !vessel.is_shore_crane && !vessel.is_gearless),
+      is_gearless: vessel.is_gearless,
+      is_shore_crane: vessel.is_shore_crane,
+      gear_selection: vessel.gear_selection,
       crane_configuration: craneConfig,
     };
 

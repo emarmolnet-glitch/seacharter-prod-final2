@@ -303,11 +303,11 @@ function normalizeBdi(record) {
   return Object.freeze({ value, changeValue, changePct, updatedAt, status, source });
 }
 
-function normalizeBunkers(record) {
+export function normalizeBunkers(record) {
   const nested = asObject(record.bunkers) || asObject(record.bunker) || asObject(record.fuels) || {};
-  const vlsfo = asNumber(firstDefined(nested.vlsfo, nested.VLSFO, record.vlsfo, record.bunker_price_vlsfo), { positive: true });
-  const hsfo = asNumber(firstDefined(nested.hsfo, nested.HSFO, nested.ifo380, record.hsfo, record.ifo380, record.bunker_price_hsfo), { positive: true });
-  const mgo = asNumber(firstDefined(nested.mgo, nested.MGO, record.mgo, record.bunker_price_mgo), { positive: true });
+  const vlsfo = asNumber(firstDefined(nested.vlsfo, nested.VLSFO, record.vlsfo, record.VLSFO, record.bunker_price_vlsfo, record.vlsfo_price), { positive: true });
+  const hsfo = asNumber(firstDefined(nested.hsfo, nested.HSFO, nested.ifo380, nested.IFO380, record.hsfo, record.HSFO, record.ifo380, record.IFO380, record.bunker_price_hsfo, record.hsfo_price), { positive: true });
+  const mgo = asNumber(firstDefined(nested.mgo, nested.MGO, nested.lsmgo, nested.LSMGO, record.mgo, record.MGO, record.lsmgo, record.LSMGO, record.bunker_price_mgo, record.mgo_price), { positive: true });
   const updatedAt = asText(firstDefined(
     nested.updated_at,
     nested.updatedAt,
@@ -320,8 +320,26 @@ function normalizeBunkers(record) {
   ));
   const source = asText(firstDefined(nested.source, record.bunker_source, record.source));
   const region = asText(firstDefined(nested.region, nested.market, record.bunker_region, record.region));
-  const status = asText(firstDefined(nested.status, record.bunker_status, vlsfo !== null ? 'LIVE' : 'UNAVAILABLE')).toUpperCase();
-  return Object.freeze({ vlsfo, hsfo, mgo, updatedAt, source, region, status });
+  const fuelsList = [vlsfo, hsfo, mgo];
+  const partial = Boolean(
+    record.partial ||
+    (fuelsList.some(v => v === null) && fuelsList.some(v => v !== null))
+  );
+  const missingFields = Array.isArray(record.missingFields)
+    ? record.missingFields
+    : [
+        vlsfo === null ? 'vlsfo' : null,
+        hsfo === null ? 'hsfo' : null,
+        mgo === null ? 'mgo' : null,
+      ].filter(Boolean);
+  const sources = asObject(record.sources) || null;
+  const status = asText(firstDefined(
+    nested.status,
+    record.bunker_status,
+    record.status,
+    fuelsList.some(v => v !== null) ? (partial ? 'PARTIAL' : 'LIVE') : 'UNAVAILABLE'
+  )).toUpperCase();
+  return Object.freeze({ vlsfo, hsfo, mgo, updatedAt, source, region, status, partial, missingFields, sources });
 }
 
 export function normalizeMarketIntelligencePayload(payload, receivedAt = new Date().toISOString()) {
@@ -387,6 +405,7 @@ export function createMarketIntelligenceHydration({
 } = {}) {
   let state = freezeState({ status: 'idle', snapshot: null, error: null });
   let activeRequest = null;
+  let lastSuccessfulFetchTime = 0;
   const subscribers = new Set();
 
   const publish = nextState => {
@@ -425,6 +444,12 @@ export function createMarketIntelligenceHydration({
 
   const refresh = ({ force = false } = {}) => {
     if (activeRequest) return activeRequest;
+    if (!force && state.snapshot && (state.status === 'ready' || state.status === 'LIVE' || state.status === 'OK' || state.status === 'PARTIAL' || state.snapshot.status === 'PARTIAL')) {
+      const now = Date.now();
+      if (now - lastSuccessfulFetchTime < 10_000) {
+        return Promise.resolve(state.snapshot);
+      }
+    }
     publish({ status: 'loading', snapshot: state.snapshot, error: null });
     activeRequest = Promise.resolve(fetchImpl(endpoint, {
       method: 'GET',
@@ -435,6 +460,7 @@ export function createMarketIntelligenceHydration({
         const payload = await response.json().catch(() => null);
         if (!response.ok) throw new Error(payload?.error || `Market Intelligence HTTP ${response.status}`);
         const snapshot = normalizeMarketIntelligencePayload(payload);
+        lastSuccessfulFetchTime = Date.now();
         writeCache(snapshot);
         publish({ status: snapshot.status, snapshot, error: null });
 

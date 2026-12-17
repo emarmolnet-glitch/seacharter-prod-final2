@@ -343,24 +343,52 @@ export class Vessel3DViewer {
     });
 
     // Grupo de casco
+    const resolvedHoldsCount = (holds.length > 0)
+      ? holds.length
+      : Number(geom.holdsCount || v.holds_count || v.holdsCount || 4);
+    this.holdsCount = resolvedHoldsCount;
+
     this.hullGroup = new THREE.Group();
-    this.buildHullStructure(THREE, L, B, D, draft, holds);
+    this.buildHullStructure(THREE, L, B, D, draft, holds, resolvedHoldsCount);
     this.scene.add(this.hullGroup);
 
-    // Grúas navales
-    const holdsCount = Number(v.holds_count || v.holdsCount || geom.holdsCount || holds.length || 4);
-    const craneCount = v.hasGears ? (geom.craneCount || holdsCount) : 0;
+    // Detección unificada de SHORE_CRANE / gearless para no dibujar grúas de cubierta contradictorias
+    const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis || stowageResult?.cargoVisualAnalysis) : null) || {};
+    const rawGear = String(stowageResult?.gearSelection || v.gearSelection || visual.gearSelection || visual.gear_selection || (typeof window !== 'undefined' ? window.State?.gearSelection : null) || '').trim().toUpperCase();
+    const rawWarning = String(visual.craneSwlWarning || visual.warning || visual.gearWarning || '').trim();
+    const isGearless = Boolean(
+      v.isGearless ||
+      v.is_gearless ||
+      v.gearless ||
+      (typeof window !== 'undefined' && (window.State?.is_gearless || window.State?.gearless)) ||
+      (v.hasGears === false && v.has_gears === false) ||
+      (typeof window !== 'undefined' && window.State?.has_gears === false)
+    );
+    const isShoreCrane = Boolean(
+      isGearless ||
+      stowageResult?.isShoreCraneActive ||
+      stowageResult?.isShoreCraneRequired ||
+      v.isShoreCraneActive ||
+      v.isShoreCraneRequired ||
+      rawGear === 'SHORE_CRANE' ||
+      rawGear.includes('SHORE') ||
+      rawGear.includes('PORTUARIA') ||
+      /gr[uú]a portuaria|shore[ -]?crane|gearless/i.test(rawWarning)
+    );
+
+    const hasDeckGears = Boolean(v.hasGears || v.has_gears) && !isShoreCrane && !isGearless;
+    const craneCount = hasDeckGears ? (geom.craneCount || resolvedHoldsCount) : 0;
     this.cranesGroup = new THREE.Group();
     if (craneCount > 0) {
-      this.buildDeckCranes(THREE, L, B, D, draft, holdsCount, craneCount);
+      this.buildDeckCranes(THREE, L, B, D, draft, resolvedHoldsCount, craneCount);
     }
     this.scene.add(this.cranesGroup);
 
     // Carga en bodegas: InstancedMesh para homogéneo o ProjectCargoGroup para project_cargo
     if (stowageResult?.mode === 'project_cargo') {
-      this.buildProjectCargo(THREE, stowageResult, L, B, D, draft);
+      this.buildProjectCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
     } else {
-      this.buildInstancedCargo(THREE, stowageResult, L, B, D, draft);
+      this.buildInstancedCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
     }
 
     // Actualizar límites dinámicos de cámara y distancias según la geometría y carga en escena
@@ -377,7 +405,7 @@ export class Vessel3DViewer {
    * Construye el casco naval realista con THREE.ExtrudeGeometry, popa de espejo redondeada,
    * costados paralelos, proa afilada, castillo de proa sobreelevado y bulbo de proa.
    */
-  buildHullStructure(THREE, L, B, D, draft, holds) {
+  buildHullStructure(THREE, L, B, D, draft, holds, holdsCountParam) {
     const halfL = L / 2;
     const halfB = B / 2;
     const keelY = -draft;
@@ -563,7 +591,7 @@ export class Vessel3DViewer {
     this.hullGroup.add(radarBarMesh);
 
     // 6. Escotillas sobre cubierta
-    const holdsCount = holds.length || 4;
+    const holdsCount = holdsCountParam || (holds && holds.length) || 4;
     const cargoAreaL = L * 0.68;
     const holdL = cargoAreaL / holdsCount;
     const hatchW = B * 0.65;
@@ -655,14 +683,14 @@ export class Vessel3DViewer {
    * asignando count = instanceIndex para eliminar fantasmas en (0,0,0) y tope a 15000 instancias.
    * Aplica plancha de fondo de bodega (Tank Top) y colores alternos contrastados por tier.
    */
-  buildInstancedCargo(THREE, stowageResult, L, B, D, draft) {
+  buildInstancedCargo(THREE, stowageResult, L, B, D, draft, holdsCountParam) {
     const pkg = stowageResult?.package || {};
     const lengthM = pkg.lengthM || 1.0;
     const widthM = pkg.widthM || 1.0;
     const heightM = pkg.heightM || 1.3;
 
     const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
-    const holdsCount = holds.length || 4;
+    const holdsCount = holdsCountParam || (holds && holds.length) || 4;
     const cargoAreaL = L * 0.68;
     const holdL = cargoAreaL / holdsCount;
     const deckY = D - draft;
@@ -814,14 +842,14 @@ export class Vessel3DViewer {
    * soporte para zonas under_deck, tweendeck y on_deck,
    * y colores por categoría: heavy_lift (#ea580c), vehicle (#2563eb), crate (#0d9488), steel (#475569).
    */
-  buildProjectCargo(THREE, stowageResult, L, B, D, draft) {
+  buildProjectCargo(THREE, stowageResult, L, B, D, draft, holdsCountParam) {
     this.projectCargoGroup = new THREE.Group();
 
     const placedItems = Array.isArray(stowageResult?.placed_items) ? stowageResult.placed_items : [];
     const v = stowageResult?.vessel || stowageResult?.vesselSpecs || {};
     const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
     const geom = stowageResult?.geometry || {};
-    const holdsCount = Number(v.holds_count || v.holdsCount || geom.holdsCount || holds.length || 4);
+    const holdsCount = holdsCountParam || (holds && holds.length) || Number(v.holds_count || v.holdsCount || geom.holdsCount || 4);
     const cargoAreaL = L * 0.68;
     const holdL = cargoAreaL / holdsCount;
     const deckY = D - draft;

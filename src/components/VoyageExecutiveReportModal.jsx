@@ -157,15 +157,27 @@ export default function VoyageExecutiveReportModal({
   });
 
   useEffect(() => {
-    setLiveAcceptedFixture(data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null) || null);
+    const updateFromState = () => {
+      const current = data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null);
+      if (current) {
+        setLiveAcceptedFixture(current);
+      }
+    };
+    updateFromState();
     const onFixtureAccepted = (e) => {
       if (e.detail) {
         setLiveAcceptedFixture(e.detail);
+      } else {
+        updateFromState();
       }
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('fixture-accepted', onFixtureAccepted);
-      return () => window.removeEventListener('fixture-accepted', onFixtureAccepted);
+      window.addEventListener('state-updated', updateFromState);
+      return () => {
+        window.removeEventListener('fixture-accepted', onFixtureAccepted);
+        window.removeEventListener('state-updated', updateFromState);
+      };
     }
   }, [data.acceptedFixture]);
 
@@ -377,7 +389,7 @@ export default function VoyageExecutiveReportModal({
   }, [pol, pod]);
 
   const handleCopyOffer = () => {
-    const freightSellVal = Number(data.freightSell || 0).toFixed(2);
+    const freightSellVal = (hasAcceptedFixture ? agreedFreight : Number(data.freightSell || 0)).toFixed(2);
     const cargoQtyVal = cargoTons.toLocaleString('en-US');
 
     const offerSummary = [
@@ -1041,13 +1053,13 @@ export default function VoyageExecutiveReportModal({
           {/* PANEL IZQUIERDO (60% en Desktop, 100% en Impresión): REPORTE 3 PÁGINAS */}
           <div
             id="executive-report-document"
-            className="w-full lg:w-[60%] flex-1 bg-white print:w-full print:max-w-none space-y-6"
+            className="w-full lg:w-[60%] flex-1 bg-white print:w-full print:max-w-none space-y-6 print:space-y-0"
           >
 
             {/* =================================================================== */}
             {/* PÁGINA 1: PROPUESTA COMERCIAL Y RESUMEN OPERATIVO                 */}
             {/* =================================================================== */}
-            <div id="executive-page-1" className="space-y-5 text-slate-800 text-xs">
+            <div id="executive-page-1" className="space-y-5 print:space-y-2 text-slate-800 text-xs print:text-[10px]">
               
               {/* Encabezado formal de la Página 1 */}
               <div className="border-b border-slate-300 pb-3 flex items-center justify-between">
@@ -1077,7 +1089,7 @@ export default function VoyageExecutiveReportModal({
                 <section
                   id="accepted-fixture-banner"
                   data-testid="accepted-fixture-banner"
-                  className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 shadow-sm break-inside-avoid"
+                  className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 print:p-2.5 print:mb-2 text-emerald-950 shadow-sm break-inside-avoid"
                   aria-label="Acuerdo comercial aceptado"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-emerald-200 pb-2 mb-3">
@@ -1288,7 +1300,7 @@ export default function VoyageExecutiveReportModal({
                   {/* Comparativa Orientada al Cliente: Optimización de Estancia y Demoras */}
                   {Number.isFinite(dischargeRate) && dischargeRate > 0 && dischargeRate < optimalDischargeRate && (
                     <section
-                      className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/60 text-slate-800 shadow-xs flex flex-col gap-2 break-inside-auto print:break-inside-auto"
+                      className="mt-4 print:mt-2 p-4 print:p-2 rounded-xl border border-blue-200 bg-blue-50/60 text-slate-800 shadow-xs flex flex-col gap-2 break-inside-avoid print:break-inside-avoid"
                       aria-label="Port turnaround optimization"
                     >
                       <h5 className="font-black uppercase text-xs tracking-wider flex items-center gap-1.5 text-blue-950">
@@ -1339,7 +1351,7 @@ export default function VoyageExecutiveReportModal({
             {/* =================================================================== */}
             <div
               id="executive-page-2"
-              className="space-y-5 text-slate-800 text-xs print:break-before-page"
+              className="space-y-5 print:space-y-2 text-slate-800 text-xs print:text-[10px] print:break-before-page"
             >
               
               <div

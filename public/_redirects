@@ -1,4 +1,5 @@
 /api/country-risk /.netlify/functions/country-risk 200!
+/api/bunker-prices /.netlify/functions/get-market-data 200!
 /api/get-bunker-prices /.netlify/functions/get-bunker-prices 200!
 /api/dossiers /.netlify/functions/dossiers 200!
 /api/dossiers/* /.netlify/functions/dossiers/:splat 200!
