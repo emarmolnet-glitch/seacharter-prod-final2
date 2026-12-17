@@ -862,6 +862,10 @@ export class Vessel3DViewer {
 
   /**
    * Construye el volumen continuo de carga a granel o cemento neumático en las bodegas/silos
+   * Alineado longitudinalmente a lo largo de la eslora (eje Z), centrado exactamente bajo cada escotilla (X = 0),
+   * con ancho en X que nunca supera la manga útil interior (<= beam * 0.80),
+   * longitud en Z contenida dentro de la zona de bodegas y cota vertical Y que reposa sobre el tanktop
+   * sin atravesar la cubierta ni el fondo del casco.
    */
   buildBulkCargo(THREE, stowageResult, L, B, D, draft, holdsCountParam, classification) {
     if (this.cargoInstancedMesh) {
@@ -873,19 +877,64 @@ export class Vessel3DViewer {
     }
     this.bulkCargoGroup = new THREE.Group();
 
-    const isCement = classification?.mode === 'cement_carrier';
+    const isCement = classification?.mode === 'cement_carrier' || classification?.isCementCarrier || Boolean(stowageResult?.isCementCarrier);
     const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
-    const holdsCount = Math.max(1, holdsCountParam || holds.length || 2);
-    const holdMarginX = 3.5;
-    const holdSectionL = (L * 0.65) / holdsCount;
-    const holdL = Math.max(6, holdSectionL - holdMarginX * 2);
-    const holdB = Math.max(5, B * 0.80);
-    const holdD = Math.max(4, D * 0.70);
-    const startX = -L * 0.325 + holdSectionL * 0.5;
+    const holdsCount = Math.max(1, holdsCountParam || (holds && holds.length) || 2);
 
-    const fillRatio = Math.min(1.0, Math.max(0.15, (stowageResult?.fillPercentage || 77) / 100));
-    const cargoH = holdD * fillRatio;
-    const cargoColorHex = isCement ? 0x94A3B8 : (classification?.cargoColor ? parseInt(classification.cargoColor.replace('#', '0x'), 16) : 0x64748B);
+    const cargoAreaL = L * 0.68;
+    const holdL = cargoAreaL / holdsCount;
+    const cargoStartZ = -cargoAreaL / 2 + 10;
+    const deckY = D - draft;
+    const tankTopY = -draft + 2.0;
+
+    // Plancha de fondo de bodega (Tank Top) para soporte visual de la carga
+    const tankTopGeo = new THREE.BoxGeometry(Math.min(B * 0.80, B * 0.76), 0.3, cargoAreaL);
+    const tankTopMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b, // Pizarra naval aclarada para alto contraste
+      roughness: 0.55,
+      metalness: 0.2,
+    });
+    const tankTopMesh = new THREE.Mesh(tankTopGeo, tankTopMat);
+    tankTopMesh.position.set(0, tankTopY - 0.15, cargoStartZ + cargoAreaL / 2);
+    tankTopMesh.receiveShadow = true;
+    this.bulkCargoGroup.add(tankTopMesh);
+
+    // Mamparos transversales (bulkheads) delimitadores de bodegas
+    const holdDepth = Math.max(3.0, deckY - tankTopY);
+    const bulkheadMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.6,
+      metalness: 0.25,
+    });
+    const bulkheadW = Math.min(B * 0.80, B * 0.76);
+    const endBulkheadGeo = new THREE.BoxGeometry(bulkheadW, holdDepth, 0.4);
+
+    // Mamparos de popa y proa de la zona de bodegas
+    const aftBulkhead = new THREE.Mesh(endBulkheadGeo, bulkheadMat);
+    aftBulkhead.position.set(0, tankTopY + holdDepth / 2, cargoStartZ);
+    this.bulkCargoGroup.add(aftBulkhead);
+
+    const fwdBulkhead = new THREE.Mesh(endBulkheadGeo, bulkheadMat);
+    fwdBulkhead.position.set(0, tankTopY + holdDepth / 2, cargoStartZ + cargoAreaL);
+    this.bulkCargoGroup.add(fwdBulkhead);
+
+    // Mamparos intermedios entre bodegas consecutivas
+    for (let k = 1; k < holdsCount; k++) {
+      const midBulkhead = new THREE.Mesh(endBulkheadGeo, bulkheadMat);
+      midBulkhead.position.set(0, tankTopY + holdDepth / 2, cargoStartZ + k * holdL);
+      this.bulkCargoGroup.add(midBulkhead);
+    }
+
+    // Límites geométricos: ancho en X <= B * 0.80, eslora en Z contenida en cada bodega
+    const cargoW = Math.min(B * 0.80, Math.max(4.0, B * 0.76));
+    const cargoL = Math.max(4.0, holdL * 0.88);
+
+    // Cota vertical Y: reposa sobre tankTopY y no penetra la cubierta (deckY)
+    const maxCargoHeight = Math.max(1.0, holdDepth - 0.35);
+    const defaultFillRatio = Math.min(1.0, Math.max(0.15, (stowageResult?.fillPercentage || 77) / 100));
+    const cargoColorHex = isCement
+      ? 0x94A3B8
+      : (classification?.cargoColor ? parseInt(classification.cargoColor.replace('#', '0x'), 16) : 0x64748B);
 
     const bulkMaterial = new THREE.MeshStandardMaterial({
       color: cargoColorHex,
@@ -894,49 +943,71 @@ export class Vessel3DViewer {
     });
 
     for (let i = 0; i < holdsCount; i++) {
-      const holdCenterX = startX + i * holdSectionL;
-      const holdCenterY = cargoH / 2;
-      const holdCenterZ = 0;
+      const holdNum = holdsCount - i;
+      const matchingHold = holds.find((h) => h.holdNumber === holdNum) || holds[i];
+      const holdFillRatio = matchingHold?.fillPercentage
+        ? Math.min(1.0, Math.max(0.15, matchingHold.fillPercentage / 100))
+        : defaultFillRatio;
+
+      const cargoH = Math.max(1.2, Math.min(maxCargoHeight, holdDepth * holdFillRatio));
+      const holdCenterZ = cargoStartZ + i * holdL + holdL / 2;
+      const holdCenterX = 0;
+      const holdCenterY = tankTopY + cargoH / 2;
 
       if (isCement) {
         // Silo horizontal continuo y nivel plano de cemento gris
-        const siloGeo = new THREE.BoxGeometry(holdL, cargoH, holdB);
+        // BoxGeometry(widthX, heightY, depthZ) -> X=cargoW, Y=cargoH, Z=cargoL
+        const siloGeo = new THREE.BoxGeometry(cargoW, cargoH, cargoL);
         const siloMesh = new THREE.Mesh(siloGeo, bulkMaterial);
         siloMesh.position.set(holdCenterX, holdCenterY, holdCenterZ);
+        siloMesh.rotation.set(0, 0, 0);
         siloMesh.castShadow = true;
         siloMesh.receiveShadow = true;
         this.bulkCargoGroup.add(siloMesh);
       } else {
         // Granel convencional con ligero talud natural (angle of repose)
-        const baseGeo = new THREE.BoxGeometry(holdL, cargoH * 0.75, holdB);
+        const baseH = cargoH * 0.72;
+        const moundH = cargoH * 0.28;
+
+        const baseGeo = new THREE.BoxGeometry(cargoW, baseH, cargoL);
         const baseMesh = new THREE.Mesh(baseGeo, bulkMaterial);
-        baseMesh.position.set(holdCenterX, (cargoH * 0.75) / 2, holdCenterZ);
+        baseMesh.position.set(holdCenterX, tankTopY + baseH / 2, holdCenterZ);
+        baseMesh.rotation.set(0, 0, 0);
+        baseMesh.castShadow = true;
+        baseMesh.receiveShadow = true;
         this.bulkCargoGroup.add(baseMesh);
 
-        const moundGeo = new THREE.ConeGeometry(Math.min(holdL, holdB) * 0.45, cargoH * 0.35, 8);
+        const radius = Math.min(cargoW, cargoL) * 0.44;
+        const moundGeo = new THREE.ConeGeometry(radius, moundH, 16);
         const moundMesh = new THREE.Mesh(moundGeo, bulkMaterial);
-        moundMesh.position.set(holdCenterX, cargoH * 0.75 + (cargoH * 0.35) / 2, holdCenterZ);
-        moundMesh.scale.set(holdL / Math.min(holdL, holdB), 1, holdB / Math.min(holdL, holdB));
+        moundMesh.position.set(holdCenterX, tankTopY + baseH + moundH / 2, holdCenterZ);
+        moundMesh.scale.set(cargoW / (radius * 2), 1, cargoL / (radius * 2));
+        moundMesh.rotation.set(0, 0, 0);
+        moundMesh.castShadow = true;
+        moundMesh.receiveShadow = true;
         this.bulkCargoGroup.add(moundMesh);
       }
     }
 
-    // En Cement Carrier, añadir tuberías neumáticas y colector de cubierta
+    // En Cement Carrier, añadir tuberías neumáticas y colector de cubierta longitudinal (eje Z)
     if (isCement) {
-      const pipeGeo = new THREE.CylinderGeometry(0.5, 0.5, L * 0.65, 12);
+      const coamingH = 1.2;
+      const pipeLen = cargoAreaL * 0.95;
+      const pipeGeo = new THREE.CylinderGeometry(0.45, 0.45, pipeLen, 16);
       const pipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
       const pipeMesh = new THREE.Mesh(pipeGeo, pipeMat);
-      pipeMesh.rotation.z = Math.PI / 2;
-      pipeMesh.position.set(0, D + 1.2, 0);
+      // Rotación en X para orientar el cilindro a lo largo de la eslora (eje Z)
+      pipeMesh.rotation.x = Math.PI / 2;
+      pipeMesh.position.set(0, deckY + coamingH + 0.45, cargoStartZ + cargoAreaL / 2);
       this.bulkCargoGroup.add(pipeMesh);
 
-      // Bocas circulares de carga neumática sobre cada bodega/silo
+      // Bocas circulares de carga neumática sobre cada escotilla/bodega a lo largo de la eslora (eje Z)
       for (let i = 0; i < holdsCount; i++) {
-        const holdCenterX = startX + i * holdSectionL;
-        const nozzleGeo = new THREE.CylinderGeometry(1.2, 1.2, 1.0, 16);
+        const holdCenterZ = cargoStartZ + i * holdL + holdL / 2;
+        const nozzleGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.9, 16);
         const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.2 });
         const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
-        nozzle.position.set(holdCenterX, D + 1.0, 0);
+        nozzle.position.set(0, deckY + coamingH + 0.25, holdCenterZ);
         this.bulkCargoGroup.add(nozzle);
       }
     }
@@ -1231,6 +1302,14 @@ export class Vessel3DViewer {
 
     if (this.hullGroup && this.hullGroup.children.length > 0) {
       box.expandByObject(this.hullGroup);
+      hasObjects = true;
+    }
+    if (this.bulkCargoGroup && this.bulkCargoGroup.children.length > 0) {
+      box.expandByObject(this.bulkCargoGroup);
+      hasObjects = true;
+    }
+    if (this.cargoInstancedMesh) {
+      box.expandByObject(this.cargoInstancedMesh);
       hasObjects = true;
     }
     if (this.projectCargoGroup && this.projectCargoGroup.children.length > 0) {
