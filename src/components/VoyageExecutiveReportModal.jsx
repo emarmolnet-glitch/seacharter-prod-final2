@@ -23,6 +23,41 @@ export { buildVoyageStowagePlan };
 import ClauseConstructorPanel from './ClauseConstructorPanel.jsx';
 export { ClauseConstructorPanel };
 
+export const SHIELD_LABELS = {
+  FIOSLSD: {
+    en: 'FIOSLSD (Dunnage/Lashing & Cranes by Charterers)',
+    es: 'FIOSLSD (Trincaje, Estiba y Grúas por Fletador)',
+  },
+  FIOS_LASHING_INCLUDED: {
+    en: 'FIOS (Lashing/Dunnage Included by Owners)',
+    es: 'FIOS (Trincaje Incluido por Armador)',
+  },
+  OAP: {
+    en: 'OAP (Over-Age Insurance by Charterers)',
+    es: 'OAP (Seguro Antigüedad por Fletador)',
+  },
+  CONWARTIME_AWRP: {
+    en: 'BIMCO CONWARTIME 2013 / AWRP (War Risk by Charterers)',
+    es: 'BIMCO CONWARTIME 2013 / AWRP (Riesgo Guerra por Fletador)',
+  },
+  WIBON_NON_REV_FD: {
+    en: 'WIBON / Non-Reversible Laytime / Free Despatch',
+    es: 'WIBON / Plancha No Reversible / Free Despatch',
+  },
+  PAYMENT_BBB_TAXES: {
+    en: '100% Freight BBB / Local Taxes by Charterers',
+    es: '100% Flete BBB / Impuestos Locales por Fletador',
+  },
+};
+
+export function formatShieldLabel(shieldCode, lang = 'es') {
+  const isEn = lang === 'en';
+  if (SHIELD_LABELS[shieldCode]) {
+    return isEn ? SHIELD_LABELS[shieldCode].en : SHIELD_LABELS[shieldCode].es;
+  }
+  return String(shieldCode || '').replace(/_/g, ' ');
+}
+
 /**
  * Resuelve la tasa de demoras activa consultando el estado del expediente o el DOM de la calculadora antes de caer al fallback de 12000.
  */
@@ -117,6 +152,23 @@ export default function VoyageExecutiveReportModal({
   // Extraer estado del viaje desde props o desde window.State
   const data = voyageData ?? (typeof window !== 'undefined' ? window.State || {} : {});
 
+  const [liveAcceptedFixture, setLiveAcceptedFixture] = useState(() => {
+    return data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null) || null;
+  });
+
+  useEffect(() => {
+    setLiveAcceptedFixture(data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null) || null);
+    const onFixtureAccepted = (e) => {
+      if (e.detail) {
+        setLiveAcceptedFixture(e.detail);
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('fixture-accepted', onFixtureAccepted);
+      return () => window.removeEventListener('fixture-accepted', onFixtureAccepted);
+    }
+  }, [data.acceptedFixture]);
+
   // Rol comercial activo
   const [activeRole, setActiveRole] = useState(() => {
     const raw = data.commercialRole || data.commercial_role || data.role || 'OWNER';
@@ -135,14 +187,170 @@ export default function VoyageExecutiveReportModal({
   const shipProfile = data.shipProfile || data.ship_profile || data.designCategory || data.categoriaDiseno || '';
   const dwt = reportVessel.dwt;
   const cargoTons = Number(data.cargo || data.cargoQty || 25000);
-  const cargoType = data.cargoType || 'Granel Sólido (Dry Bulk)';
   const pol = data.pol || 'Puerto de Carga (POL)';
   const pod = data.pod || 'Puerto de Descarga (POD)';
   const ballastPort = data.ballastPort || data.portBallast || 'N/A (Carga Directa)';
   const totalDays = Number(data.totalDays || 0);
   const distTotal = Number(data.distTotal || (Number(data.distBallast || 0) + Number(data.distLaden || 0)) || 0);
+
+  // Sincronización con Acuerdo Aceptado (acceptedFixture) y Detección de Carga Visual
+  const effectiveAcceptedFixture = liveAcceptedFixture || data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null) || null;
+  const hasAcceptedFixture = Boolean(effectiveAcceptedFixture && Number(effectiveAcceptedFixture.agreedFreightUSDMT) > 0);
+  const agreedFreight = hasAcceptedFixture ? Number(effectiveAcceptedFixture.agreedFreightUSDMT) : 0;
+
+  const visualAnalysis = data.cargoVisualAnalysis || (typeof window !== 'undefined' ? window.cargoVisualAnalysis : null) || null;
+
+  const isGenericLabel = (str) => !str || /maquinaria.*veh[ií]culos.*pesados|piezas\s*especiales\s*\/\s*maquinaria|carga\s*general|dry\s*bulk|general\s*cargo/i.test(String(str).trim());
+
+  const isMarbleArchetype = Boolean(
+    String(visualAnalysis?.visualArchetype3D || '').toLowerCase() === 'marble' ||
+    /m[aá]rmol|marble/i.test(String(visualAnalysis?.specificProduct || visualAnalysis?.cargoName || visualAnalysis?.commodity || ''))
+  );
+
+  const localizedMarble = currentLang === 'en' ? 'Marble Blocks' : 'Bloques de Mármol';
+
+  let resolvedVisualProduct = null;
+  if (isMarbleArchetype) {
+    resolvedVisualProduct = localizedMarble;
+  } else if (visualAnalysis) {
+    const rawVisual = visualAnalysis.specificProduct || visualAnalysis.cargoName || visualAnalysis.commodity || null;
+    if (rawVisual && !isGenericLabel(rawVisual)) {
+      resolvedVisualProduct = rawVisual;
+    }
+  }
+
+  // Comprobar si effectiveAcceptedFixture.cargoName es genérico: si es genérico, ignorarlo y caer a visualAnalysis
+  const rawFixtureCargoName = effectiveAcceptedFixture?.cargoName || null;
+  const fixtureCargoNameClean = (rawFixtureCargoName && !isGenericLabel(rawFixtureCargoName))
+    ? rawFixtureCargoName
+    : null;
+
+  const rawStateCommodity = (!isGenericLabel(data.cargoProduct) ? data.cargoProduct : null) ||
+                            (!isGenericLabel(data.cargo_product) ? data.cargo_product : null) ||
+                            (!isGenericLabel(data.commodity) ? data.commodity : null) ||
+                            null;
+
+  let detectedCargoName = fixtureCargoNameClean || resolvedVisualProduct || rawStateCommodity;
+
+  // Si el texto resultante menciona mármol o el arquetipo es marble, adaptar al idioma actual
+  if (isMarbleArchetype || /m[aá]rmol|marble/i.test(detectedCargoName || '')) {
+    detectedCargoName = localizedMarble;
+  }
+
+  const rawCargoType = data.cargoType || 'Granel Sólido (Dry Bulk)';
+  const displayCargoType = detectedCargoName || (!isGenericLabel(rawCargoType) ? rawCargoType : (resolvedVisualProduct || rawCargoType));
+
+  const cargoType = displayCargoType;
   const cpStandard = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
   const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
+
+  const isAlgeriaPod = /\bDZ\b|ALGERIA|ARGELIA|BEJAIA|ORAN|SKIKDA|ANNABA|MOSTAGANEM|ARZEW|DJEN\s*DJEN/i.test(
+    `${pod} ${data.country || ''} ${data.countryPod || ''}`
+  );
+
+  const activeShields = Array.isArray(effectiveAcceptedFixture?.activeShields) ? effectiveAcceptedFixture.activeShields : [];
+  const hasFioslsd = Boolean(
+    activeShields.includes('FIOSLSD') ||
+    (effectiveAcceptedFixture?.terms && /FIOSLSD/i.test(effectiveAcceptedFixture.terms)) ||
+    (visualAnalysis && (visualAnalysis.requiresDunnage || visualAnalysis.requiresLashing))
+  );
+
+  const isGearless = Boolean(
+    data.has_gears === false ||
+    data.is_gearless === true ||
+    data.gearless === true ||
+    /gearless/i.test(String(data.vesselType || data.shipClass || reportVessel.type || ''))
+  );
+
+  const rawGear = String(visualAnalysis?.gearSelection || visualAnalysis?.gear_selection || '').trim().toUpperCase();
+  const rawGearWarning = String(visualAnalysis?.craneSwlWarning || visualAnalysis?.warning || visualAnalysis?.gearWarning || '').trim();
+
+  const isShoreCraneActive = Boolean(
+    isGearless ||
+    rawGear === 'SHORE_CRANE' ||
+    rawGear.includes('SHORE') ||
+    rawGear.includes('PORTUARIA') ||
+    /gr[uú]a portuaria|shore[ -]?crane|gearless/i.test(rawGearWarning)
+  );
+
+  const hasPaymentBbb = Boolean(activeShields.includes('PAYMENT_BBB_TAXES') || isAlgeriaPod);
+  const hasWibonNonRev = Boolean(activeShields.includes('WIBON_NON_REV_FD') || isAlgeriaPod);
+
+  const applyFixtureSynchronizedClauses = (clauseList) => {
+    if (!Array.isArray(clauseList)) return clauseList;
+    return clauseList.map((c) => {
+      // 1. Base de Flete y Estiba (FIOSLSD)
+      if (c.id === 'base_flete' && hasFioslsd) {
+        const synText = currentLang === 'en'
+          ? "Freight terms: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo loading, stowing, lashing, securing, dunnaging and discharging strictly for Charterers' risk, time and expense. Final Packing List and technical drawings subject to Owners' and Master's prior approval before lifting subjects."
+          : "Base de flete y estiba: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo). Carga, estiba, trincaje, aseguramiento, maderas/dunnage y descarga estrictamente por cuenta, riesgo y tiempo del fletador. Packing list y planos técnicos finales sujetos a aprobación previa de Armador y Capitán antes de levantar sujetos.";
+        return { ...c, text: synText, defaultText: synText };
+      }
+
+      // 2. Equipamiento del Buque y Manipulación (Shore Cranes vs Ship Cranes / Grabs)
+      if (c.id === 'equipo_buque' && isShoreCraneActive) {
+        const synText = currentLang === 'en'
+          ? "Ship's Gear & Handling: Vessel is gearless or operating with Shore Cranes. Loading and discharging operations shall be performed exclusively using shore cranes / terminal handling equipment, arranged and paid strictly for Charterers' account, time and risk."
+          : "Medios del buque y manipulación: El buque es gearless u opera con grúas portuarias (Shore Cranes). La carga y descarga se realizarán exclusivamente mediante grúas de tierra o medios de terminal, suministrados y pagados estrictamente por cuenta, tiempo y riesgo del fletador.";
+        return {
+          ...c,
+          selectedOption: 'shore_crane',
+          text: synText,
+          defaultText: synText,
+          options: [
+            {
+              id: 'shore_crane',
+              label: currentLang === 'en' ? 'Shore Cranes / Terminal Equipment (Paid by Charterers)' : 'Grúas Portuarias / Medios Terminal (por Fletador)',
+              text: synText,
+            }
+          ],
+        };
+      }
+
+      // 3. Condiciones de Pago (100% BBB & Impuestos)
+      if (c.id === 'condiciones_pago' && hasPaymentBbb) {
+        const synText = currentLang === 'en'
+          ? "Freight Payment Terms: 100% freight payable within 3 banking days after B/L signing, always strictly Before Breaking Bulk (BBB). All local freight taxes, port dues on cargo, and statutory withholdings at discharge port are strictly for Charterers' account."
+          : "Condiciones de pago del flete: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma del B/L, siempre estrictamente Antes de Romper Carga (BBB). Todos los impuestos locales sobre flete, tasas portuarias y retenciones fiscales en destino son estrictamente por cuenta del fletador.";
+        return {
+          ...c,
+          text: synText,
+          defaultText: synText,
+          selectedOption: '100% BBB',
+          options: [
+            {
+              id: '100% BBB',
+              label: currentLang === 'en' ? '100% BBB (3 banking days after B/L)' : '100% BBB (3 días bancarios tras B/L)',
+              text: synText,
+            }
+          ]
+        };
+      }
+
+      // 4. Cómputo de Plancha (Laytime Non-reversible, WIBON, Free Despatch, FSHEX UU / SHEX UU)
+      if (c.id === 'laytime_base' && hasWibonNonRev) {
+        const termLabel = isAlgeriaPod ? 'FSHEX UU' : 'SHEX UU';
+        const synText = currentLang === 'en'
+          ? `Laytime Calculation: Non-reversible laytime for loading and discharging. Notice of Readiness (NOR) may be tendered whether in berth or not (WIBON), whether in free pratique or not (WIFPON), whether customs cleared or not (WCCON), whether in port or not (WIPON). Free Despatch (FD) to apply at both ends. ${termLabel} to apply at discharging port.`
+          : `Cómputo de plancha: Plancha no reversible para carga y descarga. NOR válida tanto en muelle como no (WIBON, WIFPON, WCCON, WIPON). Despacho Libre (Free Despatch - FD) en ambos extremos. Término ${termLabel} aplicable en puerto de descarga.`;
+        return {
+          ...c,
+          text: synText,
+          defaultText: synText,
+          selectedOption: termLabel,
+          options: [
+            {
+              id: termLabel,
+              label: currentLang === 'en' ? `${termLabel} (Non-reversible Laytime / Free Despatch)` : `${termLabel} (Plancha no reversible / Free Despatch)`,
+              text: synText,
+            }
+          ]
+        };
+      }
+
+      return c;
+    });
+  };
 
   const resolvedDemurrage = resolveDemurrageRate(data);
 
@@ -176,7 +384,7 @@ export default function VoyageExecutiveReportModal({
       `=== SEACHARTER CORE PRO — ${isClientMode ? 'PROPUESTA COMERCIAL' : 'REPORTE EJECUTIVO'} ===`,
       `ID Estimación / Ref: ${estId}`,
       `Buque: ${vesselName} (${vesselDescription})`,
-      `Carga: ${cargoQtyVal} ${currentLang === 'en' ? 'MT' : 'TM'} - ${cargoType}`,
+      `Carga: ${cargoQtyVal} ${currentLang === 'en' ? 'MT' : 'TM'} - ${displayCargoType}`,
       `Ruta: ${pol} ➔ ${pod} (${distTotal.toLocaleString('en-US')} NM, ~${totalDays.toFixed(2)} ${currentLang === 'en' ? 'days' : 'días'})`,
       `Póliza: ${cpStandard}`,
       `Flete Venta Sugerido: $${freightSellVal} / ${currentLang === 'en' ? 'MT' : 'TM'}`,
@@ -210,17 +418,18 @@ export default function VoyageExecutiveReportModal({
 
   // Catálogo inicial de cláusulas modulares
   const [clauses, setClauses] = useState(() => {
-    return buildInitialClauseCatalog({
+    const base = buildInitialClauseCatalog({
       ...data,
       userRole: activeRole,
       demurrageRate: resolvedDemurrage,
-      cargoType,
+      cargoType: displayCargoType,
       vesselType: reportVessel.type,
-      operationalProfile,
+      operationalProfile: isShoreCraneActive ? 'GEARLESS' : operationalProfile,
       operationalClauses,
       isBagged,
       hasDraftRestriction: Boolean(data.hasDraftRestriction),
     });
+    return applyFixtureSynchronizedClauses(base);
   });
 
   const [isAuditingMadre, setIsAuditingMadre] = useState(false);
@@ -334,12 +543,10 @@ export default function VoyageExecutiveReportModal({
   const hasDraftRestriction = Boolean(data.hasDraftRestriction || sanitizedPorts.hasDraftRestriction);
 
   // Métricas financieras
-  const freightSell = Number(data.freightSell || 0);
+  const rawFreightSell = Number(data.freightSell || 0);
+  const freightSell = hasAcceptedFixture ? agreedFreight : rawFreightSell;
   const freightBuy = Number(data.freightRate || 0);
   const breakEven = Number(data.breakEven || 0);
-  const netCharterer = Number(data.netProfitCharterer || 0);
-  const netOwner = Number(data.netProfitOwner || 0);
-  const tce = Number(data.tceOwner || data.tceDaily || 0);
 
   // Redondeo exacto de la tarifa y del precio total de venta: round2(rate) * quantityMt
   const roundedFreightSell = Math.round(freightSell * 100) / 100;
@@ -361,8 +568,32 @@ export default function VoyageExecutiveReportModal({
     ? (rawCostPda - canalTollUSD)
     : rawCostPda;
 
-  const costTotal = Number(data.costTotal || data.totalExpenses || (costBunkers + costOpex + costPda + canalTollUSD + costEts));
+  const costTotal = Number(data.costTotal || data.totalCosts || data.totalVoyageCost || data.totalExpenses || (costBunkers + costOpex + costPda + canalTollUSD + costEts));
   const opexDaily = Number(data.opexDaily || data.opex || (totalDays > 0 ? costOpex / totalDays : 0));
+
+  const commPct = Number(data.commPct || 0);
+  const commFactor = Math.max(0, 1 - (commPct / 100));
+
+  let netCharterer = Number(data.netProfitCharterer || 0);
+  let netOwner = Number(data.netProfitOwner || 0);
+  let tce = Number(data.tceOwner || data.tceDaily || 0);
+
+  if (hasAcceptedFixture) {
+    const grossFreightRevenue = agreedFreight * cargoTons;
+    const netFreightRevenue = grossFreightRevenue * commFactor;
+    const voyageExpenses = (costBunkers + costPda + canalTollUSD + costEts) > 0
+      ? (costBunkers + costPda + canalTollUSD + costEts)
+      : Math.max(0, costTotal - costOpex);
+
+    netOwner = Math.round(netFreightRevenue - costTotal);
+    tce = totalDays > 0 ? Math.round((netFreightRevenue - voyageExpenses) / totalDays) : 0;
+
+    if (rawFreightSell > 0) {
+      netCharterer = Math.round((rawFreightSell - agreedFreight) * cargoTons - (grossFreightRevenue * (commPct / 100)));
+    } else if (Number(effectiveAcceptedFixture.initialOfferUSDMT) > 0) {
+      netCharterer = Math.round(Number(data.netProfitCharterer || 0) + ((Number(effectiveAcceptedFixture.initialOfferUSDMT) - agreedFreight) * cargoTons));
+    }
+  }
 
   // Memoizar el plan de estiba para evitar re-cálculos o desmontajes innecesarios
   const stowagePlan = useMemo(() => {
@@ -376,14 +607,15 @@ export default function VoyageExecutiveReportModal({
     });
   }, [data, resolvedVesselType, shipProfile, vesselClass, dwt, cargoTons]);
 
-  const cargoIdentifier = data.bulk_category ||
-                          data.bulkCategory ||
-                          data.cargo_product ||
+  const cargoIdentifier = detectedCargoName ||
                           data.cargoProduct ||
+                          data.cargo_product ||
+                          data.commodity ||
+                          data.bulk_category ||
+                          data.bulkCategory ||
                           data.cargo_type ||
                           data.cargoType ||
-                          data.commodity ||
-                          cargoType;
+                          displayCargoType;
 
   // Cláusulas activadas para renderizar en el reporte (Página 3)
   const activeClauses = useMemo(() => {
@@ -392,7 +624,21 @@ export default function VoyageExecutiveReportModal({
 
   const stipulatedClausesData = useMemo(() => {
     const defaultData = getStipulatedClauses(cargoIdentifier, activeRole);
-    const dynamicTexts = activeClauses.map((c) => `${c.title}: ${c.text}`);
+    let dynamicTexts = activeClauses.map((c) => `${c.title}: ${c.text}`);
+    let baseClauses = dynamicTexts.length > 0 ? dynamicTexts : defaultData.clauses;
+
+    // Sanitizar contradicciones de grúas de a bordo o cucharas cuando se usan grúas portuarias (Shore Cranes)
+    if (isShoreCraneActive) {
+      baseClauses = baseClauses.map((text) => {
+        if (/crane|derrick|grab/i.test(text) && !/shore\s*crane/i.test(text)) {
+          return currentLang === 'en'
+            ? "Ship's Gear & Handling: Vessel is gearless or operating with Shore Cranes. Loading and discharging operations shall be performed exclusively using shore cranes / terminal handling equipment, arranged and paid strictly for Charterers' account, time and risk."
+            : "Medios del buque y manipulación: El buque es gearless u opera con grúas portuarias (Shore Cranes). La carga y descarga se realizarán exclusivamente mediante grúas de tierra o medios de terminal por cuenta, tiempo y riesgo del fletador.";
+        }
+        return text;
+      });
+    }
+
     const resolvedTitle = activeRole === 'CHARTERER'
       ? (currentLang === 'en'
           ? "STIPULATED COMMERCIAL & OPERATIONAL CLAUSES (CHARTERERS' TERMS)"
@@ -403,12 +649,12 @@ export default function VoyageExecutiveReportModal({
 
     return {
       title: resolvedTitle,
-      clauses: dynamicTexts.length > 0 ? dynamicTexts : defaultData.clauses,
+      clauses: baseClauses,
       category: defaultData.category,
       categoryLabel: defaultData.categoryLabel,
       role: activeRole,
     };
-  }, [activeClauses, activeRole, currentLang, cargoIdentifier]);
+  }, [activeClauses, activeRole, currentLang, cargoIdentifier, isShoreCraneActive]);
 
   // Manejo de cambio de rol comercial
   const handleRoleChange = (newRole) => {
@@ -433,19 +679,26 @@ export default function VoyageExecutiveReportModal({
   // Reinicializar clauses cuando cambie el identificador del viaje o el perfil del buque
   useEffect(() => {
     setClauses(
-      buildInitialClauseCatalog({
-        ...data,
-        userRole: activeRole,
-        demurrageRate: resolveDemurrageRate(data),
-        cargoType,
-        vesselType: reportVessel.type,
-        operationalProfile,
-        operationalClauses,
-        isBagged,
-        hasDraftRestriction: Boolean(hasDraftRestriction),
-      })
+      applyFixtureSynchronizedClauses(
+        buildInitialClauseCatalog({
+          ...data,
+          userRole: activeRole,
+          demurrageRate: resolveDemurrageRate(data),
+          cargoType: displayCargoType,
+          vesselType: reportVessel.type,
+          operationalProfile: isShoreCraneActive ? 'GEARLESS' : operationalProfile,
+          operationalClauses,
+          isBagged,
+          hasDraftRestriction: Boolean(hasDraftRestriction),
+        })
+      )
     );
-  }, [estId, reportVessel.type, operationalProfile]);
+  }, [estId, reportVessel.type, operationalProfile, displayCargoType, hasFioslsd, isShoreCraneActive, hasPaymentBbb, hasWibonNonRev, currentLang, isAlgeriaPod]);
+
+  // Sincronizar cláusulas reactivamente cuando cambien escudos o condiciones fijadas
+  useEffect(() => {
+    setClauses((prev) => applyFixtureSynchronizedClauses(prev));
+  }, [hasFioslsd, isShoreCraneActive, hasPaymentBbb, hasWibonNonRev, currentLang, isAlgeriaPod]);
 
   // Sincronizar cláusula demurrage_despatch si cambia el valor de demoras en el expediente
   useEffect(() => {
@@ -819,6 +1072,86 @@ export default function VoyageExecutiveReportModal({
                 </div>
               </div>
 
+              {/* BLOQUE DESTACADO: ACUERDO COMERCIAL ACEPTADO (FIXTURE CONFIRMADO) */}
+              {hasAcceptedFixture && (
+                <section
+                  id="accepted-fixture-banner"
+                  data-testid="accepted-fixture-banner"
+                  className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 shadow-sm break-inside-avoid"
+                  aria-label="Acuerdo comercial aceptado"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-emerald-200 pb-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                      <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                        <i className="fa-solid fa-handshake-angle text-emerald-700"></i>
+                        {currentLang === 'en'
+                          ? 'ACCEPTED COMMERCIAL FIXTURE (CONFIRMED FIXTURE)'
+                          : 'ACUERDO COMERCIAL ACEPTADO (FIXTURE CONFIRMADO)'}
+                      </h4>
+                    </div>
+                    {effectiveAcceptedFixture.acceptedAt && (
+                      <span className="text-[10px] font-mono font-bold text-emerald-700">
+                        {new Date(effectiveAcceptedFixture.acceptedAt).toLocaleString(currentLang === 'en' ? 'en-US' : 'es-ES')}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={`grid grid-cols-2 ${!isClientMode ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3 text-xs mb-3`}>
+                    <div className="rounded-lg bg-white p-2.5 border border-emerald-200 shadow-2xs">
+                      <span className="block text-[9px] font-black uppercase text-emerald-700 tracking-wide">
+                        {currentLang === 'en' ? 'Agreed Freight' : 'Tarifa Acordada'}
+                      </span>
+                      <strong className="mono text-sm sm:text-base font-black text-emerald-950">
+                        ${agreedFreight.toFixed(2)} / {currentLang === 'en' ? 'MT' : 'TM'}
+                      </strong>
+                    </div>
+
+                    {!isClientMode && (
+                      <div className="rounded-lg bg-white p-2.5 border border-emerald-200 shadow-2xs">
+                        <span className="block text-[9px] font-black uppercase text-slate-500 tracking-wide">
+                          {currentLang === 'en' ? 'Delta vs Initial Offer' : 'Variación vs Oferta'}
+                        </span>
+                        <strong className={`mono text-sm sm:text-base font-black ${effectiveAcceptedFixture.deltaUSDMT < 0 ? 'text-blue-700' : 'text-emerald-700'}`}>
+                          {effectiveAcceptedFixture.deltaUSDMT > 0 ? `+${effectiveAcceptedFixture.deltaUSDMT.toFixed(2)}` : (effectiveAcceptedFixture.deltaUSDMT !== undefined ? effectiveAcceptedFixture.deltaUSDMT.toFixed(2) : '0.00')} / {currentLang === 'en' ? 'MT' : 'TM'}
+                        </strong>
+                      </div>
+                    )}
+
+                    <div className="rounded-lg bg-white p-2.5 border border-emerald-200 shadow-2xs">
+                      <span className="block text-[9px] font-black uppercase text-slate-500 tracking-wide">
+                        {currentLang === 'en' ? 'Agreed Demurrage' : 'Demora Acordada'}
+                      </span>
+                      <strong className="mono text-sm sm:text-base font-black text-slate-900">
+                        ${Math.round(Number(effectiveAcceptedFixture.agreedDemurrageUSDDay || resolvedDemurrage)).toLocaleString('en-US')} / {currentLang === 'en' ? 'day' : 'día'}
+                      </strong>
+                    </div>
+
+                    <div className="rounded-lg bg-white p-2.5 border border-emerald-200 shadow-2xs">
+                      <span className="block text-[9px] font-black uppercase text-slate-500 tracking-wide">
+                        {currentLang === 'en' ? 'Agreed Terms' : 'Términos Acordados'}
+                      </span>
+                      <strong className="text-xs sm:text-sm font-black text-blue-900 truncate block" title={effectiveAcceptedFixture.terms}>
+                        {effectiveAcceptedFixture.terms || 'FIOS'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {Array.isArray(effectiveAcceptedFixture.activeShields) && effectiveAcceptedFixture.activeShields.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-200/80">
+                      <span className="text-[10px] font-black uppercase text-emerald-800 tracking-wide mr-1">
+                        {currentLang === 'en' ? 'Accepted Shields:' : 'Escudos Aceptados:'}
+                      </span>
+                      {effectiveAcceptedFixture.activeShields.map((sh, idx) => (
+                        <span key={idx} className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-emerald-900 border border-emerald-300 shadow-2xs">
+                          🛡️ {formatShieldLabel(sh, currentLang)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* Fila 1: Resumen Operativo y Ruta */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Especificaciones Buque & Carga */}
@@ -830,7 +1163,7 @@ export default function VoyageExecutiveReportModal({
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Vessel / Details:' : 'Buque / Detalles:'}</span> <span className="font-bold text-slate-900">{vesselName}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Capacity / Class:' : 'Capacidad / Clase:'}</span> <span className="font-bold text-slate-900">{vesselDescription}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo to Transport:' : 'Carga a Transportar:'}</span> <span className="font-bold text-slate-900">{cargoTons.toLocaleString('en-US')} {currentLang === 'en' ? 'MT' : 'TM'}</span></li>
-                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{cargoType}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{displayCargoType}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Terms & Conditions:' : 'Condiciones:'}</span> <span className="font-bold text-blue-800">{cpStandard}</span></li>
                   </ul>
                 </div>
@@ -845,7 +1178,16 @@ export default function VoyageExecutiveReportModal({
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Load Port / Discharge Port:' : 'Puerto de Carga / Descarga:'}</span> <span className="font-bold text-slate-900">{pol} ➔ {pod}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Total Distance:' : 'Distancia Total:'}</span> <span className="font-bold text-slate-900">{distTotal.toLocaleString('en-US')} NM</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Estimated Duration:' : 'Duración Estimada:'}</span> <span className="font-bold text-slate-900">{totalDays.toFixed(2)} {currentLang === 'en' ? 'Days' : 'Días'}</span></li>
-                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Canal / Transit:' : 'Canal / Tránsito:'}</span> <span className="font-bold text-slate-900">{canalName && canalName !== 'Ninguno' ? `${canalName} (${canalDays.toFixed(1)} ${currentLang === 'en' ? 'Days' : 'Días'} · $${Math.round(canalTollUSD).toLocaleString('en-US')})` : (currentLang === 'en' ? 'None (0.0 Days · $0)' : 'Ninguno (0.0 Días · $0)')}</span></li>
+                    <li className="flex justify-between">
+                      <span className="text-slate-600">{currentLang === 'en' ? 'Canal / Transit:' : 'Canal / Tránsito:'}</span>
+                      <span className="font-bold text-slate-900">
+                        {canalName && canalName !== 'Ninguno'
+                          ? (isClientMode
+                              ? `${canalName} (${canalDays.toFixed(1)} ${currentLang === 'en' ? 'Days' : 'Días'})`
+                              : `${canalName} (${canalDays.toFixed(1)} ${currentLang === 'en' ? 'Days' : 'Días'} · $${Math.round(canalTollUSD).toLocaleString('en-US')})`)
+                          : (currentLang === 'en' ? 'None (0.0 Days · $0)' : 'Ninguno (0.0 Días · $0)')}
+                      </span>
+                    </li>
                   </ul>
                 </div>
               </div>
@@ -946,7 +1288,7 @@ export default function VoyageExecutiveReportModal({
                   {/* Comparativa Orientada al Cliente: Optimización de Estancia y Demoras */}
                   {Number.isFinite(dischargeRate) && dischargeRate > 0 && dischargeRate < optimalDischargeRate && (
                     <section
-                      className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/60 text-slate-800 shadow-xs flex flex-col gap-2 break-inside-avoid"
+                      className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/60 text-slate-800 shadow-xs flex flex-col gap-2 break-inside-auto print:break-inside-auto"
                       aria-label="Port turnaround optimization"
                     >
                       <h5 className="font-black uppercase text-xs tracking-wider flex items-center gap-1.5 text-blue-950">
@@ -998,10 +1340,12 @@ export default function VoyageExecutiveReportModal({
             <div
               id="executive-page-2"
               className="space-y-5 text-slate-800 text-xs print:break-before-page"
-              style={{ breakBefore: 'page' }}
             >
               
-              <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
+              <div
+                className="border-b border-slate-300 pb-2 flex items-center justify-between"
+                style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+              >
                 <div>
                   <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
                     {currentLang === 'en'
@@ -1022,7 +1366,7 @@ export default function VoyageExecutiveReportModal({
               {/* CROQUIS DEL BUQUE (VisualStowagePlan) */}
               <section
                 id="executive-visual-stowage-section"
-                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs break-inside-avoid"
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs print:p-2 break-inside-auto print:break-inside-auto"
               >
                 <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
                   <div className="flex items-center gap-2">
@@ -1101,10 +1445,12 @@ export default function VoyageExecutiveReportModal({
             <div
               id="executive-page-3"
               className="space-y-5 text-slate-800 text-xs print:break-before-page print:space-y-2 print:text-[10px]"
-              style={{ breakBefore: 'page' }}
             >
               
-              <div className="border-b border-slate-300 pb-2 flex items-center justify-between">
+              <div
+                className="border-b border-slate-300 pb-2 flex items-center justify-between"
+                style={{ breakAfter: 'avoid', pageBreakAfter: 'avoid' }}
+              >
                 <div>
                   <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
                     {currentLang === 'en'
@@ -1147,7 +1493,7 @@ export default function VoyageExecutiveReportModal({
               {includeCompliance && (
                 <div
                   id="executive-country-compliance-section"
-                  className="break-inside-avoid print:break-inside-avoid"
+                  className="break-inside-auto print:break-inside-auto"
                   dangerouslySetInnerHTML={{
                     __html: typeof buildRouteCountryComplianceSectionHtml === 'function'
                       ? buildRouteCountryComplianceSectionHtml(
@@ -1161,7 +1507,7 @@ export default function VoyageExecutiveReportModal({
               )}
 
               {/* 5. CLÁUSULAS ESTIPULADAS DINÁMICAS (DEL CONSTRUCTOR DE CLÁUSULAS) */}
-              <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 print:p-2.5 rounded-xl border border-slate-200 break-inside-avoid">
+              <section id="executive-stipulated-clauses" className="bg-slate-50 p-4 print:p-2.5 rounded-xl border border-slate-200 break-inside-auto print:break-inside-auto">
                 <div className="flex items-center gap-2 mb-3 print:mb-1.5 border-b border-slate-200 pb-2 print:pb-1">
                   <span className="w-1.5 h-3.5 bg-blue-900 rounded-xs inline-block"></span>
                   <h4 id="executive-clauses-title" className="font-bold text-slate-800 text-xs print:text-[11px] uppercase tracking-wider">
@@ -1179,7 +1525,7 @@ export default function VoyageExecutiveReportModal({
 
               {/* 6. MADRE STRATEGIC AUDIT & FIXTURE RECAP */}
               {formattedMadreReport && (
-                <section id="executive-madre-recap" className="mt-4 bg-slate-50 p-5 rounded-xl border border-teal-200 shadow-xs break-inside-avoid">
+                <section id="executive-madre-recap" className="mt-4 bg-slate-50 p-5 rounded-xl border border-teal-200 shadow-xs break-inside-auto print:break-inside-auto">
                   <div className="flex items-center gap-2 mb-3 border-b border-teal-200 pb-2">
                     <span className="w-1.5 h-3.5 bg-teal-800 rounded-xs inline-block"></span>
                     <span className="text-teal-700 text-base">🛡️</span>
