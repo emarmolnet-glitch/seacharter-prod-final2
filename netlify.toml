@@ -65,6 +65,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/bunker-prices"
+  to = "/.netlify/functions/get-market-data"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/get-bunker-prices"
   to = "/.netlify/functions/get-bunker-prices"
   status = 200

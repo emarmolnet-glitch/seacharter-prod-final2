@@ -818,7 +818,18 @@ export function hydrateSection2FromCargoVisual(analysis = {}, options = {}) {
             const prodEl = document.getElementById('cargo-product');
 
             const resolvedCategory = analysis.cargoCategory || analysis.category || '';
-            const resolvedProduct = analysis.specificProduct || analysis.cargoName || analysis.product || analysis.commodity || '';
+            let resolvedProduct = analysis.specificProduct || analysis.cargoName || analysis.product || analysis.commodity || '';
+
+            const rawArchetype = String(analysis.visualArchetype3D || analysis.archetype || analysis.visual_archetype_3d || '').trim().toLowerCase();
+            const isMarble = rawArchetype === 'marble'
+                || rawArchetype === 'marble_blocks'
+                || /m[aá]rmol|stone|piedra/i.test(resolvedProduct + ' ' + (analysis.commodity || '') + ' ' + (analysis.category || ''));
+
+            if (isMarble) {
+                if (!resolvedProduct || /^(carga general|carga homogénea|homogeneous cargo|general cargo|big bags.*|piezas especiales.*|maquinaria.*)$/i.test(resolvedProduct.trim())) {
+                    resolvedProduct = 'Bloques de Mármol';
+                }
+            }
 
             if (resolvedCategory && catEl && !userManualOverrides.category) {
                 catEl.value = resolvedCategory;
@@ -828,14 +839,32 @@ export function hydrateSection2FromCargoVisual(analysis = {}, options = {}) {
                 }
             }
 
-            if (resolvedProduct && prodEl && !userManualOverrides.product) {
-                if (typeof window !== 'undefined' && typeof window.populateCargoProducts === 'function') {
-                    window.populateCargoProducts(resolvedProduct);
-                }
-                prodEl.value = resolvedProduct;
-                if (typeof window !== 'undefined') {
-                    window.updateSection2LocalState?.('cargo-product', resolvedProduct);
-                    window.applySelectedCargoProduct?.(true);
+            if (prodEl && !userManualOverrides.product) {
+                const currentProdVal = String(prodEl.value || '').trim();
+                const isGenericSelected = !currentProdVal || /^(piezas especiales.*|maquinaria.*|carga general|dry cargo|general cargo)$/i.test(currentProdVal);
+                const hasExplicitUserCommit = Boolean(prodEl.dataset?.userSelected === 'true' && !isGenericSelected);
+
+                if (!hasExplicitUserCommit && resolvedProduct) {
+                    if (typeof window !== 'undefined' && typeof window.populateCargoProducts === 'function') {
+                        window.populateCargoProducts(resolvedProduct);
+                    }
+                    const options = Array.from(prodEl.options || []);
+                    const matchedOption = options.find((opt) =>
+                        opt.value.toLowerCase() === resolvedProduct.toLowerCase() ||
+                        (isMarble && /m[aá]rmol/i.test(opt.value)) ||
+                        opt.textContent.toLowerCase() === resolvedProduct.toLowerCase()
+                    );
+
+                    if (matchedOption) {
+                        prodEl.value = matchedOption.value;
+                    } else if (resolvedProduct) {
+                        prodEl.value = resolvedProduct;
+                    }
+
+                    if (typeof window !== 'undefined') {
+                        window.updateSection2LocalState?.('cargo-product', prodEl.value);
+                        window.applySelectedCargoProduct?.(true);
+                    }
                 }
             }
 

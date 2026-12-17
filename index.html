@@ -2853,6 +2853,24 @@
                 break-inside: avoid !important;
                 page-break-inside: avoid !important;
             }
+            body.is-printing-modal #executive-report-document {
+                display: block !important;
+                width: 100% !important;
+            }
+            body.is-printing-modal #executive-page-1 {
+                page-break-after: always;
+                break-after: page;
+            }
+            body.is-printing-modal #executive-page-2 {
+                page-break-before: always;
+                break-before: page;
+                page-break-after: always;
+                break-after: page;
+            }
+            body.is-printing-modal #executive-page-3 {
+                page-break-before: always;
+                break-before: page;
+            }
 
             /* Forzar Colores Exactos en Impresión (evita cajas grises vacías en el Croquis Naval) */
             .official-print-document, 
@@ -12833,6 +12851,7 @@
                                     <option value="Cemento a granel">Cemento a granel</option>
                                     <option value="Clínker">Clínker</option>
                                     <option value="Yeso">Yeso</option>
+                                    <option value="Bloques de Mármol">Bloques de Mármol</option>
                                 </select>
                             </div>
                             <div class="input-group">
@@ -39423,7 +39442,8 @@ function createRouteAnchorElement(type) {
             "Minerales y Construcción": [
                 { nombre: "Cemento a granel", sf: 0.70, requiresPieceWeight: false },
                 { nombre: "Clínker", sf: 0.85, requiresPieceWeight: false },
-                { nombre: "Yeso", sf: 0.90, requiresPieceWeight: false }
+                { nombre: "Yeso", sf: 0.90, requiresPieceWeight: false },
+                { nombre: "Bloques de Mármol", sf: 0.40, requiresPieceWeight: true }
             ],
             "Biomasa y Combustibles Sólidos": [
                 { nombre: "Biomasa (Grignon, Astillas, Pellets)", sf: 1.85, requiresPieceWeight: false },
@@ -39439,7 +39459,8 @@ function createRouteAnchorElement(type) {
                 { nombre: "Carga Paletizada", sf: 1.40, requiresPieceWeight: false }
             ],
             "Carga de Proyecto (Breakbulk)": [
-                { nombre: "Piezas Especiales / Maquinaria", sf: 2.00, requiresPieceWeight: true }
+                { nombre: "Piezas Especiales / Maquinaria", sf: 2.00, requiresPieceWeight: true },
+                { nombre: "Bloques de Mármol", sf: 0.40, requiresPieceWeight: true }
             ]
         };
 
@@ -39520,6 +39541,22 @@ function createRouteAnchorElement(type) {
                     selectedProduct = 'Carga Paletizada';
                 }
             }
+
+            // Auto-selección desde Carga Visual si detecta mármol y la opción actual es genérica
+            const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis) : null) || {};
+            const rawArchetype = String(visual.visualArchetype3D || visual.archetype || visual.visual_archetype_3d || '').trim().toLowerCase();
+            const isVisualMarble = rawArchetype === 'marble' || rawArchetype === 'marble_blocks' || /m[aá]rmol|stone|piedra/i.test(String(visual.specificProduct || visual.cargoName || visual.commodity || ''));
+            const userOverrides = (typeof window !== 'undefined' ? (window.cargoVisualUserOverrides || window.userManualOverrides) : null) || {};
+            const isManualProduct = Boolean(userOverrides.product || (productEl.dataset && productEl.dataset.userSelected === 'true' && !/^(piezas especiales.*|maquinaria.*|carga general|dry cargo|general cargo)$/i.test(productEl.value || '')));
+            const isGenericVal = !selectedProduct || /^(piezas especiales.*|maquinaria.*|carga general|dry cargo|general cargo)$/i.test(selectedProduct.trim());
+
+            if (!isManualProduct && isVisualMarble && (isGenericVal || selectedProduct === '')) {
+                const marbleOption = products.find(p => /m[aá]rmol/i.test(p.nombre));
+                if (marbleOption) {
+                    selectedProduct = marbleOption.nombre;
+                }
+            }
+
             replaceSelectOptions(productEl, [
                 { value: '', label: 'Selecciona una mercancía' },
                 ...products.map((product) => ({ value: product.nombre, label: product.nombre }))
@@ -44682,14 +44719,22 @@ function createRouteAnchorElement(type) {
             return new Date().toLocaleDateString();
         }
 
-        function updateBunkerIndexCacheLabel(dateLabel = bunkerDateLabel) {
+        function updateBunkerIndexCacheLabel(dateLabel = bunkerDateLabel, isFallback = false) {
             const label = document.getElementById('bunker-index-cache-label');
             if (!label) return;
-            label.textContent = dateLabel
-                ? `Datos registrados: ${dateLabel}`
-                : 'Esperando cotización del día...';
-            label.classList.remove('text-red-400', 'text-amber-400');
-            label.classList.add('text-slate-500');
+            if (isFallback) {
+                label.textContent = dateLabel
+                    ? `Precios de seguridad (Fallback): ${dateLabel}`
+                    : 'Data Bridge no disponible · usando precios históricos de seguridad';
+                label.classList.remove('text-slate-500', 'text-red-400', 'text-amber-400');
+                label.classList.add('text-amber-700');
+            } else {
+                label.textContent = dateLabel
+                    ? `Datos registrados: ${dateLabel} (Data Bridge)`
+                    : 'Esperando cotización del día...';
+                label.classList.remove('text-red-400', 'text-amber-400', 'text-amber-700');
+                label.classList.add('text-slate-500');
+            }
         }
 
         function resolveBunkerSyncTimestamp(cache) {
@@ -44767,9 +44812,13 @@ function createRouteAnchorElement(type) {
         function updateBunkerIndexErrorLabel(message) {
             const label = document.getElementById('bunker-index-cache-label');
             if (!label) return;
-            label.textContent = message || 'Bunkerindex no disponible';
-            label.classList.remove('text-slate-500', 'text-red-400');
-            label.classList.add('text-amber-400');
+            // Fallback de aviso sin duplicidad (Bunkerindex no disponible)
+            let cleanMsg = String(message || 'Data Bridge no disponible · usando búnker histórico de seguridad');
+            cleanMsg = cleanMsg.replace(/Data Bridge\s*\/\s*(?:Bunkerindex|Data Bridge)/gi, 'Data Bridge')
+                               .replace(/Bunkerindex/gi, 'Data Bridge');
+            label.textContent = cleanMsg;
+            label.classList.remove('text-slate-500', 'text-red-400', 'text-amber-400');
+            label.classList.add('text-amber-700');
         }
 
         function markManualBunkerPrice(input) {
@@ -44818,6 +44867,52 @@ function createRouteAnchorElement(type) {
                 if (input) {
                     input.value = resolved[key].toFixed(2);
                     if (options.forceMarket === true) input.dataset.userOverride = 'false';
+
+                    const sourceLive = cache?.sources?.[key]?.isLive !== undefined
+                        ? cache.sources[key].isLive
+                        : (key === 'ifo380' && cache?.sources?.hsfo?.isLive !== undefined
+                            ? cache.sources.hsfo.isLive
+                            : (key === 'mgo' && cache?.sources?.lsmgo?.isLive !== undefined
+                                ? cache.sources.lsmgo.isLive
+                                : undefined));
+                    const isFuelLive = !cache?.isStale && Boolean(
+                        sourceLive !== undefined
+                            ? sourceLive
+                            : (!cache?.fallbackUsed && marketPrices && Number(marketPrices[key]) > 0)
+                    );
+
+                    // Retirar fondo verde base (.required-use-highlight y clases esmeralda heredadas)
+                    input.classList?.remove(
+                        'required-use-highlight',
+                        'text-emerald-300',
+                        'text-emerald-400',
+                        'text-emerald-800',
+                        'bg-emerald-50',
+                        'bg-emerald-100',
+                        'border-emerald-500',
+                        'text-amber-400',
+                        'text-amber-800',
+                        'bg-amber-50',
+                        'border-amber-400',
+                        'border-amber-500',
+                        'bg-amber-950/20'
+                    );
+
+                    if (isFuelLive) {
+                        input.classList?.add('text-emerald-800', 'bg-emerald-50', 'border-emerald-400');
+                        input.style?.setProperty?.('background-color', '#ECFDF5', 'important');
+                        input.style?.setProperty?.('border-color', '#34D399', 'important');
+                        input.style?.setProperty?.('color', '#065F46', 'important');
+                        if (input.dataset) input.dataset.priceOrigin = 'databridge-live';
+                        input.title = `Cotización en vivo (Data Bridge): $${resolved[key].toFixed(2)}/MT`;
+                    } else {
+                        input.classList?.add('text-amber-800', 'bg-amber-50', 'border-amber-400');
+                        input.style?.setProperty?.('background-color', '#FFFBEB', 'important');
+                        input.style?.setProperty?.('border-color', '#FBBF24', 'important');
+                        input.style?.setProperty?.('color', '#92400E', 'important');
+                        if (input.dataset) input.dataset.priceOrigin = 'fallback';
+                        input.title = `Precio histórico de seguridad / fallback: $${resolved[key].toFixed(2)}/MT`;
+                    }
                 }
             });
             updateBunkerRegionLabels(selection.selectedRegion);
@@ -44969,20 +45064,37 @@ function createRouteAnchorElement(type) {
                 const vlsfo = Number(record.vlsfo);
                 const ifo380 = Number(record.hsfo);
                 const mgo = Number(record.mgo);
-                if (![vlsfo, ifo380, mgo].every(price => Number.isFinite(price) && price > 0)) {
+
+                const hasVlsfo = Number.isFinite(vlsfo) && vlsfo > 0;
+                const hasIfo = Number.isFinite(ifo380) && ifo380 > 0;
+                const hasMgo = Number.isFinite(mgo) && mgo > 0;
+
+                if (!hasVlsfo && !hasIfo && !hasMgo) {
                     throw new Error('get-market-data no devolvió VLSFO, HSFO y MGO válidos.');
                 }
+
+                const resolvedVlsfo = hasVlsfo ? vlsfo : HISTORICAL_BUNKER_FALLBACK_USD.vlsfo;
+                const resolvedIfo = hasIfo ? ifo380 : HISTORICAL_BUNKER_FALLBACK_USD.ifo380;
+                const resolvedMgo = hasMgo ? mgo : HISTORICAL_BUNKER_FALLBACK_USD.mgo;
+                const isPartial = !(hasVlsfo && hasIfo && hasMgo);
+
                 const nextCache = {
-                    vlsfo,
-                    ifo380,
-                    mgo,
-                    date: record.updatedAt || getTodayBunkerLabel(),
+                    vlsfo: resolvedVlsfo,
+                    ifo380: resolvedIfo,
+                    mgo: resolvedMgo,
+                    date: record.updated_at || record.updatedAt || record.date || getTodayBunkerLabel(),
                     cachedAt: Date.now(),
-                    regionalPrices: { World: { vlsfo, ifo380, mgo } },
+                    regionalPrices: { World: { vlsfo: resolvedVlsfo, ifo380: resolvedIfo, mgo: resolvedMgo } },
                     detectedRegion: 'World',
                     selectedRegion: 'World',
                     marketDataFound: true,
-                    fallbackUsed: false
+                    fallbackUsed: isPartial,
+                    partial: isPartial,
+                    sources: record.sources || {
+                        vlsfo: { isLive: hasVlsfo, name: hasVlsfo ? 'Data Bridge' : 'Fallback Histórico' },
+                        ifo380: { isLive: hasIfo, name: hasIfo ? 'Data Bridge' : 'Fallback Histórico' },
+                        mgo: { isLive: hasMgo, name: hasMgo ? 'Data Bridge' : 'Fallback Histórico' }
+                    }
                 };
 
                 if (typeof localStorage !== 'undefined') {
@@ -44993,7 +45105,15 @@ function createRouteAnchorElement(type) {
                     deferEngine: options.deferEngine,
                     forceMarket: true
                 });
-                if (!managedByMaster) showToast('Precios VLSFO, HSFO y MGO sincronizados desde Data Bridge');
+
+                if (isPartial) {
+                    updateBunkerIndexCacheLabel(`Data Bridge parcial (${nextCache.date})`, true);
+                    updateBunkerMarketSyncStatus(appliedPrices, { warning: 'Data Bridge parcial: cotización en vivo con respaldo histórico' });
+                } else {
+                    updateBunkerIndexCacheLabel(nextCache.date, false);
+                    updateBunkerMarketSyncStatus(appliedPrices);
+                    if (!managedByMaster) showToast('Precios VLSFO, HSFO y MGO sincronizados desde Data Bridge');
+                }
                 return appliedPrices;
             } catch (error) {
                 if (sessionEpoch !== window.calculatorSessionEpoch) return null;
@@ -45001,14 +45121,20 @@ function createRouteAnchorElement(type) {
                 const staleCache = readBunkerIndexCache({ allowStale: true });
                 let appliedPrices;
                 if (staleCache) {
-                    appliedPrices = applyBunkerIndexData(staleCache);
-                    updateBunkerIndexErrorLabel('Bunkerindex no disponible · usando último precio guardado');
+                    const staleCopy = {
+                        ...staleCache,
+                        fallbackUsed: true,
+                        sources: undefined,
+                        isStale: true
+                    };
+                    appliedPrices = applyBunkerIndexData(staleCopy);
+                    updateBunkerIndexErrorLabel('Data Bridge no disponible · usando último precio guardado');
                 } else {
                     appliedPrices = ensureSafeBunkerPrices();
-                    updateBunkerIndexErrorLabel('Bunkerindex no disponible · usando bunker histórico de seguridad');
+                    updateBunkerIndexErrorLabel('Data Bridge no disponible · usando búnker histórico de seguridad');
                 }
-                updateBunkerMarketSyncStatus(appliedPrices, { warning: 'Bunkerindex no disponible' });
-                if (typeof showToast === 'function') showToast('Aviso: Bunkerindex no disponible; el cálculo continúa con valores manuales, guardados o históricos.', 'warning');
+                updateBunkerMarketSyncStatus(appliedPrices, { warning: 'Data Bridge no disponible · fallback histórico activo' });
+                if (typeof showToast === 'function') showToast('Aviso: Data Bridge no disponible; el cálculo continúa con valores manuales, guardados o históricos.', 'warning');
                 return appliedPrices;
             } finally {
                 isFetchingBunker = false;
@@ -45020,12 +45146,19 @@ function createRouteAnchorElement(type) {
             }
         }
 
+        let lastBunkerFetchTimestamp = 0;
         function fetchRegionalBunkers(regionName, options = {}) {
             const detectedRegion = normalizeBunkerRegionName(regionName || 'World');
             if (bunkerFetchPromise) {
                 if (bunkerFetchRegion === detectedRegion) return bunkerFetchPromise;
                 return bunkerFetchPromise.finally(() => fetchRegionalBunkers(detectedRegion, options));
             }
+            const now = Date.now();
+            if (options.forceRefresh !== true && now - lastBunkerFetchTimestamp < 8_000) {
+                const cache = readBunkerIndexCache({ allowStale: true });
+                if (cache) return Promise.resolve(applyBunkerIndexData(cache, options));
+            }
+            lastBunkerFetchTimestamp = now;
             bunkerFetchRegion = detectedRegion;
             bunkerFetchPromise = performRegionalBunkerFetch(detectedRegion, options)
                 .finally(() => {
@@ -82342,7 +82475,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     vlsfo: Number(bunkers.vlsfo),
                     ifo380: Number(bunkers.hsfo),
                     mgo: Number(bunkers.mgo),
-                    date: bunkers.updatedAt || getTodayBunkerLabel(),
+                    date: bunkers.updated_at || bunkers.updatedAt || bunkers.date || getTodayBunkerLabel(),
                     cachedAt: Date.now(),
                     regionalPrices: { World: { vlsfo: Number(bunkers.vlsfo), ifo380: Number(bunkers.hsfo), mgo: Number(bunkers.mgo) } },
                     detectedRegion: bunkers.region || 'World',
