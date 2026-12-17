@@ -358,6 +358,11 @@ export function calcularEstibaTentativaH18(input = {}) {
     },
     holds: realisticHoldsDetail,
     geometry,
+    vessel: {
+      ...vesselSpecs,
+      visual_twin_profile: vesselSpecs.visual_twin_profile || null,
+      source_payload: vesselSpecs.source_payload || null,
+    },
     vesselSpecs: {
       name: vesselSpecs.vessel_name || vesselSpecs.name || 'TBN',
       imo: vesselSpecs.imo_number || vesselSpecs.imo || '-',
@@ -367,6 +372,8 @@ export function calcularEstibaTentativaH18(input = {}) {
       draft: Number(vesselSpecs.draft_meters || vesselSpecs.draft || geometry.draft || 0),
       hasGears: Boolean(vesselSpecs.has_gears),
       craneConfiguration: vesselSpecs.crane_configuration || '',
+      visual_twin_profile: vesselSpecs.visual_twin_profile || null,
+      source_payload: vesselSpecs.source_payload || null,
     },
     alerts,
   };

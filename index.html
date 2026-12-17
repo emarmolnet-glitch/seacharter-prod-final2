@@ -22510,6 +22510,7 @@
                     heightM: height
                 }
             };
+
             return {
                 ...source,
                 laycan: { laydays, cancelling },
@@ -31577,6 +31578,7 @@ function createRouteAnchorElement(type) {
             const dwt = Number(source.dwt ?? source.DWT);
             const latitude = Number(source.latitude ?? source.lat);
             const longitude = Number(source.longitude ?? source.lon ?? source.lng);
+
             return {
                 ...source,
                 vessel: {
@@ -32040,6 +32042,7 @@ function createRouteAnchorElement(type) {
                 || window.getCargoTaxonomyLabel?.(storedCode)
                 || 'Otros'
             ).trim() || 'Otros';
+
             return {
                 ...source,
                 cargoCode: storedCode,
@@ -42969,8 +42972,18 @@ function createRouteAnchorElement(type) {
             const vesselTypeNormalized = h15.vessel_type_normalized || source.vessel_type_normalized || null;
             const isTanker = String(vesselTypeNormalized || '').toLowerCase() === 'tanker';
 
+            const visualTwinProfile = source.visual_twin_profile
+                || source.source_payload?.visual_twin_profile
+                || candidate.source_payload?.visual_twin_profile
+                || candidate.visual_twin_profile
+                || nestedVessel.source_payload?.visual_twin_profile
+                || nestedVessel.visual_twin_profile
+                || null;
+
             return {
                 ...source,
+                visual_twin_profile: visualTwinProfile,
+                source_payload: source.source_payload || candidate.source_payload || null,
                 h15_technical_sheet: Object.keys(h15).length > 0 ? h15 : (source.h15_technical_sheet || null),
                 vessel_type_normalized: vesselTypeNormalized,
                 vessel_name: vesselName,
@@ -43767,6 +43780,16 @@ function createRouteAnchorElement(type) {
             if (vessel.vlsfo_sea_ballast_mt_day) State.vlsfo_sea_ballast_mt_day = vessel.vlsfo_sea_ballast_mt_day;
             if (vessel.mgo_port_working_mt_day) State.mgo_port_working_mt_day = vessel.mgo_port_working_mt_day;
             if (vessel.mgo_port_idle_mt_day) State.mgo_port_idle_mt_day = vessel.mgo_port_idle_mt_day;
+            const visualTwin = vessel.visual_twin_profile
+                || vessel.source_payload?.visual_twin_profile
+                || mergedVessel?.visual_twin_profile
+                || mergedVessel?.source_payload?.visual_twin_profile
+                || rawVessel?.visual_twin_profile
+                || rawVessel?.source_payload?.visual_twin_profile
+                || null;
+            State.visual_twin_profile = visualTwin || null;
+            vessel.visual_twin_profile = visualTwin || null;
+            State.source_payload = vessel.source_payload || rawVessel?.source_payload || null;
             State.vesselDwtFixed = State.dwt > 0;
             updateSection2LocalState('vessel-dwt', State.dwt > 0 ? String(State.dwt) : '');
             updateSection2LocalState('vessel-draft', State.draft > 0 ? String(State.draft) : '');
@@ -43975,6 +43998,12 @@ function createRouteAnchorElement(type) {
             if (Number.isFinite(grainCubicVal) && grainCubicVal > 0) State.grain_cubic_m3 = grainCubicVal;
             if (Number.isFinite(baleCubicVal) && baleCubicVal > 0) State.bale_cubic_m3 = baleCubicVal;
             if (hasGearsVal !== null) State.has_gears = hasGearsVal;
+            const visualTwinPatch = raw.visual_twin_profile
+                || raw.source_payload?.visual_twin_profile
+                || (typeof raw.source_payload === 'string' ? (() => { try { return JSON.parse(raw.source_payload)?.visual_twin_profile; } catch { return null; } })() : null)
+                || null;
+            State.visual_twin_profile = visualTwinPatch || null;
+            State.source_payload = raw.source_payload || null;
 
             // 2. Patch State / SeaCharterStore without wiping activeReference or commercial terms
             if (name) {

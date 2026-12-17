@@ -10,6 +10,37 @@
 
 import { classifyCargoAndVesselMode } from './src/cargo-mode-classifier.mjs';
 
+function parseNavalHexColor(THREE, hexVal, fallbackHex) {
+  if (hexVal === null || hexVal === undefined || hexVal === '') {
+    if (THREE && typeof THREE.Color === 'function') {
+      try { return new THREE.Color(fallbackHex); } catch (_) {}
+    }
+    return fallbackHex;
+  }
+  if (typeof hexVal === 'number') {
+    if (THREE && typeof THREE.Color === 'function') {
+      try { return new THREE.Color(hexVal); } catch (_) {}
+    }
+    return hexVal;
+  }
+  if (typeof hexVal === 'string') {
+    const clean = hexVal.trim();
+    const hexNum = clean.startsWith('#')
+      ? parseInt(clean.slice(1), 16)
+      : (clean.startsWith('0x') ? parseInt(clean, 16) : parseInt(clean, 16));
+    if (!Number.isNaN(hexNum)) {
+      if (THREE && typeof THREE.Color === 'function') {
+        try { return new THREE.Color(clean.startsWith('#') ? clean : `#${clean}`); } catch (_) {}
+      }
+      return hexNum;
+    }
+  }
+  if (THREE && typeof THREE.Color === 'function') {
+    try { return new THREE.Color(fallbackHex); } catch (_) {}
+  }
+  return fallbackHex;
+}
+
 export class Vessel3DViewer {
   constructor(containerElement, options = {}) {
     this.container = typeof containerElement === 'string'
@@ -286,15 +317,99 @@ export class Vessel3DViewer {
     const geom = stowageResult?.geometry || {};
     const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
 
+    const vesselName = String(v.vessel_name || v.name || '').trim();
+    const vesselImo = String(v.imo_number || v.imo || '').replace(/\D/g, '');
+    const isTbn = !vesselName || /tbn/i.test(vesselName) || vesselImo === '' || vesselImo === '-';
+
+    const stateImo = String(typeof window !== 'undefined' ? (window.State?.imo || window.State?.imo_number || '') : '').replace(/\D/g, '');
+    const canFallbackToState = !isTbn && (stateImo === '' || vesselImo === '' || stateImo === vesselImo);
+
+    const stateTwinProfile = canFallbackToState
+      ? (typeof window !== 'undefined' ? (window.State?.visual_twin_profile || window.State?.source_payload?.visual_twin_profile || window.GlobalStore?.activeVessel?.visual_twin_profile || window.GlobalStore?.activeVessel?.source_payload?.visual_twin_profile) : null)
+      : null;
+
+    // Resolver visual_twin_profile de v, stowageResult, source_payload o window.State (solo si no es TBN y coincide IMO)
+    const rawProfile = v.visual_twin_profile
+      || v.source_payload?.visual_twin_profile
+      || (typeof v.source_payload === 'string' ? (() => { try { return JSON.parse(v.source_payload)?.visual_twin_profile; } catch { return null; } })() : null)
+      || stowageResult?.visual_twin_profile
+      || stowageResult?.source_payload?.visual_twin_profile
+      || stateTwinProfile
+      || null;
+
+    let profile = null;
+    if (rawProfile && typeof rawProfile === 'string') {
+      try {
+        profile = JSON.parse(rawProfile);
+      } catch {
+        profile = null;
+      }
+    } else if (rawProfile && typeof rawProfile === 'object') {
+      profile = rawProfile;
+    }
+
+    this.visualTwinProfile = profile;
+
+    // Propagar intacto dentro de stowageResult.vessel
+    if (stowageResult && profile) {
+      if (!stowageResult.vessel) stowageResult.vessel = { ...v };
+      stowageResult.vessel.visual_twin_profile = profile;
+    } else if (stowageResult?.vessel) {
+      stowageResult.vessel.visual_twin_profile = null;
+    }
+
+    const hasVisualTwin = Boolean(profile && typeof profile === 'object' && Object.keys(profile).length > 0);
+
     const L = Number(v.loa || v.loa_meters || geom.loa || 180);
-    const B = Number(v.beam || v.beam_meters || geom.beam || 28);
-    const D = Number(v.depth || geom.depth || 15);
-    const draft = Number(v.draft || v.draft_meters || geom.draft || 9.5);
+    let B = Number(v.beam || v.beam_meters || geom.beam || 28);
+
+    // Validación naval de manga (beam): corregir coma decimal o ratio desproporcionado
+    const ratio = B > 0 ? L / B : 999;
+    if (B < 6 || ratio > 9.5 || ratio < 3.5) {
+      const candidateB = Number((B * 10).toFixed(2));
+      const candidateRatio = candidateB > 0 ? L / candidateB : 999;
+      if (candidateB >= 6 && candidateRatio >= 3.5 && candidateRatio <= 9.5) {
+        B = candidateB;
+      } else {
+        B = Number((L / 6.3).toFixed(2));
+      }
+    }
+
+    let draft = Number(v.draft || v.draft_meters || geom.draft || 9.5);
+    // Acotar calado (draft) si es <= 0 o > beam * 0.75
+    if (!Number.isFinite(draft) || draft <= 0) {
+      draft = Number((B * 0.38).toFixed(2));
+    } else if (draft > B * 0.75) {
+      draft = Number((B * 0.75).toFixed(2));
+    }
+
+    const D = Number(v.depth || geom.depth || Math.max(draft + 4, B * 0.55));
     this.vesselDimensions = { length: L, beam: B, depth: D, draft };
+
+    // Colores navales: usar visual_twin_profile si existe; de lo contrario colores por defecto TBN
+    const vivaColor = hasVisualTwin
+      ? parseNavalHexColor(THREE, profile.hull?.bootTopHex, 0xdc2626)
+      : 0xdc2626;
+
+    const muertaColor = hasVisualTwin
+      ? parseNavalHexColor(THREE, profile.hull?.primaryHex, 0x1e293b)
+      : 0x1e293b;
+
+    const deckColor = hasVisualTwin
+      ? parseNavalHexColor(THREE, profile.hull?.deckHex, 0x64748b)
+      : 0x64748b;
+
+    const superColor = hasVisualTwin
+      ? parseNavalHexColor(THREE, profile.superstructure?.colorHex, 0xe2e8f0)
+      : 0xe2e8f0;
+
+    const craneColor = hasVisualTwin
+      ? parseNavalHexColor(THREE, profile.deckEquipment?.craneColorHex, 0x0284c7)
+      : 0x0284c7;
 
     // Materiales navales realistas
     this.vivaMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626, // Obra viva: Rojo naval vivo
+      color: vivaColor, // Obra viva: bootTopHex o Rojo naval vivo (0xdc2626)
       roughness: 0.5,
       metalness: 0.1,
       transparent: false,
@@ -304,7 +419,7 @@ export class Vessel3DViewer {
     });
 
     this.muertaMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b, // Obra muerta: Pizarra naval oscura
+      color: muertaColor, // Obra muerta: primaryHex o Pizarra naval oscura (0x1e293b)
       roughness: 0.45,
       metalness: 0.2,
       transparent: false,
@@ -314,7 +429,7 @@ export class Vessel3DViewer {
     });
 
     this.deckMat = new THREE.MeshStandardMaterial({
-      color: 0x64748b, // Cubierta: Gris técnico naval
+      color: deckColor, // Cubierta: deckHex o Gris técnico naval (0x64748b)
       roughness: 0.6,
       metalness: 0.15,
       side: THREE.DoubleSide,
@@ -330,13 +445,13 @@ export class Vessel3DViewer {
     });
 
     this.craneMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7, // Grúas: Azul acero naval
+      color: craneColor, // Grúas: craneColorHex o Azul acero naval (0x0284c7)
       roughness: 0.35,
       metalness: 0.35,
     });
 
     this.superstructureMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0, // Blanco roto técnico
+      color: superColor, // Puente / acomodación: colorHex o Blanco roto técnico (0xe2e8f0)
       roughness: 0.55,
       metalness: 0.05,
     });
@@ -354,13 +469,24 @@ export class Vessel3DViewer {
     this.holdsCount = resolvedHoldsCount;
 
     this.hullGroup = new THREE.Group();
-    this.buildHullStructure(THREE, L, B, D, draft, holds, resolvedHoldsCount);
+    this.buildHullStructure(THREE, L, B, D, draft, holds, resolvedHoldsCount, profile);
     this.scene.add(this.hullGroup);
 
     // Detección unificada de SHORE_CRANE / gearless para no dibujar grúas de cubierta contradictorias
     const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis || stowageResult?.cargoVisualAnalysis) : null) || {};
     const rawGear = String(stowageResult?.gearSelection || v.gearSelection || visual.gearSelection || visual.gear_selection || (typeof window !== 'undefined' ? window.State?.gearSelection : null) || '').trim().toUpperCase();
     const rawWarning = String(visual.craneSwlWarning || visual.warning || visual.gearWarning || '').trim();
+
+    const archetype = profile?.archetype || '';
+    const deckEq = profile?.deckEquipment || {};
+    const isPneumaticArchetype = archetype === 'cement_carrier_pneumatic';
+
+    if (isPneumaticArchetype) {
+      if (stowageResult) {
+        stowageResult.isCementCarrier = true;
+        stowageResult.isBulk = true;
+      }
+    }
 
     const cargoClassification = classifyCargoAndVesselMode({
       cargoProduct: stowageResult?.cargoName || stowageResult?.package?.cargoName || '',
@@ -371,10 +497,17 @@ export class Vessel3DViewer {
       operationalProfile: v.operationalProfile,
       has_gears: v.has_gears ?? v.hasGears,
       is_gearless: v.is_gearless ?? v.isGearless,
-      isCementCarrier: v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
-      is_cement_carrier: v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
-      manualCargoMode: stowageResult?.cargoMode || (stowageResult?.isBulk ? (stowageResult?.isCementCarrier ? 'cement_carrier' : 'dry_bulk_general') : null)
+      isCementCarrier: isPneumaticArchetype || v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      is_cement_carrier: isPneumaticArchetype || v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      manualCargoMode: isPneumaticArchetype ? 'cement_carrier' : (stowageResult?.cargoMode || (stowageResult?.isBulk ? (stowageResult?.isCementCarrier ? 'cement_carrier' : 'dry_bulk_general') : null))
     });
+
+    if (isPneumaticArchetype) {
+      cargoClassification.mode = 'cement_carrier';
+      cargoClassification.isCementCarrier = true;
+      cargoClassification.hasDeckCranes = false;
+      cargoClassification.isBulk = true;
+    }
 
     const isGearless = Boolean(
       cargoClassification.mode === 'cement_carrier' ||
@@ -398,8 +531,20 @@ export class Vessel3DViewer {
       /gr[uú]a portuaria|shore[ -]?crane|gearless/i.test(rawWarning)
     );
 
-    const hasDeckGears = Boolean(v.hasGears || v.has_gears) && !isShoreCrane && !isGearless && cargoClassification.hasDeckCranes;
-    const craneCount = hasDeckGears ? (geom.craneCount || resolvedHoldsCount) : 0;
+    let hasDeckGears = Boolean(v.hasGears || v.has_gears) && !isShoreCrane && !isGearless && cargoClassification.hasDeckCranes;
+    let craneCount = hasDeckGears ? (geom.craneCount || resolvedHoldsCount) : 0;
+
+    // Reglas de equipamiento según visual_twin_profile
+    if (hasVisualTwin) {
+      if (deckEq.hasCargoCranes === false || isPneumaticArchetype || archetype === 'bulk_carrier_gearless') {
+        craneCount = 0;
+        hasDeckGears = false;
+      } else if (deckEq.hasCargoCranes === true) {
+        craneCount = Number(deckEq.cranesCount != null ? deckEq.cranesCount : (geom.craneCount || resolvedHoldsCount));
+        hasDeckGears = craneCount > 0;
+      }
+    }
+
     this.cranesGroup = new THREE.Group();
     if (craneCount > 0) {
       this.buildDeckCranes(THREE, L, B, D, draft, resolvedHoldsCount, craneCount);
@@ -409,10 +554,16 @@ export class Vessel3DViewer {
     // Carga en bodegas: InstancedMesh para homogéneo, BulkCargo para granel/cement o ProjectCargoGroup para project_cargo
     if (stowageResult?.mode === 'project_cargo') {
       this.buildProjectCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
-    } else if (stowageResult?.isBulk || stowageResult?.mode === 'bulk' || cargoClassification.isBulk) {
+      if (isPneumaticArchetype) {
+        this.buildPneumaticPipesAndNozzles(THREE, L, B, D, draft, resolvedHoldsCount, this.hullGroup);
+      }
+    } else if (stowageResult?.isBulk || stowageResult?.mode === 'bulk' || cargoClassification.isBulk || isPneumaticArchetype) {
       this.buildBulkCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount, cargoClassification);
     } else {
       this.buildInstancedCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
+      if (isPneumaticArchetype) {
+        this.buildPneumaticPipesAndNozzles(THREE, L, B, D, draft, resolvedHoldsCount, this.hullGroup);
+      }
     }
 
     // Actualizar límites dinámicos de cámara y distancias según la geometría y carga en escena
@@ -429,7 +580,7 @@ export class Vessel3DViewer {
    * Construye el casco naval realista con THREE.ExtrudeGeometry, popa de espejo redondeada,
    * costados paralelos, proa afilada, castillo de proa sobreelevado y bulbo de proa.
    */
-  buildHullStructure(THREE, L, B, D, draft, holds, holdsCountParam) {
+  buildHullStructure(THREE, L, B, D, draft, holds, holdsCountParam, profile = null) {
     const halfL = L / 2;
     const halfB = B / 2;
     const keelY = -draft;
@@ -509,110 +660,165 @@ export class Vessel3DViewer {
       metalness: 0.2,
     });
 
-    // 5. Puente de gobierno a popa escalonado (3–4 niveles blancos, alas, ventanas, chimenea inclinada)
+    // 5. Puente de gobierno a popa escalonado (niveles según superstructure.tiers o 3 por defecto)
     const bridgeStartZ = -halfL + L * 0.08;
+    const tiersCount = (profile && profile.superstructure?.tiers != null)
+      ? Math.max(2, Math.min(7, Math.round(Number(profile.superstructure.tiers))))
+      : 3;
 
-    // Nivel 1: Acomodación base
-    const tier1W = B * 0.76;
-    const tier1L = L * 0.11;
-    const tier1H = D * 0.26;
-    const tier1Geo = new THREE.BoxGeometry(tier1W, tier1H, tier1L);
-    const tier1Mesh = new THREE.Mesh(tier1Geo, this.superstructureMat);
-    tier1Mesh.position.set(0, deckY + tier1H / 2, bridgeStartZ);
-    tier1Mesh.castShadow = true;
-    this.hullGroup.add(tier1Mesh);
+    let tierConfigs = [];
+    if (tiersCount === 3) {
+      // Dimensiones exactas calibradas por defecto
+      tierConfigs = [
+        { w: B * 0.76, l: L * 0.11, h: D * 0.26 },
+        { w: B * 0.68, l: L * 0.09, h: D * 0.22 },
+        { w: B * 0.60, l: L * 0.075, h: D * 0.22 },
+      ];
+    } else {
+      const minW = B * 0.60;
+      const maxW = B * 0.76;
+      const minL = L * 0.075;
+      const maxL = L * 0.11;
+      const totalSuperH = D * 0.70;
+      const stepH = totalSuperH / tiersCount;
+      for (let t = 0; t < tiersCount; t++) {
+        const frac = tiersCount > 1 ? t / (tiersCount - 1) : 0;
+        const w = maxW - (maxW - minW) * frac;
+        const l = maxL - (maxL - minL) * frac;
+        tierConfigs.push({ w, l, h: Math.max(1.8, stepH) });
+      }
+    }
 
-    // Plancha superior Nivel 1
-    const tier1PlateGeo = new THREE.BoxGeometry(tier1W + 0.6, 0.3, tier1L + 0.6);
-    const tier1PlateMesh = new THREE.Mesh(tier1PlateGeo, deckTrimMat);
-    tier1PlateMesh.position.set(0, deckY + tier1H + 0.15, bridgeStartZ);
-    this.hullGroup.add(tier1PlateMesh);
+    let currentDeckY = deckY;
+    let funnelAttachY = deckY;
 
-    // Nivel 2: Alojamientos y oficinas
-    const tier2W = B * 0.68;
-    const tier2L = L * 0.09;
-    const tier2H = D * 0.22;
-    const tier2Geo = new THREE.BoxGeometry(tier2W, tier2H, tier2L);
-    const tier2Mesh = new THREE.Mesh(tier2Geo, this.superstructureMat);
-    tier2Mesh.position.set(0, deckY + tier1H + tier2H / 2, bridgeStartZ);
-    tier2Mesh.castShadow = true;
-    this.hullGroup.add(tier2Mesh);
+    for (let t = 0; t < tiersCount; t++) {
+      const cfg = tierConfigs[t];
+      const isTopTier = (t === tiersCount - 1);
 
-    // Plancha superior Nivel 2
-    const tier2PlateGeo = new THREE.BoxGeometry(tier2W + 0.5, 0.3, tier2L + 0.5);
-    const tier2PlateMesh = new THREE.Mesh(tier2PlateGeo, deckTrimMat);
-    tier2PlateMesh.position.set(0, deckY + tier1H + tier2H + 0.15, bridgeStartZ);
-    this.hullGroup.add(tier2PlateMesh);
+      if (t === Math.max(1, tiersCount - 2)) {
+        funnelAttachY = currentDeckY + cfg.h;
+      }
 
-    // Nivel 3: Puente de navegación
-    const tier3W = B * 0.60;
-    const tier3L = L * 0.075;
-    const tier3H = D * 0.22;
-    const tier3Geo = new THREE.BoxGeometry(tier3W, tier3H, tier3L);
-    const tier3Mesh = new THREE.Mesh(tier3Geo, this.superstructureMat);
-    const bridgeY = deckY + tier1H + tier2H + tier3H / 2;
-    tier3Mesh.position.set(0, bridgeY, bridgeStartZ + 0.5);
-    tier3Mesh.castShadow = true;
-    this.hullGroup.add(tier3Mesh);
+      const tierGeo = new THREE.BoxGeometry(cfg.w, cfg.h, cfg.l);
+      const tierMesh = new THREE.Mesh(tierGeo, this.superstructureMat);
+      tierMesh.position.set(0, currentDeckY + cfg.h / 2, isTopTier ? bridgeStartZ + 0.5 : bridgeStartZ);
+      tierMesh.castShadow = true;
+      this.hullGroup.add(tierMesh);
 
-    // Techo superior del puente
-    const tier3RoofGeo = new THREE.BoxGeometry(tier3W + 0.6, 0.35, tier3L + 0.6);
-    const tier3RoofMesh = new THREE.Mesh(tier3RoofGeo, deckTrimMat);
-    tier3RoofMesh.position.set(0, deckY + tier1H + tier2H + tier3H + 0.175, bridgeStartZ + 0.5);
-    this.hullGroup.add(tier3RoofMesh);
+      if (!isTopTier) {
+        const plateGeo = new THREE.BoxGeometry(cfg.w + 0.5, 0.3, cfg.l + 0.5);
+        const plateMesh = new THREE.Mesh(plateGeo, deckTrimMat);
+        plateMesh.position.set(0, currentDeckY + cfg.h + 0.15, bridgeStartZ);
+        this.hullGroup.add(plateMesh);
+      } else {
+        const bridgeY = currentDeckY + cfg.h / 2;
 
-    // Alas de puente (Bridge wings)
-    const wingsGeo = new THREE.BoxGeometry(B * 0.88, 1.4, 3.6);
-    const wingsMesh = new THREE.Mesh(wingsGeo, this.superstructureMat);
-    wingsMesh.position.set(0, bridgeY - 0.2, bridgeStartZ + 0.5);
-    wingsMesh.castShadow = true;
-    this.hullGroup.add(wingsMesh);
+        // Techo superior del puente
+        const roofGeo = new THREE.BoxGeometry(cfg.w + 0.6, 0.35, cfg.l + 0.6);
+        const roofMesh = new THREE.Mesh(roofGeo, deckTrimMat);
+        roofMesh.position.set(0, currentDeckY + cfg.h + 0.175, bridgeStartZ + 0.5);
+        this.hullGroup.add(roofMesh);
 
-    // Remate superior de las alas
-    const wingsTrimGeo = new THREE.BoxGeometry(B * 0.88 + 0.3, 0.25, 3.8);
-    const wingsTrimMesh = new THREE.Mesh(wingsTrimGeo, deckTrimMat);
-    wingsTrimMesh.position.set(0, bridgeY + 0.5 + 0.125, bridgeStartZ + 0.5);
-    this.hullGroup.add(wingsTrimMesh);
+        // Alas de puente (Bridge wings)
+        const wingsGeo = new THREE.BoxGeometry(B * 0.88, 1.4, 3.6);
+        const wingsMesh = new THREE.Mesh(wingsGeo, this.superstructureMat);
+        wingsMesh.position.set(0, bridgeY - 0.2, bridgeStartZ + 0.5);
+        wingsMesh.castShadow = true;
+        this.hullGroup.add(wingsMesh);
 
-    // Franja de ventanas de cristal azul
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.1,
-      metalness: 0.8,
-    });
-    const glassGeo = new THREE.BoxGeometry(tier3W * 0.92, 1.2, 0.3);
-    const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-    glassMesh.position.set(0, bridgeY + 0.5, bridgeStartZ + tier3L / 2 + 0.6);
-    this.hullGroup.add(glassMesh);
+        // Remate superior de las alas
+        const wingsTrimGeo = new THREE.BoxGeometry(B * 0.88 + 0.3, 0.25, 3.8);
+        const wingsTrimMesh = new THREE.Mesh(wingsTrimGeo, deckTrimMat);
+        wingsTrimMesh.position.set(0, bridgeY + 0.5 + 0.125, bridgeStartZ + 0.5);
+        this.hullGroup.add(wingsTrimMesh);
+
+        // Franja de ventanas de cristal azul
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: 0x0284c7,
+          roughness: 0.1,
+          metalness: 0.8,
+        });
+        const glassGeo = new THREE.BoxGeometry(cfg.w * 0.92, 1.2, 0.3);
+        const glassMesh = new THREE.Mesh(glassGeo, glassMat);
+        glassMesh.position.set(0, bridgeY + 0.5, bridgeStartZ + cfg.l / 2 + 0.6);
+        this.hullGroup.add(glassMesh);
+
+        // Mástil radar sobre el techo
+        const mastGeo = new THREE.CylinderGeometry(0.25, 0.35, 7, 8);
+        const mastMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
+        const mastMesh = new THREE.Mesh(mastGeo, mastMat);
+        mastMesh.position.set(0, currentDeckY + cfg.h + 3.5, bridgeStartZ);
+        this.hullGroup.add(mastMesh);
+
+        const radarBarGeo = new THREE.BoxGeometry(3.6, 0.4, 0.4);
+        const radarBarMesh = new THREE.Mesh(radarBarGeo, this.superstructureMat);
+        radarBarMesh.position.set(0, currentDeckY + cfg.h + 6.5, bridgeStartZ);
+        this.hullGroup.add(radarBarMesh);
+      }
+
+      currentDeckY += cfg.h;
+    }
 
     // Chimenea naval inclinada hacia popa
     const funnelGeo = new THREE.CylinderGeometry(2.0, 2.6, 9, 16);
-    const funnelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
+    const funnelBaseColor = (profile && profile.funnel?.baseHex)
+      ? parseNavalHexColor(THREE, profile.funnel.baseHex, 0x1e293b)
+      : 0x1e293b;
+    const funnelMat = new THREE.MeshStandardMaterial({ color: funnelBaseColor, roughness: 0.4 });
     const funnelMesh = new THREE.Mesh(funnelGeo, funnelMat);
     funnelMesh.rotation.x = -Math.PI * 0.08;
-    funnelMesh.position.set(0, deckY + tier1H + tier2H + 4, bridgeStartZ - tier1L / 2 + 3);
+    funnelMesh.position.set(0, funnelAttachY + 4, bridgeStartZ - tierConfigs[0].l / 2 + 3);
     funnelMesh.castShadow = true;
     this.hullGroup.add(funnelMesh);
 
-    // Banda naranja corporativa en la chimenea
-    const bandGeo = new THREE.CylinderGeometry(2.25, 2.35, 1.8, 16);
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4 });
-    const bandMesh = new THREE.Mesh(bandGeo, bandMat);
-    bandMesh.rotation.x = -Math.PI * 0.08;
-    bandMesh.position.set(0, deckY + tier1H + tier2H + 5.5, bridgeStartZ - tier1L / 2 + 3.4);
-    this.hullGroup.add(bandMesh);
+    // Bandas de la chimenea
+    if (profile && profile.funnel) {
+      const stripeHex = profile.funnel.stripeHex;
+      const secStripeHex = profile.funnel.secondaryStripeHex;
 
-    // Mástil radar
-    const mastGeo = new THREE.CylinderGeometry(0.25, 0.35, 7, 8);
-    const mastMat = new THREE.MeshStandardMaterial({ color: 0x475569 });
-    const mastMesh = new THREE.Mesh(mastGeo, mastMat);
-    mastMesh.position.set(0, deckY + tier1H + tier2H + tier3H + 3.5, bridgeStartZ);
-    this.hullGroup.add(mastMesh);
+      if (stripeHex !== null && stripeHex !== undefined && secStripeHex !== null && secStripeHex !== undefined) {
+        // Dos bandas horizontales reales
+        const band1Geo = new THREE.CylinderGeometry(2.20, 2.28, 1.2, 16);
+        const band1Mat = new THREE.MeshStandardMaterial({ color: parseNavalHexColor(THREE, stripeHex, 0xea580c), roughness: 0.4 });
+        const band1Mesh = new THREE.Mesh(band1Geo, band1Mat);
+        band1Mesh.rotation.x = -Math.PI * 0.08;
+        band1Mesh.position.set(0, funnelAttachY + 6.1, bridgeStartZ - tierConfigs[0].l / 2 + 3.55);
+        this.hullGroup.add(band1Mesh);
 
-    const radarBarGeo = new THREE.BoxGeometry(3.6, 0.4, 0.4);
-    const radarBarMesh = new THREE.Mesh(radarBarGeo, this.superstructureMat);
-    radarBarMesh.position.set(0, deckY + tier1H + tier2H + tier3H + 6.5, bridgeStartZ);
-    this.hullGroup.add(radarBarMesh);
+        const band2Geo = new THREE.CylinderGeometry(2.32, 2.40, 1.2, 16);
+        const band2Mat = new THREE.MeshStandardMaterial({ color: parseNavalHexColor(THREE, secStripeHex, 0xffffff), roughness: 0.4 });
+        const band2Mesh = new THREE.Mesh(band2Geo, band2Mat);
+        band2Mesh.rotation.x = -Math.PI * 0.08;
+        band2Mesh.position.set(0, funnelAttachY + 4.3, bridgeStartZ - tierConfigs[0].l / 2 + 3.15);
+        this.hullGroup.add(band2Mesh);
+      } else if (stripeHex !== null && stripeHex !== undefined) {
+        // Banda única principal
+        const bandGeo = new THREE.CylinderGeometry(2.25, 2.35, 1.8, 16);
+        const bandMat = new THREE.MeshStandardMaterial({ color: parseNavalHexColor(THREE, stripeHex, 0xea580c), roughness: 0.4 });
+        const bandMesh = new THREE.Mesh(bandGeo, bandMat);
+        bandMesh.rotation.x = -Math.PI * 0.08;
+        bandMesh.position.set(0, funnelAttachY + 5.5, bridgeStartZ - tierConfigs[0].l / 2 + 3.4);
+        this.hullGroup.add(bandMesh);
+      } else if (secStripeHex !== null && secStripeHex !== undefined) {
+        // Banda única secundaria
+        const bandGeo = new THREE.CylinderGeometry(2.25, 2.35, 1.8, 16);
+        const bandMat = new THREE.MeshStandardMaterial({ color: parseNavalHexColor(THREE, secStripeHex, 0xffffff), roughness: 0.4 });
+        const bandMesh = new THREE.Mesh(bandGeo, bandMat);
+        bandMesh.rotation.x = -Math.PI * 0.08;
+        bandMesh.position.set(0, funnelAttachY + 5.5, bridgeStartZ - tierConfigs[0].l / 2 + 3.4);
+        this.hullGroup.add(bandMesh);
+      }
+      // Si ambos stripeHex y secondaryStripeHex son null, no se dibuja ninguna banda
+    } else {
+      // Buque genérico TBN o sin visual_twin_profile: banda naranja corporativa por defecto
+      const bandGeo = new THREE.CylinderGeometry(2.25, 2.35, 1.8, 16);
+      const bandMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4 });
+      const bandMesh = new THREE.Mesh(bandGeo, bandMat);
+      bandMesh.rotation.x = -Math.PI * 0.08;
+      bandMesh.position.set(0, funnelAttachY + 5.5, bridgeStartZ - tierConfigs[0].l / 2 + 3.4);
+      this.hullGroup.add(bandMesh);
+    }
 
     // 6. Escotillas sobre cubierta
     const holdsCount = holdsCountParam || (holds && holds.length) || 4;
@@ -877,7 +1083,10 @@ export class Vessel3DViewer {
     }
     this.bulkCargoGroup = new THREE.Group();
 
-    const isCement = classification?.mode === 'cement_carrier' || classification?.isCementCarrier || Boolean(stowageResult?.isCementCarrier);
+    const isCement = classification?.mode === 'cement_carrier'
+      || classification?.isCementCarrier
+      || Boolean(stowageResult?.isCementCarrier)
+      || this.visualTwinProfile?.archetype === 'cement_carrier_pneumatic';
     const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
     const holdsCount = Math.max(1, holdsCountParam || (holds && holds.length) || 2);
 
@@ -991,28 +1200,41 @@ export class Vessel3DViewer {
 
     // En Cement Carrier, añadir tuberías neumáticas y colector de cubierta longitudinal (eje Z)
     if (isCement) {
-      const coamingH = 1.2;
-      const pipeLen = cargoAreaL * 0.95;
-      const pipeGeo = new THREE.CylinderGeometry(0.45, 0.45, pipeLen, 16);
-      const pipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
-      const pipeMesh = new THREE.Mesh(pipeGeo, pipeMat);
-      // Rotación en X para orientar el cilindro a lo largo de la eslora (eje Z)
-      pipeMesh.rotation.x = Math.PI / 2;
-      pipeMesh.position.set(0, deckY + coamingH + 0.45, cargoStartZ + cargoAreaL / 2);
-      this.bulkCargoGroup.add(pipeMesh);
-
-      // Bocas circulares de carga neumática sobre cada escotilla/bodega a lo largo de la eslora (eje Z)
-      for (let i = 0; i < holdsCount; i++) {
-        const holdCenterZ = cargoStartZ + i * holdL + holdL / 2;
-        const nozzleGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.9, 16);
-        const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.2 });
-        const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
-        nozzle.position.set(0, deckY + coamingH + 0.25, holdCenterZ);
-        this.bulkCargoGroup.add(nozzle);
-      }
+      this.buildPneumaticPipesAndNozzles(THREE, L, B, D, draft, holdsCount, this.bulkCargoGroup);
     }
 
     this.scene.add(this.bulkCargoGroup);
+  }
+
+  /**
+   * Construye las tuberías neumáticas longitudinales y bocas circulares de carga en cubierta para Cement Carrier
+   */
+  buildPneumaticPipesAndNozzles(THREE, L, B, D, draft, holdsCount, targetGroup) {
+    if (!targetGroup) return;
+    const cargoAreaL = L * 0.68;
+    const holdL = cargoAreaL / holdsCount;
+    const cargoStartZ = -cargoAreaL / 2 + 10;
+    const deckY = D - draft;
+    const coamingH = 1.2;
+
+    const pipeLen = cargoAreaL * 0.95;
+    const pipeGeo = new THREE.CylinderGeometry(0.45, 0.45, pipeLen, 16);
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
+    const pipeMesh = new THREE.Mesh(pipeGeo, pipeMat);
+    // Rotación en X para orientar el cilindro a lo largo de la eslora (eje Z)
+    pipeMesh.rotation.x = Math.PI / 2;
+    pipeMesh.position.set(0, deckY + coamingH + 0.45, cargoStartZ + cargoAreaL / 2);
+    targetGroup.add(pipeMesh);
+
+    // Bocas circulares de carga neumática sobre cada escotilla/bodega a lo largo de la eslora (eje Z)
+    for (let i = 0; i < holdsCount; i++) {
+      const holdCenterZ = cargoStartZ + i * holdL + holdL / 2;
+      const nozzleGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.9, 16);
+      const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.2 });
+      const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
+      nozzle.position.set(0, deckY + coamingH + 0.25, holdCenterZ);
+      targetGroup.add(nozzle);
+    }
   }
 
   /**

@@ -386,6 +386,8 @@ export default async (req: Request) => {
       owner_manager: armadorManager || row.owner_manager || null,
       verifier_name: row.verifier_name || null,
       audit_status: row.audit_status || null,
+      source_payload: sourcePayload,
+      visual_twin_profile: (row as any).visual_twin_profile ?? sourcePayload.visual_twin_profile ?? sourcePayload.visualTwinProfile ?? null,
       dossier,
     };
 
