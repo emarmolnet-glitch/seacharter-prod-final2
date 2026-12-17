@@ -3,6 +3,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import VisualStowagePlan, { resolveVesselProfile, MemoizedVisualStowagePlan } from './VisualStowagePlan.jsx';
 import { buildVoyageStowagePlan } from '../voyage-stowage-builder.mjs';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.mjs';
+import { FLAG_ISO_MAP } from '../counter-offer-generator.mjs';
 import {
   buildInitialClauseCatalog,
   evaluateContractShielding,
@@ -67,6 +68,7 @@ export function resolveDemurrageRate(stateData) {
     d.demurrageRate,
     d.recommendedDemurrage,
     d.demurrageSuggested,
+    d.demurrageUSDDay,
     d.demurrageUsdDay,
     d.demurrage,
     d.demurrage_rate,
@@ -99,6 +101,7 @@ export function resolveDemurrageRate(stateData) {
       ws.demurrageRate,
       ws.recommendedDemurrage,
       ws.demurrageSuggested,
+      ws.demurrageUSDDay,
       ws.demurrageUsdDay,
       ws.demurrage,
       ws.demurrage_rate,
@@ -253,8 +256,43 @@ export default function VoyageExecutiveReportModal({
   const displayCargoType = detectedCargoName || (!isGenericLabel(rawCargoType) ? rawCargoType : (resolvedVisualProduct || rawCargoType));
 
   const cargoType = displayCargoType;
-  const cpStandard = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
+  const rawCp = data.charterPartyStandard || (cargoType.includes('Líquido') ? 'ASBATANKVOY' : 'GENCON');
+  const cpStandard = /^GENCON$/i.test(String(rawCp || '').trim()) ? 'GENCON 1994' : (rawCp || 'GENCON 1994');
   const estId = data.activeReference || data.estimationId || 'REFERENCE PENDING';
+
+  const rawFlag = String(data.flag || data.vesselFlag || data.vessel_flag || '').trim();
+  const flagUpper = rawFlag.toUpperCase();
+  const vesselFlag = FLAG_ISO_MAP[flagUpper] || rawFlag;
+
+  const isPartCargo = Boolean(cargoTons > 0 && dwt > 0 && (cargoTons / dwt) < 0.80);
+  const isIndiaPol = Boolean(
+    /\bIN\b|INDIA|CHENNAI|MADRAS|MUMBAI|KANDLA|MUNDRA|TUTICORIN|VISAKHAPATNAM|PARADIP|KOCHI|HALDIA|KOLKATA/i.test(
+      `${pol} ${data.countryPol || ''} ${data.country || ''}`
+    )
+  );
+
+  const loadRate = Number(
+    data.loadRate ||
+    data.loadingRate ||
+    data.ritmoCarga ||
+    data.load_rate ||
+    (typeof document !== 'undefined' ? document.getElementById('rate-load')?.value || document.getElementById('ritmo_nominal_pol')?.value : 0) ||
+    0
+  );
+
+  const rawDischargeRate = [
+    data.dischargeRate,
+    data.dischargingRate,
+    data.ritmoDescarga,
+    data.discharge_rate,
+    data.dischRate,
+    data.ratePOD,
+    typeof document !== 'undefined' ? document.getElementById('rate-disch')?.value || document.getElementById('ritmo_nominal_pod')?.value : null
+  ].map(Number).find(value => Number.isFinite(value) && value > 0) || 0;
+
+  const loadRateStr = loadRate > 0 ? `${loadRate.toLocaleString('en-US')} MT PWWD` : '[TBA MT PWWD]';
+  const dischRateStr = rawDischargeRate > 0 ? `${rawDischargeRate.toLocaleString('en-US')} MT PWWD` : '[TBA MT PWWD]';
+  const unitWeightMT = Number(visualAnalysis?.unitWeightMT || visualAnalysis?.unitWeight || data.unitWeightMT || 0);
 
   const isAlgeriaPod = /\bDZ\b|ALGERIA|ARGELIA|BEJAIA|ORAN|SKIKDA|ANNABA|MOSTAGANEM|ARZEW|DJEN\s*DJEN/i.test(
     `${pod} ${data.country || ''} ${data.countryPod || ''}`
@@ -291,19 +329,29 @@ export default function VoyageExecutiveReportModal({
   const applyFixtureSynchronizedClauses = (clauseList) => {
     if (!Array.isArray(clauseList)) return clauseList;
     return clauseList.map((c) => {
-      // 1. Base de Flete y Estiba (FIOSLSD)
-      if (c.id === 'base_flete' && hasFioslsd) {
+      // 1. Base de Flete y Estiba (FIOSLSD / FIOS)
+      if (c.id === 'base_flete') {
+        const partCargoTxt = isPartCargo
+          ? (currentLang === 'en'
+              ? " Part Cargo (P/C). Owners' liberty to complete vessel with other lawful/compatible cargoes and to call at any ports in any order (Completion Liberty)."
+              : " Carga Parcial (P/C). Libertad del Armador para completar el buque con otras cargas lícitas/compatibles y hacer escala en cualquier puerto en cualquier orden (Completion Liberty).")
+          : "";
+        const heavyTimberTxt = (unitWeightMT >= 10 || isMarbleArchetype)
+          ? (currentLang === 'en'
+              ? " Sufficient load-spreading timber/dunnage to be supplied by Charterers to strictly respect tanktop strength. Removal and disposal of lashing/dunnage materials at discharge port strictly for Charterers' time and account."
+              : " Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de materiales de trincaje/dunnage en descarga estrictamente por cuenta y tiempo del fletador.")
+          : "";
         const synText = currentLang === 'en'
-          ? "Freight terms: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo loading, stowing, lashing, securing, dunnaging and discharging strictly for Charterers' risk, time and expense. Final Packing List and technical drawings subject to Owners' and Master's prior approval before lifting subjects."
-          : "Base de flete y estiba: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo). Carga, estiba, trincaje, aseguramiento, maderas/dunnage y descarga estrictamente por cuenta, riesgo y tiempo del fletador. Packing list y planos técnicos finales sujetos a aprobación previa de Armador y Capitán antes de levantar sujetos.";
+          ? `Freight terms: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, stowing, lashing, securing and discharging strictly for Charterers' risk, time and expense.${partCargoTxt}${heavyTimberTxt} Final Packing List and technical drawings subject to Owners' and Master's prior approval before lifting subjects.`
+          : `Base de flete y estiba: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento (B/L) intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, estiba, trincaje, aseguramiento y descarga estrictamente por cuenta, riesgo y tiempo del fletador.${partCargoTxt}${heavyTimberTxt} Packing list y planos técnicos finales sujetos a aprobación previa de Armador y Capitán antes de levantar sujetos.`;
         return { ...c, text: synText, defaultText: synText };
       }
 
       // 2. Equipamiento del Buque y Manipulación (Shore Cranes vs Ship Cranes / Grabs)
       if (c.id === 'equipo_buque' && isShoreCraneActive) {
         const synText = currentLang === 'en'
-          ? "Ship's Gear & Handling: Vessel is gearless or operating with Shore Cranes. Loading and discharging operations shall be performed exclusively using shore cranes / terminal handling equipment, arranged and paid strictly for Charterers' account, time and risk."
-          : "Medios del buque y manipulación: El buque es gearless u opera con grúas portuarias (Shore Cranes). La carga y descarga se realizarán exclusivamente mediante grúas de tierra o medios de terminal, suministrados y pagados estrictamente por cuenta, tiempo y riesgo del fletador.";
+          ? "Ship's Gear & Handling: Vessel's gear not to be used or vessel is gearless. Shore cranes of sufficient SWL to be arranged, contracted, operated and paid strictly for Charterers' account, time and risk at both loading and discharging ports."
+          : "Medios del buque y manipulación: Medios del buque no utilizables o buque gearless. Grúas portuarias de capacidad SWL suficiente a ser contratadas, operadas y pagadas estrictamente por cuenta, tiempo y riesgo del fletador en ambos puertos de carga y descarga.";
         return {
           ...c,
           selectedOption: 'shore_crane',
@@ -312,7 +360,7 @@ export default function VoyageExecutiveReportModal({
           options: [
             {
               id: 'shore_crane',
-              label: currentLang === 'en' ? 'Shore Cranes / Terminal Equipment (Paid by Charterers)' : 'Grúas Portuarias / Medios Terminal (por Fletador)',
+              label: currentLang === 'en' ? 'Shore Cranes of Sufficient SWL (Contracted & Paid by Charterers)' : 'Grúas Portuarias de SWL Suficiente (por Fletador)',
               text: synText,
             }
           ],
@@ -320,10 +368,13 @@ export default function VoyageExecutiveReportModal({
       }
 
       // 3. Condiciones de Pago (100% BBB & Impuestos)
-      if (c.id === 'condiciones_pago' && hasPaymentBbb) {
+      if (c.id === 'condiciones_pago') {
+        const indiaTax = isIndiaPol
+          ? (currentLang === 'en' ? " Indian Freight Tax (Section 172), if any, strictly for Charterers' account." : " Impuesto sobre Fletes de la India (Indian Freight Tax Sección 172), si aplicase, estrictamente por cuenta del fletador.")
+          : "";
         const synText = currentLang === 'en'
-          ? "Freight Payment Terms: 100% freight payable within 3 banking days after B/L signing, always strictly Before Breaking Bulk (BBB). All local freight taxes, port dues on cargo, and statutory withholdings at discharge port are strictly for Charterers' account."
-          : "Condiciones de pago del flete: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma del B/L, siempre estrictamente Antes de Romper Carga (BBB). Todos los impuestos locales sobre flete, tasas portuarias y retenciones fiscales en destino son estrictamente por cuenta del fletador.";
+          ? `Freight Payment Terms: 100% freight payable within 3 banking days after B/L signing, always strictly Before Breaking Bulk (BBB). Bills of Lading to be marked "Freight Payable as per Charter Party". All local freight taxes, port dues on cargo, and statutory withholdings at both loading and discharging ports are strictly for Charterers' account.${indiaTax}`
+          : `Condiciones de pago del flete: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma del B/L, siempre estrictamente Antes de Romper Carga (BBB). Conocimientos de embarque (B/Ls) marcados "Freight Payable as per Charter Party". Todos los impuestos locales sobre flete, tasas portuarias y retenciones fiscales en ambos puertos de carga y descarga son estrictamente por cuenta del fletador.${indiaTax}`;
         return {
           ...c,
           text: synText,
@@ -340,11 +391,11 @@ export default function VoyageExecutiveReportModal({
       }
 
       // 4. Cómputo de Plancha (Laytime Non-reversible, WIBON, Free Despatch, FSHEX UU / SHEX UU)
-      if (c.id === 'laytime_base' && hasWibonNonRev) {
+      if (c.id === 'laytime_base') {
         const termLabel = isAlgeriaPod ? 'FSHEX UU' : 'SHEX UU';
         const synText = currentLang === 'en'
-          ? `Laytime Calculation: Non-reversible laytime for loading and discharging. Notice of Readiness (NOR) may be tendered whether in berth or not (WIBON), whether in free pratique or not (WIFPON), whether customs cleared or not (WCCON), whether in port or not (WIPON). Free Despatch (FD) to apply at both ends. ${termLabel} to apply at discharging port.`
-          : `Cómputo de plancha: Plancha no reversible para carga y descarga. NOR válida tanto en muelle como no (WIBON, WIFPON, WCCON, WIPON). Despacho Libre (Free Despatch - FD) en ambos extremos. Término ${termLabel} aplicable en puerto de descarga.`;
+          ? `Laytime & Notice: Loading rate: ${loadRateStr} SSHEX UU. Discharging rate: ${dischRateStr} ${termLabel}. Laytime non-reversible. Notice of Readiness (NOR) time to commence per GENCON 1994 Cl. 6(c) (at 13:00 hours if NOR tendered before noon, or at 06:00 hours next working day if tendered afternoon). Time lost waiting for berth to count as laytime whether in berth or not (WIBON, WCCON, WIFPON, WIPON). Free Despatch (FD) to apply at both ends. Demurrage payable within 15 banking days against Owners' invoice and Statement of Facts (SOF).`
+          : `Cómputo de plancha: Ritmo de carga: ${loadRateStr} SSHEX UU. Ritmo de descarga: ${dischRateStr} ${termLabel}. Plancha no reversible. Cómputo de tiempo tras Aviso de Alistamiento (NOR) según GENCON 1994 Cl. 6(c) (a las 13:00 h si NOR antes del mediodía, o a las 06:00 h del siguiente día hábil si después). Tiempo de espera de muelle computará como plancha tanto dentro como fuera de muelle (WIBON, WCCON, WIFPON, WIPON). Despacho Libre (Free Despatch - FD) en ambos extremos. Demoras pagaderas dentro de los 15 días hábiles bancarios contra factura de Armadores y Estado de Hechos (SOF).`;
         return {
           ...c,
           text: synText,
@@ -358,6 +409,22 @@ export default function VoyageExecutiveReportModal({
             }
           ]
         };
+      }
+
+      // 5. Marco Contractual y Arbitraje (poliza_ley)
+      if (c.id === 'poliza_ley') {
+        const synText = currentLang === 'en'
+          ? `Charter Party standard: ${cpStandard} form · English Law & LMAA Terms. Owners' Agents at both ends. BIMCO Sanctions Clause for Voyage Charter Parties and BIMCO ISPS/MTSA Clause deemed incorporated. All subjects to be lifted within 48 working hours.`
+          : `Marco Contractual: Formulario estándar ${cpStandard} · Ley Inglesa y Arbitraje LMAA. Consignatarios del Armador en ambos puertos (Owners' Agents at both ends). Cláusulas BIMCO Sanctions & ISPS/MTSA incorporadas. Sujetos a levantar dentro de 48 horas laborables.`;
+        return { ...c, text: synText, defaultText: synText };
+      }
+
+      // 6. Daños de Estibadores (danos_estibadores)
+      if (c.id === 'danos_estibadores') {
+        const synText = currentLang === 'en'
+          ? "Stevedore Damage: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense."
+          : "Daños por estibadores: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito dentro de las 24 horas de ocurrido (o antes del zarpe). Reparación previa al zarpe de cualquier daño que afecte a la navegabilidad o a la Clase por cuenta y tiempo del fletador.";
+        return { ...c, text: synText, defaultText: synText };
       }
 
       return c;
@@ -477,7 +544,7 @@ export default function VoyageExecutiveReportModal({
 
   const audit = data.madreUltimaAuditoria || (typeof window !== 'undefined' ? window.madreUltimaAuditoria : null);
   const dss = data.dssFormState || (typeof window !== 'undefined' ? window.dssFormState : null);
-  const dischargeRate = [data.dischargeRate, data.dischRate, data.ratePOD].map(Number).find(value => Number.isFinite(value) && value > 0) || 0;
+  const dischargeRate = rawDischargeRate;
   const currentDss = typeof window !== 'undefined' && typeof window.getDSSCurrentState === 'function'
     ? window.getDSSCurrentState()
     : null;
@@ -1177,6 +1244,9 @@ export default function VoyageExecutiveReportModal({
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo to Transport:' : 'Carga a Transportar:'}</span> <span className="font-bold text-slate-900">{cargoTons.toLocaleString('en-US')} {currentLang === 'en' ? 'MT' : 'TM'}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{displayCargoType}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Terms & Conditions:' : 'Condiciones:'}</span> <span className="font-bold text-blue-800">{cpStandard}</span></li>
+                    {vesselFlag ? (
+                      <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Flag / Registry:' : 'Bandera / Registro:'}</span> <span className="font-bold text-slate-900">{vesselFlag}</span></li>
+                    ) : null}
                   </ul>
                 </div>
 
@@ -1660,7 +1730,7 @@ export default function VoyageExecutiveReportModal({
                   ? 'bg-blue-600 hover:bg-blue-500 text-white ring-2 ring-blue-400'
                   : 'bg-white hover:bg-slate-100 border border-slate-300 text-slate-700'
               }`}
-              title="Genera e imprime el reporte interno completo con costes y desglose de break-even"
+              title="Genera e imprime el reporte interno completo con desglose financiero"
             >
               <i className="fa-solid fa-print"></i>
               <span>🏢 Imprimir Reporte Interno</span>

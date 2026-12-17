@@ -69,6 +69,83 @@ export function formatLaycan(s = {}, getElValue = () => '') {
   return raw || 'TBA';
 }
 
+export const FLAG_ISO_MAP = {
+  MH: 'Marshall Islands',
+  PA: 'Panama',
+  LR: 'Liberia',
+  SG: 'Singapore',
+  MT: 'Malta',
+  CY: 'Cyprus',
+  BS: 'Bahamas',
+  HK: 'Hong Kong',
+  ES: 'Spain',
+  DZ: 'Algeria',
+  IN: 'India',
+  GR: 'Greece',
+  TR: 'Turkey',
+  AG: 'Antigua & Barbuda',
+  VC: 'St. Vincent & Grenadines',
+  NL: 'Netherlands',
+  NO: 'Norway',
+  DK: 'Denmark',
+  PT: 'Portugal'
+};
+
+export function formatDisplayLaycan(laycanStr, lang = 'en') {
+  if (!laycanStr || laycanStr.trim() === '' || /^TBA$/i.test(laycanStr.trim())) {
+    return 'TBA';
+  }
+  const isEn = lang === 'en';
+  const monthsEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const monthsEs = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const months = isEn ? monthsEn : monthsEs;
+
+  const isoMatch = laycanStr.match(/^(\d{4})-(\d{2})-(\d{2})\s*-\s*(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const [, y1, m1, d1, y2, m2, d2] = isoMatch;
+    const day1 = parseInt(d1, 10);
+    const day2 = parseInt(d2, 10);
+    const month1 = months[parseInt(m1, 10) - 1];
+    const month2 = months[parseInt(m2, 10) - 1];
+
+    if (y1 === y2 && m1 === m2) {
+      return `${day1}–${day2} ${month1} ${y1}`;
+    }
+    if (y1 === y2) {
+      return isEn
+        ? `${day1} ${month1} – ${day2} ${month2} ${y1}`
+        : `${day1} de ${month1} – ${day2} de ${month2} ${y1}`;
+    }
+    return isEn
+      ? `${day1} ${month1} ${y1} – ${day2} ${month2} ${y2}`
+      : `${day1} de ${month1} de ${y1} – ${day2} de ${month2} de ${y2}`;
+  }
+
+  const singleIsoMatch = laycanStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (singleIsoMatch) {
+    const [, y, m, d] = singleIsoMatch;
+    const day = parseInt(d, 10);
+    const month = months[parseInt(m, 10) - 1];
+    return isEn ? `${day} ${month} ${y}` : `${day} de ${month} ${y}`;
+  }
+
+  return laycanStr;
+}
+
+export function capitalizePortName(portStr) {
+  if (!portStr) return '';
+  return portStr.replace(/\(([^)]+)\)/g, (match, inner) => {
+    if (/^[a-zA-Z]{2}$/.test(inner.trim())) {
+      return `(${inner.trim().toUpperCase()})`;
+    }
+    const capitalized = inner.replace(/\b([a-zA-ZáéíóúÁÉÍÓÚñÑ]+)\b/g, (word) => {
+      if (/^(and|y|de|del|of|en|the|la|el)$/i.test(word)) return word.toLowerCase();
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    });
+    return `(${capitalized})`;
+  });
+}
+
 /**
  * Resuelve y sanitiza el contexto de contraoferta a partir de window.State, DOM y datos provistos.
  * NUNCA filtra datos confidenciales internos (OPEX, búnker, PDA, peaje USD, margen neto).
@@ -114,12 +191,15 @@ export function buildCounterOfferContext(stateParam = null) {
     0
   ) || 0;
 
-  const flag = safeText(
+  const rawFlag = safeText(
     s.flag ||
     s.vesselFlag ||
     getElValue('vessel-identity-flag') ||
+    getElValue('vessel-flag') ||
     ''
   );
+  const flagUpper = rawFlag.trim().toUpperCase();
+  const flag = FLAG_ISO_MAP[flagUpper] || rawFlag;
 
   const isGearless = Boolean(
     s.has_gears === false ||
@@ -264,6 +344,38 @@ export function buildCounterOfferContext(stateParam = null) {
     (isAlgeriaPod ? 1.5 : 0)
   ) || (isAlgeriaPod ? 1.5 : 0);
 
+  const isIndiaPol = Boolean(
+    /\bIN\b|INDIA|CHENNAI|MADRAS|MUMBAI|KANDLA|MUNDRA|TUTICORIN|VISAKHAPATNAM|PARADIP|KOCHI|HALDIA|KOLKATA/i.test(
+      `${pol} ${s.countryPol || ''} ${s.polCountry || ''}`
+    )
+  );
+
+  const isPartCargo = (s.isPartCargo === false || s.fullCargo === true)
+    ? false
+    : Boolean(s.isPartCargo || (dwt > 0 && quantityMT > 0 && (quantityMT / dwt) < 0.80));
+
+  const loadRateMT = Number(
+    s.loadRate ||
+    s.loadingRate ||
+    s.ritmoCarga ||
+    s.load_rate ||
+    getElValue('rate-load') ||
+    getElValue('ritmo_nominal_pol') ||
+    getElValue('gc-laytime-load-val') ||
+    0
+  ) || 0;
+
+  const dischargeRateMT = Number(
+    s.dischargeRate ||
+    s.dischargingRate ||
+    s.ritmoDescarga ||
+    s.discharge_rate ||
+    getElValue('rate-disch') ||
+    getElValue('ritmo_nominal_pod') ||
+    getElValue('gc-laytime-disch-val') ||
+    0
+  ) || 0;
+
   // 4. Negociación (Sección 8 y 10)
   const rawRole = s.commercialRole || s.commercial_role || s.role || globalState.commercialRole || globalState.commercial_role || 'OWNER';
   const roleNorm = String(rawRole).toUpperCase();
@@ -311,11 +423,23 @@ export function buildCounterOfferContext(stateParam = null) {
 
   const laycan = formatLaycan(s, getElValue);
 
-  const charterParty = safeText(
+  let charterParty = safeText(
     s.charterPartyStandard ||
     s.charterParty ||
     'GENCON 1994'
   ) || 'GENCON 1994';
+
+  if (/^GENCON$/i.test(charterParty.trim())) {
+    charterParty = 'GENCON 1994';
+  }
+
+  const rawComm = s.commPct ?? s.commissionPct ?? s.commission ?? (doc ? getElValue('comm-pct') : null);
+  const commPct = (rawComm !== null && rawComm !== '' && Number.isFinite(Number(rawComm)))
+    ? Number(rawComm)
+    : 0;
+
+  const offerValidityHours = Number(s.offerValidityHours) || 24;
+  const subjectsLiftingHours = Number(s.subjectsLiftingHours) || 48;
 
   const costeTrincaje = Number(
     s.costeTrincaje ||
@@ -405,7 +529,14 @@ export function buildCounterOfferContext(stateParam = null) {
     estibaTerminal,
     terms,
     activeShields,
-    isMarble: isMarbleArchetype
+    isMarble: isMarbleArchetype,
+    isIndiaPol,
+    isPartCargo,
+    loadRateMT,
+    dischargeRateMT,
+    commPct,
+    offerValidityHours,
+    subjectsLiftingHours
   };
 }
 
@@ -413,17 +544,27 @@ export function buildCounterOfferContext(stateParam = null) {
  * Renderiza el texto de contraoferta estructurado para enviar por Email o WhatsApp en EN o ES.
  * NUNCA incluye OPEX, BÚNKER, PDA, PEAJE CANAL USD NI MARGEN NETO.
  */
-export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en' } = {}) {
+export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en', isAccepted = false } = {}) {
   const ctx = ctxParam || buildCounterOfferContext();
   const isEn = lang === 'en';
   const isEmail = format === 'email';
 
+  let vesselGearTxt = '';
+  if (ctx.isGearless) {
+    vesselGearTxt = isEn ? 'Gearless — Shore cranes required' : 'Gearless (sin grúas) — Se requieren grúas portuarias';
+  } else if (ctx.isShoreCraneRequired) {
+    vesselGearTxt = isEn ? "Vessel's gear not to be used — Shore cranes required" : 'Medios del buque no utilizables — Se requieren grúas portuarias';
+  } else {
+    vesselGearTxt = `${isEn ? 'Gear' : 'Grúas'}: ${ctx.gearDescription || 'Geared'}`;
+  }
+
   const vesselParts = [ctx.vesselName];
   if (ctx.flag) vesselParts.push(`${isEn ? 'Flag' : 'Bandera'}: ${ctx.flag}`);
   if (ctx.yearBuilt > 0) vesselParts.push(`${isEn ? 'Built' : 'Año'}: ${ctx.yearBuilt}`);
-  if (ctx.dwt > 0) vesselParts.push(`DWT: ${ctx.dwt.toLocaleString('en-US')} MT`);
+  if (ctx.dwt > 0) vesselParts.push(`DWT: ${ctx.dwt.toLocaleString('en-US')} ${isEn ? 'MT' : 'TM'}`);
   if (ctx.imo) vesselParts.push(`IMO: ${ctx.imo}`);
-  if (ctx.gearDescription) vesselParts.push(`${isEn ? 'Gear' : 'Grúas'}: ${ctx.gearDescription}`);
+  if (vesselGearTxt) vesselParts.push(vesselGearTxt);
+  vesselParts.push('All Details About (ADA)');
   const vesselSummary = vesselParts.join(' · ');
 
   const isMarble = Boolean(ctx.isMarble || /m[aá]rmol|marble/i.test(ctx.cargoProduct || ''));
@@ -431,9 +572,15 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     ? (isEn ? 'Marble Blocks' : 'Bloques de Mármol')
     : ctx.cargoProduct;
 
+  const displayLaycan = formatDisplayLaycan(ctx.laycan, lang);
+  const displayPol = capitalizePortName(ctx.pol);
+  const displayPod = capitalizePortName(ctx.pod);
+
   // Formato Carga
   const qtyFormatted = ctx.quantityMT > 0 ? `${ctx.quantityMT.toLocaleString('en-US')} ${isEn ? 'MT' : 'TM'}` : (isEn ? 'TBA MT' : 'TBA TM');
-  let cargoDescription = `${qtyFormatted} (+/- 5% MOLOO) · ${resolvedProduct}`;
+  const partCargoPrefix = ctx.isPartCargo ? (isEn ? 'Part Cargo (P/C) · ' : 'Carga Parcial (P/C) · ') : '';
+  const cargoDescription = `${partCargoPrefix}${qtyFormatted} (5% MOLOO) · ${resolvedProduct}`;
+
   const dimsList = [];
   if (ctx.unitWeightMT > 0) dimsList.push(`${isEn ? 'Piece unit weight' : 'Peso unitario'}: ${ctx.unitWeightMT} MT`);
   const dimL = Number(ctx.dimensions?.length || ctx.dimensions?.lengthM || 0);
@@ -455,8 +602,9 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     : (isEn ? 'USD TBA / day' : 'USD TBA / día');
 
   // Plancha & Demora
-  const laytimeTerms = ctx.isAlgeriaPod ? 'FSHEX UU' : 'SHEX UU';
-  const hasWibon = ctx.activeShields.includes('WIBON_NON_REV_FD');
+  const loadRateStr = ctx.loadRateMT > 0 ? `${ctx.loadRateMT.toLocaleString('en-US')} MT PWWD` : '[TBA MT PWWD]';
+  const dischRateStr = ctx.dischargeRateMT > 0 ? `${ctx.dischargeRateMT.toLocaleString('en-US')} MT PWWD` : '[TBA MT PWWD]';
+  const dischRegime = ctx.isAlgeriaPod ? 'FSHEX UU' : 'SHEX UU';
 
   // Términos de Estiba / Lashing
   const hasFioslsd = ctx.activeShields.includes('FIOSLSD');
@@ -468,27 +616,42 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
   const hasPaymentBbb = ctx.activeShields.includes('PAYMENT_BBB_TAXES');
 
   if (isEmail) {
-    const subject = isEn
-      ? `COUNTER-OFFER / FIXTURE RECAP - MV ${ctx.vesselName} - ${qtyFormatted} ${resolvedProduct} - ${ctx.pol} / ${ctx.pod}`
-      : `CONTRAOFERTA / RECAP DE NEGOCIACIÓN - BM ${ctx.vesselName} - ${qtyFormatted} ${resolvedProduct} - ${ctx.pol} / ${ctx.pod}`;
+    const subjectPrefix = isAccepted
+      ? (isEn ? 'FIXTURE RECAP (ON SUBJECTS)' : 'FIXTURE RECAP (ON SUBJECTS)')
+      : (isEn ? 'COUNTER-OFFER' : 'CONTRAOFERTA');
+    const vesselPrefix = isEn ? 'MV' : 'BM';
+    const subject = `${subjectPrefix} - ${vesselPrefix} ${ctx.vesselName} - ${qtyFormatted} ${resolvedProduct} - ${displayPol} / ${displayPod}`;
 
     const greeting = isEn
-      ? `Dear Charterers / Commercial Brokers,\n\nPlease find our formal commercial counter-offer / fixture recap based on current operational assessment:`
-      : `Estimados Fletadores / Brókers Comerciales,\n\nAdjuntamos nuestra contraoferta comercial formal / recap de fijación basada en la evaluación operativa actual:`;
+      ? `Dear Charterers / Commercial Brokers,\n\nPlease find our formal commercial ${isAccepted ? 'fixture recap' : 'counter-offer'} based on current operational assessment:`
+      : `Estimados Fletadores / Brókers Comerciales,\n\n${isAccepted ? 'Adjuntamos nuestro recap de fijación basado en la evaluación operativa actual:' : 'Adjuntamos nuestra contraoferta comercial formal basada en la evaluación operativa actual:'}`;
 
     const clauses = [];
 
     // 1. Buque
     clauses.push(isEn
-      ? `1. VESSEL: MV ${ctx.vesselName}${ctx.imo ? ` (IMO ${ctx.imo})` : ''} · ${ctx.flag ? `Flag: ${ctx.flag} · ` : ''}${ctx.yearBuilt > 0 ? `Built: ${ctx.yearBuilt} · ` : ''}${ctx.dwt > 0 ? `DWT: ${ctx.dwt.toLocaleString('en-US')} MT · ` : ''}${ctx.gearDescription}`
-      : `1. BUQUE: BM ${ctx.vesselName}${ctx.imo ? ` (IMO ${ctx.imo})` : ''} · ${ctx.flag ? `Bandera: ${ctx.flag} · ` : ''}${ctx.yearBuilt > 0 ? `Año: ${ctx.yearBuilt} · ` : ''}${ctx.dwt > 0 ? `DWT: ${ctx.dwt.toLocaleString('en-US')} TM · ` : ''}${ctx.gearDescription}`
+      ? `1. VESSEL: MV ${ctx.vesselName}${ctx.imo ? ` (IMO ${ctx.imo})` : ''} · ${ctx.flag ? `Flag: ${ctx.flag} · ` : ''}${ctx.yearBuilt > 0 ? `Built: ${ctx.yearBuilt} · ` : ''}${ctx.dwt > 0 ? `DWT: ${ctx.dwt.toLocaleString('en-US')} MT · ` : ''}${vesselGearTxt} · All Details About (ADA)`
+      : `1. BUQUE: BM ${ctx.vesselName}${ctx.imo ? ` (IMO ${ctx.imo})` : ''} · ${ctx.flag ? `Bandera: ${ctx.flag} · ` : ''}${ctx.yearBuilt > 0 ? `Año: ${ctx.yearBuilt} · ` : ''}${ctx.dwt > 0 ? `DWT: ${ctx.dwt.toLocaleString('en-US')} TM · ` : ''}${vesselGearTxt} · All Details About (ADA)`
     );
 
     // 2. Carga
     let cargoClause = isEn
       ? `2. CARGO: ${cargoDescription}${dimsText}.`
       : `2. CARGA: ${cargoDescription}${dimsText}.`;
-    if (ctx.isBreakbulkOrProject || ctx.requiresDunnageOrLashing) {
+
+    if (ctx.isPartCargo) {
+      cargoClause += isEn
+        ? ` Owners' liberty to complete vessel with other lawful/compatible cargoes and to call at any ports in any order (Completion Liberty).`
+        : ` Libertad del Armador para completar el buque con otras cargas lícitas/compatibles y hacer escala en cualquier puerto en cualquier orden (Completion Liberty).`;
+    }
+
+    if (ctx.unitWeightMT >= 10 || isMarble) {
+      cargoClause += isEn
+        ? ` Sufficient load-spreading timber/dunnage to be supplied by Charterers to ensure vessel's tanktop strength is strictly respected. Removal and disposal of all lashing/dunnage materials at discharge port strictly for Charterers' time and account.`
+        : ` Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de todos los materiales de trincaje/dunnage en puerto de descarga será estrictamente por cuenta y tiempo del fletador.`;
+    }
+
+    if (ctx.isBreakbulkOrProject || ctx.requiresDunnageOrLashing || isMarble) {
       cargoClause += isEn
         ? ` Final Packing List and technical drawings to be submitted and approved by Owners/Master prior to lifting subjects.`
         : ` Packing List definitivo y planos técnicos a ser suministrados y aprobados por Armador/Capitán antes de levantar sujetos.`;
@@ -497,54 +660,55 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
 
     // 3. Laycan
     clauses.push(isEn
-      ? `3. LAYCAN: ${ctx.laycan}`
-      : `3. LAYCAN: ${ctx.laycan}`
+      ? `3. LAYCAN: ${displayLaycan}`
+      : `3. LAYCAN: ${displayLaycan}`
     );
 
     // 4. Puertos
+    const suezText = ctx.isSuez
+      ? (isEn ? ' (intended via Suez Canal, always subject to War Risk / CONWARTIME Clause)' : ' (previsto vía Canal de Suez, siempre sujeto a Cláusula de Riesgo de Guerra / CONWARTIME)')
+      : (ctx.canal && ctx.canal !== 'Ninguno' ? ` (via ${ctx.canal})` : '');
+
     clauses.push(isEn
-      ? `4. PORTS: 1 safe port, 1 safe berth ${ctx.pol} to 1 safe port, 1 safe berth ${ctx.pod}${ctx.canal && ctx.canal !== 'Ninguno' ? ` (via ${ctx.canal})` : ''}. Always Safely Afloat (NAABSA excluded).`
-      : `4. PUERTOS: 1 puerto seguro, 1 muelle seguro ${ctx.pol} a 1 puerto seguro, 1 muelle seguro ${ctx.pod}${ctx.canal && ctx.canal !== 'Ninguno' ? ` (vía ${ctx.canal})` : ''}. Buque siempre a flote (NAABSA excluido).`
+      ? `4. PORTS: 1 safe port, 1 safe berth (1SP 1SB AAAA) ${displayPol} to 1 safe port, 1 safe berth (1SP 1SB AAAA) ${displayPod}${suezText}. Always Accessible, Always Afloat, NAABSA excluded.`
+      : `4. PUERTOS: 1 puerto seguro, 1 muelle seguro (1SP 1SB AAAA) ${displayPol} a 1 puerto seguro, 1 muelle seguro (1SP 1SB AAAA) ${displayPod}${suezText}. Siempre Accesible, Siempre a Flote, NAABSA excluido.`
     );
 
     // 5. Flete y Términos
     clauses.push(isEn
-      ? `5. FREIGHT RATE & TERMS: ${freightFormatted} on ${ctx.terms} basis.`
-      : `5. TARIFA DE FLETE & TÉRMINOS: ${freightFormatted} base ${ctx.terms}.`
+      ? `5. FREIGHT RATE & TERMS: ${freightFormatted} on intaken (B/L) weight on ${ctx.terms} basis. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost.`
+      : `5. TARIFA DE FLETE & TÉRMINOS: ${freightFormatted} sobre peso conocimiento (B/L) base ${ctx.terms}. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos.`
     );
 
     // 6. Condiciones de Pago
-    if (hasPaymentBbb) {
-      clauses.push(isEn
-        ? `6. FREIGHT PAYMENT: 100% freight payable within 3 banking days after B/L signing, always strictly Before Breaking Bulk (BBB). All local freight taxes, port dues on cargo, and any statutory withholdings at discharge port are strictly for Charterers' account.`
-        : `6. CONDICIONES DE PAGO: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma de los conocimientos de embarque (B/L), siempre estrictamente Antes de Romper Carga (BBB). Todos los impuestos locales sobre flete, tasas portuarias sobre la carga y retenciones fiscales en destino son estrictamente por cuenta del fletador.`
-      );
-    } else {
-      clauses.push(isEn
-        ? `6. FREIGHT PAYMENT: 100% freight payable within 3 banking days after B/L signing, always Before Breaking Bulk (BBB).`
-        : `6. CONDICIONES DE PAGO: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma del B/L, siempre Antes de Romper Carga (BBB).`
-      );
-    }
+    const indiaTaxText = ctx.isIndiaPol
+      ? (isEn ? ' Indian Freight Tax (Section 172), if any, strictly for Charterers\' account.' : ' Impuesto sobre Fletes de la India (Indian Freight Tax Section 172), si aplicase, estrictamente por cuenta del fletador.')
+      : '';
+
+    clauses.push(isEn
+      ? `6. FREIGHT PAYMENT & TAXES: 100% freight payable within 3 banking days after B/L signing, always strictly Before Breaking Bulk (BBB). Bills of Lading to be marked "Freight Payable as per Charter Party". All local freight taxes, port dues on cargo, and any statutory withholdings at both loading and discharging ports are strictly for Charterers' account.${indiaTaxText}`
+      : `6. CONDICIONES DE PAGO E IMPUESTOS: 100% del flete pagadero dentro de los 3 días hábiles bancarios tras la firma del B/L, siempre estrictamente Antes de Romper Carga (BBB). Conocimientos de embarque (B/L) marcados "Freight Payable as per Charter Party". Todos los impuestos locales sobre flete, tasas portuarias sobre la carga y retenciones fiscales en ambos puertos de carga y descarga son estrictamente por cuenta del fletador.${indiaTaxText}`
+    );
 
     // 7. Plancha y Demoras
-    let laytimeClause = '';
-    if (hasWibon) {
-      laytimeClause = isEn
-        ? `7. LAYTIME & DEMURRAGE: Demurrage ${demurrageFormatted} pro rata. Free Despatch (FD) to apply at both ends. Laytime non-reversible. NOR tenderable WIBON, WCCON, WIFPON, WIPON. ${laytimeTerms} to apply at discharging port.`
-        : `7. PLANCHA Y DEMORAS: Demoras ${demurrageFormatted} pro rata. Despacho Libre (Free Despatch - FD) en ambos extremos. Plancha no reversible. NOR válida WIBON, WCCON, WIFPON, WIPON. Término ${laytimeTerms} aplicable en puerto de descarga.`;
-    } else {
-      laytimeClause = isEn
-        ? `7. LAYTIME & DEMURRAGE: Demurrage ${demurrageFormatted} pro rata. Free Despatch (FD). Laytime ${laytimeTerms} at both ends.`
-        : `7. PLANCHA Y DEMORAS: Demoras ${demurrageFormatted} pro rata. Despacho Libre (FD). Plancha ${laytimeTerms} en ambos extremos.`;
-    }
-    clauses.push(laytimeClause);
+    clauses.push(isEn
+      ? `7. LAYTIME & DEMURRAGE: Loading rate: ${loadRateStr} SSHEX UU. Discharging rate: ${dischRateStr} ${dischRegime}. Laytime non-reversible. Notice of Readiness (NOR) time to commence per GENCON 1994 Cl. 6(c) (at 13:00 hours if NOR tendered before noon, or at 06:00 hours next working day if tendered afternoon). Time lost waiting for berth to count as laytime whether in berth or not (WIBON, WCCON, WIFPON, WIPON). Demurrage ${demurrageFormatted} pro rata. Free Despatch (FD). Demurrage payable within 15 banking days against Owners' invoice and Statement of Facts (SOF).`
+      : `7. PLANCHA Y DEMORAS: Ritmo de carga: ${loadRateStr} SSHEX UU. Ritmo de descarga: ${dischRateStr} ${dischRegime}. Plancha no reversible. Cómputo de tiempo tras Aviso de Alistamiento (NOR) según GENCON 1994 Cl. 6(c) (a las 13:00 h si NOR antes del mediodía, o a las 06:00 h del siguiente día hábil si después). Tiempo de espera de muelle computará como plancha tanto dentro como fuera de muelle (WIBON, WCCON, WIFPON, WIPON). Demoras ${demurrageFormatted} pro rata. Despacho Libre (Free Despatch - FD). Demoras pagaderas dentro de los 15 días hábiles bancarios contra factura de Armadores y Estado de Hechos (SOF).`
+    );
 
     // 8. Estiba, Trincaje y Grúas
     if (hasFioslsd) {
-      clauses.push(isEn
-        ? `8. STEVEDORING, LASHING & GEAR: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Loading, stowage, dunnage, lashing and securing strictly for Charterers' risk, time and expense. Shore cranes (if required / gearless vessel) to be arranged and paid by Charterers. Final stowage plan subject to Master's technical satisfaction.`
-        : `8. ESTIBA, TRINCAJE Y MEDIOS: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Carga, estiba, maderas/dunnage, trincaje y aseguramiento estrictamente por cuenta, riesgo y tiempo del fletador. Grúas portuarias (en caso de buque gearless o izado pesado) a cargo y coste del fletador. Plano final de estiba sujeto a aprobación del Capitán.`
-      );
+      if (ctx.isShoreCraneRequired) {
+        clauses.push(isEn
+          ? `8. STEVEDORING, LASHING & GEAR: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Loading, stowage, dunnage, lashing and securing strictly for Charterers' risk, time and expense. Shore cranes of sufficient SWL to be arranged, contracted and paid by Charterers at both ports. Final stowage plan subject to Master's technical satisfaction.`
+          : `8. ESTIBA, TRINCAJE Y MEDIOS: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Carga, estiba, maderas/dunnage, trincaje y aseguramiento estrictamente por cuenta, riesgo y tiempo del fletador. Grúas portuarias de capacidad SWL suficiente a ser contratadas, operadas y pagadas por el fletador en ambos puertos. Plano final de estiba sujeto a aprobación del Capitán.`
+        );
+      } else {
+        clauses.push(isEn
+          ? `8. STEVEDORING, LASHING & GEAR: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Loading, stowage, dunnage, lashing and securing strictly for Charterers' risk, time and expense. Shore cranes (if required / gearless vessel) to be arranged and paid by Charterers. Final stowage plan subject to Master's technical satisfaction.`
+          : `8. ESTIBA, TRINCAJE Y MEDIOS: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Carga, estiba, maderas/dunnage, trincaje y aseguramiento estrictamente por cuenta, riesgo y tiempo del fletador. Grúas portuarias (en caso de buque gearless o izado pesado) a cargo y coste del fletador. Plano final de estiba sujeto a aprobación del Capitán.`
+        );
+      }
     } else if (hasFiosWithLashing) {
       clauses.push(isEn
         ? `8. STEVEDORING & LASHING: FIOS terms with lashing and dunnage included and performed by Owners as agreed. Shore handling and stevedoring at terminal by Charterers. Final packing and piece distribution subject to Master's prior technical approval.`
@@ -559,36 +723,45 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
 
     // 9. Riesgo de Guerra / AWRP
     if (hasWarRisk) {
+      const suezPcaspText = ctx.isSuez
+        ? (isEn
+            ? ', armed guards (PCASP), Kidnap & Ransom (K&R) premium,'
+            : ', guardias armados (PCASP), prima de secuestro y rescate (K&R)')
+        : '';
       clauses.push(isEn
-        ? `9. WAR RISK & ROUTING: BIMCO CONWARTIME 2013 clause deemed incorporated. Vessel has full liberty to deviate at Owners' discretion. Any Additional War Risk Premium (AWRP) and crew war bonuses for transit strictly for Charterers' account against official vouchers.`
-        : `9. RIESGO DE GUERRA Y RUTA: Se incorpora la cláusula BIMCO CONWARTIME 2013. El buque mantiene total libertad de ruta a discreción del Armador. Cualquier prima adicional por riesgo de guerra (AWRP) y pluses de guerra de la tripulación por el tránsito serán estrictamente por cuenta del fletador contra comprobantes oficiales.`
+        ? `${clauses.length + 1}. WAR RISK & ROUTING: BIMCO CONWARTIME 2013 clause deemed incorporated. Vessel has full liberty to deviate at Owners' discretion. Any Additional War Risk Premium (AWRP)${suezPcaspText} and crew war bonuses for transit strictly for Charterers' account against official vouchers.`
+        : `${clauses.length + 1}. RIESGO DE GUERRA Y RUTA: Se incorpora la cláusula BIMCO CONWARTIME 2013. El buque mantiene total libertad de ruta a discreción del Armador. Cualquier prima adicional por riesgo de guerra (AWRP)${suezPcaspText} y pluses de guerra de la tripulación por el tránsito serán estrictamente por cuenta del fletador contra comprobantes oficiales.`
       );
     }
 
     // 10. Prima de Antigüedad (OAP)
     if (hasOap) {
       clauses.push(isEn
-        ? `10. OVER-AGE INSURANCE (OAP): Any Over-Age Insurance Premium (OAP) on cargo strictly for Charterers' account.`
-        : `10. PRIMA DE EDAD (OAP): Cualquier recargo de prima de seguro marítimo por antigüedad del buque (OAP) sobre la carga será estrictamente por cuenta del fletador.`
+        ? `${clauses.length + 1}. OVER-AGE INSURANCE (OAP): Any Over-Age Insurance Premium (OAP) on cargo strictly for Charterers' account.`
+        : `${clauses.length + 1}. PRIMA DE EDAD (OAP): Cualquier recargo de prima de seguro marítimo por antigüedad del buque (OAP) sobre la carga será estrictamente por cuenta del fletador.`
       );
     }
 
     // 11. Daños de Estibadores
     clauses.push(isEn
-      ? `${clauses.length + 1}. STEVEDORE DAMAGE: Stevedore damage, if any, to be notified immediately and settled directly between Charterers and Stevedores, Charterers remaining ultimately responsible.`
-      : `${clauses.length + 1}. DAÑOS POR ESTIBADORES: Los daños causados por estibadores deberán ser notificados inmediatamente y resueltos entre fletadores y estibadores, permaneciendo el fletador como responsable último.`
+      ? `${clauses.length + 1}. STEVEDORE DAMAGE: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.`
+      : `${clauses.length + 1}. DAÑOS POR ESTIBADORES: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito por el Capitán dentro de las 24 horas de ocurrido (o antes del zarpe). Cualquier daño que afecte a la navegabilidad o Clase deberá ser totalmente reparado antes del zarpe por cuenta y tiempo del fletador.`
     );
 
-    // 12. Póliza y Arbitraje
+    // 12. Póliza, Consignatarios, Sanciones y Arbitraje
+    const commText = ctx.commPct > 0
+      ? (isEn ? `Commission: ${ctx.commPct}% on gross freight, deadfreight and demurrage.` : `Comisión: ${ctx.commPct}% sobre flete bruto, falso flete y demoras.`)
+      : (isEn ? 'Commission: Net of address commission.' : 'Comisión: Neto de comisión de dirección.');
+
     clauses.push(isEn
-      ? `${clauses.length + 1}. CHARTER PARTY & ARBITRATION: Governing proforma charter party: ${ctx.charterParty}. English Law and London Arbitration (LMAA Terms) to apply.`
-      : `${clauses.length + 1}. PÓLIZA Y ARBITRAJE: Póliza proforma aplicable: ${ctx.charterParty}. Ley Inglesa y Arbitraje de Londres (Términos LMAA).`
+      ? `${clauses.length + 1}. CHARTER PARTY, AGENTS, SANCTIONS & ARBITRATION: Governing proforma charter party: ${ctx.charterParty}. Owners' Agents at both ends. BIMCO Sanctions Clause for Voyage Charter Parties and BIMCO ISPS/MTSA Clause deemed incorporated. English Law and London Arbitration (LMAA Terms) to apply. ${commText}`
+      : `${clauses.length + 1}. PÓLIZA, CONSIGNATARIOS, SANCIONES Y ARBITRAJE: Póliza proforma aplicable: ${ctx.charterParty}. Consignatarios del Armador en ambos extremos (Owners' Agents at both ends). Se incorporan la Cláusula de Sanciones BIMCO para Viajes de Fletamento (BIMCO Sanctions Clause for Voyage Charter Parties) y la Cláusula BIMCO ISPS/MTSA. Ley Inglesa y Arbitraje de Londres (Términos LMAA). ${commText}`
     );
 
-    // 13. Sujetos
+    // 13. Sujetos y Validez
     clauses.push(isEn
-      ? `${clauses.length + 1}. SUBJECTS: Subject to: (a) Mutual agreement on formal CP clauses; (b) Shippers'/Receivers' stem and cargo readiness; (c) Owners'/Master's review and technical approval of final packing list.`
-      : `${clauses.length + 1}. SUJETOS: Sujeto a: (a) Acuerdo mutuo en cláusulas formales de póliza; (b) Disponibilidad de carga y confirmación de terminal; (c) Revisión y aprobación técnica del packing list final por Armador/Capitán.`
+      ? `${clauses.length + 1}. SUBJECTS & VALIDITY: Subject to: (a) Mutual agreement on formal CP clauses; (b) Shippers'/Receivers' stem and cargo readiness; (c) Owners'/Master's review and technical approval of final packing list and stowage plan. All subjects to be lifted within ${ctx.subjectsLiftingHours} working hours from recap acceptance. Counter-offer valid for reply within ${ctx.offerValidityHours} hours from issuance.`
+      : `${clauses.length + 1}. SUJETOS Y VALIDEZ: Sujeto a: (a) Acuerdo mutuo en cláusulas formales de póliza; (b) Disponibilidad de carga y confirmación de terminal; (c) Revisión y aprobación técnica del packing list final y plano de estiba por Armador/Capitán. Sujetos a ser levantados dentro de las ${ctx.subjectsLiftingHours} horas laborables tras aceptación del recap. Contraoferta válida para respuesta dentro de las ${ctx.offerValidityHours} horas desde su emisión.`
     );
 
     const signoff = isEn
@@ -601,66 +774,74 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
   // Formato WhatsApp (Compacto y Escaneable)
   if (isEn) {
     const lines = [
-      `*COMMERCIAL COUNTER-OFFER / RECAP TERMS*`,
+      isAccepted ? `*FIXTURE RECAP (ON SUBJECTS)*` : `*COMMERCIAL COUNTER-OFFER / RECAP TERMS*`,
       `🚢 *Vessel:* ${vesselSummary}`,
       `📦 *Cargo:* ${cargoDescription}${dimsText}`,
-      `📍 *Route:* ${ctx.pol} ➔ ${ctx.pod}${ctx.canal && ctx.canal !== 'Ninguno' ? ` (via ${ctx.canal})` : ''}`,
-      `📅 *Laycan:* ${ctx.laycan}`,
-      `💰 *Freight Rate:* ${freightFormatted} (${ctx.terms})`,
-      `💳 *Payment:* ${hasPaymentBbb ? "100% BBB (within 3 b.d. after B/L). Local freight taxes & dues for Charterers' account." : '100% BBB within 3 banking days after B/L.'}`,
-      `⏱️ *Demurrage:* ${demurrageFormatted} (Free Despatch) · Laytime: ${hasWibon ? `Non-Rev / WIBON / ${laytimeTerms}` : laytimeTerms}`,
+      `📍 *Route:* 1SP 1SB AAAA ${displayPol} ➔ 1SP 1SB AAAA ${displayPod}${ctx.isSuez ? ' (intended via Suez Canal, always subject to War Risk / CONWARTIME Clause)' : (ctx.canal && ctx.canal !== 'Ninguno' ? ` (via ${ctx.canal})` : '')}`,
+      `📅 *Laycan:* ${displayLaycan}`,
+      `💰 *Freight Rate:* ${freightFormatted} on intaken (B/L) weight (${ctx.terms}, deemed earned upon shipment)`,
+      `💳 *Payment:* ${hasPaymentBbb ? "100% BBB (within 3 b.d. after B/L). Local freight taxes & dues for Charterers' account." : '100% BBB within 3 banking days after B/L.'}${ctx.isIndiaPol ? " Indian Freight Tax (Section 172) strictly for Charterers' account." : ''}`,
+      `⏱️ *Laytime & Demurrage:* Loading: ${loadRateStr} (SSHEX UU) / Discharging: ${dischRateStr} (${dischRegime}) · Demurrage: ${demurrageFormatted} (FD, Non-Rev, WIBON, WCCON, WIFPON, WIPON)`,
       `🛡️ *Commercial Shields & Key Clauses:*`
     ];
 
     if (hasFioslsd) {
-      lines.push(`• *FIOSLSD:* Lashing, securing, dunnage & shore cranes strictly Charterers' risk & account.`);
+      if (ctx.isShoreCraneRequired) {
+        lines.push(`• *FIOSLSD & Gear:* Lashing, dunnage & shore cranes of sufficient SWL strictly Charterers' risk & account at both ends.`);
+      } else {
+        lines.push(`• *FIOSLSD:* Lashing, securing, dunnage & shore cranes strictly Charterers' risk & account.`);
+      }
     } else if (hasFiosWithLashing) {
       lines.push(`• *FIOS (Lashing incl.):* Lashing/dunnage by Owners as agreed. Packing list approval required.`);
     }
     if (hasWarRisk) {
-      lines.push(`• *War Risk:* BIMCO CONWARTIME 2013 incorporated. AWRP & crew bonuses for Charterers' account.`);
+      lines.push(`• *War Risk:* BIMCO CONWARTIME 2013 incorporated. AWRP${ctx.isSuez ? ', armed guards (PCASP), K&R' : ''} & crew bonuses for Charterers' account.`);
     }
     if (hasOap) {
       lines.push(`• *OAP:* Over-Age Insurance Premium on cargo strictly for Charterers' account.`);
     }
     if (hasPaymentBbb) {
-      lines.push(`• *BBB / Taxes:* 100% Before Breaking Bulk. Local freight dues & taxes for Charterers.`);
+      lines.push(`• *BBB / Taxes:* 100% Before Breaking Bulk. Local freight dues & taxes for Charterers.${ctx.isIndiaPol ? ' Indian Freight Tax (Section 172) strictly for Charterers.' : ''}`);
     }
-    lines.push(`• *Legal Base:* 5% MOLOO · Stevedore damage for Charterers · ${ctx.charterParty} · English Law & London Arbitration (LMAA).`);
-    lines.push(`_Sub: Final packing list & technical approval prior to lifting subjects._`);
+    lines.push(`• *Legal Base:* 5% MOLOO · Stevedore damage for Charterers (24h notice, repair prior sailing) · ${ctx.charterParty} · Owners' Agents at both ends · BIMCO Sanctions Clause for Voyage Charter Parties · BIMCO ISPS/MTSA Clause · English Law & London Arbitration (LMAA).`);
+    lines.push(`_Validity: Counter-offer valid for reply within ${ctx.offerValidityHours} hours. Subjects to be lifted within ${ctx.subjectsLiftingHours} working hours._`);
 
     return lines.join('\n');
   }
 
   // WhatsApp en Español
   const linesEs = [
-    `*CONTRAOFERTA COMERCIAL / RECAP DE NEGOCIACIÓN*`,
+    isAccepted ? `*FIXTURE RECAP (ON SUBJECTS)*` : `*CONTRAOFERTA COMERCIAL / RECAP DE NEGOCIACIÓN*`,
     `🚢 *Buque:* ${vesselSummary}`,
     `📦 *Carga:* ${cargoDescription}${dimsText}`,
-    `📍 *Ruta:* ${ctx.pol} ➔ ${ctx.pod}${ctx.canal && ctx.canal !== 'Ninguno' ? ` (vía ${ctx.canal})` : ''}`,
-    `📅 *Laycan:* ${ctx.laycan}`,
-    `💰 *Flete:* ${freightFormatted} (${ctx.terms})`,
-    `💳 *Pago:* ${hasPaymentBbb ? '100% BBB (3 días banco tras B/L). Tasas locales e impuestos por Fletador.' : '100% BBB dentro de 3 días bancarios tras B/L.'}`,
-    `⏱️ *Demoras:* ${demurrageFormatted} (Free Despatch) · Plancha: ${hasWibon ? `No-Rev / WIBON / ${laytimeTerms}` : laytimeTerms}`,
+    `📍 *Ruta:* 1SP 1SB AAAA ${displayPol} ➔ 1SP 1SB AAAA ${displayPod}${ctx.isSuez ? ' (previsto vía Canal de Suez, siempre sujeto a Cláusula de Riesgo de Guerra / CONWARTIME)' : (ctx.canal && ctx.canal !== 'Ninguno' ? ` (vía ${ctx.canal})` : '')}`,
+    `📅 *Laycan:* ${displayLaycan}`,
+    `💰 *Flete:* ${freightFormatted} sobre peso conocimiento (B/L) (${ctx.terms}, flete devengado al embarque)`,
+    `💳 *Pago:* ${hasPaymentBbb ? '100% BBB (3 días banco tras B/L). Tasas locales e impuestos por Fletador.' : '100% BBB dentro de 3 días bancarios tras B/L.'}${ctx.isIndiaPol ? ' Indian Freight Tax (Sección 172) estrictamente por Fletador.' : ''}`,
+    `⏱️ *Plancha y Demoras:* Carga: ${loadRateStr} (SSHEX UU) / Descarga: ${dischRateStr} (${dischRegime}) · Demoras: ${demurrageFormatted} (FD, No-Rev, WIBON, WCCON, WIFPON, WIPON)`,
     `🛡️ *Escudos de Protección y Cláusulas:*`
   ];
 
   if (hasFioslsd) {
-    linesEs.push(`• *FIOSLSD:* Trincaje, estiba, dunnage y grúas portuarias por cuenta y riesgo del fletador.`);
+    if (ctx.isShoreCraneRequired) {
+      linesEs.push(`• *FIOSLSD y Grúas:* Trincaje, dunnage y grúas portuarias de SWL suficiente estrictamente por cuenta y riesgo del fletador en ambos puertos.`);
+    } else {
+      linesEs.push(`• *FIOSLSD:* Trincaje, estiba, dunnage y grúas portuarias por cuenta y riesgo del fletador.`);
+    }
   } else if (hasFiosWithLashing) {
     linesEs.push(`• *FIOS (Trincaje incl.):* Trincaje y maderas por Armador según acuerdo. Requiere aprobación técnica previa.`);
   }
   if (hasWarRisk) {
-    linesEs.push(`• *Riesgo Guerra:* BIMCO CONWARTIME 2013 incorporada. AWRP y pluses de tripulación por cuenta del fletador.`);
+    linesEs.push(`• *Riesgo Guerra:* BIMCO CONWARTIME 2013 incorporada. AWRP${ctx.isSuez ? ', guardias armados (PCASP), K&R' : ''} y pluses de tripulación por cuenta del fletador.`);
   }
   if (hasOap) {
     linesEs.push(`• *OAP:* Recargo de seguro por antigüedad del buque estrictamente por cuenta del fletador.`);
   }
   if (hasPaymentBbb) {
-    linesEs.push(`• *BBB / Impuestos:* 100% Antes de Romper Carga. Retenciones e impuestos de flete por el fletador.`);
+    linesEs.push(`• *BBB / Impuestos:* 100% Antes de Romper Carga. Retenciones e impuestos de flete por el fletador.${ctx.isIndiaPol ? ' Indian Freight Tax (Sección 172) estrictamente por Fletador.' : ''}`);
   }
-  linesEs.push(`• *Base Legal:* 5% MOLOO · Daños estibadores por fletador · ${ctx.charterParty} · Ley Inglesa y Arbitraje Londres (LMAA).`);
-  linesEs.push(`_Sujeto a aprobación técnica final y packing list definitivo._`);
+  linesEs.push(`• *Base Legal:* 5% MOLOO · Daños estibadores por fletador (aviso 24h, reparar antes de zarpe) · ${ctx.charterParty} · Consignatarios del Armador en ambos extremos · Cláusula BIMCO Sanciones · Cláusula BIMCO ISPS/MTSA · Ley Inglesa y Arbitraje LMAA.`);
+  linesEs.push(`_Validez: Contraoferta válida para respuesta dentro de ${ctx.offerValidityHours} horas. Sujetos a levantar dentro de ${ctx.subjectsLiftingHours} horas laborables._`);
 
   return linesEs.join('\n');
 }
@@ -675,7 +856,8 @@ export function markFixtureAccepted(acceptedData = {}) {
   const ctx = buildCounterOfferContext();
   const currentText = acceptedData.finalText || renderCounterOfferText(ctx, {
     format: acceptedData.format || 'email',
-    lang: acceptedData.lang || 'en'
+    lang: acceptedData.lang || 'en',
+    isAccepted: true
   });
 
   const acceptedFixture = {

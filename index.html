@@ -13345,7 +13345,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                             <div class="input-group relative">
                                 <label id="label-opex-daily" class="text-orange-400">OPEX Fijo Diario ($)</label>
-                                <input type="number" id="opex-daily" class="input-gc font-bold text-orange-300" value="0" placeholder="0" step="any" oninput="runEngine()">
+                                <input type="number" id="opex-daily" class="input-gc font-bold text-orange-300" value="0" placeholder="0" step="any" oninput="if(typeof handleOpexDailyChange==='function')handleOpexDailyChange(); runEngine()" onchange="if(typeof handleOpexDailyChange==='function')handleOpexDailyChange()">
                                 <div id="opex-auto-estimated-badge" class="hidden mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-1 text-[10px] font-semibold text-[#1d4ed8] shadow-sm">
                                     <i class="fa-solid fa-wand-magic-sparkles text-blue-500"></i>
                                     <span>Autocalculado por IA</span>
@@ -14342,8 +14342,8 @@
                             <div>
                                 <label id="label-demurrage-rate" class="mb-1 block text-[10px] font-bold uppercase text-emerald-700 transition-colors duration-300">Demurrage ($/d)</label>
                                 <div class="flex">
-                                    <input type="number" id="demurrage-rate" class="input-gc h-9 rounded-r-none text-sm font-bold text-slate-900 transition-colors duration-300" value="0" step="any" oninput="updateDemurrageExposureAlert(); runEngine()">
-                                    <button id="btn-estimate-demurrage" onclick="sugerirDemoraAutomatica(true)" class="rounded-r-md border border-red-200 bg-red-50 px-2 text-red-700 transition hover:bg-red-100" title="Sugerir Demurrage desde TCE actual"><i class="fa-solid fa-rotate-right"></i></button>
+                                    <input type="number" id="demurrage-rate" class="input-gc h-9 rounded-r-none text-sm font-bold text-slate-900 transition-colors duration-300" value="0" step="any" oninput="if(typeof handleDemurrageManualInput==='function')handleDemurrageManualInput(event); updateDemurrageExposureAlert(); runEngine()" onchange="if(typeof handleDemurrageManualChange==='function')handleDemurrageManualChange(event)">
+                                    <button id="btn-estimate-demurrage" onclick="sugerirDemoraAutomatica(true, { force: true })" class="rounded-r-md border border-red-200 bg-red-50 px-2 text-red-700 transition hover:bg-red-100" title="Sugerir Demurrage desde TCE actual"><i class="fa-solid fa-rotate-right"></i></button>
                                 </div>
                                 <!-- ASBATANKVOY Delay Hours input (only relevant for Liquid Bulk / ASBATANKVOY) -->
                                 <div id="asb-delay-hours-container" class="mt-2 hidden rounded-lg border border-red-200 bg-slate-50 p-2">
@@ -23091,6 +23091,9 @@
                     'dispatch-pct', 'laycan-dias-libres'
                 ];
                 zeroIds.forEach((id) => setInputValue(id, 0));
+                const resetDemurrageEl = document.getElementById('demurrage-rate');
+                if (resetDemurrageEl) resetDemurrageEl.dataset.userOverride = 'false';
+                if (typeof syncDemurrageToState === 'function') syncDemurrageToState(0);
                 setInputValue('market-calibration-factor', '1.00');
                 State.marketCalibrationFactor = 1;
                 setInputValue('project-handling-mode', 'direct-lift');
@@ -41075,9 +41078,6 @@ function createRouteAnchorElement(type) {
                 syncNavigationStrategyEffect();
             }
 
-            autoCalculateDemurrage(false, { deferEngine: !triggerEngine });
-            autoClassifySpecialtyFromInputs();
-
             const specialty = (document.getElementById('gc-add-specialty')?.value || '').trim();
             const vesselNameEl = document.getElementById('vessel-name');
             const name = (vesselNameEl ? vesselNameEl.value : '').trim();
@@ -41085,6 +41085,13 @@ function createRouteAnchorElement(type) {
 
             const opexDailyEl = document.getElementById('opex-daily');
             if (opexDailyEl) opexDailyEl.value = totalOpexDaily;
+
+            const dwtDemurrageInput = document.getElementById('demurrage-rate');
+            if (dwtDemurrageInput) {
+                dwtDemurrageInput.dataset.userOverride = 'false';
+            }
+            autoCalculateDemurrage(false, { deferEngine: !triggerEngine });
+            autoClassifySpecialtyFromInputs();
 
             if (triggerEngine) {
                 if (typeof debouncedAutoFillPDA === 'function') {
@@ -41228,36 +41235,182 @@ function createRouteAnchorElement(type) {
             }, 1000);
         }
 
-        function sugerirDemoraAutomatica(showToastMsg = false, options = {}) {
+        function syncDemurrageToState(val) {
+            const numVal = Math.max(0, parseFloat(val) || 0);
+            if (typeof State !== 'undefined' && State) {
+                State.demurrage = numVal;
+                State.demurrageRate = numVal;
+                State.demurrageUSDDay = numVal;
+                State.demurrageUsdDay = numVal;
+            }
+            if (typeof window !== 'undefined') {
+                window.State = window.State || {};
+                window.State.demurrage = numVal;
+                window.State.demurrageRate = numVal;
+                window.State.demurrageUSDDay = numVal;
+                window.State.demurrageUsdDay = numVal;
+
+                window.SeaCharterState = window.SeaCharterState || {};
+                window.SeaCharterState.demurrage = numVal;
+                window.SeaCharterState.demurrageRate = numVal;
+                window.SeaCharterState.demurrageUSDDay = numVal;
+                window.SeaCharterState.demurrageUsdDay = numVal;
+
+                if (window.SeaCharterStore && typeof window.SeaCharterStore.set === 'function') {
+                    window.SeaCharterStore.set({
+                        demurrage: numVal,
+                        demurrageRate: numVal,
+                        demurrageUSDDay: numVal,
+                        demurrageUsdDay: numVal
+                    });
+                }
+            }
+            if (typeof updateDemurrageExposureAlert === 'function') {
+                updateDemurrageExposureAlert();
+            }
+            if (typeof updateChartererNegotiationSimulator === 'function') {
+                updateChartererNegotiationSimulator();
+            }
+            return numVal;
+        }
+        window.syncDemurrageToState = syncDemurrageToState;
+
+        function handleDemurrageManualInput(e) {
+            const input = document.getElementById('demurrage-rate');
+            if (e && e.isTrusted === true && input) {
+                input.dataset.userOverride = 'true';
+            }
+            if (input) {
+                syncDemurrageToState(input.value);
+            }
+        }
+        window.handleDemurrageManualInput = handleDemurrageManualInput;
+
+        function handleDemurrageManualChange(e) {
+            const input = document.getElementById('demurrage-rate');
+            if (e && e.isTrusted === true && input) {
+                input.dataset.userOverride = 'true';
+            }
+            if (input) {
+                syncDemurrageToState(input.value);
+            }
+        }
+        window.handleDemurrageManualChange = handleDemurrageManualChange;
+
+        function handleOpexDailyChange() {
+            const demurrageEl = document.getElementById('demurrage-rate');
+            if (demurrageEl && demurrageEl.dataset.userOverride !== 'true') {
+                sugerirDemoraAutomatica(false, { deferEngine: true });
+            }
+        }
+        window.handleOpexDailyChange = handleOpexDailyChange;
+
+        function calcularDemoraSugeridaAlgoritmica() {
+            // 1. TCE Actual si es positivo
             const tceActual = leerTceActualParaDemora();
-            if (!Number.isFinite(tceActual) || tceActual <= 0) {
-                if (showToastMsg) showToast('Calcula primero el TCE del viaje para sugerir Demurrage.');
+            if (Number.isFinite(tceActual) && tceActual > 0) {
+                return {
+                    rate: redondearDemoraComercial(tceActual * 1.10),
+                    basis: 'tce',
+                    tce: tceActual,
+                    multiplier: 1.10
+                };
+            }
+
+            // 2. OPEX Diario (del input o del State)
+            const opexInput = document.getElementById('opex-daily');
+            const opexVal = Math.max(0, parseFloat(opexInput?.value) || Number(State?.opex) || 0);
+            if (opexVal > 0) {
+                return {
+                    rate: redondearDemoraComercial(opexVal * 1.25),
+                    basis: 'opex',
+                    opex: opexVal,
+                    multiplier: 1.25
+                };
+            }
+
+            // 3. Estimación por DWT y categoría de buque
+            const dwtInput = document.getElementById('vessel-dwt');
+            const dwtVal = Math.max(0, parseFloat(dwtInput?.value) || Number(State?.dwt) || 0);
+            if (dwtVal > 0) {
+                const specialty = (document.getElementById('gc-add-specialty')?.value || '').trim();
+                const vesselName = (document.getElementById('vessel-name')?.value || '').trim();
+                const estimatedOpex = typeof calculateFixedOpex === 'function'
+                    ? calculateFixedOpex(dwtVal, specialty, vesselName)
+                    : Math.round(3000 + (dwtVal * 0.08));
+                if (estimatedOpex > 0) {
+                    return {
+                        rate: redondearDemoraComercial(estimatedOpex * 1.25),
+                        basis: 'dwt',
+                        dwt: dwtVal,
+                        estimatedOpex,
+                        multiplier: 1.25
+                    };
+                }
+            }
+
+            // 4. Si existe demurrage en Cost-Plus o Inverse TCE
+            const inverseDemurrage = Number(State?.inverseTceDemurrageRate || State?.costPlusDemurrageRate || 0);
+            if (inverseDemurrage > 0) {
+                return {
+                    rate: redondearDemoraComercial(inverseDemurrage),
+                    basis: 'market',
+                    multiplier: 1.0
+                };
+            }
+
+            return { rate: 0, basis: 'none' };
+        }
+        window.calcularDemoraSugeridaAlgoritmica = calcularDemoraSugeridaAlgoritmica;
+
+        function sugerirDemoraAutomatica(showToastMsg = false, options = {}) {
+            const demurrageInput = document.getElementById('demurrage-rate');
+            if (!demurrageInput) return 0;
+
+            const isManualUpdate = Boolean(options.force || showToastMsg);
+            if (isManualUpdate) {
+                demurrageInput.dataset.userOverride = 'false';
+            }
+
+            if (demurrageInput.dataset.userOverride === 'true' && !options.force) {
+                const manualRate = Math.max(0, parseFloat(demurrageInput.value) || 0);
+                syncDemurrageToState(manualRate);
+                return manualRate;
+            }
+
+            const calculation = calcularDemoraSugeridaAlgoritmica();
+            const demoraSugerida = calculation.rate;
+
+            if (demoraSugerida <= 0) {
+                if (showToastMsg) showToast('Introduce DWT, OPEX o calcula el viaje para sugerir Demurrage.');
                 return 0;
             }
 
-            const demoraSugerida = redondearDemoraComercial(tceActual * 1.10);
-            const demurrageInput = document.getElementById('demurrage-rate');
-            if (!demurrageInput || demoraSugerida <= 0) return 0;
-
             demurrageInput.value = demoraSugerida;
-            State.demurrage = demoraSugerida;
+            syncDemurrageToState(demoraSugerida);
+
             window.SeaCharterState = window.SeaCharterState || {};
             window.SeaCharterState.demurrage = demoraSugerida;
-            window.SeaCharterState.suggestedDemurrageFromTce = {
-                tce: tceActual,
-                multiplier: 1.10,
-                value: demoraSugerida
-            };
+            window.SeaCharterState.demurrageRate = demoraSugerida;
+            window.SeaCharterState.demurrageUSDDay = demoraSugerida;
+            window.SeaCharterState.demurrageUsdDay = demoraSugerida;
+            window.SeaCharterState.suggestedDemurrageCalculation = calculation;
 
             aplicarFeedbackDemoraAutomatica(demurrageInput);
-            updateDemurrageExposureAlert();
+
             if (window.AppCalculadora && typeof window.AppCalculadora.recalcularCostes === 'function') {
                 window.AppCalculadora.recalcularCostes();
             }
-            if (!options.deferEngine && typeof runEngine === 'function') runEngine();
+
+            const engineBusy = typeof isRunningEngine !== 'undefined' && Boolean(isRunningEngine);
+            const shouldRunEngine = !options.deferEngine && !engineBusy && typeof runEngine === 'function';
+            if (shouldRunEngine) {
+                runEngine();
+            }
 
             if (showToastMsg) {
-                showToast(`Demurrage sugerido por TCE: $${demoraSugerida.toLocaleString('en-US')}/día`);
+                const basisLabel = calculation.basis === 'tce' ? 'TCE' : (calculation.basis === 'opex' ? 'OPEX' : 'DWT/Mercado');
+                showToast(`Demurrage sugerido por ${basisLabel}: $${demoraSugerida.toLocaleString('en-US')}/día`);
             }
             return demoraSugerida;
         }
@@ -41265,6 +41418,43 @@ function createRouteAnchorElement(type) {
         function autoCalculateDemurrage(showToastMsg = false, options = {}) {
             return sugerirDemoraAutomatica(showToastMsg, options);
         }
+
+        function bindDemurrageRateListeners() {
+            const input = document.getElementById('demurrage-rate');
+            if (input && !input.dataset.boundDemurrageListeners) {
+                input.dataset.boundDemurrageListeners = 'true';
+                input.addEventListener('input', (e) => {
+                    if (e && e.isTrusted === true) {
+                        input.dataset.userOverride = 'true';
+                    }
+                    syncDemurrageToState(input.value);
+                });
+                input.addEventListener('change', (e) => {
+                    if (e && e.isTrusted === true) {
+                        input.dataset.userOverride = 'true';
+                    }
+                    syncDemurrageToState(input.value);
+                });
+            }
+            const opex = document.getElementById('opex-daily');
+            if (opex && !opex.dataset.boundOpexDemurrageListeners) {
+                opex.dataset.boundOpexDemurrageListeners = 'true';
+                opex.addEventListener('input', () => {
+                    handleOpexDailyChange();
+                });
+                opex.addEventListener('change', () => {
+                    handleOpexDailyChange();
+                });
+            }
+        }
+        if (typeof document !== 'undefined') {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', bindDemurrageRateListeners, { once: true });
+            } else {
+                bindDemurrageRateListeners();
+            }
+        }
+        window.bindDemurrageRateListeners = bindDemurrageRateListeners;
 
         function autoCalculateSeasonalMargin() {
             // Buscar la fecha de laycan en el contrato, o usar la fecha actual si está vacía
@@ -43450,6 +43640,13 @@ function createRouteAnchorElement(type) {
                 applyActiveVesselRealConsumptions({ strategy: currentNavStrategy, triggerEngine: false });
                 updateConsSeaSourceLabel();
             }
+            const databridgeDemurrageInput = document.getElementById('demurrage-rate');
+            if (databridgeDemurrageInput) {
+                databridgeDemurrageInput.dataset.userOverride = 'false';
+            }
+            if (typeof sugerirDemoraAutomatica === 'function') {
+                sugerirDemoraAutomatica(false, { deferEngine: true });
+            }
             if (typeof runEngine === 'function') runEngine();
             if (window.SeaCharterVoyageCostController?.recalculate) {
                 window.SeaCharterVoyageCostController.recalculate({ renderTotals: true });
@@ -44761,10 +44958,10 @@ function createRouteAnchorElement(type) {
             if (options.error || options.warning) {
                 label.textContent = options.warning || options.error;
                 warning.classList.remove('hidden');
-                warning.classList.remove('text-red-400');
-                warning.classList.add('text-amber-400');
-                status.classList.remove('text-slate-500', 'text-red-300');
-                status.classList.add('text-amber-300');
+                warning.classList.remove('text-red-400', 'text-amber-400');
+                warning.classList.add('text-amber-700');
+                status.classList.remove('text-slate-500', 'text-red-300', 'text-amber-300');
+                status.classList.add('text-amber-700');
                 return;
             }
 
@@ -44875,11 +45072,12 @@ function createRouteAnchorElement(type) {
                             : (key === 'mgo' && cache?.sources?.lsmgo?.isLive !== undefined
                                 ? cache.sources.lsmgo.isLive
                                 : undefined));
-                    const isFuelLive = !cache?.isStale && Boolean(
+                    const hasPerFuelSource = cache?.sources?.[key]?.isLive !== undefined || sourceLive !== undefined;
+                    const isFuelLive = Boolean(!cache?.isStale && (
                         sourceLive !== undefined
                             ? sourceLive
                             : (!cache?.fallbackUsed && marketPrices && Number(marketPrices[key]) > 0)
-                    );
+                    ));
 
                     // Retirar fondo verde base (.required-use-highlight y clases esmeralda heredadas)
                     input.classList?.remove(
@@ -48596,7 +48794,11 @@ function scheduleReactiveEngine() {
             State.freightSell = freightSell;
             State.fleteUnitario = freightSell;
             State.fleteEstimado = freightSell;
-            State.demurrage = document.getElementById('demurrage-rate').value;
+            const currentDemurrageValue = parseFloat(document.getElementById('demurrage-rate')?.value) || 0;
+            State.demurrage = currentDemurrageValue;
+            State.demurrageRate = currentDemurrageValue;
+            State.demurrageUSDDay = currentDemurrageValue;
+            State.demurrageUsdDay = currentDemurrageValue;
             State.totalDays = totalDays;
             State.daysSea = T_sea;
             State.daysPort = T_port;
@@ -48719,6 +48921,15 @@ function scheduleReactiveEngine() {
             };
             State.tceOwner = tceOwner;
             State.tceOwnerTotal = tceTotal;
+
+            const engineDemurrageInput = document.getElementById('demurrage-rate');
+            if (engineDemurrageInput && engineDemurrageInput.dataset.userOverride !== 'true') {
+                if (typeof sugerirDemoraAutomatica === 'function') {
+                    sugerirDemoraAutomatica(false, { deferEngine: true });
+                }
+            } else if (engineDemurrageInput && typeof syncDemurrageToState === 'function') {
+                syncDemurrageToState(engineDemurrageInput.value);
+            }
             State.netProfitCharterer = netProfitCharterer;
             State.sugOwner = sugOwner;
             State.sugCharterer = sugChart;
