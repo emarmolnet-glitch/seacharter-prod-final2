@@ -1,4 +1,5 @@
 import React from 'react';
+import { classifyCargoAndVesselMode } from '../cargo-mode-classifier.mjs';
 
 /**
  * Normaliza y resuelve el perfil naval a partir del tipo de buque indicado.
@@ -68,6 +69,23 @@ export function VisualStowagePlan({
   const deck = stowagePlan?.weatherDeck || {};
   const hydro = stowagePlan?.hydrodynamicsAndSafety || {};
   const classification = stowagePlan?.cargoClassification || {};
+
+  const isGeared = profile === 'HANDYSIZE' || profile === 'SUPRAMAX' || Boolean(
+    stowagePlan?.vesselModel?.isGeared ||
+    /geared|con gr[uú]as|with cranes|barco|ship(?:'?s)?\s*crane/i.test(`${vesselType} ${model?.type || ''} ${model?.operationalType || ''}`) ||
+    (globalThis.FixtureOperatingProfile && globalThis.FixtureOperatingProfile.resolve({ vesselType, ...stowagePlan?.vesselModel }).isGeared)
+  );
+
+  const cargoClassification = classifyCargoAndVesselMode({
+    cargoProduct: classification.specificProduct || classification.product || voyageData?.cargoProduct || voyageData?.cargo || '',
+    vesselType,
+    operationalProfile: model?.operationalType || profile,
+    hasDeckCranes: isGeared,
+    ...voyageData
+  });
+
+  const isBulkMode = cargoClassification.isBulk;
+  const isCementCarrierMode = cargoClassification.mode === 'cement_carrier';
 
   // Buque estándar base: 4 bodegas intermedias
   const defaultHolds = [
@@ -154,14 +172,16 @@ export function VisualStowagePlan({
 
   const gm = Number(hydro.metacentricHeightGmEstimatedM || 1.55);
 
-  const isGeared = profile === 'HANDYSIZE' || profile === 'SUPRAMAX' || Boolean(
-    stowagePlan?.vesselModel?.isGeared ||
-    /geared|con gr[uú]as|with cranes|barco|ship(?:'?s)?\s*crane/i.test(`${vesselType} ${model?.type || ''} ${model?.operationalType || ''}`) ||
-    (globalThis.FixtureOperatingProfile && globalThis.FixtureOperatingProfile.resolve({ vesselType, ...stowagePlan?.vesselModel }).isGeared)
-  );
-
-  const profileBadgeLabel = profile === 'PNEUMATIC'
+  const profileBadgeLabel = isCementCarrierMode || profile === 'PNEUMATIC'
     ? 'PNEUMATIC CEMENT CARRIER (GEARLESS · SEALED HOLDS)'
+    : cargoClassification.mode === 'bulk_fertilizer'
+    ? 'BULK FERTILIZER (IMSBC CODE · WEATHERTIGHT HOLDS)'
+    : cargoClassification.mode === 'timber_bulk'
+    ? 'TIMBER BULK / BIOMASS (IMSBC CODE)'
+    : cargoClassification.mode === 'timber_deck_breakbulk'
+    ? 'TIMBER / FORESTRY CARGO (IMO TDC CODE)'
+    : isBulkMode
+    ? 'DRY BULK GENERAL (IMSBC CODE · SPOUT TRIMMED)'
     : profile === 'COASTER'
     ? `COASTER / MINI-BULKER (1-2 BODEGAS DIÁFANAS · ${isGeared ? 'GEARED' : 'GEARLESS'})`
     : profile === 'RORO'
@@ -572,7 +592,7 @@ export function VisualStowagePlan({
                           x={hX + holdWidth / 2}
                           y={holdY + 53}
                           fill="#ffffff"
-                          fontSize="12"
+                          fontSize="13"
                           fontWeight="bold"
                           fontFamily="monospace"
                           textAnchor="middle"
@@ -583,9 +603,9 @@ export function VisualStowagePlan({
                           x={hX + holdWidth / 2}
                           y={holdY + 69}
                           fill="#ffffff"
-                          fontSize="9"
+                          fontSize="10"
                           fontWeight="bold"
-                          fontFamily="sans-serif"
+                          fontFamily="monospace"
                           textAnchor="middle"
                         >
                           {weightPct.toFixed(1)}% peso
@@ -780,7 +800,7 @@ export function VisualStowagePlan({
                 <span>
                   {isEn
                     ? 'TECHNICAL & HYDRODYNAMIC VALIDATION (IMO CSS CODE & INTACT STABILITY)'
-                    : 'VALIDACIÓN TÉCNICA E HIDRODINÁMICA (CÓDIGO CSS OMI & ESTABILIDAD INTACTA)'}
+                    : 'VALIDACIÓN TÉCNICA E HIDRODINÁMICA (CÓDIGO CSS OMI &amp; ESTABILIDAD INTACTA)'}
                 </span>
               </h4>
               {isDraftRestricted ? (
@@ -811,7 +831,7 @@ export function VisualStowagePlan({
                       <span className="text-blue-600">📦</span> {isEn ? 'Cubic Volume Occupied' : 'Volumen Cúbico Ocupado'}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-blue-700">
-                      {volOccupied.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m³
+                      {volOccupied.toFixed(2)} m³
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
                       {volCapacity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {isEn ? 'm³ Grain' : 'm³ Grano'}
@@ -841,7 +861,7 @@ export function VisualStowagePlan({
                       <span className="text-emerald-700">⚓</span> {isEn ? 'Max Tanktop Pressure' : 'Presión Máx. Doble Fondo'}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-emerald-700">
-                      {maxPressure.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} t/m²
+                      {maxPressure.toFixed(2)} t/m²
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
                       &lt;= {maxAllowablePressure.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} t/m²
@@ -871,7 +891,7 @@ export function VisualStowagePlan({
                       <span className="text-blue-600">📐</span> {isEn ? 'Metacentric Height (GM)' : 'Altura Metacéntrica (GM)'}
                     </td>
                     <td className="py-2.5 px-3 font-bold text-blue-700">
-                      {gm.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m
+                      {gm.toFixed(2)} m
                     </td>
                     <td className="py-2.5 px-3 text-slate-600">
                       &gt;= 0.15 m ({isEn ? 'IMO Stability Code' : 'Código OMI Estabilidad'})

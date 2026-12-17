@@ -850,3 +850,90 @@ test('Viaje estándar sin War Risk ni OAP mantiene numeración secuencial estric
   assert.doesNotMatch(emailText, /OVER-AGE INSURANCE/, 'No debe incluir OAP');
   assert.doesNotMatch(emailText, /12\.\s*SUBJECTS/, 'No debe haber saltos de numeración');
 });
+
+test('Contraoferta dinámica para Cement Carrier Neumático, Fertilizantes y Granel Seco', () => {
+  // Caso Cement Carrier Neumático
+  const cementState = {
+    vesselName: 'OYOKO MARU',
+    imo: '9713323',
+    dwt: 8698,
+    cargo: 8000,
+    cargoProduct: 'Cemento a Granel',
+    commodity: 'Bulk Portland Cement',
+    vesselType: 'Pneumatic Cement Carrier',
+    operationalProfile: 'PNEUMATIC',
+    pol: 'Valencia',
+    pod: 'Algiers',
+    targetFreightUSDMT: 26.50,
+    demurrageUSDDay: 11000,
+  };
+
+  const cementCtx = buildCounterOfferContext(cementState);
+  assert.equal(cementCtx.cargoMode, 'cement_carrier');
+  assert.equal(cementCtx.terms, 'FIO');
+  assert.equal(cementCtx.requiresDunnageOrLashing, false);
+
+  const cementEmailEn = renderCounterOfferText(cementCtx, { format: 'email', lang: 'en' });
+  const cementEmailEs = renderCounterOfferText(cementCtx, { format: 'email', lang: 'es' });
+  const cementWaEn = renderCounterOfferText(cementCtx, { format: 'whatsapp', lang: 'en' });
+  const cementWaEs = renderCounterOfferText(cementCtx, { format: 'whatsapp', lang: 'es' });
+
+  assert.match(cementEmailEn, /closed pneumatic system/i);
+  assert.match(cementEmailEn, /cement-tight silos/i);
+  assert.match(cementEmailEn, /Zero tolerance to moisture/i);
+  assert.match(cementEmailEn, /EQUIPMENT DAMAGE & SILO CONTAMINATION/i);
+  assert.match(cementEmailEn, /pneumatic loading\/discharging manifold compatibility/i);
+  assert.doesNotMatch(cementEmailEn, /FIOSLSD/);
+  assert.doesNotMatch(cementEmailEn, /Shore cranes of sufficient SWL/);
+  assert.doesNotMatch(cementEmailEn, /load-spreading timber/i);
+  assert.doesNotMatch(cementEmailEn, /packing list/i);
+
+  assert.match(cementEmailEs, /sistema neum[aá]tico cerrado/i);
+  assert.match(cementEmailEs, /DAÑOS EN EQUIPOS Y CONTAMINACIÓN DE SILOS/i);
+  assert.match(cementWaEn, /FIO Pneumatic/i);
+  assert.match(cementWaEs, /FIO Neum[aá]tico/i);
+
+  // Caso Fertilizante a Granel
+  const fertState = {
+    vesselName: 'GLOBAL BULKER',
+    dwt: 32000,
+    cargo: 28000,
+    cargoProduct: 'Urea a Granel',
+    commodity: 'Granular Urea 46%',
+    pol: 'Antwerp',
+    pod: 'Casablanca',
+    targetFreightUSDMT: 31.00,
+  };
+  const fertCtx = buildCounterOfferContext(fertState);
+  assert.equal(fertCtx.cargoMode, 'bulk_fertilizer');
+  assert.equal(fertCtx.terms, 'FIOT');
+  assert.equal(fertCtx.requiresDunnageOrLashing, false);
+
+  const fertEmailEn = renderCounterOfferText(fertCtx, { format: 'email', lang: 'en' });
+  assert.match(fertEmailEn, /IMSBC Code/i);
+  assert.match(fertEmailEn, /weathertight/i);
+  assert.match(fertEmailEn, /MARPOL Annex V/i);
+  assert.match(fertEmailEn, /FIOT/i);
+  assert.doesNotMatch(fertEmailEn, /packing list/i);
+
+  // Caso Madera / Forestales en cubierta
+  const timberState = {
+    vesselName: 'BALTIC TIMBER',
+    dwt: 12000,
+    cargo: 9000,
+    cargoProduct: 'Troncos de Madera (Logs)',
+    commodity: 'Pine logs',
+    pol: 'Riga',
+    pod: 'Alexandria',
+    targetFreightUSDMT: 45.00,
+  };
+  const timberCtx = buildCounterOfferContext(timberState);
+  assert.equal(timberCtx.cargoMode, 'timber_deck_breakbulk');
+  assert.equal(timberCtx.terms, 'FIOSLSD');
+  assert.equal(timberCtx.requiresDunnageOrLashing, true);
+
+  const timberEmailEn = renderCounterOfferText(timberCtx, { format: 'email', lang: 'en' });
+  assert.match(timberEmailEn, /IMO Code of Safe Practice for Ships Carrying Timber Deck Cargoes \(TDC Code\)/i);
+  assert.match(timberEmailEn, /On deck at Charterers' risk/i);
+  assert.match(timberEmailEn, /Stanchions\/uprights/i);
+});
