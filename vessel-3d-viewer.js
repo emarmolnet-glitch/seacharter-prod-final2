@@ -8,6 +8,8 @@
  * con casco semitransparente (opacity: 0.24) y tapas al 0.06 sobre fondo diurno claro.
  */
 
+import { classifyCargoAndVesselMode } from './src/cargo-mode-classifier.mjs';
+
 export class Vessel3DViewer {
   constructor(containerElement, options = {}) {
     this.container = typeof containerElement === 'string'
@@ -45,6 +47,7 @@ export class Vessel3DViewer {
     this.hatchMeshes = [];
     this.cargoInstancedMesh = null;
     this.projectCargoGroup = null;
+    this.bulkCargoGroup = null;
     this.cranesGroup = null;
     this.hullGroup = null;
 
@@ -265,9 +268,11 @@ export class Vessel3DViewer {
     if (this.hullGroup) this.scene.remove(this.hullGroup);
     if (this.cargoInstancedMesh) this.scene.remove(this.cargoInstancedMesh);
     if (this.projectCargoGroup) this.scene.remove(this.projectCargoGroup);
+    if (this.bulkCargoGroup) this.scene.remove(this.bulkCargoGroup);
     if (this.cranesGroup) this.scene.remove(this.cranesGroup);
 
     this.projectCargoGroup = null;
+    this.bulkCargoGroup = null;
     this.cargoInstancedMesh = null;
     this.hatchMeshes = [];
     this.hatchesOpen = false;
@@ -356,7 +361,23 @@ export class Vessel3DViewer {
     const visual = (typeof window !== 'undefined' ? (window.cargoVisualAnalysis || window.State?.cargoVisualAnalysis || stowageResult?.cargoVisualAnalysis) : null) || {};
     const rawGear = String(stowageResult?.gearSelection || v.gearSelection || visual.gearSelection || visual.gear_selection || (typeof window !== 'undefined' ? window.State?.gearSelection : null) || '').trim().toUpperCase();
     const rawWarning = String(visual.craneSwlWarning || visual.warning || visual.gearWarning || '').trim();
+
+    const cargoClassification = classifyCargoAndVesselMode({
+      cargoProduct: stowageResult?.cargoName || stowageResult?.package?.cargoName || '',
+      vesselName: v.vessel_name || v.name || '',
+      vesselType: v.vessel_type || v.type || v.vesselType || '',
+      vessel_type: v.vessel_type || v.type || v.vesselType || '',
+      specialty: v.specialty || v.vesselSpecialty || v.vessel_specialty || '',
+      operationalProfile: v.operationalProfile,
+      has_gears: v.has_gears ?? v.hasGears,
+      is_gearless: v.is_gearless ?? v.isGearless,
+      isCementCarrier: v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      is_cement_carrier: v.is_cement_carrier || v.isCementCarrier || stowageResult?.isCementCarrier || stowageResult?.is_cement_carrier || /cement|pneumatic/i.test(`${v.vessel_name} ${v.operationalProfile || ''} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      manualCargoMode: stowageResult?.cargoMode || (stowageResult?.isBulk ? (stowageResult?.isCementCarrier ? 'cement_carrier' : 'dry_bulk_general') : null)
+    });
+
     const isGearless = Boolean(
+      cargoClassification.mode === 'cement_carrier' ||
       v.isGearless ||
       v.is_gearless ||
       v.gearless ||
@@ -365,6 +386,7 @@ export class Vessel3DViewer {
       (typeof window !== 'undefined' && window.State?.has_gears === false)
     );
     const isShoreCrane = Boolean(
+      cargoClassification.mode === 'cement_carrier' ||
       isGearless ||
       stowageResult?.isShoreCraneActive ||
       stowageResult?.isShoreCraneRequired ||
@@ -376,7 +398,7 @@ export class Vessel3DViewer {
       /gr[uú]a portuaria|shore[ -]?crane|gearless/i.test(rawWarning)
     );
 
-    const hasDeckGears = Boolean(v.hasGears || v.has_gears) && !isShoreCrane && !isGearless;
+    const hasDeckGears = Boolean(v.hasGears || v.has_gears) && !isShoreCrane && !isGearless && cargoClassification.hasDeckCranes;
     const craneCount = hasDeckGears ? (geom.craneCount || resolvedHoldsCount) : 0;
     this.cranesGroup = new THREE.Group();
     if (craneCount > 0) {
@@ -384,9 +406,11 @@ export class Vessel3DViewer {
     }
     this.scene.add(this.cranesGroup);
 
-    // Carga en bodegas: InstancedMesh para homogéneo o ProjectCargoGroup para project_cargo
+    // Carga en bodegas: InstancedMesh para homogéneo, BulkCargo para granel/cement o ProjectCargoGroup para project_cargo
     if (stowageResult?.mode === 'project_cargo') {
       this.buildProjectCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
+    } else if (stowageResult?.isBulk || stowageResult?.mode === 'bulk' || cargoClassification.isBulk) {
+      this.buildBulkCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount, cargoClassification);
     } else {
       this.buildInstancedCargo(THREE, stowageResult, L, B, D, draft, resolvedHoldsCount);
     }
@@ -834,6 +858,90 @@ export class Vessel3DViewer {
       this.cargoInstancedMesh.instanceColor.needsUpdate = true;
     }
     this.scene.add(this.cargoInstancedMesh);
+  }
+
+  /**
+   * Construye el volumen continuo de carga a granel o cemento neumático en las bodegas/silos
+   */
+  buildBulkCargo(THREE, stowageResult, L, B, D, draft, holdsCountParam, classification) {
+    if (this.cargoInstancedMesh) {
+      this.scene.remove(this.cargoInstancedMesh);
+      this.cargoInstancedMesh = null;
+    }
+    if (this.bulkCargoGroup) {
+      this.scene.remove(this.bulkCargoGroup);
+    }
+    this.bulkCargoGroup = new THREE.Group();
+
+    const isCement = classification?.mode === 'cement_carrier';
+    const holds = Array.isArray(stowageResult?.holds) ? stowageResult.holds : [];
+    const holdsCount = Math.max(1, holdsCountParam || holds.length || 2);
+    const holdMarginX = 3.5;
+    const holdSectionL = (L * 0.65) / holdsCount;
+    const holdL = Math.max(6, holdSectionL - holdMarginX * 2);
+    const holdB = Math.max(5, B * 0.80);
+    const holdD = Math.max(4, D * 0.70);
+    const startX = -L * 0.325 + holdSectionL * 0.5;
+
+    const fillRatio = Math.min(1.0, Math.max(0.15, (stowageResult?.fillPercentage || 77) / 100));
+    const cargoH = holdD * fillRatio;
+    const cargoColorHex = isCement ? 0x94A3B8 : (classification?.cargoColor ? parseInt(classification.cargoColor.replace('#', '0x'), 16) : 0x64748B);
+
+    const bulkMaterial = new THREE.MeshStandardMaterial({
+      color: cargoColorHex,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+
+    for (let i = 0; i < holdsCount; i++) {
+      const holdCenterX = startX + i * holdSectionL;
+      const holdCenterY = cargoH / 2;
+      const holdCenterZ = 0;
+
+      if (isCement) {
+        // Silo horizontal continuo y nivel plano de cemento gris
+        const siloGeo = new THREE.BoxGeometry(holdL, cargoH, holdB);
+        const siloMesh = new THREE.Mesh(siloGeo, bulkMaterial);
+        siloMesh.position.set(holdCenterX, holdCenterY, holdCenterZ);
+        siloMesh.castShadow = true;
+        siloMesh.receiveShadow = true;
+        this.bulkCargoGroup.add(siloMesh);
+      } else {
+        // Granel convencional con ligero talud natural (angle of repose)
+        const baseGeo = new THREE.BoxGeometry(holdL, cargoH * 0.75, holdB);
+        const baseMesh = new THREE.Mesh(baseGeo, bulkMaterial);
+        baseMesh.position.set(holdCenterX, (cargoH * 0.75) / 2, holdCenterZ);
+        this.bulkCargoGroup.add(baseMesh);
+
+        const moundGeo = new THREE.ConeGeometry(Math.min(holdL, holdB) * 0.45, cargoH * 0.35, 8);
+        const moundMesh = new THREE.Mesh(moundGeo, bulkMaterial);
+        moundMesh.position.set(holdCenterX, cargoH * 0.75 + (cargoH * 0.35) / 2, holdCenterZ);
+        moundMesh.scale.set(holdL / Math.min(holdL, holdB), 1, holdB / Math.min(holdL, holdB));
+        this.bulkCargoGroup.add(moundMesh);
+      }
+    }
+
+    // En Cement Carrier, añadir tuberías neumáticas y colector de cubierta
+    if (isCement) {
+      const pipeGeo = new THREE.CylinderGeometry(0.5, 0.5, L * 0.65, 12);
+      const pipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
+      const pipeMesh = new THREE.Mesh(pipeGeo, pipeMat);
+      pipeMesh.rotation.z = Math.PI / 2;
+      pipeMesh.position.set(0, D + 1.2, 0);
+      this.bulkCargoGroup.add(pipeMesh);
+
+      // Bocas circulares de carga neumática sobre cada bodega/silo
+      for (let i = 0; i < holdsCount; i++) {
+        const holdCenterX = startX + i * holdSectionL;
+        const nozzleGeo = new THREE.CylinderGeometry(1.2, 1.2, 1.0, 16);
+        const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.2 });
+        const nozzle = new THREE.Mesh(nozzleGeo, nozzleMat);
+        nozzle.position.set(holdCenterX, D + 1.0, 0);
+        this.bulkCargoGroup.add(nozzle);
+      }
+    }
+
+    this.scene.add(this.bulkCargoGroup);
   }
 
   /**
@@ -1302,6 +1410,19 @@ export class Vessel3DViewer {
     const isVerified = stowageResult?.sourceMode === 'PACKING_LIST_VERIFIED' || stowageResult?.origin === 'PACKING_LIST_VERIFIED';
     const originLabel = isVerified ? 'Verificado · Packing List' : 'Estimado IA';
 
+    const isBulk = Boolean(stowageResult?.isBulk || stowageResult?.mode === 'bulk' || v.is_cement_carrier || v.isCementCarrier || /cement|pneumatic/i.test(`${v.vessel_name || ''} ${v.vessel_type || ''} ${v.specialty || ''}`));
+    const classification = classifyCargoAndVesselMode({
+      cargoProduct: cargoName,
+      commodity: cargoName,
+      vesselName,
+      vesselType: v.vessel_type || v.type || v.vesselType || '',
+      vessel_type: v.vessel_type || v.type || v.vesselType || '',
+      specialty: v.specialty || v.vesselSpecialty || v.vessel_specialty || '',
+      isCementCarrier: v.is_cement_carrier || v.isCementCarrier || /cement|pneumatic/i.test(`${vesselName} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      is_cement_carrier: v.is_cement_carrier || v.isCementCarrier || /cement|pneumatic/i.test(`${vesselName} ${v.vessel_type || ''} ${v.specialty || ''}`),
+      manualCargoMode: stowageResult?.cargoMode
+    });
+
     const lengthM = Number(pkg.lengthM || pkg.length || 1.0).toFixed(2);
     const widthM = Number(pkg.widthM || pkg.width || 1.0).toFixed(2);
     const heightM = Number(pkg.heightM || pkg.height || 1.3).toFixed(2);
@@ -1309,9 +1430,43 @@ export class Vessel3DViewer {
     const tiers = stowageResult?.tiers || (holds[0]?.tiers) || 1;
 
     // Presión Tank Top
-    const ttPressure = Number(stowageResult?.results?.tankTopPressureTonM2 || stowageResult?.tankTopPressure || (unitWeightMT * tiers / (Math.max(0.1, lengthM * widthM)))).toFixed(2);
+    const ttPressure = Number(stowageResult?.results?.tankTopPressureTonM2 || stowageResult?.tankTopPressureMTM2 || stowageResult?.tankTopPressure || (unitWeightMT * tiers / (Math.max(0.1, lengthM * widthM)))).toFixed(2);
     const ttLimit = Number(geom.tankTopStrengthTonsM2 || v.tank_top_strength_t_m2 || 20.0).toFixed(2);
     const isOverPressure = Number(ttPressure) > Number(ttLimit);
+
+    const sfVal = Number(stowageResult?.stowageFactor || stowageResult?.stowageFactors?.netSF || classification.defaultSF || 0.77).toFixed(3);
+    const volVal = Number(stowageResult?.volRequerido || stowageResult?.results?.totalVolumeM3 || (Number(stowageResult?.targetCargoMT || 8000) * Number(sfVal))).toLocaleString('es-ES');
+    const fillVal = Number(stowageResult?.fillPercentage || 77.0).toFixed(1);
+
+    const bulkFieldsHtml = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Perfil:</span>
+        <span class="text-indigo-900 bg-indigo-50 px-1 py-0.5 rounded border border-indigo-200 font-bold text-[10px]">${classification.badgeLabel}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Factor Estiba (SF):</span>
+        <span class="text-slate-900 font-bold text-[10px]">${sfVal} m³/MT</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Volumen:</span>
+        <span class="text-slate-900 font-bold text-[10px]">${volVal} m³</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Llenado:</span>
+        <span class="text-slate-900 font-bold text-[10px]">${fillVal}%</span>
+      </div>
+    `;
+
+    const unitizedFieldsHtml = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Cotas y peso:</span>
+        <span class="text-slate-900 font-bold text-[10px]">${lengthM}×${widthM}×${heightM} m · ${unitWeightMT} MT</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-slate-600 text-[10px]">Tiers (Capas):</span>
+        <span class="text-slate-900 font-bold text-[10px]">${tiers}</span>
+      </div>
+    `;
 
     hudEl.innerHTML = `
       <div class="bg-white/95 text-slate-900 border border-slate-300 shadow-lg rounded-lg p-2.5 backdrop-blur-md text-[11px] space-y-1.5">
@@ -1334,14 +1489,7 @@ export class Vessel3DViewer {
             <span class="text-slate-600 text-[10px]">Origen:</span>
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${isVerified ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-amber-100 text-amber-800 border border-amber-300'}">${originLabel}</span>
           </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-slate-600 text-[10px]">Cotas y peso:</span>
-            <span class="text-slate-900 font-bold text-[10px]">${lengthM}×${widthM}×${heightM} m · ${unitWeightMT} MT</span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-slate-600 text-[10px]">Tiers (Capas):</span>
-            <span class="text-slate-900 font-bold text-[10px]">${tiers}</span>
-          </div>
+          ${isBulk ? bulkFieldsHtml : unitizedFieldsHtml}
           <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
             <span class="text-slate-600 text-[10px]">Presión Tank Top:</span>
             <span class="font-bold text-[10px] ${isOverPressure ? 'text-rose-600' : 'text-emerald-700'}">${ttPressure} t/m² <span class="text-slate-500 font-normal">/ Lím: ${ttLimit} t/m²</span></span>
@@ -1363,6 +1511,10 @@ export class Vessel3DViewer {
   }
 
   destroy() {
+    if (this.bulkCargoGroup && this.scene) {
+      this.scene.remove(this.bulkCargoGroup);
+      this.bulkCargoGroup = null;
+    }
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;

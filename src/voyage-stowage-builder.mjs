@@ -1,4 +1,5 @@
 import { resolveReportVessel } from './report-vessel.mjs';
+import { classifyCargoAndVesselMode } from './cargo-mode-classifier.mjs';
 
 /**
  * Resolves a vessel classification profile for stowage modeling
@@ -33,18 +34,56 @@ export function buildVoyageStowagePlan(voyageState = {}) {
   const dwt = Number(h15.dwt || voyageState.dwt || 32000);
   const reportVessel = resolveReportVessel(voyageState);
   const vesselType = reportVessel.type;
-  const cargoType = voyageState.cargoType || 'Granel Sólido (Dry Bulk)';
-  const stowageFactor = Number(voyageState.stowageFactor || voyageState.stowage_factor || 1.35) || 1.35;
-  const cargoVolumeCbm = Number(voyageState.cargoVolume || voyageState.volumeCbm || Math.round(cargoTons * stowageFactor * 100) / 100);
 
-  const profile = resolveVesselStowageProfile(reportVessel.operationalType, vesselType, voyageState.shipProfile || vesselType);
+  const cargoClassification = classifyCargoAndVesselMode({
+    cargoProduct: voyageState.cargoProduct || voyageState.commodity || voyageState.cargo || voyageState.cargoType,
+    vesselName: voyageState.vesselName || voyageState.vessel?.name,
+    vesselType: voyageState.vesselType || voyageState.vessel_type || vesselType,
+    vessel_type: voyageState.vessel_type || voyageState.vesselType || vesselType,
+    specialty: voyageState.specialty || voyageState.vesselSpecialty || voyageState.vessel_specialty,
+    operationalProfile: voyageState.operationalProfile || voyageState.shipProfile,
+    has_gears: voyageState.has_gears,
+    is_gearless: voyageState.is_gearless,
+    hasDeckCranes: voyageState.hasDeckCranes,
+    isCementCarrier: voyageState.isCementCarrier || voyageState.is_cement_carrier,
+    is_cement_carrier: voyageState.is_cement_carrier || voyageState.isCementCarrier,
+    isPneumatic: voyageState.isPneumatic,
+    visualAnalysis: voyageState.visualAnalysis || voyageState.cargoVisualAnalysis,
+    ...voyageState
+  });
+
+  const cargoType = voyageState.cargoType || cargoClassification.badgeLabel;
+  const stowageFactor = Number(voyageState.stowageFactor || voyageState.stowage_factor || cargoClassification.defaultSF || 1.35) || 1.35;
+  const brokenStowagePct = Number(voyageState.brokenStowagePct ?? cargoClassification.defaultBrokenStowagePct ?? 0);
+  const cargoVolumeCbm = Number(voyageState.cargoVolume || voyageState.volumeCbm || Math.round(cargoTons * stowageFactor * (1 + brokenStowagePct / 100) * 100) / 100);
+
+  const isCementCarrier = cargoClassification.mode === 'cement_carrier';
+  const profile = isCementCarrier ? 'PNEUMATIC' : resolveVesselStowageProfile(reportVessel.operationalType, vesselType, voyageState.shipProfile || vesselType);
   const baseIsGeared = globalThis.FixtureOperatingProfile.resolve(voyageState).isGeared;
-  const isGeared = isTanker ? false : (h15.has_gears !== undefined ? Boolean(h15.has_gears) : (voyageState.has_gears !== undefined ? Boolean(voyageState.has_gears) : baseIsGeared));
+  const isGeared = isTanker || isCementCarrier ? false : (h15.has_gears !== undefined ? Boolean(h15.has_gears) : (voyageState.has_gears !== undefined ? Boolean(voyageState.has_gears) : baseIsGeared));
 
-  const h15Grain = Number(h15Capacities.grain_cubic_m3 ?? h15.grain_cubic_m3 ?? voyageState.grain_cubic_m3);
+  const h15Grain = Number(
+    h15Capacities.grain_cubic_m3 ??
+    h15Capacities.grain_capacity_cbm ??
+    h15Capacities.grain_capacity ??
+    h15.grain_cubic_m3 ??
+    h15.grain_capacity_cbm ??
+    h15.grain_capacity ??
+    voyageState.grain_capacity ??
+    voyageState.grain_capacity_cbm ??
+    voyageState.grain_cubic_m3
+  );
   const h15Bale = Number(h15Capacities.bale_cubic_m3 ?? h15.bale_cubic_m3 ?? voyageState.bale_cubic_m3);
-  const grainCapacityCbm = isTanker ? 0 : (Number.isFinite(h15Grain) && h15Grain > 0 ? h15Grain : (Math.round(dwt * 1.25) || 30300));
+  const defaultGrain = isCementCarrier ? Math.round(dwt * 0.92) : Math.round(dwt * 1.25);
+  const grainCapacityCbm = isTanker ? 0 : (Number.isFinite(h15Grain) && h15Grain > 0 ? h15Grain : (defaultGrain || 30300));
   const baleCapacityCbm = isTanker ? 0 : (Number.isFinite(h15Bale) && h15Bale > 0 ? h15Bale : 0);
+
+  // DWCC y estiba máxima
+  const dwcc = Number(voyageState.dwcc || Math.round(dwt * 0.94));
+  const volRequerido = cargoTons * stowageFactor * (1 + brokenStowagePct / 100);
+  const estibaMaximaMT = cargoClassification.isBulk
+    ? Math.round(Math.min(dwcc, grainCapacityCbm / (stowageFactor * (1 + brokenStowagePct / 100))))
+    : Math.round(Math.min(dwcc, dwt * 0.95));
 
   let holds = [];
   let weatherDeck = {
@@ -54,18 +93,23 @@ export function buildVoyageStowagePlan(voyageState = {}) {
   };
   let justification = [];
 
-  if (profile === 'PNEUMATIC') {
-    holds = Array.from({ length: 4 }, (_, index) => ({
+  if (profile === 'PNEUMATIC' || isCementCarrier) {
+    const holdsCount = Number(voyageState.holds_count || voyageState.holdsCount || (dwt <= 10000 ? 2 : 4));
+    const holdWeight = cargoTons > 0 ? Math.round((cargoTons / holdsCount) * 100) / 100 : 0;
+    const holdVolume = Math.round(holdWeight * stowageFactor * 100) / 100;
+    holds = Array.from({ length: holdsCount }, (_, index) => ({
       holdNumber: index + 1,
-      name: `Bodega Sellada ${index + 1}`,
-      totalWeightTons: cargoTons / 4,
-      totalVolumeCbm: cargoVolumeCbm / 4,
-      weightPercentage: cargoTons > 0 ? 25 : 0,
+      name: `Silo / Bodega Sellada ${index + 1}`,
+      totalWeightTons: index === holdsCount - 1 ? Math.round((cargoTons - holdWeight * (holdsCount - 1)) * 100) / 100 : holdWeight,
+      totalVolumeCbm: holdVolume,
+      weightPercentage: cargoTons > 0 ? Math.round((100 / holdsCount) * 10) / 10 : 0,
       stowageTier: 'Sellada · Neumático',
+      fillPercentage: grainCapacityCbm > 0 ? Math.round((cargoVolumeCbm / grainCapacityCbm) * 1000) / 10 : 0
     }));
     justification = [
-      'Cementero gearless: carga en bodegas selladas mediante sistema neumático, sin grúas de a bordo ni carga en cubierta.',
-      'Distribución simétrica de carga entre compartimentos sellados.',
+      'Cementero autodescargable gearless: carga en silos/bodegas selladas mediante sistema neumático cerrado, sin grúas de a bordo ni carga en cubierta.',
+      `Distribución simétrica de carga entre los ${holdsCount} compartimentos sellados, con cero tolerancia a humedad/precipitación.`,
+      `Estiba máxima calculada: ${estibaMaximaMT.toLocaleString('en-US')} MT (sin falso flete sobre objetivo de ${cargoTons.toLocaleString('en-US')} MT).`,
     ];
   } else if (profile === 'RORO') {
     const weatherWeight = Math.round(cargoTons * 0.25 * 100) / 100;

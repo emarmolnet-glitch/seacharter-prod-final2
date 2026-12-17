@@ -10,6 +10,36 @@
  */
 
 export const DRY_BULK_CLAUSE_MATRIX = Object.freeze({
+  cement_carrier_pneumatic: Object.freeze({
+    id: 'cement_carrier_pneumatic',
+    label: 'Cemento a Granel (Cement Carrier Neumático)',
+    owner_terms: Object.freeze([
+      "Holds/silos to be clean, dry, cement-tight and free from hardened residue. Loading/discharging exclusively via vessel's closed pneumatic system.",
+      "Zero tolerance to moisture/rain during manifold connection and pumping operations; pumping to be immediately suspended in case of precipitation.",
+      "Terminal hoses, connection pipes, shore silo dust filters and power supply to be strictly for Charterers' risk and expense. Stripping and residual heel clearance as agreed.",
+      "Any damage to manifolds, compressor valves, or silo contamination from wet cargo to be notified in 24 hours and settled by Charterers prior to sailing."
+    ]),
+    charterer_terms: Object.freeze([
+      "Vessel's pneumatic discharge and fluidization systems to be maintained fully operational with certified compressor capacity. Breakdown time not to count as laytime.",
+      "Owners guarantee holds/silos are clean, dry, cement-tight and free of previous product residues or moisture.",
+      "Discharge rate guaranteed subject to shore silo counter-pressure and piping distance within agreed technical parameters."
+    ])
+  }),
+
+  timber_deck_cargo: Object.freeze({
+    id: 'timber_deck_cargo',
+    label: 'Madera / Forestales (IMO TDC Code)',
+    owner_terms: Object.freeze([
+      "Carriage subject to IMO Code of Safe Practice for Ships Carrying Timber Deck Cargoes (TDC Code). Deck cargo loaded strictly at Charterers' risk and expense.",
+      "Bills of Lading to be claused 'On deck at Charterers' risk without liability for loss or damage howsoever caused'.",
+      "All uprights, stanchions, lashing chains, turnbuckles and dunnage/stickers to be provided, fitted and removed at Charterers' time and expense."
+    ]),
+    charterer_terms: Object.freeze([
+      "Master to ensure vessel maintains positive intact GM and compliance with IMO TDC stability criteria throughout voyage.",
+      "Vessel to provide adequate deck securing points and lashings in seaworthy condition."
+    ])
+  }),
+
   cemento_clinker_minerales: Object.freeze({
     id: 'cemento_clinker_minerales',
     label: 'Cemento / Clinker / Minerales y Construcción',
@@ -101,6 +131,8 @@ export const DRY_BULK_CLAUSE_MATRIX = Object.freeze({
   })
 });
 
+import { classifyCargoAndVesselMode } from './cargo-mode-classifier.mjs';
+
 /**
  * Normaliza una cadena de texto eliminando tildes, mayúsculas y caracteres especiales.
  */
@@ -121,6 +153,20 @@ function normalizeText(val) {
  */
 export function resolveBulkCategory(cargoInput) {
   if (!cargoInput) return 'cemento_clinker_minerales'; // Predeterminado industrial SeaCharter
+
+  const classified = classifyCargoAndVesselMode(typeof cargoInput === 'object' ? cargoInput : { cargoProduct: cargoInput });
+  if (classified.mode === 'cement_carrier') {
+    return 'cement_carrier_pneumatic';
+  }
+  if (classified.mode === 'timber_deck_breakbulk') {
+    return 'timber_deck_cargo';
+  }
+  if (classified.mode === 'bulk_fertilizer') {
+    return 'fertilizantes_quimicos';
+  }
+  if (classified.mode === 'timber_bulk') {
+    return 'biomasa_combustibles';
+  }
 
   let text = '';
   if (typeof cargoInput === 'object') {

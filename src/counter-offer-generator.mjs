@@ -4,6 +4,8 @@
  * (Email Formal / WhatsApp · EN / ES) y Sincronización de Acuerdos Aceptados (acceptedFixture).
  */
 
+import { classifyCargoAndVesselMode } from './cargo-mode-classifier.mjs';
+
 /**
  * Helper que convierte valores a string seguro sin fallar nunca con TypeError (.trim is not a function)
  * y sin devolver jamás "[object Object]".
@@ -270,11 +272,34 @@ export function buildCounterOfferContext(stateParam = null) {
     /breakbulk|proyecto|project|sider[uú]rgica|acero|granito|m[aá]rmol|maquinaria/i.test(`${cargoCategory} ${cargoProduct}`)
   );
 
-  const requiresDunnageOrLashing = Boolean(
-    visualAnalysis?.requiresDunnage ||
-    visualAnalysis?.requiresLashing ||
-    isBreakbulkOrProject
-  );
+  const cargoClassification = classifyCargoAndVesselMode({
+    manualCargoMode: s.manualCargoMode || s.cargoModeOverride || s.userCargoMode || s.cargoMode,
+    cargoProduct,
+    commodity: rawStateProduct,
+    cargoCategory,
+    vesselName,
+    vesselType: s.vesselType || s.vessel_type || s.shipClass || s.vesselClass || '',
+    vessel_type: s.vessel_type || s.vesselType || s.shipClass || s.vesselClass || '',
+    specialty: s.specialty || s.vesselSpecialty || s.vessel_specialty || '',
+    operationalProfile: s.operationalProfile || s.shipProfile || '',
+    has_gears: s.has_gears,
+    is_gearless: s.is_gearless || isGearless,
+    hasDeckCranes: s.hasDeckCranes,
+    isCementCarrier: s.isCementCarrier || s.is_cement_carrier,
+    is_cement_carrier: s.is_cement_carrier || s.isCementCarrier,
+    isPneumatic: s.isPneumatic || s.is_pneumatic,
+    visualAnalysis,
+    isBagged: s.isBagged
+  });
+
+  const requiresDunnageOrLashing = cargoClassification.isBulk
+    ? false
+    : Boolean(
+        visualAnalysis?.requiresDunnage ||
+        visualAnalysis?.requiresLashing ||
+        cargoClassification.requiresDunnageOrLashing ||
+        isBreakbulkOrProject
+      );
 
   const unitWeightMT = Number(
     visualAnalysis?.unitWeightMT ||
@@ -458,8 +483,16 @@ export function buildCounterOfferContext(stateParam = null) {
   const activeShields = [];
   let terms = 'FIOS';
 
-  // Regla FIOSLSD / FIOS
-  if (requiresDunnageOrLashing) {
+  if (cargoClassification.mode === 'cement_carrier') {
+    terms = 'FIO';
+    activeShields.push('FIO_PNEUMATIC');
+  } else if (cargoClassification.isBulk) {
+    terms = 'FIOT';
+    activeShields.push('FIOT_BULK');
+  } else if (cargoClassification.mode === 'timber_deck_breakbulk') {
+    terms = 'FIOSLSD';
+    activeShields.push('FIOSLSD_TIMBER');
+  } else if (requiresDunnageOrLashing) {
     if (costeTrincaje === 0 && estibaTerminal === 0) {
       activeShields.push('FIOSLSD');
       terms = 'FIOSLSD';
@@ -529,6 +562,13 @@ export function buildCounterOfferContext(stateParam = null) {
     estibaTerminal,
     terms,
     activeShields,
+    cargoClassification,
+    cargoMode: cargoClassification.mode,
+    isBulk: cargoClassification.isBulk,
+    isCementCarrier: cargoClassification.isCementCarrier,
+    isPneumatic: cargoClassification.isPneumatic,
+    isTimber: cargoClassification.isTimber,
+    hasDeckCranes: cargoClassification.hasDeckCranes,
     isMarble: isMarbleArchetype,
     isIndiaPol,
     isPartCargo,
@@ -549,8 +589,15 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
   const isEn = lang === 'en';
   const isEmail = format === 'email';
 
+  const mode = ctx.cargoMode || ctx.cargoClassification?.mode || 'unitized_breakbulk';
+  const isBulk = Boolean(ctx.isBulk || ctx.cargoClassification?.isBulk);
+
   let vesselGearTxt = '';
-  if (ctx.isGearless) {
+  if (mode === 'cement_carrier') {
+    vesselGearTxt = isEn
+      ? 'Gearless Cement Carrier (Pneumatic / Closed System · Shore cranes not required)'
+      : 'Cementero Neumático Gearless (Sistema cerrado neumático · Grúas portuarias no requeridas)';
+  } else if (ctx.isGearless) {
     vesselGearTxt = isEn ? 'Gearless — Shore cranes required' : 'Gearless (sin grúas) — Se requieren grúas portuarias';
   } else if (ctx.isShoreCraneRequired) {
     vesselGearTxt = isEn ? "Vessel's gear not to be used — Shore cranes required" : 'Medios del buque no utilizables — Se requieren grúas portuarias';
@@ -639,22 +686,46 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
       ? `2. CARGO: ${cargoDescription}${dimsText}.`
       : `2. CARGA: ${cargoDescription}${dimsText}.`;
 
+    if (mode === 'cement_carrier') {
+      cargoClause += isEn
+        ? ` Clean, dry, cement-tight silos/holds, free from hardened lumps or previous cargo contamination. Loading and discharging operations strictly via vessel's closed pneumatic system and manifolds. Zero tolerance to moisture or rain during hose connection and pumping (immediate suspension upon precipitation). Cargo weight to be determined by joint initial/final Draft Survey or certified terminal flowmeter/weighbridge.`
+        : ` Silos/bodegas limpios, secos, estancos al cemento y libres de costras, terrones o contaminación previa. Operaciones de carga y descarga exclusivamente mediante sistema neumático cerrado y colectores del buque. Cero tolerancia a humedad o lluvia durante la conexión de mangueras y bombeo (suspensión inmediata ante precipitación). Peso determinado mediante Draft Survey conjunto inicial/final o medidor de flujo/báscula certificada de terminal.`;
+    } else if (mode === 'bulk_fertilizer') {
+      cargoClause += isEn
+        ? ` In bulk. Cargo subject to IMSBC Code requirements (Group B / C). Shippers to declare full cargo properties, chemical composition, TML and moisture certificate prior to loading. Holds to be presented clean, dry, odor-free, free of rust scale and previous cargo residues, with hatch covers strictly weathertight (hose-tested). High hygroscopic sensitivity: loading strictly prohibited under rain or excessive humidity. Hold washing, cleaning and residue disposal per MARPOL Annex V at discharge strictly for Charterers' time and account.`
+        : ` A granel. Carga sujeta a los requisitos del Código IMSBC (Grupo B / C). El cargador deberá presentar declaración formal de carga, composición química, límite de humedad transportable (TML) y certificado de humedad previo a la carga. Bodegas limpias, secas, inodoras, libres de óxido suelto y residuos anteriores, con tapas de escotilla estrictamente estancas (hose-tested). Alta sensibilidad higroscópica: estrictamente prohibida la carga o apertura de escotillas bajo lluvia o humedad excesiva. Lavado, limpieza de bodegas y eliminación de residuos conforme a MARPOL Anexo V en descarga por cuenta y tiempo del fletador.`;
+    } else if (mode === 'timber_bulk') {
+      cargoClause += isEn
+        ? ` In bulk. Solid biomass subject to IMSBC Code regulations. Strict moisture control and temperature monitoring required. Enclosed space entry restrictions apply due to oxygen depletion, CO emission and self-heating hazards. Ventilation to be performed strictly in accordance with vessel's manual and shippers' declarations.`
+        : ` A granel. Biomasa sólida sujeta al Código IMSBC. Control estricto de humedad y monitoreo continuo de temperatura. Aplican restricciones de acceso a espacios cerrados por riesgo de depleción de oxígeno, emisión de monóxido de carbono (CO) y auto-calentamiento. Ventilación efectuada estrictamente conforme al manual del buque y declaración del cargador.`;
+    } else if (mode === 'dry_bulk_general') {
+      cargoClause += isEn
+        ? ` In bulk. Carriage subject to the IMSBC Code. Shippers to provide official cargo declaration, Group A/B/C classification, and moisture/TML certificates prior to loading. Holds to be passed clean, dry, and suitable for cargo. Cargo weight determined by joint Draft Survey at both ends.`
+        : ` A granel. Transporte sujeto al Código IMSBC. El cargador deberá aportar declaración oficial de carga, clasificación Grupo A/B/C y certificados de humedad/TML antes de la carga. Bodegas presentadas limpias, secas y aptas para la carga. Peso determinado por Draft Survey conjunto en ambos puertos.`;
+    } else if (mode === 'timber_deck_breakbulk') {
+      cargoClause += isEn
+        ? ` Timber/Forestry products. Carriage subject to the IMO Code of Safe Practice for Ships Carrying Timber Deck Cargoes (TDC Code). Cargo may be loaded under deck and/or on deck at Charterers'/Shippers' risk and expense, Bills of Lading to be claused "On deck at Charterers' risk". Stanchions/uprights, lashing materials, chains, turnbuckles and stickers/dunnage strictly for Charterers' time, risk and expense. Vessel stability and intact GM to comply strictly with IMO TDC standards.`
+        : ` Madera / Productos forestales. Transporte sujeto al Código IMO TDC (Code of Safe Practice for Ships Carrying Timber Deck Cargoes). Carga estibable bajo cubierta y/o sobre cubierta a riesgo, cuenta y gasto del fletador/cargador, conocimientos de embarque (B/L) clausulados "On deck at Charterers' risk". Puntales/estacas (stanchions), trincaje, cadenas, tensores y maderas separadoras (stickers/dunnage) estrictamente por cuenta, riesgo y tiempo del fletador. Estabilidad del buque y GM intacto en estricto cumplimiento con estándares IMO TDC.`;
+    }
+
     if (ctx.isPartCargo) {
       cargoClause += isEn
         ? ` Owners' liberty to complete vessel with other lawful/compatible cargoes and to call at any ports in any order (Completion Liberty).`
         : ` Libertad del Armador para completar el buque con otras cargas lícitas/compatibles y hacer escala en cualquier puerto en cualquier orden (Completion Liberty).`;
     }
 
-    if (ctx.unitWeightMT >= 10 || isMarble) {
-      cargoClause += isEn
-        ? ` Sufficient load-spreading timber/dunnage to be supplied by Charterers to ensure vessel's tanktop strength is strictly respected. Removal and disposal of all lashing/dunnage materials at discharge port strictly for Charterers' time and account.`
-        : ` Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de todos los materiales de trincaje/dunnage en puerto de descarga será estrictamente por cuenta y tiempo del fletador.`;
-    }
+    if (!isBulk && mode !== 'timber_deck_breakbulk') {
+      if (ctx.unitWeightMT >= 10 || isMarble) {
+        cargoClause += isEn
+          ? ` Sufficient load-spreading timber/dunnage to be supplied by Charterers to ensure vessel's tanktop strength is strictly respected. Removal and disposal of all lashing/dunnage materials at discharge port strictly for Charterers' time and account.`
+          : ` Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de todos los materiales de trincaje/dunnage en puerto de descarga será estrictamente por cuenta y tiempo del fletador.`;
+      }
 
-    if (ctx.isBreakbulkOrProject || ctx.requiresDunnageOrLashing || isMarble) {
-      cargoClause += isEn
-        ? ` Final Packing List and technical drawings to be submitted and approved by Owners/Master prior to lifting subjects.`
-        : ` Packing List definitivo y planos técnicos a ser suministrados y aprobados por Armador/Capitán antes de levantar sujetos.`;
+      if (ctx.isBreakbulkOrProject || ctx.requiresDunnageOrLashing || isMarble) {
+        cargoClause += isEn
+          ? ` Final Packing List and technical drawings to be submitted and approved by Owners/Master prior to lifting subjects.`
+          : ` Packing List definitivo y planos técnicos a ser suministrados y aprobados por Armador/Capitán antes de levantar sujetos.`;
+      }
     }
     clauses.push(cargoClause);
 
@@ -675,9 +746,18 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     );
 
     // 5. Flete y Términos
+    let freightBasisTxt = ctx.terms;
+    if (mode === 'cement_carrier') {
+      freightBasisTxt = isEn ? 'FIO pneumatic' : 'FIO neumático';
+    } else if (isBulk) {
+      freightBasisTxt = 'FIOT';
+    } else if (mode === 'timber_deck_breakbulk') {
+      freightBasisTxt = isEn ? 'FIOSLSD (Under/On Deck)' : 'FIOSLSD (Bajo/Sobre Cubierta)';
+    }
+
     clauses.push(isEn
-      ? `5. FREIGHT RATE & TERMS: ${freightFormatted} on intaken (B/L) weight on ${ctx.terms} basis. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost.`
-      : `5. TARIFA DE FLETE & TÉRMINOS: ${freightFormatted} sobre peso conocimiento (B/L) base ${ctx.terms}. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos.`
+      ? `5. FREIGHT RATE & TERMS: ${freightFormatted} on intaken (B/L) weight on ${freightBasisTxt} basis. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost.`
+      : `5. TARIFA DE FLETE & TÉRMINOS: ${freightFormatted} sobre peso conocimiento (B/L) base ${freightBasisTxt}. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos.`
     );
 
     // 6. Condiciones de Pago
@@ -697,7 +777,27 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     );
 
     // 8. Estiba, Trincaje y Grúas
-    if (hasFioslsd) {
+    if (mode === 'cement_carrier') {
+      clauses.push(isEn
+        ? `8. HANDLING, PNEUMATIC SYSTEM & CLEANLINESS: FIO Pneumatic terms. Loading and discharging operations exclusively conducted via vessel's closed pneumatic system, pipes and manifolds. Shore connections, hoses, pipeline booster pressure to receiving silos, electrical power, and terminal dust filters strictly for Charterers' time, risk and expense. No shore cranes required. Operations to cease immediately during rain/precipitation. Sweeping and clearance of residual heel/stripping agreed upon completion of discharge.`
+        : `8. MANIPULACIÓN, SISTEMA NEUMÁTICO Y LIMPIEZA: Términos FIO Neumático. Operaciones de carga y descarga exclusivamente conducidas a través del sistema neumático cerrado, tuberías y colectores del buque. Conexiones de tierra, mangueras, presión de tubería hasta silos receptores, suministro eléctrico y filtros antipolvo de terminal estrictamente por cuenta, riesgo y tiempo del fletador. Grúas portuarias no requeridas. Suspensión inmediata de operaciones en caso de lluvia/precipitación. Barrido y retirada de talón residual (stripping) acordados a la finalización de la descarga.`
+      );
+    } else if (mode === 'bulk_fertilizer') {
+      clauses.push(isEn
+        ? `8. STEVEDORING, TRIMMING & HOLD CLEANLINESS: FIOT (Free In & Out and Trimmed). Loading, spout trimming and discharging by Charterers' stevedores free of risk, expense and liability to Owners. Holds to be presented thoroughly washed with fresh water, dried, rust-free and odor-free. Hatch covers to remain tightly sealed during precipitation. Final hold washing and disposal of corrosive washwater/residues after discharge strictly for Charterers' time and account in compliance with MARPOL Annex V.${ctx.hasDeckCranes ? " Ship's cranes and grabs to be in good working order." : " Shore gear/grabs to be supplied by Charterers."}`
+        : `8. ESTIBA, TRIMADO Y LIMPIEZA DE BODEGAS: FIOT (Free In & Out and Trimmed). Carga, trimado (spout trimmed) y descarga por estibadores del fletador libres de riesgo, gasto y responsabilidad para el Armador. Bodegas lavadas con agua dulce, secas, libres de óxido suelto y olores. Tapas de escotilla cerradas herméticamente durante precipitaciones. Lavado final de bodegas y eliminación de aguas de lavado corrosivas/residuos tras la descarga estrictamente por cuenta y tiempo del fletador según MARPOL Anexo V.${ctx.hasDeckCranes ? " Grúas y cucharas del buque en buen estado operativo." : " Medios de tierra/cucharas suministrados por el fletador."}`
+      );
+    } else if (isBulk) {
+      clauses.push(isEn
+        ? `8. STEVEDORING, TRIMMING & GEAR: FIOT (Free In & Out and Trimmed). Loading, discharging and spout trimming by Charterers' stevedores free of expense, liability and risk to Owners. Holds to be clean, dry and swept to satisfaction of independent surveyor prior to loading.${ctx.hasDeckCranes ? " Ship's cranes and grabs in good order (breakdown not to count as laytime)." : " Shore handling equipment/grabs to be arranged and paid by Charterers."}`
+        : `8. ESTIBA, TRIMADO Y MEDIOS: FIOT (Free In & Out and Trimmed). Carga, descarga y trimado (spout trimmed) por estibadores del fletador libres de gasto, responsabilidad y riesgo para el Armador. Bodegas limpias, secas y barridas a satisfacción de perito independiente antes de la carga.${ctx.hasDeckCranes ? " Grúas y cucharas del buque en buen orden de trabajo (parada mecánica no computa plancha)." : " Equipos de manipulación/cucharas de terminal a cargo y coste del fletador."}`
+      );
+    } else if (mode === 'timber_deck_breakbulk') {
+      clauses.push(isEn
+        ? `8. STEVEDORING, LASHING & TIMBER DECK GEAR: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Loading, stowage under/on deck, uprights/stanchions, wire/chain lashing, securing, dunnage/stickers and unlashing strictly for Charterers' time, risk and expense under Master's supervision. Shore cranes of sufficient SWL to be arranged and paid by Charterers if required.`
+        : `8. ESTIBA, TRINCAJE Y MEDIOS FORESTALES: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Carga, estiba bajo/sobre cubierta, puntales/estacas (stanchions), trincaje con cadenas/cables, aseguramiento, maderas separadoras (stickers/dunnage) y destrincaje estrictamente por cuenta, riesgo y tiempo del fletador bajo supervisión del Capitán. Grúas portuarias de SWL suficiente a cargo del fletador si se requieren.`
+      );
+    } else if (hasFioslsd) {
       if (ctx.isShoreCraneRequired) {
         clauses.push(isEn
           ? `8. STEVEDORING, LASHING & GEAR: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged). Loading, stowage, dunnage, lashing and securing strictly for Charterers' risk, time and expense. Shore cranes of sufficient SWL to be arranged, contracted and paid by Charterers at both ports. Final stowage plan subject to Master's technical satisfaction.`
@@ -742,11 +842,18 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
       );
     }
 
-    // 11. Daños de Estibadores
-    clauses.push(isEn
-      ? `${clauses.length + 1}. STEVEDORE DAMAGE: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.`
-      : `${clauses.length + 1}. DAÑOS POR ESTIBADORES: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito por el Capitán dentro de las 24 horas de ocurrido (o antes del zarpe). Cualquier daño que afecte a la navegabilidad o Clase deberá ser totalmente reparado antes del zarpe por cuenta y tiempo del fletador.`
-    );
+    // 11. Daños de Estibadores / Colectores y Silos
+    if (mode === 'cement_carrier') {
+      clauses.push(isEn
+        ? `${clauses.length + 1}. EQUIPMENT DAMAGE & SILO CONTAMINATION: Any damage to vessel's pneumatic manifolds, discharge pipes, compressors, valves, or silo contamination resulting from wet/substandard cargo or terminal operation shall be notified in writing within 24 hours of occurrence. Any damage affecting vessel's seaworthiness, Class, or cargo discharging capability shall be repaired prior to sailing strictly at Charterers' time and expense.`
+        : `${clauses.length + 1}. DAÑOS EN EQUIPOS Y CONTAMINACIÓN DE SILOS: Cualquier daño a los colectores neumáticos, tuberías de descarga, compresores, válvulas o contaminación de silos provocada por producto húmedo/no conforme u operativa de terminal será notificado por escrito dentro de las 24 horas de ocurrido. Cualquier daño que afecte a la navegabilidad, Clase o capacidad de descarga del buque será reparado antes del zarpe estrictamente por cuenta y tiempo del fletador.`
+      );
+    } else {
+      clauses.push(isEn
+        ? `${clauses.length + 1}. STEVEDORE DAMAGE: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.`
+        : `${clauses.length + 1}. DAÑOS POR ESTIBADORES: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito por el Capitán dentro de las 24 horas de ocurrido (o antes del zarpe). Cualquier daño que afecte a la navegabilidad o Clase deberá ser totalmente reparado antes del zarpe por cuenta y tiempo del fletador.`
+      );
+    }
 
     // 12. Póliza, Consignatarios, Sanciones y Arbitraje
     const commText = ctx.commPct > 0
@@ -759,9 +866,28 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     );
 
     // 13. Sujetos y Validez
+    let subjectsItem = '';
+    if (mode === 'cement_carrier') {
+      subjectsItem = isEn
+        ? 'final cargo specification, pneumatic loading/discharging manifold compatibility & silo capacity confirmation'
+        : 'especificación final de carga, compatibilidad de colectores neumáticos de carga/descarga y confirmación de capacidad de silos';
+    } else if (isBulk) {
+      subjectsItem = isEn
+        ? 'final cargo declaration (IMSBC) and stowage/trimming plan'
+        : 'declaración oficial de carga (IMSBC) y plano de estiba y trimado';
+    } else if (mode === 'timber_deck_breakbulk') {
+      subjectsItem = isEn
+        ? 'final timber deck stowage plan and GM stability calculations'
+        : 'plano final de estiba bajo/sobre cubierta y cálculos de estabilidad GM';
+    } else {
+      subjectsItem = isEn
+        ? 'final packing list and stowage plan'
+        : 'packing list final y plano de estiba';
+    }
+
     clauses.push(isEn
-      ? `${clauses.length + 1}. SUBJECTS & VALIDITY: Subject to: (a) Mutual agreement on formal CP clauses; (b) Shippers'/Receivers' stem and cargo readiness; (c) Owners'/Master's review and technical approval of final packing list and stowage plan. All subjects to be lifted within ${ctx.subjectsLiftingHours} working hours from recap acceptance. Counter-offer valid for reply within ${ctx.offerValidityHours} hours from issuance.`
-      : `${clauses.length + 1}. SUJETOS Y VALIDEZ: Sujeto a: (a) Acuerdo mutuo en cláusulas formales de póliza; (b) Disponibilidad de carga y confirmación de terminal; (c) Revisión y aprobación técnica del packing list final y plano de estiba por Armador/Capitán. Sujetos a ser levantados dentro de las ${ctx.subjectsLiftingHours} horas laborables tras aceptación del recap. Contraoferta válida para respuesta dentro de las ${ctx.offerValidityHours} horas desde su emisión.`
+      ? `${clauses.length + 1}. SUBJECTS & VALIDITY: Subject to: (a) Mutual agreement on formal CP clauses; (b) Shippers'/Receivers' stem and cargo readiness; (c) Owners'/Master's review and technical approval of ${subjectsItem}. All subjects to be lifted within ${ctx.subjectsLiftingHours} working hours from recap acceptance. Counter-offer valid for reply within ${ctx.offerValidityHours} hours from issuance.`
+      : `${clauses.length + 1}. SUJETOS Y VALIDEZ: Sujeto a: (a) Acuerdo mutuo en cláusulas formales de póliza; (b) Disponibilidad de carga y confirmación de terminal; (c) Revisión y aprobación técnica de ${subjectsItem} por Armador/Capitán. Sujetos a ser levantados dentro de las ${ctx.subjectsLiftingHours} horas laborables tras aceptación del recap. Contraoferta válida para respuesta dentro de las ${ctx.offerValidityHours} horas desde su emisión.`
     );
 
     const signoff = isEn
@@ -785,7 +911,17 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
       `🛡️ *Commercial Shields & Key Clauses:*`
     ];
 
-    if (hasFioslsd) {
+    if (mode === 'cement_carrier') {
+      lines.push(`• *FIO Pneumatic:* Closed system discharge, zero rain tolerance, draft survey/flowmeter, no shore cranes required, manifold & silo integrity.`);
+    } else if (mode === 'bulk_fertilizer') {
+      lines.push(`• *FIOT Fertilizer:* Free In/Out & Trimmed, IMSBC declaration, clean & weathertight holds, zero rain loading, MARPOL Annex V washwater disposal for Charterers.`);
+    } else if (mode === 'timber_bulk') {
+      lines.push(`• *FIOT Biomass:* Free In/Out & Trimmed, IMSBC biomass safety, temperature & moisture monitoring, enclosed space safety.`);
+    } else if (isBulk) {
+      lines.push(`• *FIOT Dry Bulk:* Free In/Out & Spout Trimmed, IMSBC declaration, clean swept holds, Draft Survey at both ends.`);
+    } else if (mode === 'timber_deck_breakbulk') {
+      lines.push(`• *FIOSLSD Timber:* IMO TDC Code, On Deck at Charterers' risk, uprights/stanchions & lashing strictly for Charterers.`);
+    } else if (hasFioslsd) {
       if (ctx.isShoreCraneRequired) {
         lines.push(`• *FIOSLSD & Gear:* Lashing, dunnage & shore cranes of sufficient SWL strictly Charterers' risk & account at both ends.`);
       } else {
@@ -803,7 +939,10 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     if (hasPaymentBbb) {
       lines.push(`• *BBB / Taxes:* 100% Before Breaking Bulk. Local freight dues & taxes for Charterers.${ctx.isIndiaPol ? ' Indian Freight Tax (Section 172) strictly for Charterers.' : ''}`);
     }
-    lines.push(`• *Legal Base:* 5% MOLOO · Stevedore damage for Charterers (24h notice, repair prior sailing) · ${ctx.charterParty} · Owners' Agents at both ends · BIMCO Sanctions Clause for Voyage Charter Parties · BIMCO ISPS/MTSA Clause · English Law & London Arbitration (LMAA).`);
+    const legalBaseDamageEn = mode === 'cement_carrier'
+      ? 'Manifold/silo damage for Charterers (24h notice, repair prior sailing)'
+      : 'Stevedore damage for Charterers (24h notice, repair prior sailing)';
+    lines.push(`• *Legal Base:* 5% MOLOO · ${legalBaseDamageEn} · ${ctx.charterParty} · Owners' Agents at both ends · BIMCO Sanctions Clause for Voyage Charter Parties · BIMCO ISPS/MTSA Clause · English Law & London Arbitration (LMAA).`);
     lines.push(`_Validity: Counter-offer valid for reply within ${ctx.offerValidityHours} hours. Subjects to be lifted within ${ctx.subjectsLiftingHours} working hours._`);
 
     return lines.join('\n');
@@ -822,7 +961,17 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
     `🛡️ *Escudos de Protección y Cláusulas:*`
   ];
 
-  if (hasFioslsd) {
+  if (mode === 'cement_carrier') {
+    linesEs.push(`• *FIO Neumático:* Descarga por sistema cerrado neumático, cero tolerancia a lluvia, Draft Survey/medidor, sin grúas portuarias, integridad de colectores y silos.`);
+  } else if (mode === 'bulk_fertilizer') {
+    linesEs.push(`• *FIOT Fertilizantes:* FIO y trimado, declaración IMSBC, bodegas limpias y estancas, prohibida carga bajo lluvia, eliminación de residuos MARPOL Anexo V por fletador.`);
+  } else if (mode === 'timber_bulk') {
+    linesEs.push(`• *FIOT Biomasa:* FIO y trimado, seguridad IMSBC biomasa, control temperatura/humedad, seguridad espacios confinados.`);
+  } else if (isBulk) {
+    linesEs.push(`• *FIOT Granel Seco:* FIO y trimado, declaración IMSBC, bodegas limpias y barridas, Draft Survey en ambos extremos.`);
+  } else if (mode === 'timber_deck_breakbulk') {
+    linesEs.push(`• *FIOSLSD Forestal:* Código IMO TDC, Sobre Cubierta a riesgo del fletador, puntales/estacas y trincaje por cuenta del fletador.`);
+  } else if (hasFioslsd) {
     if (ctx.isShoreCraneRequired) {
       linesEs.push(`• *FIOSLSD y Grúas:* Trincaje, dunnage y grúas portuarias de SWL suficiente estrictamente por cuenta y riesgo del fletador en ambos puertos.`);
     } else {
@@ -840,7 +989,10 @@ export function renderCounterOfferText(ctxParam, { format = 'email', lang = 'en'
   if (hasPaymentBbb) {
     linesEs.push(`• *BBB / Impuestos:* 100% Antes de Romper Carga. Retenciones e impuestos de flete por el fletador.${ctx.isIndiaPol ? ' Indian Freight Tax (Sección 172) estrictamente por Fletador.' : ''}`);
   }
-  linesEs.push(`• *Base Legal:* 5% MOLOO · Daños estibadores por fletador (aviso 24h, reparar antes de zarpe) · ${ctx.charterParty} · Consignatarios del Armador en ambos extremos · Cláusula BIMCO Sanciones · Cláusula BIMCO ISPS/MTSA · Ley Inglesa y Arbitraje LMAA.`);
+  const legalBaseDamageEs = mode === 'cement_carrier'
+    ? 'Daños a colectores/silos por fletador (aviso 24h, reparar antes de zarpe)'
+    : 'Daños estibadores por fletador (aviso 24h, reparar antes de zarpe)';
+  linesEs.push(`• *Base Legal:* 5% MOLOO · ${legalBaseDamageEs} · ${ctx.charterParty} · Consignatarios del Armador en ambos extremos · Cláusula BIMCO Sanciones · Cláusula BIMCO ISPS/MTSA · Ley Inglesa y Arbitraje LMAA.`);
   linesEs.push(`_Validez: Contraoferta válida para respuesta dentro de ${ctx.offerValidityHours} horas. Sujetos a levantar dentro de ${ctx.subjectsLiftingHours} horas laborables._`);
 
   return linesEs.join('\n');

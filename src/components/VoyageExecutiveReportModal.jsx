@@ -3,6 +3,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import VisualStowagePlan, { resolveVesselProfile, MemoizedVisualStowagePlan } from './VisualStowagePlan.jsx';
 import { buildVoyageStowagePlan } from '../voyage-stowage-builder.mjs';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.mjs';
+import { classifyCargoAndVesselMode } from '../cargo-mode-classifier.mjs';
 import { FLAG_ISO_MAP } from '../counter-offer-generator.mjs';
 import {
   buildInitialClauseCatalog,
@@ -130,13 +131,16 @@ export default function VoyageExecutiveReportModal({
   isOpen = true,
   onClose = () => {},
   voyageData = null,
+  data: dataProp = null,
   initialClientMode = false,
+  isClientMode: isClientModeProp = null,
   textOnly = false,
   initialLanguage = 'es',
+  currentLang: currentLangProp = null,
 }) {
-  const [isClientMode, setIsClientMode] = useState(initialClientMode);
+  const [isClientMode, setIsClientMode] = useState(isClientModeProp !== null ? isClientModeProp : initialClientMode);
   const [currentLang, setCurrentLang] = useState(
-    initialLanguage || (typeof window !== 'undefined' ? window.currentExecutiveReportLang : 'es') || 'es'
+    currentLangProp || initialLanguage || (typeof window !== 'undefined' ? window.currentExecutiveReportLang : 'es') || 'es'
   );
   const [printPending, setPrintPending] = useState(false);
   const isPrintingRef = useRef(false);
@@ -153,7 +157,7 @@ export default function VoyageExecutiveReportModal({
   }));
 
   // Extraer estado del viaje desde props o desde window.State
-  const data = voyageData ?? (typeof window !== 'undefined' ? window.State || {} : {});
+  const data = voyageData || dataProp || (typeof window !== 'undefined' ? window.State || {} : {});
 
   const [liveAcceptedFixture, setLiveAcceptedFixture] = useState(() => {
     return data.acceptedFixture || (typeof window !== 'undefined' ? window.State?.acceptedFixture : null) || null;
@@ -326,45 +330,154 @@ export default function VoyageExecutiveReportModal({
   const hasPaymentBbb = Boolean(activeShields.includes('PAYMENT_BBB_TAXES') || isAlgeriaPod);
   const hasWibonNonRev = Boolean(activeShields.includes('WIBON_NON_REV_FD') || isAlgeriaPod);
 
+  const cargoClassification = useMemo(() => {
+    const cargoNameForClassification = displayCargoType || data?.cargoProduct || data?.cargo_product || data?.commodity || '';
+    const resolvedType = [
+      data?.vesselType,
+      data?.vessel_type,
+      data?.shipClass,
+      data?.shipType,
+      reportVessel?.type,
+      reportVessel?.description,
+      operationalProfile,
+    ].filter(Boolean).join(' ');
+
+    const isCementVessel = Boolean(
+      data?.isCementCarrier ||
+      data?.is_cement_carrier ||
+      data?.isPneumatic ||
+      data?.is_pneumatic ||
+      /cement|pneumatic|silo|cementero/i.test(`${vesselName} ${data?.vesselType || ''} ${data?.vessel_type || ''} ${data?.specialty || ''} ${data?.operationalProfile || ''} ${resolvedType}`)
+    );
+
+    return classifyCargoAndVesselMode({
+      manualCargoMode: data?.manualCargoMode || data?.cargoMode || data?.cargoModeOverride || data?.userCargoMode,
+      cargoProduct: cargoNameForClassification,
+      commodity: cargoNameForClassification,
+      cargoCategory: data?.cargoCategory || data?.cargoType,
+      vesselName,
+      vesselType: resolvedType,
+      vessel_type: data?.vessel_type || data?.vesselType || resolvedType,
+      specialty: data?.specialty || data?.vesselSpecialty,
+      operationalProfile: data?.operationalProfile || data?.shipProfile || operationalProfile || '',
+      has_gears: data?.has_gears,
+      is_gearless: isGearless,
+      hasDeckCranes: !isGearless && !isShoreCraneActive,
+      isCementCarrier: isCementVessel,
+      is_cement_carrier: isCementVessel,
+      isPneumatic: isCementVessel,
+      visualAnalysis,
+      isBagged: data?.isBagged
+    });
+  }, [data, displayCargoType, vesselName, reportVessel, operationalProfile, isGearless, isShoreCraneActive, visualAnalysis]);
+
   const applyFixtureSynchronizedClauses = (clauseList) => {
     if (!Array.isArray(clauseList)) return clauseList;
+    const mode = cargoClassification.mode;
+    const isBulk = cargoClassification.isBulk;
+
     return clauseList.map((c) => {
-      // 1. Base de Flete y Estiba (FIOSLSD / FIOS)
+      // 1. Base de Flete y Estiba (FIOSLSD / FIOS / FIOT / FIO Pneumatic)
       if (c.id === 'base_flete') {
         const partCargoTxt = isPartCargo
           ? (currentLang === 'en'
               ? " Part Cargo (P/C). Owners' liberty to complete vessel with other lawful/compatible cargoes and to call at any ports in any order (Completion Liberty)."
               : " Carga Parcial (P/C). Libertad del Armador para completar el buque con otras cargas lícitas/compatibles y hacer escala en cualquier puerto en cualquier orden (Completion Liberty).")
           : "";
-        const heavyTimberTxt = (unitWeightMT >= 10 || isMarbleArchetype)
-          ? (currentLang === 'en'
-              ? " Sufficient load-spreading timber/dunnage to be supplied by Charterers to strictly respect tanktop strength. Removal and disposal of lashing/dunnage materials at discharge port strictly for Charterers' time and account."
-              : " Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de materiales de trincaje/dunnage en descarga estrictamente por cuenta y tiempo del fletador.")
-          : "";
-        const synText = currentLang === 'en'
-          ? `Freight terms: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, stowing, lashing, securing and discharging strictly for Charterers' risk, time and expense.${partCargoTxt}${heavyTimberTxt} Final Packing List and technical drawings subject to Owners' and Master's prior approval before lifting subjects.`
-          : `Base de flete y estiba: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento (B/L) intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, estiba, trincaje, aseguramiento y descarga estrictamente por cuenta, riesgo y tiempo del fletador.${partCargoTxt}${heavyTimberTxt} Packing list y planos técnicos finales sujetos a aprobación previa de Armador y Capitán antes de levantar sujetos.`;
+
+        let synText = '';
+        if (mode === 'cement_carrier') {
+          synText = currentLang === 'en'
+            ? `Freight terms: FIO pneumatic (Free In & Out via vessel's closed pneumatic system) BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L / Draft Survey) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading and discharging exclusively conducted via vessel's closed pneumatic system and manifolds. Zero tolerance to moisture or rain.${partCargoTxt} Final cargo specification, pneumatic loading/discharging manifold compatibility & silo capacity confirmation before lifting subjects.`
+            : `Base de flete y operativa neumática: FIO neumático (Free In & Out mediante sistema neumático cerrado) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento / Draft Survey intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Operaciones de carga y descarga exclusivamente mediante sistema neumático cerrado y colectores del buque. Cero tolerancia a lluvia o humedad.${partCargoTxt} Especificación final de carga, compatibilidad de colectores neumáticos y confirmación de capacidad de silos antes de levantar sujetos.`;
+        } else if (mode === 'bulk_fertilizer') {
+          synText = currentLang === 'en'
+            ? `Freight terms: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L / Draft Survey) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, spout trimming and discharging by Charterers free of risk, expense and liability to Owners. IMSBC Code compliance: holds presented clean, dry, odor-free and hatch covers strictly weathertight (hose-tested). High hygroscopic sensitivity: loading strictly prohibited under rain. Final hold washing and disposal per MARPOL Annex V for Charterers' time and account.${partCargoTxt}`
+            : `Base de flete y estiba fertilizantes: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento / Draft Survey intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, trimado (spout trimmed) y descarga por el fletador libres de riesgo, gasto y responsabilidad para el Armador. Cumplimiento Código IMSBC: bodegas limpias, secas, inodoras y escotillas estancas certificadas (hose-tested). Carga prohibida bajo lluvia. Lavado final y eliminación de residuos MARPOL Anexo V por cuenta y tiempo del fletador.${partCargoTxt}`;
+        } else if (mode === 'timber_bulk') {
+          synText = currentLang === 'en'
+            ? `Freight terms: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L / Draft Survey) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, spout trimming and discharging by Charterers free of risk, expense and liability to Owners. IMSBC solid biomass regulations apply: strict moisture control, continuous temperature monitoring, enclosed space entry safety precautions (oxygen depletion / CO emission) and ventilation per vessel manual.${partCargoTxt}`
+            : `Base de flete y estiba biomasa / madera a granel: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento / Draft Survey intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, trimado (spout trimmed) y descarga por el fletador libres de riesgo, gasto y responsabilidad para el Armador. Normativa IMSBC biomasa sólida: control estricto de humedad, monitoreo continuo de temperatura, precauciones de seguridad en espacios confinados (asfixia por depleción de O2 / emisión de CO) y ventilación según manual del buque.${partCargoTxt}`;
+        } else if (isBulk) {
+          synText = currentLang === 'en'
+            ? `Freight terms: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L / Draft Survey) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, spout trimming and discharging by Charterers free of risk, expense and liability to Owners. Subject to IMSBC Code and joint Draft Survey at both ends.${partCargoTxt}`
+            : `Base de flete y estiba a granel: FIOT (Free In & Out and Trimmed) BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento / Draft Survey intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, trimado (spout trimmed) y descarga por el fletador libres de riesgo, gasto y responsabilidad para el Armador. Sujeto a Código IMSBC y Draft Survey conjunto en ambos extremos.${partCargoTxt}`;
+        } else if (mode === 'timber_deck_breakbulk') {
+          synText = currentLang === 'en'
+            ? `Freight terms: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 under IMO TDC Code (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO. Deck cargo loaded strictly at Charterers' risk and expense, Bills of Lading claused "On deck at Charterers' risk". Stanchions/uprights, chains, lashing, dunnage and unlashing strictly for Charterers' time, risk and expense.${partCargoTxt} Subject to timber deck stowage plan and GM stability calculations approved by Master.`
+            : `Base de flete y estiba forestal: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 según Código IMO TDC (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO. Carga en cubierta estrictamente a riesgo y cuenta del fletador, B/L clausulado "On deck at Charterers' risk". Puntales/estacas (stanchions), cadenas, trincaje, maderas y destrincaje por cuenta, riesgo y tiempo del fletador.${partCargoTxt} Sujeto a plano de estiba en cubierta y estabilidad GM aprobados por el Capitán.`;
+        } else {
+          const heavyTimberTxt = (unitWeightMT >= 10 || isMarbleArchetype)
+            ? (currentLang === 'en'
+                ? " Sufficient load-spreading timber/dunnage to be supplied by Charterers to strictly respect tanktop strength. Removal and disposal of lashing/dunnage materials at discharge port strictly for Charterers' time and account."
+                : " Suministro de maderas de reparto (load-spreading timber/dunnage) suficientes por cuenta del fletador para respetar estrictamente la resistencia de plancha (tanktop strength). La retirada y limpieza de materiales de trincaje/dunnage en descarga estrictamente por cuenta y tiempo del fletador.")
+            : "";
+          synText = currentLang === 'en'
+            ? `Freight terms: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 Safe Port / 1 Safe Berth each end, 1SP 1SB AAAA Always Accessible, Always Afloat, NAABSA excluded). Quantity: 5% MOLOO on intaken (B/L) weight. Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and/or cargo lost or not lost. Cargo loading, stowing, lashing, securing and discharging strictly for Charterers' risk, time and expense.${partCargoTxt}${heavyTimberTxt} Final Packing List and technical drawings subject to Owners' and Master's prior approval before lifting subjects.`
+            : `Base de flete y estiba: ${hasFioslsd ? 'FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged)' : 'FIOS'} BSS 1/1 (1 puerto seguro / 1 muelle seguro cada extremo, 1SP 1SB AAAA Siempre Accesible, Siempre a Flote, NAABSA excluido). Cantidad: 5% MOLOO sobre peso conocimiento (B/L) intaken weight. Flete considerado totalmente devengado al embarque, sin descuento ni devolución, buque y/o carga perdidos o no perdidos. Carga, estiba, trincaje, aseguramiento y descarga estrictamente por cuenta, riesgo y tiempo del fletador.${partCargoTxt}${heavyTimberTxt} Packing list y planos técnicos finales sujetos a aprobación previa de Armador y Capitán antes de levantar sujetos.`;
+        }
         return { ...c, text: synText, defaultText: synText };
       }
 
-      // 2. Equipamiento del Buque y Manipulación (Shore Cranes vs Ship Cranes / Grabs)
-      if (c.id === 'equipo_buque' && isShoreCraneActive) {
-        const synText = currentLang === 'en'
-          ? "Ship's Gear & Handling: Vessel's gear not to be used or vessel is gearless. Shore cranes of sufficient SWL to be arranged, contracted, operated and paid strictly for Charterers' account, time and risk at both loading and discharging ports."
-          : "Medios del buque y manipulación: Medios del buque no utilizables o buque gearless. Grúas portuarias de capacidad SWL suficiente a ser contratadas, operadas y pagadas estrictamente por cuenta, tiempo y riesgo del fletador en ambos puertos de carga y descarga.";
-        return {
-          ...c,
-          selectedOption: 'shore_crane',
-          text: synText,
-          defaultText: synText,
-          options: [
-            {
-              id: 'shore_crane',
-              label: currentLang === 'en' ? 'Shore Cranes of Sufficient SWL (Contracted & Paid by Charterers)' : 'Grúas Portuarias de SWL Suficiente (por Fletador)',
-              text: synText,
-            }
-          ],
-        };
+      // 2. Equipamiento del Buque y Manipulación (Shore Cranes vs Pneumatic vs Ship Cranes / Grabs)
+      if (c.id === 'equipo_buque') {
+        if (mode === 'cement_carrier') {
+          const synText = currentLang === 'en'
+            ? "Ship's Gear & Handling: Gearless cement carrier. Loading and discharging exclusively via vessel's closed pneumatic system, pipes and manifolds. Zero tolerance to rain/moisture. No shore cranes required."
+            : "Medios del buque y manipulación: Cementero neumático gearless. Carga y descarga conducidas exclusivamente mediante el sistema neumático cerrado, tuberías y colectores del buque. Cero tolerancia a lluvia/humedad. Grúas portuarias no requeridas.";
+          return {
+            ...c,
+            selectedOption: 'pneumatic',
+            text: synText,
+            defaultText: synText,
+            options: [{ id: 'pneumatic', label: 'Pneumatic Closed System (Gearless)', text: synText }]
+          };
+        }
+
+        if (mode === 'bulk_fertilizer') {
+          const synText = currentLang === 'en'
+            ? "Weathertight Holds & Fertilizer Care: Holds clean, dry, odor-free and hatch covers strictly weathertight (hose-tested). Operations strictly suspended under rain or high humidity. Post-discharge washing and disposal per MARPOL Annex V for Charterers' account."
+            : "Bodegas estancas y cuidado de fertilizante: Bodegas limpias, secas, libres de olores y tapas de escotilla estrictamente estancas (hose-tested). Carga prohibida bajo lluvia o humedad. Lavado final y eliminación de residuos MARPOL Anexo V por el fletador.";
+          return {
+            ...c,
+            selectedOption: 'fertilizer_clean',
+            text: synText,
+            defaultText: synText,
+            options: [{ id: 'fertilizer_clean', label: 'Weathertight Holds & MARPOL Annex V', text: synText }]
+          };
+        }
+
+        if (mode === 'timber_bulk') {
+          const synText = currentLang === 'en'
+            ? "Biomass & Timber Handling: Cargo temperature and gas emissions (CO/O2) monitored in accordance with IMSBC Code. Enclosed space safety procedures strictly observed. Ventilation compliant with vessel manual."
+            : "Manipulación de biomasa y madera a granel: Monitoreo continuo de temperatura y emisiones gaseosas (CO/O2) conforme a Código IMSBC. Cumplimiento estricto de seguridad en espacios confinados y ventilación según manual.";
+          return {
+            ...c,
+            selectedOption: 'timber_bulk_care',
+            text: synText,
+            defaultText: synText,
+            options: [{ id: 'timber_bulk_care', label: 'Biomass IMSBC Safety & Gas Monitoring', text: synText }]
+          };
+        }
+
+        if (isShoreCraneActive) {
+          const synText = currentLang === 'en'
+            ? "Ship's Gear & Handling: Vessel's gear not to be used or vessel is gearless. Shore cranes of sufficient SWL to be arranged, contracted, operated and paid strictly for Charterers' account, time and risk at both loading and discharging ports."
+            : "Medios del buque y manipulación: Medios del buque no utilizables o buque gearless. Grúas portuarias de capacidad SWL suficiente a ser contratadas, operadas y pagadas estrictamente por cuenta, tiempo y riesgo del fletador en ambos puertos de carga y descarga.";
+          return {
+            ...c,
+            selectedOption: 'shore_crane',
+            text: synText,
+            defaultText: synText,
+            options: [
+              {
+                id: 'shore_crane',
+                label: currentLang === 'en' ? 'Shore Cranes of Sufficient SWL (Contracted & Paid by Charterers)' : 'Grúas Portuarias de SWL Suficiente (por Fletador)',
+                text: synText,
+              }
+            ],
+          };
+        }
       }
 
       // 3. Condiciones de Pago (100% BBB & Impuestos)
@@ -419,11 +532,18 @@ export default function VoyageExecutiveReportModal({
         return { ...c, text: synText, defaultText: synText };
       }
 
-      // 6. Daños de Estibadores (danos_estibadores)
+      // 6. Daños de Estibadores (danos_estibadores / Silo Contamination)
       if (c.id === 'danos_estibadores') {
-        const synText = currentLang === 'en'
-          ? "Stevedore Damage: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense."
-          : "Daños por estibadores: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito dentro de las 24 horas de ocurrido (o antes del zarpe). Reparación previa al zarpe de cualquier daño que afecte a la navegabilidad o a la Clase por cuenta y tiempo del fletador.";
+        let synText = '';
+        if (mode === 'cement_carrier') {
+          synText = currentLang === 'en'
+            ? "Equipment Damage & Silo Contamination: Any damage to vessel's pneumatic manifolds, discharge pipes, compressors, valves, or silo contamination resulting from wet/substandard cargo shall be notified in writing within 24 hours of occurrence. Any damage affecting seaworthiness, Class, or cargo discharging capability shall be repaired prior to sailing at Charterers' time and expense."
+            : "Daños en equipos y contaminación de silos: Cualquier daño a colectores neumáticos, tuberías de descarga, compresores, válvulas o contaminación de silos provocada por producto húmedo/no conforme será notificado por escrito dentro de las 24 horas de ocurrido. Cualquier daño que afecte a la navegabilidad, Clase o capacidad de descarga será reparado antes del zarpe por cuenta y tiempo del fletador.";
+        } else {
+          synText = currentLang === 'en'
+            ? "Stevedore Damage: Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense."
+            : "Daños por estibadores: Los estibadores se consideran dependientes del fletador. Cualquier daño causado por estibadores debe ser notificado por escrito dentro de las 24 horas de ocurrido (o antes del zarpe). Reparación previa al zarpe de cualquier daño que afecte a la navegabilidad o a la Clase por cuenta y tiempo del fletador.";
+        }
         return { ...c, text: synText, defaultText: synText };
       }
 
@@ -1243,6 +1363,7 @@ export default function VoyageExecutiveReportModal({
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Capacity / Class:' : 'Capacidad / Clase:'}</span> <span className="font-bold text-slate-900">{vesselDescription}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo to Transport:' : 'Carga a Transportar:'}</span> <span className="font-bold text-slate-900">{cargoTons.toLocaleString('en-US')} {currentLang === 'en' ? 'MT' : 'TM'}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Cargo Type:' : 'Tipo Carga:'}</span> <span className="font-bold text-slate-900">{displayCargoType}</span></li>
+                    <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Detected Profile:' : 'Perfil Detectado:'}</span> <span className="font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200">{currentLang === 'en' ? cargoClassification.badgeLabelEn : cargoClassification.badgeLabel}</span></li>
                     <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Terms & Conditions:' : 'Condiciones:'}</span> <span className="font-bold text-blue-800">{cpStandard}</span></li>
                     {vesselFlag ? (
                       <li className="flex justify-between"><span className="text-slate-600">{currentLang === 'en' ? 'Flag / Registry:' : 'Bandera / Registro:'}</span> <span className="font-bold text-slate-900">{vesselFlag}</span></li>

@@ -19723,20 +19723,33 @@
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">Paramétrico</span>
                             </div>
 
-                            <!-- Selector limpio de dos pestañas H18 -->
-                            <div class="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200" id="h18-mode-tabs" role="tablist">
-                                <button type="button" id="tab-h18-homogeneous" onclick="switchStowageH18SubTab('homogeneous')" style="background-color: #0d9488 !important; color: #ffffff !important;" class="flex-1 py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs" role="tab" aria-selected="true">
+                            <!-- Insignia informativa discreta del perfil detectado -->
+                            <div id="h18-detected-profile-badge" class="mb-2 text-[11px] font-bold px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-900 border border-indigo-200 flex items-center justify-between shadow-2xs">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+                                    <span id="h18-detected-profile-text">Perfil detectado: Granel Seco</span>
+                                </div>
+                                <span class="text-[9px] text-indigo-700 bg-white border border-indigo-300 font-extrabold px-1.5 py-0.5 rounded uppercase tracking-wider">Auto</span>
+                            </div>
+
+                            <!-- Selector limpio de tres pestañas H18 -->
+                            <div class="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1" id="h18-mode-tabs" role="tablist">
+                                <button type="button" id="tab-h18-homogeneous" onclick="switchStowageH18SubTab('homogeneous')" style="background-color: transparent; color: #475569;" class="flex-1 py-2 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer" role="tab" aria-selected="false">
                                     <i class="fa-solid fa-boxes-stacked"></i>
-                                    <span>Carga Homogénea</span>
+                                    <span>Unitizada</span>
                                 </button>
-                                <button type="button" id="tab-h18-project-cargo" onclick="switchStowageH18SubTab('project_cargo')" style="background-color: transparent; color: #475569;" class="flex-1 py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer hover:text-slate-900" role="tab" aria-selected="false">
+                                <button type="button" id="tab-h18-bulk" onclick="switchStowageH18SubTab('bulk')" style="background-color: #0d9488 !important; color: #ffffff !important;" class="flex-1 py-2 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer shadow-xs" role="tab" aria-selected="true">
+                                    <i class="fa-solid fa-mountain"></i>
+                                    <span>Granel / Cement</span>
+                                </button>
+                                <button type="button" id="tab-h18-project-cargo" onclick="switchStowageH18SubTab('project_cargo')" style="background-color: transparent; color: #475569;" class="flex-1 py-2 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer hover:text-slate-900" role="tab" aria-selected="false">
                                     <i class="fa-solid fa-truck-ramp-box"></i>
-                                    <span>Project Cargo / Vehículos (Packing List)</span>
+                                    <span>Project Cargo</span>
                                 </button>
                             </div>
 
                             <!-- PANEL 1: CARGA HOMOGÉNEA -->
-                            <div id="h18-panel-homogeneous" class="space-y-4">
+                            <div id="h18-panel-homogeneous" class="hidden space-y-4">
                                 <!-- Selector de plantilla rápida -->
                                 <div class="space-y-1">
                                     <label for="h18-template-select" class="block text-[11px] font-bold text-slate-700">Plantilla rápida de carga</label>
@@ -19866,6 +19879,135 @@
                                         <span class="text-white">Aplicar SF a Calculadora</span>
                                     </button>
                                     <button type="button" id="btn-h18-back-calc" onclick="switchTab('estimator')" class="w-full min-h-10 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer">
+                                        <i class="fa-solid fa-calculator text-teal-600"></i>
+                                        <span>Volver a Calculadora</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- PANEL 2: GRANEL SÓLIDO (BULK / CEMENT CARRIER) -->
+                            <div id="h18-panel-bulk" class="space-y-4">
+                                <!-- Selector de plantilla rápida de granel -->
+                                <div class="space-y-1">
+                                    <label for="h18-bulk-template-select" class="block text-[11px] font-bold text-slate-700">Plantilla técnica de granel / forestal</label>
+                                    <select id="h18-bulk-template-select" onchange="applyStowageH18BulkTemplate(this.value)" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:border-teal-500 focus:bg-white transition cursor-pointer">
+                                        <option value="cement_pneumatic" selected>Cemento a Granel (Cement Carrier Neumático) · SF 0.77</option>
+                                        <option value="cement_conventional">Cemento a Granel (Bulker Convencional) · SF 0.80</option>
+                                        <option value="clinker">Clínker a Granel · SF 0.72</option>
+                                        <option value="fertilizer">Fertilizantes (Urea / NPK / DAP / Potasa) · SF 1.10</option>
+                                        <option value="fertilizer_urea">Fertilizante Urea a Granel · SF 1.32</option>
+                                        <option value="fertilizer_npk_dap">Fertilizante NPK / DAP / MAP · SF 1.02</option>
+                                        <option value="fertilizer_potash">Fertilizante Potasa / MOP / SOP · SF 0.90</option>
+                                        <option value="bauxite">Bauxita / Mineral de Hierro / Ore · SF 0.82</option>
+                                        <option value="grain">Grano / Trigo / Maíz / Cebada · SF 1.35</option>
+                                        <option value="coal">Carbón / Petcoke · SF 1.25</option>
+                                        <option value="salt_gypsum">Sal / Yeso / Escoria / Áridos · SF 0.90</option>
+                                        <option value="wood_pellets">Pellets de Madera (Biomasa) · SF 1.52</option>
+                                        <option value="wood_chips">Astillas de Madera (Wood Chips) · SF 2.80</option>
+                                        <option value="timber_forestry">Madera en Troncos / Aserrada (Forestal) · SF 1.75</option>
+                                        <option value="custom_bulk">Granel Personalizado</option>
+                                    </select>
+                                </div>
+
+                                <!-- Nombre de mercancía a granel -->
+                                <div class="space-y-1">
+                                    <label for="h18-bulk-input-name" class="block text-[11px] font-bold text-slate-700">Nombre de la mercancía</label>
+                                    <input type="text" id="h18-bulk-input-name" value="Cemento a Granel" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500 transition">
+                                </div>
+
+                                <!-- SF orientativo editable (m3/MT) y Densidad sincronizada (MT/m3) -->
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label for="h18-bulk-input-sf" class="block text-[10px] font-bold text-slate-700 mb-0.5">Factor Estiba (m³/MT)</label>
+                                        <input type="number" id="h18-bulk-input-sf" value="0.77" step="0.01" min="0.2" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500" oninput="syncH18BulkDensityFromSF(this.value)">
+                                    </div>
+                                    <div>
+                                        <label for="h18-bulk-input-density" class="block text-[10px] font-bold text-slate-700 mb-0.5">Densidad (MT/m³)</label>
+                                        <input type="number" id="h18-bulk-input-density" value="1.30" step="0.01" min="0.1" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500" oninput="syncH18BulkSFFromDensity(this.value)">
+                                    </div>
+                                </div>
+
+                                <!-- % Broken Stowage y Objetivo MT -->
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label for="h18-bulk-input-broken" class="block text-[10px] font-bold text-slate-700 mb-0.5">% Broken Stowage</label>
+                                        <input type="number" id="h18-bulk-input-broken" value="0" min="0" max="25" step="0.5" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
+                                    </div>
+                                    <div>
+                                        <label for="h18-bulk-input-target" class="block text-[10px] font-bold text-slate-700 mb-0.5">Objetivo MT</label>
+                                        <input type="number" id="h18-bulk-input-target" value="8000" min="0" step="100" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-teal-500">
+                                    </div>
+                                </div>
+
+                                <!-- Botón principal de cálculo naranja para granel -->
+                                <button type="button" id="btn-h18-calculate-bulk" onclick="calculateStowageH18Bulk()" style="background-color: #ea580c !important; color: #ffffff !important;" class="w-full min-h-11 hover:opacity-95 text-white text-xs font-black uppercase tracking-wider py-3 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-orange-500">
+                                    <i class="fa-solid fa-calculator text-white"></i>
+                                    <span class="text-white">Calcular Granel (H18)</span>
+                                </button>
+
+                                <!-- TARJETAS DE RESULTADOS GRANEL (Sin uds ni Tiers) -->
+                                <div class="space-y-2.5 pt-2 border-t border-slate-100">
+                                    <!-- Fila 1: Total Pedido (MT) vs Volumen Requerido (m3) -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Total Pedido</span>
+                                            <span id="h18-bulk-res-target" class="text-xs font-black text-slate-800 block">8.000 MT</span>
+                                        </div>
+                                        <div class="p-3 bg-teal-50/60 border border-teal-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-teal-700 mb-0.5">Volumen Requerido</span>
+                                            <span id="h18-bulk-res-vol" class="text-xs font-black text-teal-900 block">6.160 m³</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Fila 2: Estiba Máxima Granel (MT) vs % Llenado Bodegas -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Estiba Máxima Granel</span>
+                                            <span id="h18-bulk-res-max-stowage" class="text-xs font-black text-slate-800 block">8.176 MT</span>
+                                        </div>
+                                        <div class="p-3 bg-emerald-50/60 border border-emerald-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-emerald-800 mb-0.5">% Llenado Bodegas</span>
+                                            <span id="h18-bulk-res-fill-pct" class="text-xs font-black text-emerald-950 block">77.0%</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Fila 3: SF Neto/Bruto y Densidad -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">SF Neto / Bruto</span>
+                                            <span id="h18-bulk-res-sf" class="text-xs font-black text-slate-800 block">0.770 m³/MT</span>
+                                        </div>
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Densidad Granel</span>
+                                            <span id="h18-bulk-res-density" class="text-xs font-black text-slate-800 block">1.30 MT/m³</span>
+                                        </div>
+                                    </div>
+
+                                    <!-- Fila 4: Presión Tank Top y Margen vs Objetivo -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Presión Tank Top</span>
+                                            <span id="h18-bulk-res-pressure" class="text-xs font-black text-slate-800 block">7.62 MT/m² <span class="text-[10px] text-slate-500 font-normal">/ máx 20.0</span></span>
+                                        </div>
+                                        <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                                            <span class="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Margen vs Objetivo</span>
+                                            <span id="h18-bulk-res-margin" class="text-xs font-black text-emerald-700 block">+176 MT (+2.2%)</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- BLOQUE DE ALERTAS GRANEL -->
+                                <div id="h18-bulk-alerts-container" class="pt-1">
+                                    <!-- Inyectado dinámicamente -->
+                                </div>
+
+                                <!-- PIE DE COLUMNA GRANEL -->
+                                <div class="pt-3 border-t border-slate-200 space-y-2">
+                                    <button type="button" id="btn-h18-bulk-apply-sf" onclick="applyStowageH18BulkSF()" style="background-color: #0d9488 !important; color: #ffffff !important;" class="w-full min-h-11 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer hover:bg-teal-700">
+                                        <i class="fa-solid fa-arrow-down-long text-white"></i>
+                                        <span class="text-white">Aplicar SF a Calculadora</span>
+                                    </button>
+                                    <button type="button" id="btn-h18-bulk-back-calc" onclick="switchTab('estimator')" class="w-full min-h-10 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-bold px-4 py-2 rounded-xl shadow-xs transition flex items-center justify-center gap-2 cursor-pointer">
                                         <i class="fa-solid fa-calculator text-teal-600"></i>
                                         <span>Volver a Calculadora</span>
                                     </button>

@@ -7,6 +7,8 @@
  * - Sin llamadas de red externas en Capa 1.
  */
 
+import { classifyCargoAndVesselMode } from './cargo-mode-classifier.mjs';
+
 export const CLAUSE_CATALOG_IDS = Object.freeze([
   'poliza_ley',
   'base_flete',
@@ -103,27 +105,63 @@ export function resolveDemurrageRate(context = {}) {
 export function buildInitialClauseCatalog(context = {}) {
   const demurrageRate = resolveDemurrageRate(context);
 
+  const cargoClassification = classifyCargoAndVesselMode(context);
   const cargoName = String(context.cargoType || context.cargoProduct || context.commodity || 'Granel Sólido (Dry Bulk)');
   const clinker = isClinkerCargo(cargoName);
   const vesselType = String(context.vesselType || context.shipClass || context.vesselClass || '');
   const operationalProfile = String(context.operationalProfile || '').toUpperCase();
-  const isBagged = Boolean(context.isBagged);
+  const isBagged = Boolean(context.isBagged) || cargoClassification.isPackagedOverride;
+  const isCementCarrierMode = cargoClassification.mode === 'cement_carrier';
+  const isFertilizerMode = cargoClassification.mode === 'bulk_fertilizer';
+  const isTimberBulkMode = cargoClassification.mode === 'timber_bulk';
+  const isTimberDeckMode = cargoClassification.mode === 'timber_deck_breakbulk';
+  const isBulkMode = cargoClassification.isBulk;
 
   // Determinar perfil operacional exacto si no viene explícito
   let profile = operationalProfile;
   if (!profile) {
-    if (isPneumaticVesselOrClause(vesselType)) profile = 'PNEUMATIC';
+    if (isCementCarrierMode || isPneumaticVesselOrClause(vesselType)) profile = 'PNEUMATIC';
     else if (/\b(roro|ro-ro|roll-on)\b/i.test(vesselType)) profile = 'RORO';
     else if (/\b(gearless|open\s*holds|bulk\s*carrier)\b/i.test(vesselType) && !/\bgeared\b/i.test(vesselType)) profile = 'GEARLESS';
     else profile = 'HANDYSIZE';
   }
 
-  // Configuración de opciones y texto de equipo_buque según perfil operacional
+  // Configuración de opciones y texto de equipo_buque según perfil operacional y modo de carga
   let defaultEquipoBuqueOption = 'geared';
   let defaultEquipoBuqueText = '';
   let equipoBuqueOptions = [];
 
-  if (profile === 'GEARLESS') {
+  if (isCementCarrierMode || profile === 'PNEUMATIC' || isPneumaticVesselOrClause(vesselType)) {
+    defaultEquipoBuqueOption = 'pneumatic';
+    defaultEquipoBuqueText = 'Pneumatic Equipment & Sealed Holds: gearless cement carrier; loading and discharging exclusively through airtight hoses and pneumatic equipment into sealed, dry holds. No shore cranes required. Operations strictly suspended during precipitation.';
+    equipoBuqueOptions = [
+      {
+        id: 'pneumatic',
+        label: 'Pneumatic Cement Carrier (Sealed Holds)',
+        text: 'Pneumatic Equipment & Sealed Holds: gearless cement carrier; loading and discharging exclusively through airtight hoses and pneumatic equipment into sealed, dry holds. No shore cranes required. Operations strictly suspended during precipitation.',
+      },
+    ];
+  } else if (isFertilizerMode) {
+    defaultEquipoBuqueOption = 'fertilizer_clean';
+    defaultEquipoBuqueText = 'Holds clean, dry, odor-free and hatch covers strictly weathertight (hose-tested). Operations suspended under rain or high humidity. Post-discharge washing and disposal per MARPOL Annex V for Charterers\' account.';
+    equipoBuqueOptions = [
+      {
+        id: 'fertilizer_clean',
+        label: 'Weathertight Holds & Fertilizer Care (MARPOL Annex V)',
+        text: 'Holds clean, dry, odor-free and hatch covers strictly weathertight (hose-tested). Operations suspended under rain or high humidity. Post-discharge washing and disposal per MARPOL Annex V for Charterers\' account.',
+      },
+    ];
+  } else if (isTimberDeckMode) {
+    defaultEquipoBuqueOption = 'timber_deck';
+    defaultEquipoBuqueText = 'Timber Deck Cargo Gear: stanchions, uprights, chains and lashing materials provided and fitted by Charterers under Master\'s supervision complying with IMO TDC Code.';
+    equipoBuqueOptions = [
+      {
+        id: 'timber_deck',
+        label: 'Timber Deck Securing (IMO TDC Code)',
+        text: 'Timber Deck Cargo Gear: stanchions, uprights, chains and lashing materials provided and fitted by Charterers under Master\'s supervision complying with IMO TDC Code.',
+      },
+    ];
+  } else if (profile === 'GEARLESS') {
     defaultEquipoBuqueOption = 'gearless';
     defaultEquipoBuqueText = 'Gearless operations: terminal handling equipment and stowage arrangements shall be agreed before fixing.';
     equipoBuqueOptions = [
@@ -131,21 +169,6 @@ export function buildInitialClauseCatalog(context = {}) {
         id: 'gearless',
         label: 'Gearless Bulker (Terminal Handling Equipment)',
         text: 'Gearless operations: terminal handling equipment and stowage arrangements shall be agreed before fixing.',
-      },
-    ];
-  } else if (profile === 'PNEUMATIC' || isPneumaticVesselOrClause(vesselType)) {
-    defaultEquipoBuqueOption = 'pneumatic';
-    defaultEquipoBuqueText = 'Pneumatic Equipment & Sealed Holds: gearless cement carrier; loading and discharging exclusively through airtight hoses and pneumatic equipment into sealed, dry holds.';
-    equipoBuqueOptions = [
-      {
-        id: 'pneumatic',
-        label: 'Pneumatic Cement Carrier (Sealed Holds)',
-        text: 'Pneumatic Equipment & Sealed Holds: gearless cement carrier; loading and discharging exclusively through airtight hoses and pneumatic equipment into sealed, dry holds.',
-      },
-      {
-        id: 'geared',
-        label: 'Geared Bulk Carrier + Grabs (Grúas y Cucharas)',
-        text: "Vessel equipped with ship's cranes/derricks with minimum SWL 30 MT and cargo grabs in good working order. Breakdown time of vessel's gear not to count as laytime.",
       },
     ];
   } else if (profile === 'RORO') {
@@ -178,12 +201,29 @@ export function buildInitialClauseCatalog(context = {}) {
         label: 'Geared Bulk Carrier + Grabs (Grúas y Cucharas)',
         text: "Vessel equipped with ship's cranes/derricks with minimum SWL 30 MT and cargo grabs in good working order. Breakdown time of vessel's gear not to count as laytime.",
       },
-      {
-        id: 'pneumatic',
-        label: 'Pneumatic Cement Carrier (Bodegas Selladas)',
-        text: 'Pneumatic Equipment & Sealed Holds: gearless cement carrier; loading and discharging exclusively through airtight hoses and pneumatic equipment into sealed, dry holds.',
-      },
     ];
+  }
+
+  // Base de flete según modo
+  let baseFleteText = 'Freight terms: FIOST (Free In and Out, Spout Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo to be loaded, stowed, spout trimmed and discharged by Charterers free of any risk, liability and expense to Owners.';
+  let baseFleteTitle = 'Base de Flete y Estiba (FIOST BSS 1/1)';
+  if (isCementCarrierMode) {
+    baseFleteTitle = 'Base de Flete y Operativa Neumática (FIO BSS 1/1)';
+    baseFleteText = 'Freight terms: FIO Pneumatic (Free In and Out via vessel\'s closed pneumatic system) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo to be loaded and discharged through airtight hoses and vessel manifolds by Charterers free of expense and risk to Owners. Zero tolerance to moisture.';
+  } else if (isTimberDeckMode) {
+    baseFleteTitle = 'Base de Flete y Estiba Forestal (FIOSLSD TDC Code)';
+    baseFleteText = 'Freight terms: FIOSLSD (Free In & Out, Stowed, Lashed, Secured & Dunnaged) BSS 1/1 under IMO TDC Code. Deck cargo loaded strictly at Charterers\' risk and expense. Uprights and lashings for Charterers\' account.';
+  } else if (isBulkMode) {
+    baseFleteTitle = 'Base de Flete y Estiba a Granel (FIOT BSS 1/1)';
+    baseFleteText = 'Freight terms: FIOT (Free In and Out and Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo to be loaded, spout trimmed and discharged by Charterers free of risk, expense and liability to Owners.';
+  }
+
+  // Cláusula de daños / contaminación según modo
+  let danosTitle = 'Daños de Estibadores (Stevedore Damage)';
+  let danosText = "Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.";
+  if (isCementCarrierMode) {
+    danosTitle = 'Daños en Equipos y Contaminación de Silos (Equipment Damage & Contamination)';
+    danosText = "Any damage to vessel's pneumatic manifolds, discharge pipes, compressors, valves, or silo contamination resulting from wet/substandard cargo or terminal operation shall be notified in writing within 24 hours of occurrence. Any damage affecting vessel's seaworthiness, Class, or cargo discharging capability shall be repaired prior to sailing strictly at Charterers' time and expense.";
   }
 
   return [
@@ -202,11 +242,11 @@ export function buildInitialClauseCatalog(context = {}) {
     {
       id: 'base_flete',
       number: 2,
-      title: 'Base de Flete y Estiba (FIOST BSS 1/1)',
+      title: baseFleteTitle,
       category: 'freight',
       active: true,
-      text: 'Freight terms: FIOST (Free In and Out, Spout Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo to be loaded, stowed, spout trimmed and discharged by Charterers free of any risk, liability and expense to Owners.',
-      defaultText: 'Freight terms: FIOST (Free In and Out, Spout Trimmed) BSS 1/1 (1 Safe Port / 1 Safe Berth each end). Cargo to be loaded, stowed, spout trimmed and discharged by Charterers free of any risk, liability and expense to Owners.',
+      text: baseFleteText,
+      defaultText: baseFleteText,
       options: null,
       selectedOption: null,
       custom: false,
@@ -321,11 +361,11 @@ export function buildInitialClauseCatalog(context = {}) {
     {
       id: 'danos_estibadores',
       number: 9,
-      title: 'Daños de Estibadores (Stevedore Damage)',
+      title: danosTitle,
       category: 'operational',
       active: true,
-      text: "Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.",
-      defaultText: "Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.",
+      text: danosText,
+      defaultText: danosText,
       options: null,
       selectedOption: null,
       custom: false,
