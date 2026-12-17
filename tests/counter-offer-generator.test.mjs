@@ -25,7 +25,9 @@ import {
   buildCounterOfferContext,
   renderCounterOfferText,
   markFixtureAccepted,
-  openCounterOfferModal
+  openCounterOfferModal,
+  formatDisplayLaycan,
+  capitalizePortName
 } from '../src/counter-offer-generator.mjs';
 
 test('Caso completo mármol BOHWA AMOY (2005) Chennai -> Bejaia vía Suez con SHORE_CRANE y trincaje $0', () => {
@@ -627,4 +629,224 @@ test('Flujo completo: P&L exacto con comisión, eliminación de breakBefore forz
   assert.doesNotMatch(modalSource, /id="executive-country-compliance-section"[^>]*break-inside-avoid/i, 'compliance section no debe tener break-inside-avoid');
   assert.doesNotMatch(modalSource, /id="executive-madre-recap"[^>]*break-inside-avoid/i, 'madre recap no debe tener break-inside-avoid');
   assert.match(modalSource, /breakAfter:\s*['"]avoid['"]/, 'Títulos de página deben tener breakAfter: avoid');
+});
+
+test('Normalización de contexto y blindaje legal en buildCounterOfferContext', () => {
+  const rawState = {
+    vesselName: 'SEAFARER V',
+    dwt: 50000,
+    cargo: 30000, // 30000 / 50000 = 0.60 (< 0.80) -> isPartCargo = true
+    pol: 'Chennai (madras) (IN)',
+    pod: 'Bejaia (DZ)',
+    flag: 'PA', // Debe expandirse a 'Panama'
+    charterParty: 'GENCON', // Debe normalizarse a 'GENCON 1994'
+    loadRate: 4500,
+    dischargeRate: 3000,
+    laycan: '2027-02-10 - 2027-02-20'
+  };
+
+  const ctx = buildCounterOfferContext(rawState);
+
+  // 1. Detecciones y normalizaciones
+  assert.equal(ctx.flag, 'Panama', 'PA debe expandirse a Panama');
+  assert.equal(ctx.charterParty, 'GENCON 1994', 'GENCON simple debe normalizarse a GENCON 1994');
+  assert.equal(ctx.isIndiaPol, true, 'Chennai (IN) debe activar isIndiaPol');
+  assert.equal(ctx.isPartCargo, true, 'Ratio 0.60 DWT debe activar isPartCargo');
+  assert.equal(ctx.loadRateMT, 4500, 'loadRateMT debe ser 4500');
+  assert.equal(ctx.dischargeRateMT, 3000, 'dischargeRateMT debe ser 3000');
+  assert.equal(ctx.commPct, 0, 'commPct por defecto debe ser 0');
+  assert.equal(ctx.offerValidityHours, 24, 'offerValidityHours por defecto debe ser 24');
+  assert.equal(ctx.subjectsLiftingHours, 48, 'subjectsLiftingHours por defecto debe ser 48');
+
+  // 2. Preservación del laycan crudo
+  assert.equal(ctx.laycan, '2027-02-10 - 2027-02-20', 'ctx.laycan crudo debe mantenerse intacto');
+
+  // 3. Helpers de renderizado
+  assert.equal(formatDisplayLaycan(ctx.laycan, 'en'), '10–20 February 2027');
+  assert.equal(formatDisplayLaycan(ctx.laycan, 'es'), '10–20 febrero 2027');
+  assert.equal(formatDisplayLaycan('TBA', 'en'), 'TBA');
+  assert.equal(capitalizePortName('Chennai (madras) (IN)'), 'Chennai (Madras) (IN)');
+
+  // 4. Renderizado utiliza puertos y laycan formateados
+  const emailText = renderCounterOfferText(ctx, { format: 'email', lang: 'en' });
+  assert.match(emailText, /Chennai \(Madras\) \(IN\)/);
+  assert.match(emailText, /3\. LAYCAN: 10–20 February 2027/);
+});
+
+test('Blindaje legal de contraofertas en email y WhatsApp: ADA, Part Cargo, Completion Liberty, 1SP 1SB AAAA, PWWD, Indian Freight Tax, BIMCO Sanctions, plazos y confidencialidad', () => {
+  const state = {
+    vesselName: 'NORDIC BULKER',
+    imo: '9876543',
+    dwt: 55000,
+    cargo: 33000, // 33000 / 55000 = 0.60 -> isPartCargo = true
+    pol: 'Chennai (IN)',
+    pod: 'Bejaia (DZ)',
+    flag: 'PA', // Panama
+    yearBuilt: 2018,
+    canal: 'Suez',
+    targetFreightUSDMT: 41.50,
+    demurrageUSDDay: 16000,
+    loadRate: 1200, // 1,200 MT PWWD
+    dischargeRate: 1200,
+    laycan: '2027-03-01 - 2027-03-10',
+    charterParty: 'GENCON',
+    cargoVisualAnalysis: {
+      gearSelection: 'SHORE_CRANE',
+      unitWeightMT: 15.0
+    }
+  };
+
+  const ctx = buildCounterOfferContext(state);
+
+  // 1. Asunto: Contraoferta (por defecto) vs Fixture Recap aceptado
+  const defaultEmail = renderCounterOfferText(ctx, { format: 'email', lang: 'en' });
+  assert.match(defaultEmail, /Subject:\s*COUNTER-OFFER\s*-\s*MV\s+NORDIC BULKER/i);
+
+  const acceptedEmail = renderCounterOfferText(ctx, { format: 'email', lang: 'en', isAccepted: true });
+  assert.match(acceptedEmail, /Subject:\s*FIXTURE RECAP \(ON SUBJECTS\)\s*-\s*MV\s+NORDIC BULKER/i);
+
+  const acceptedEmailEs = renderCounterOfferText(ctx, { format: 'email', lang: 'es', isAccepted: true });
+  assert.match(acceptedEmailEs, /Subject:\s*FIXTURE RECAP \(ON SUBJECTS\)\s*-\s*BM\s+NORDIC BULKER/i);
+
+  // 2. Cláusulas legales requeridas en Email
+  assert.match(defaultEmail, /All Details About \(ADA\)/, 'Debe incluir ADA en buque');
+  assert.match(defaultEmail, /Part Cargo/, 'Debe identificar Part Cargo');
+  assert.match(defaultEmail, /Completion Liberty/, 'Debe incluir Completion Liberty');
+  assert.match(defaultEmail, /load-spreading timber\/dunnage/, 'Debe incluir timber/dunnage para tanktop strength');
+  assert.match(defaultEmail, /1SP 1SB AAAA/, 'Debe incluir 1SP 1SB AAAA');
+  assert.match(defaultEmail, /intended via Suez Canal, always subject to War Risk \/ CONWARTIME Clause/);
+  assert.match(defaultEmail, /on intaken \(B\/L\) weight/);
+  assert.match(defaultEmail, /Freight deemed fully earned upon shipment, discountless and non-returnable, vessel and\/or cargo lost or not lost/);
+  assert.match(defaultEmail, /Freight Payable as per Charter Party/);
+  assert.match(defaultEmail, /Indian Freight Tax/, 'Debe incluir Indian Freight Tax por POL en India');
+  assert.match(defaultEmail, /1,200 MT PWWD/, 'Debe incluir 1,200 MT PWWD en ritmos');
+  assert.match(defaultEmail, /SSHEX UU/, 'Debe incluir SSHEX UU en carga');
+  assert.match(defaultEmail, /FSHEX UU/, 'Debe incluir FSHEX UU en descarga en Argelia');
+  assert.match(defaultEmail, /15 banking days/, 'Debe incluir 15 banking days para pago de demoras');
+  assert.match(defaultEmail, /GENCON 1994/, 'Debe normalizar a GENCON 1994');
+  assert.match(defaultEmail, /BIMCO Sanctions/, 'Debe incluir BIMCO Sanctions Clause');
+  assert.match(defaultEmail, /BIMCO ISPS\/MTSA/, 'Debe incluir BIMCO ISPS/MTSA');
+  assert.match(defaultEmail, /Owners' Agents at both ends/, 'Debe incluir Owners Agents at both ends');
+  assert.match(defaultEmail, /48 working hours/, 'Debe incluir 48 working hours para sujetos');
+  assert.match(defaultEmail, /24 hours/, 'Debe incluir validez de 24 hours');
+
+  // 3. Formato WhatsApp (EN y ES)
+  const waEn = renderCounterOfferText(ctx, { format: 'whatsapp', lang: 'en' });
+  assert.match(waEn, /1,200 MT PWWD/, 'WhatsApp debe contener 1,200 MT PWWD');
+  assert.match(waEn, /Indian Freight Tax/, 'WhatsApp debe contener Indian Freight Tax');
+  assert.match(waEn, /Part Cargo/, 'WhatsApp debe contener Part Cargo');
+  assert.match(waEn, /1SP 1SB AAAA/, 'WhatsApp debe contener 1SP 1SB AAAA');
+  assert.match(waEn, /GENCON 1994/, 'WhatsApp debe contener GENCON 1994');
+  assert.match(waEn, /BIMCO Sanctions/, 'WhatsApp debe contener BIMCO Sanctions');
+  assert.match(waEn, /48 working hours/, 'WhatsApp debe contener 48 working hours');
+  assert.match(waEn, /24 hours/, 'WhatsApp debe contener 24 hours');
+
+  const waEs = renderCounterOfferText(ctx, { format: 'whatsapp', lang: 'es' });
+  assert.match(waEs, /1,200 MT PWWD/);
+  assert.match(waEs, /Indian Freight Tax/);
+  assert.match(waEs, /Carga Parcial/);
+  assert.match(waEs, /1SP 1SB AAAA/);
+  assert.match(waEs, /GENCON 1994/);
+  assert.match(waEs, /BIMCO Sanciones/);
+  assert.match(waEs, /48 horas laborables/);
+  assert.match(waEs, /24 horas/);
+
+  // 4. Regla estricta de confidencialidad en todos los formatos
+  for (const text of [defaultEmail, acceptedEmail, acceptedEmailEs, waEn, waEs]) {
+    assert.doesNotMatch(text, /\b(bunker|búnker|opex|pda|net profit|margen neto|break-even)\b/i, 'Confidencialidad violada: término interno encontrado');
+  }
+});
+
+test('VoyageExecutiveReportModal en modo interno y cliente sincroniza cláusulas contractuales estipuladas sin fugas confidenciales', () => {
+  const modalVoyageData = {
+    vesselName: 'GLOBAL BREEZE',
+    dwt: 60000,
+    cargo: 36000, // Part Cargo: 36000 / 60000 = 0.60
+    cargoProduct: 'Rough Granite Blocks',
+    pol: 'Chennai (IN)',
+    pod: 'Bejaia (DZ)',
+    flag: 'MH', // Marshall Islands
+    yearBuilt: 2016,
+    charterPartyStandard: 'GENCON',
+    loadRate: 1500,
+    dischargeRate: 1200,
+    freightSell: 45.00,
+    unitWeightMT: 18.0,
+    demurrageRate: 16500,
+    // Métricas confidenciales internas
+    costOpex: 90000,
+    opex: 5000,
+    totalBunkers: 140000,
+    costPda: 50000,
+    netProfitOwner: 40000,
+    breakEven: 32.50
+  };
+
+  // Modo interno
+  const internalHtml = renderToStaticMarkup(React.createElement(VoyageExecutiveReportModal, {
+    voyageData: modalVoyageData,
+    initialClientMode: false,
+    initialLanguage: 'en'
+  }));
+
+  assert.match(internalHtml, /GENCON 1994/, 'Debe normalizar GENCON a GENCON 1994');
+  assert.match(internalHtml, /Marshall Islands/, 'Debe expandir bandera MH a Marshall Islands');
+  assert.match(internalHtml, /Indian Freight Tax/, 'Debe estipular Indian Freight Tax');
+  assert.match(internalHtml, /Part Cargo/, 'Debe estipular Part Cargo');
+  assert.match(internalHtml, /1,500 MT PWWD/, 'Debe mostrar ritmos en MT PWWD');
+  assert.match(internalHtml, /BIMCO Sanctions/, 'Debe incluir BIMCO Sanctions');
+  assert.match(internalHtml, /48 working hours/, 'Debe incluir 48 working hours');
+
+  // Modo cliente
+  const clientHtml = renderToStaticMarkup(React.createElement(VoyageExecutiveReportModal, {
+    voyageData: modalVoyageData,
+    initialClientMode: true,
+    initialLanguage: 'en'
+  }));
+
+  assert.match(clientHtml, /GENCON 1994/);
+  assert.match(clientHtml, /Part Cargo/);
+  assert.match(clientHtml, /1,500 MT PWWD/);
+  assert.doesNotMatch(clientHtml, /\$90,?000/, 'No debe mostrar coste OPEX');
+  assert.doesNotMatch(clientHtml, /\$140,?000/, 'No debe mostrar coste Búnker');
+  assert.doesNotMatch(clientHtml, /\$50,?000/, 'No debe mostrar coste PDA');
+  assert.doesNotMatch(clientHtml, /\$40,?000/, 'No debe mostrar Beneficio Neto');
+  assert.doesNotMatch(clientHtml, /FÓRMULAS Y DESGLOSE DE CÁLCULO BREAK-EVEN/i);
+});
+
+test('Viaje estándar sin War Risk ni OAP mantiene numeración secuencial estricta sin saltos', () => {
+  const peacefulState = {
+    vesselName: 'PACIFIC DAWN',
+    dwt: 45000,
+    cargo: 42000, // Carga completa (> 0.80)
+    pol: 'Rotterdam',
+    pod: 'Houston',
+    canal: 'Ninguno',
+    isSuez: false,
+    awrpApplicable: false,
+    yearBuilt: 2022, // Buque de 4 años -> NO OAP
+    flag: 'SG', // Singapore
+    targetFreightUSDMT: 28.00,
+    demurrageUSDDay: 14000,
+    loadRate: 3000,
+    dischargeRate: 2500,
+    laycan: '2027-04-01 - 2027-04-10',
+    charterParty: 'GENCON 1994'
+  };
+
+  const ctx = buildCounterOfferContext(peacefulState);
+  assert.equal(ctx.isSuez, false);
+  assert.equal(ctx.activeShields.includes('OAP'), false);
+  assert.equal(ctx.activeShields.includes('CONWARTIME_AWRP'), false);
+
+  const emailText = renderCounterOfferText(ctx, { format: 'email', lang: 'en' });
+
+  // Numeración secuencial 8 -> 9 -> 10 -> 11 sin saltos
+  assert.match(emailText, /8\.\s*STEVEDORING/, 'Cláusula 8 debe ser STEVEDORING');
+  assert.match(emailText, /9\.\s*STEVEDORE DAMAGE/, 'Cláusula 9 debe ser STEVEDORE DAMAGE al no haber War Risk ni OAP');
+  assert.match(emailText, /10\.\s*CHARTER PARTY, AGENTS, SANCTIONS & ARBITRATION/, 'Cláusula 10 debe ser CHARTER PARTY');
+  assert.match(emailText, /11\.\s*SUBJECTS & VALIDITY/, 'Cláusula 11 debe ser SUBJECTS');
+  assert.doesNotMatch(emailText, /WAR RISK & ROUTING/, 'No debe incluir War Risk');
+  assert.doesNotMatch(emailText, /OVER-AGE INSURANCE/, 'No debe incluir OAP');
+  assert.doesNotMatch(emailText, /12\.\s*SUBJECTS/, 'No debe haber saltos de numeración');
 });

@@ -43,6 +43,7 @@ export function resolveDemurrageRate(context = {}) {
     d.demurrageRate,
     d.recommendedDemurrage,
     d.demurrageSuggested,
+    d.demurrageUSDDay,
     d.demurrageUsdDay,
     d.demurrage,
     d.demurrage_rate,
@@ -76,6 +77,7 @@ export function resolveDemurrageRate(context = {}) {
       ws.demurrageRate,
       ws.recommendedDemurrage,
       ws.demurrageSuggested,
+      ws.demurrageUSDDay,
       ws.demurrageUsdDay,
       ws.demurrage,
       ws.demurrage_rate,
@@ -191,8 +193,8 @@ export function buildInitialClauseCatalog(context = {}) {
       title: 'Marco Contractual y Arbitraje (Charter Party & Law)',
       category: 'legal',
       active: true,
-      text: 'Charter Party standard: GENCON 1994 form. This Charter Party shall be governed by and construed in accordance with English Law and any dispute arising out of or in connection with this Charter Party shall be referred to arbitration in London in accordance with the Arbitration Act 1996 and LMAA Terms.',
-      defaultText: 'Charter Party standard: GENCON 1994 form. This Charter Party shall be governed by and construed in accordance with English Law and any dispute arising out of or in connection with this Charter Party shall be referred to arbitration in London in accordance with the Arbitration Act 1996 and LMAA Terms.',
+      text: "Charter Party standard: GENCON 1994 form · English Law & LMAA Terms. Owners' Agents at both ends. BIMCO Sanctions Clause for Voyage Charter Parties and BIMCO ISPS/MTSA Clause deemed incorporated. All subjects to be lifted within 48 working hours.",
+      defaultText: "Charter Party standard: GENCON 1994 form · English Law & LMAA Terms. Owners' Agents at both ends. BIMCO Sanctions Clause for Voyage Charter Parties and BIMCO ISPS/MTSA Clause deemed incorporated. All subjects to be lifted within 48 working hours.",
       options: null,
       selectedOption: null,
       custom: false,
@@ -316,6 +318,18 @@ export function buildInitialClauseCatalog(context = {}) {
       defaultText: defaultEquipoBuqueText,
       custom: false,
     },
+    {
+      id: 'danos_estibadores',
+      number: 9,
+      title: 'Daños de Estibadores (Stevedore Damage)',
+      category: 'operational',
+      active: true,
+      text: "Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.",
+      defaultText: "Stevedores deemed Charterers' servants. Any stevedore damage to be notified in writing by Master to stevedores/Charterers within 24 hours of occurrence (or prior to sailing). Any damage affecting seaworthiness or class to be fully repaired prior to sailing at Charterers' time and expense.",
+      options: null,
+      selectedOption: null,
+      custom: false,
+    },
   ];
 }
 
@@ -336,6 +350,20 @@ export function evaluateClauseRisk(clause, context = {}) {
   const hasDraftRestriction = Boolean(context.hasDraftRestriction || context.portConstraints?.hasDraftRestriction);
 
   switch (clause.id) {
+    case 'danos_estibadores': {
+      if (isOwner) {
+        return {
+          level: 'verde',
+          label: 'Te protege',
+          impact: 'Te protege: exige notificación en 24h y reparación previa al zarpe de cualquier daño que afecte navegabilidad o Clase.',
+        };
+      }
+      return {
+        level: 'ambar',
+        label: 'Aceptable',
+        impact: 'Condición estándar: asumes responsabilidad por daños de estiba con notificación en 24h y reparación de daños críticos.',
+      };
+    }
     case 'wibon': {
       if (isOwner) {
         if (isActive) {

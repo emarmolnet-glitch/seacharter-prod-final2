@@ -148,6 +148,8 @@ test('4. Handler devuelve error 502 explícito cuando fallan todas las fuentes e
     const body = await res.json();
     assert.equal(body.success, false);
     assert.equal(body.status, "UNAVAILABLE");
+    assert.equal(body.sources.ifo380.isLive, false);
+    assert.equal(body.sources.lsmgo.isLive, false);
 
     // Caso B: Upstream responde 200 pero sin ningún combustible
     globalThis.fetch = async () => new Response(JSON.stringify({ vlsfo: null, hsfo: 0, mgo: "" }), { status: 200 });
@@ -157,6 +159,8 @@ test('4. Handler devuelve error 502 explícito cuando fallan todas las fuentes e
     const body2 = await res2.json();
     assert.equal(body2.success, false);
     assert.deepEqual(body2.missingFields, ['vlsfo', 'hsfo', 'mgo']);
+    assert.equal(body2.sources.ifo380.isLive, false);
+    assert.equal(body2.sources.lsmgo.isLive, false);
   } finally {
     globalThis.fetch = originalFetch;
   }

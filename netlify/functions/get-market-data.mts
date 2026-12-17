@@ -79,7 +79,9 @@ export default async function handler(req: Request) {
         sources: {
           vlsfo: { name: "Unavailable", isLive: false, date: null },
           hsfo: { name: "Unavailable", isLive: false, date: null },
+          ifo380: { name: "Unavailable", isLive: false, date: null },
           mgo: { name: "Unavailable", isLive: false, date: null },
+          lsmgo: { name: "Unavailable", isLive: false, date: null },
         }
       }, {
         status: 502,
@@ -165,7 +167,20 @@ export default async function handler(req: Request) {
     }, { headers });
   } catch (error) {
     console.error("[get-market-data] Data Bridge request failed", error);
-    return Response.json({ success: false, error: "No se pudo consultar el mercado de combustibles" }, {
+    return Response.json({
+      success: false,
+      error: "No se pudo consultar el mercado de combustibles",
+      status: "UNAVAILABLE",
+      partial: false,
+      missingFields: ["vlsfo", "hsfo", "mgo"],
+      sources: {
+        vlsfo: { name: "Unavailable", isLive: false, date: null },
+        hsfo: { name: "Unavailable", isLive: false, date: null },
+        ifo380: { name: "Unavailable", isLive: false, date: null },
+        mgo: { name: "Unavailable", isLive: false, date: null },
+        lsmgo: { name: "Unavailable", isLive: false, date: null },
+      }
+    }, {
       status: 502,
       headers,
     });
