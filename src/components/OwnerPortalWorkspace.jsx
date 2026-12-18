@@ -573,6 +573,22 @@ export function OwnerPortalWorkspace() {
   const [errorMsg, setErrorMsg] = useState('');
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
+  const [selectedInquiryId, setSelectedInquiryId] = useState(null);
+  const selectedInquiry = useMemo(() => {
+    if (!selectedInquiryId) return null;
+    return inquiries.find((i) => String(i.id) === String(selectedInquiryId)) || null;
+  }, [inquiries, selectedInquiryId]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && selectedInquiryId) {
+        setSelectedInquiryId(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedInquiryId]);
+
   const [activeRequoteInquiryId, setActiveRequoteInquiryId] = useState(null);
   const [requoteFreightRate, setRequoteFreightRate] = useState('');
   const [requoteNotes, setRequoteNotes] = useState('');
@@ -844,6 +860,9 @@ export function OwnerPortalWorkspace() {
     setActiveTab('vetting');
     if (al.filterId) {
       setInquiryFilter(al.filterId);
+    }
+    if (al.inquiryId) {
+      setSelectedInquiryId(al.inquiryId);
     }
     markInquirySeenHandler(al.inquiryId);
     setIsBellOpen(false);
@@ -2612,6 +2631,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     if (!inq || calculatingInquiryId) return;
     setCalculatingInquiryId(inq.id);
     setCalculationError('');
+    setErrorMsg('');
 
     try {
       const vessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
@@ -2785,7 +2805,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         uiLanguage: 'es-ES'
       };
 
-      // Primary target: Call DataBridge directly with standard headers only (no x-lang to prevent CORS issues)
+      // Prioritize local proxy /.netlify/functions/cerebro-ia (same origin = 0 CORS errors in previews or domains)
       const remoteDataBridgeOrigin = (typeof window !== 'undefined' && (window.DATA_BRIDGE_API_URL || window.SeaCharterDataBridgeAIEndpoint))
         || (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_DATA_BRIDGE_API_URL || import.meta.env.DATA_BRIDGE_API_URL))
         || 'https://calm-shortbread-55bcfc.netlify.app';
@@ -2795,9 +2815,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`;
 
       let cerebroData = null;
+      let proxyErrorMessage = '';
+
+      // 1. Primario: llamada al proxy local /.netlify/functions/cerebro-ia (mismo origen, 0 errores CORS)
       try {
-        // Direct call to DataBridge (Content-Type and Accept only, no custom headers like x-lang)
-        const directRes = await fetch(directDataBridgeUrl, {
+        const proxyRes = await fetch('/.netlify/functions/cerebro-ia', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -2806,29 +2828,33 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           body: JSON.stringify(requestPayload),
         });
 
-        const contentType = directRes.headers.get('content-type') || '';
-        if (directRes.ok && contentType.includes('application/json')) {
-          cerebroData = await directRes.json();
+        const rawText = await proxyRes.text().catch(() => '');
+        let parsedProxyData = null;
+        if (rawText && rawText.trim()) {
+          try {
+            parsedProxyData = JSON.parse(rawText);
+          } catch (jsonErr) {
+            console.warn('[OwnerPortal] Respuesta de proxy local no es JSON válido:', rawText.slice(0, 100));
+          }
+        }
+
+        if (proxyRes.ok && parsedProxyData && parsedProxyData.ok !== false && parsedProxyData.success !== false) {
+          cerebroData = parsedProxyData;
+        } else if (parsedProxyData && (parsedProxyData.payload || parsedProxyData.fleteUnitario || parsedProxyData.freightUsdMt)) {
+          cerebroData = parsedProxyData;
         } else {
-          const errText = await directRes.text().catch(() => '');
-          throw new Error(`DataBridge HTTP ${directRes.status}: ${errText.slice(0, 100)}`);
+          proxyErrorMessage = parsedProxyData?.error || parsedProxyData?.details || (rawText ? rawText.slice(0, 120) : `HTTP ${proxyRes.status}`);
+          throw new Error(`Proxy cerebro-ia HTTP ${proxyRes.status}: ${proxyErrorMessage}`);
         }
-      } catch (directErr) {
-        console.warn('[OwnerPortal] DataBridge directo no disponible, recurriendo a proxy local:', directErr?.message || directErr);
-        // Secondary fallback: local proxy /.netlify/functions/cerebro-ia
-        try {
-          cerebroData = await fetchJsonSafe('/.netlify/functions/cerebro-ia', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: JSON.stringify(requestPayload),
-          });
-        } catch (proxyErr) {
-          console.error('[OwnerPortal] Error en fallback de proxy local cerebro-ia:', proxyErr?.message || proxyErr);
-          throw proxyErr;
-        }
+      } catch (proxyErr) {
+        proxyErrorMessage = proxyErr?.message || 'Proxy local cerebro-ia no disponible';
+        console.warn(`[OwnerPortal] Proxy local no disponible (${proxyErrorMessage}). Se continuará con el cálculo técnico local sin disparar llamadas CORS.`);
+      }
+
+      // Si el proxy de Cerebro.ia no devolvió datos, se informa con un aviso suave sin bloquear la operativa
+      if (!cerebroData) {
+        const fallbackNotice = 'Nota: Cerebro.ia no respondió, pero el viaje fue calculado con el motor técnico de precisión local. Puedes revisarlo en "Ver en Calculadora (Modo Técnico)".';
+        setCalculationError(fallbackNotice);
       }
 
       // Execute actionable AI action if returned by Cerebro.ia
@@ -3150,8 +3176,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       setActiveEstimationModal(estimation);
     } catch (err) {
       console.error('[OwnerPortal] Error calculando con Cerebro.ia:', err);
-      setCalculationError(err.message || 'Error al conectar con Cerebro.ia / DataBridge');
-      maritimeAlert('Error en cálculo con Cerebro.ia: ' + (err.message || 'Error de conexión'));
+      const msg = err.message || 'Error al conectar con Cerebro.ia / DataBridge';
+      setCalculationError(msg);
+      setErrorMsg(msg);
+      maritimeAlert('Error en cálculo con Cerebro.ia: ' + msg);
     } finally {
       setCalculatingInquiryId(null);
     }
@@ -4656,15 +4684,15 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   {/* Status Filter */}
                   <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
                     {[
-                      { id: 'ALL', label: 'Todas', count: filterCounts.ALL },
-                      { id: 'PENDING', label: 'Pendientes', count: filterCounts.PENDING, dot: (filterCounts.PENDING > 0 || (filterUnreadCounts?.PENDING > 0)) ? 'bg-blue-500' : null },
-                      { id: 'QUOTED', label: 'Cotizadas', count: filterCounts.QUOTED },
+                      { id: 'ALL', label: 'Todas', count: filterCounts.ALL, isPrimary: true },
+                      { id: 'PENDING', label: 'Pendientes', count: filterCounts.PENDING, dot: (filterCounts.PENDING > 0 || (filterUnreadCounts?.PENDING > 0)) ? 'bg-blue-500' : null, isPrimary: true },
+                      { id: 'QUOTED', label: 'Cotizadas', count: filterCounts.QUOTED, isPrimary: true },
                       { id: 'ACCEPTED_PENDING_OWNER', label: 'Aceptadas', count: filterCounts.ACCEPTED_PENDING_OWNER, dot: (filterCounts.ACCEPTED_PENDING_OWNER > 0 || (filterUnreadCounts?.ACCEPTED_PENDING_OWNER > 0)) ? 'bg-purple-500' : null },
                       { id: 'COUNTER_OFFER', label: 'Contraofertas', count: filterCounts.COUNTER_OFFER, dot: (filterCounts.COUNTER_OFFER > 0 || (filterUnreadCounts?.COUNTER_OFFER > 0)) ? 'bg-amber-500' : null },
-                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto', count: filterCounts.CONTACT_UNLOCKED },
+                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto', count: filterCounts.CONTACT_UNLOCKED, isPrimary: true },
                       { id: 'DECLINED', label: 'Descartadas', count: filterCounts.DECLINED },
                       { id: 'REJECTED', label: 'Rechazadas', count: filterCounts.REJECTED },
-                    ].map((st) => (
+                    ].filter((st) => st.isPrimary || st.count > 0 || inquiryFilter === st.id).map((st) => (
                       <button
                         key={st.id}
                         type="button"
@@ -4700,635 +4728,876 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </div>
               </div>
 
-              {/* Inquiries Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-32" style={{ paddingBottom: '8rem' }}>
-                {displayedInquiries.length === 0 ? (
-                  <div className="col-span-2 p-12 text-center border-2 border-dashed border-slate-300/40 rounded-2xl text-slate-300">
-                    <p className="text-base font-semibold">{tPortal('No hay consultas de carga en esta bandeja.', lang)}</p>
-                  </div>
-                ) : (
-                  displayedInquiries.map((inq) => {
-                    const vetting = inq.vettingSnapshot || {};
-                    const isPending = inq.status === 'PENDING';
-                    const isQuoted = inq.status === 'QUOTED';
-                    const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER' || inq.chartererResponseStatus === 'ACCEPTED_PENDING_OWNER';
-                    const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
-                    const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
-                    const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
-                    const isRejected = inq.status === 'REJECTED' || inq.chartererResponseStatus === 'REJECTED';
-                    const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
-                    const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
-                    const isBlocked = isChartererBlocked(inq);
+              {/* Inquiries Table / Escaneable List */}
+              {displayedInquiries.length === 0 ? (
+                <div className="p-12 text-center border-2 border-dashed border-slate-300/40 rounded-2xl text-slate-300 bg-white/5">
+                  <p className="text-base font-semibold">{tPortal('No hay consultas de carga en esta bandeja.', lang)}</p>
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden pb-12">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-slate-600 border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                          <th className="py-3.5 px-4">{tPortal('Cargador & Vetting', lang)}</th>
+                          <th className="py-3.5 px-4">{tPortal('Ruta & Carga', lang)}</th>
+                          <th className="py-3.5 px-4">{tPortal('Buque compatible', lang)}</th>
+                          <th className="py-3.5 px-4">{tPortal('Estado', lang)}</th>
+                          <th className="py-3.5 px-4 text-right">{tPortal('Acción', lang)}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {displayedInquiries.map((inq) => {
+                          const vetting = inq.vettingSnapshot || {};
+                          const isPending = inq.status === 'PENDING';
+                          const isQuoted = inq.status === 'QUOTED';
+                          const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER' || inq.chartererResponseStatus === 'ACCEPTED_PENDING_OWNER';
+                          const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
+                          const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
+                          const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
+                          const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
+                          const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
+                          const isBlocked = isChartererBlocked(inq);
+                          const hasUnread = unreadIds?.has(inq.id);
 
-                    const riskColor =
-                      vetting.riskLevel === 'GREEN'
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : vetting.riskLevel === 'YELLOW'
-                        ? 'bg-amber-50 text-amber-700 border-amber-200'
-                        : 'bg-rose-50 text-rose-700 border-rose-200';
+                          const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleet);
+                          const effectiveVessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
+                          const currentPosId = effectiveVessel.positionId || effectiveVessel.id || inq.positionId;
+                          const activeCompat = compatList.find((c) => String(c.positionId) === String(currentPosId))
+                            || compatList.find((c) => String(c.imoNumber) === String(effectiveVessel.imoNumber))
+                            || compatList[0];
 
-                    return (
-                      <div
-                        key={inq.id}
-                        id={`owner-inquiry-card-${inq.id}`}
-                        className={`bg-white border ${unreadIds?.has(inq.id) ? 'border-blue-400 ring-1 ring-blue-200' : 'border-slate-200'} rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-slate-300 transition overflow-hidden`}
-                      >
-                        <div>
-                          {/* Banda de Alarma a Ancho Completo Encima de Fletador Solicitante */}
-                          {!isVerifiedProof && (
-                            <div className="-mx-5 -mt-5 mb-3 px-4 py-2.5 bg-rose-50/90 border-b-2 border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
-                              <span className="text-base shrink-0">🚨</span>
-                              <span className="leading-snug">
-                                {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
-                              </span>
-                            </div>
-                          )}
+                          const kycLevel = Number(inq.kycLevel ?? vetting.kycLevel ?? 0);
+                          const kycLabel = kycLevel === 2
+                            ? 'KYC L2 (Auditado)'
+                            : kycLevel === 1
+                            ? 'KYC L1'
+                            : 'Sin KYC';
 
-                          {/* Status & Fletador header */}
-                          <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 mb-3">
-                            <div>
-                              <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">{tPortal('Fletador Solicitante', lang)}</span>
-                              <h3 className="text-sm font-bold text-slate-900">{inq.chartererName}</h3>
-                              {isBlocked && (
-                                <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                                  <span>🚫</span>
-                                  <span>{tPortal('Cargador Bloqueado', lang)}</span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
-                              {unreadIds?.has(inq.id) && (
-                                <div className="flex items-center gap-1">
-                                  <span
-                                    data-solid-action="true"
-                                    className="sc-btn-solid-blue px-2 py-0.5 rounded-full text-[10px] font-bold !text-white"
-                                    style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-                                  >
-                                    {(!ownerSeenMap || !ownerSeenMap[inq.id]) ? tPortal('NUEVO', lang) : tPortal('ACTUALIZADO', lang)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      markInquirySeenHandler(inq.id);
-                                    }}
-                                    className="text-[10px] font-semibold text-slate-400 hover:text-slate-700 px-1.5 py-0.5 rounded hover:bg-slate-100 transition cursor-pointer"
-                                  >
-                                    {tPortal('Marcar visto', lang)}
-                                  </button>
+                          return (
+                            <tr
+                              key={inq.id}
+                              id={`owner-inquiry-card-${inq.id}`}
+                              onClick={() => {
+                                setSelectedInquiryId(inq.id);
+                                if (hasUnread) markInquirySeenHandler(inq.id);
+                              }}
+                              className={`hover:bg-blue-50/40 transition cursor-pointer ${
+                                selectedInquiryId === inq.id ? 'bg-blue-50/70' : hasUnread ? 'bg-blue-50/20' : 'bg-white'
+                              }`}
+                            >
+                              {/* 1. Cargador & Vetting */}
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-2">
+                                  {hasUnread && (
+                                    <span
+                                      title={tPortal('Novedad sin leer', lang)}
+                                      className="w-2 h-2 rounded-full bg-blue-600 shrink-0 animate-pulse"
+                                    />
+                                  )}
+                                  <div>
+                                    <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                      <span>{inq.chartererName}</span>
+                                      {isBlocked && (
+                                        <span className="text-[9px] px-1 py-0.2 rounded font-bold bg-rose-100 text-rose-800">
+                                          🚫 {tPortal('Bloqueado', lang)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                                        kycLevel === 2 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'
+                                      }`}>
+                                        {kycLabel}
+                                      </span>
+                                      {isVerifiedProof ? (
+                                        <span className="text-[10px] text-emerald-600 font-bold" title={tPortal('Carga Activa Verificada', lang)}>
+                                          ✓ {tPortal(roleLabel, lang)}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] text-rose-600 font-bold" title={tPortal('Sin prueba documental', lang)}>
+                                          🚨 {tPortal('Sin verificar', lang)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
-                              )}
-                              {isVerifiedProof && (
-                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                  <span>✓</span>
-                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
-                                </span>
-                              )}
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                  isPending
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : isQuoted
-                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                    : isAcceptedPendingOwner
-                                    ? 'bg-purple-100 text-purple-800 border border-purple-300 font-extrabold animate-pulse'
+                              </td>
+
+                              {/* 2. Ruta & Carga */}
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                                  <span>{inq.polName}</span>
+                                  <span className="text-slate-400">➔</span>
+                                  <span>{inq.podName}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
+                                  <span className="font-semibold text-slate-700">{inq.cargoProduct}</span>
+                                  <span className="text-blue-600 font-mono font-bold">
+                                    {Number(inq.cargoQtyMt).toLocaleString()} MT
+                                  </span>
+                                  <span className="text-slate-400 font-mono text-[10px]">
+                                    ({inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)})
+                                  </span>
+                                </div>
+                              </td>
+
+                              {/* 3. Buque compatible */}
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`w-2 h-2 rounded-full shrink-0 ${
+                                    activeCompat?.statusBadge === 'COMPATIBLE'
+                                      ? 'bg-emerald-500'
+                                      : activeCompat?.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                                      ? 'bg-amber-500'
+                                      : 'bg-rose-500'
+                                  }`} />
+                                  <div>
+                                    <span className="font-bold text-slate-800 text-xs block">
+                                      {activeCompat?.vesselName || inq.vessel?.vesselName || tPortal('Sin asignar', lang)}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 font-mono block">
+                                      {activeCompat?.label || tPortal('Evaluando', lang)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </td>
+
+                              {/* 4. Estado */}
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                    isPending
+                                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      : isQuoted
+                                      ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                      : isAcceptedPendingOwner
+                                      ? 'bg-purple-100 text-purple-800 border border-purple-300 font-extrabold animate-pulse'
+                                      : isCounterOffer
+                                      ? 'bg-amber-100 text-amber-900 border border-amber-300 font-extrabold'
+                                      : isContactUnlocked
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold'
+                                      : isDeclined
+                                      ? 'bg-slate-100 text-slate-600 border border-slate-300'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}
+                                >
+                                  {isAcceptedPendingOwner
+                                    ? tPortal('Aceptada', lang)
                                     : isCounterOffer
-                                    ? 'bg-amber-100 text-amber-900 border border-amber-300 font-extrabold'
+                                    ? tPortal('Contraoferta', lang)
                                     : isContactUnlocked
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold'
+                                    ? tPortal('Contacto Abierto', lang)
                                     : isDeclined
-                                    ? 'bg-slate-100 text-slate-600 border border-slate-300'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}
-                              >
-                                {isAcceptedPendingOwner
-                                  ? tPortal('OFERTA ACEPTADA · DESBLOQUEAR CONTACTO', lang)
-                                  : isCounterOffer
-                                  ? tPortal('CONTRAOFERTA RECIBIDA', lang)
-                                  : isContactUnlocked
-                                  ? tPortal('CONTACTO DESBLOQUEADO', lang)
-                                  : isDeclined
-                                  ? tPortal('DESCARTADA POR CARGADOR', lang)
-                                  : inq.status}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Cargo parameters */}
-                          <div className="grid grid-cols-2 gap-3 text-xs mb-3">
-                            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                              <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Mercancía & Volumen', lang)}</span>
-                              <span className="block text-slate-900 font-bold mt-0.5">{inq.cargoProduct}</span>
-                              <span className="block text-blue-600 font-mono font-bold mt-0.5">
-                                {Number(inq.cargoQtyMt).toLocaleString()} MT
-                              </span>
-                            </div>
-
-                            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
-                              <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Ruta POL ➔ POD', lang)}</span>
-                              <span className="block text-slate-900 font-bold mt-0.5">{inq.polName}</span>
-                              <span className="block text-slate-500 mt-0.5">➔ {inq.podName}</span>
-                            </div>
-                          </div>
-
-                          {/* Operational terms badge */}
-                          <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs text-blue-900 mb-3 flex flex-wrap items-center justify-between gap-1 font-medium">
-                            <span>
-                              {tPortal('Condiciones:', lang)} <strong className="font-bold text-blue-950 font-mono">{inq.freightTerms || 'FIOST'}</strong>
-                            </span>
-                            <span className="text-slate-600 text-[11px]">
-                              POL: <strong className="text-slate-900 font-mono">{(Number(inq.loadRateMtDay) || 1500).toLocaleString()} MT/d</strong> {inq.loadLaytimeTerms || 'SHINC'}
-                            </span>
-                            <span className="text-slate-600 text-[11px]">
-                              POD: <strong className="text-slate-900 font-mono">{(Number(inq.dischargeRateMtDay) || 2000).toLocaleString()} MT/d</strong> {inq.dischargeLaytimeTerms || 'SHINC'}
-                            </span>
-                          </div>
-
-                          {/* Selector de Buque de la Flota & Matriz de Compatibilidad */}
-                          {(() => {
-                            const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleet);
-                            const effectiveVessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
-                            const currentPosId = effectiveVessel.positionId || effectiveVessel.id || inq.positionId;
-                            const activeCompat = compatList.find((c) => String(c.positionId) === String(currentPosId))
-                              || compatList.find((c) => String(c.imoNumber) === String(effectiveVessel.imoNumber))
-                              || compatList[0];
-                            const warningObj = inq.vettingSnapshot?.compatibilityWarning || inq.vettingSnapshot?.compatibility_warning;
-
-                            return (
-                              <div className="mb-4 bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2">
-                                {/* Aviso si ningún buque en la flota cumplió tipo + DWT */}
-                                {warningObj?.hasWarning && (
-                                  <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] font-medium flex items-start gap-1.5">
-                                    <span className="text-rose-600 font-bold shrink-0">⚠️</span>
-                                    <span>
-                                      <strong>{tPortal('Aviso de Compatibilidad:', lang)}</strong> {warningObj.reason} {tPortal('Selecciona manualmente el buque que prefieras cotizar.', lang)}
-                                    </span>
-                                  </div>
-                                )}
-
-                                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                                  <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                                    <span>🚢</span>
-                                    <span>{tPortal('Buque de la Flota:', lang)}</span>
-                                  </span>
-                                  {activeCompat && (
-                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                      activeCompat.statusBadge === 'COMPATIBLE'
-                                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                        : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
-                                        ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                        : 'bg-rose-100 text-rose-800 border border-rose-300'
-                                    }`}>
-                                      <span className={`w-1.5 h-1.5 rounded-full ${
-                                        activeCompat.statusBadge === 'COMPATIBLE'
-                                          ? 'bg-emerald-500'
-                                          : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
-                                          ? 'bg-amber-500'
-                                          : 'bg-rose-500'
-                                      }`}></span>
-                                      {activeCompat.label}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div>
-                                  <select
-                                    value={currentPosId || ''}
-                                    onChange={(e) => {
-                                      const nextPosId = e.target.value;
-                                      setSelectedVesselPositions((prev) => ({ ...prev, [inq.id]: nextPosId }));
-                                      const chosen = fleet.find((v) => String(v.positionId || v.id) === String(nextPosId) || String(v.imoNumber) === String(nextPosId));
-                                      if (chosen) {
-                                        applyVesselToTechnicalState(chosen, inq);
-                                      }
-                                    }}
-                                    className="w-full bg-white border border-slate-300 hover:border-slate-400 rounded-lg text-xs font-semibold px-2.5 py-1.5 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden shadow-2xs cursor-pointer"
-                                    title={tPortal('Seleccionar buque de la flota para cotizar este viaje', lang)}
-                                  >
-                                    {compatList.length === 0 ? (
-                                      <option value="">{inq.vessel?.vesselName || tPortal('Sin buques en flota', lang)}</option>
-                                    ) : (
-                                      compatList.map((item) => (
-                                        <option key={item.positionId || item.imoNumber} value={item.positionId || item.imoNumber}>
-                                          {item.statusBadge === 'COMPATIBLE' ? '🟢 ' : item.statusBadge === 'COMPATIBLE_OPERATIONAL' ? '🟡 ' : '🔴 '}
-                                          {item.vesselName} (IMO {item.imoNumber || 'N/D'} · {item.dwt ? `${item.dwt.toLocaleString()} MT` : item.vessel.dwtRangeLabel || 'DWT N/D'}) — {item.label}
-                                        </option>
-                                      ))
-                                    )}
-                                  </select>
-                                </div>
-
-                                <div className="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-200/60">
-                                  <span>
-                                    <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
-                                  </span>
-                                  {activeCompat?.openPort && (
-                                    <span>
-                                      Open: <strong className="text-slate-700">{activeCompat.openPort}</strong> {activeCompat.openDate ? `(${activeCompat.openDate})` : ''}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })()}
-
-                          {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
-                          <div className="mb-4">
-                            <OwnerChartererTrustBadge inquiry={inq} />
-                          </div>
-                          {/* Cerebro.ia Estimation summary badge if already calculated */}
-                          {inquiryEstimations[inq.id] && (
-                            <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 mb-3 text-xs shadow-2xs">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
-                                  <span>🧠 {tPortal('🧠 Estimación Cerebro.ia:', lang)}</span>
+                                    ? tPortal('Descartada', lang)
+                                    : isPending
+                                    ? tPortal('Pendiente', lang)
+                                    : isQuoted
+                                    ? tPortal('Cotizada', lang)
+                                    : inq.status}
                                 </span>
-                                <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
-                                  {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
-                                <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('TCE Proyectado', lang)}</span>
-                                  <strong className="text-emerald-700 font-mono">
-                                    {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
-                                  </strong>
-                                </div>
-                                <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                  <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('Plancha Laytime', lang)}</span>
-                                  <strong className="text-slate-900 font-mono">
-                                    {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} ${lang === 'en' ? 'days' : 'días'}` : 'Pendiente / N/D'}
-                                  </strong>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5">
+                              </td>
+
+                              {/* 5. Acción */}
+                              <td className="py-3 px-4 text-right">
                                 <button
                                   type="button"
-                                  onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
-                                  style={{ color: '#ffffff', backgroundColor: '#4f46e5' }}
-                                  className="flex-1 py-1.5 px-2 !bg-indigo-600 hover:!bg-indigo-700 !text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedInquiryId(inq.id);
+                                    if (hasUnread) markInquirySeenHandler(inq.id);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap"
                                 >
-                                  <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Ver Resultado Completo', lang)}</span>
+                                  {tPortal('Ver detalle →', lang)}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenInCalculator(inq)}
-                                  className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer"
-                                  title="Abrir en Calculadora Técnica (Modo Técnico)"
-                                >
-                                  {tPortal('Modo Técnico ➔', lang)}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          {/* State-specific commercial cards */}
-                          {isAcceptedPendingOwner && (
-                            <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border-2 border-purple-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
-                              <div className="flex items-center gap-2 mb-2">
-                                <span className="text-base">🎉</span>
-                                <strong className="text-purple-950 font-bold text-xs uppercase tracking-wide">
-                                  {tPortal('¡OFERTA ACEPTADA POR EL CARGADOR! · Pendiente de tu confirmación para desbloquear contacto directo', lang)}
-                                </strong>
-                              </div>
-                              <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
-                                <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
-                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Flete Acordado', lang)}</span>
-                                  <span className="font-mono font-bold text-purple-900 text-xs">
-                                    ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : (inq.cargoQtyMt ? 'Cotizado' : 'N/D')} USD/MT
-                                  </span>
-                                </div>
-                                <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
-                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Aceptación Registrada', lang)}</span>
-                                  <span className="font-mono text-slate-700 text-[11px]">
-                                    {inq.acceptedByChartererAt ? new Date(inq.acceptedByChartererAt).toLocaleString() : 'Reciente'}
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[11px] text-purple-900 mb-3 bg-purple-100/70 px-2.5 py-1.5 rounded-lg border border-purple-200">
-                                <span className="text-emerald-600 font-bold">✓</span>
-                                <span>{tPortal('Cargador verificado con KYC en regla y solicitud vinculada a recap marítimo.', lang)}</span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={actionInProgressId === inq.id}
-                                  onClick={() => handleUnlockContact(inq)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Centrado Amplio a 2 Columnas */}
+              {selectedInquiry && (() => {
+                const inq = selectedInquiry;
+                const vetting = inq.vettingSnapshot || {};
+                const isPending = inq.status === 'PENDING';
+                const isQuoted = inq.status === 'QUOTED';
+                const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER' || inq.chartererResponseStatus === 'ACCEPTED_PENDING_OWNER';
+                const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
+                const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
+                const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
+                const isRejected = inq.status === 'REJECTED' || inq.chartererResponseStatus === 'REJECTED';
+                const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
+                const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
+                const isBlocked = isChartererBlocked(inq);
+
+                return (
+                  <div className="fixed inset-0 z-[9990] pt-16 pb-6 px-4 sm:px-8 flex items-center justify-center">
+                    {/* Backdrop */}
+                    <div
+                      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+                      onClick={() => setSelectedInquiryId(null)}
+                    />
+
+                    {/* Caja Central Amplia */}
+                    <div className="relative w-full max-w-6xl max-h-[calc(100vh-5.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
+                      {/* Cabecera Fija Siempre Visible */}
+                      <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-4 shrink-0">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInquiryId(null)}
+                            className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs whitespace-nowrap shrink-0"
+                            title={tPortal('Volver a la lista', lang)}
+                          >
+                            <span>←</span>
+                            <span>{tPortal('Volver a la lista', lang)}</span>
+                          </button>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-base font-black text-slate-900 truncate">{inq.chartererName}</h3>
+                              {unreadIds?.has(inq.id) && (
+                                <span
                                   data-solid-action="true"
-                                  style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                  className="sc-btn-solid-emerald flex-1 py-2 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                                  className="sc-btn-solid-blue px-2 py-0.5 rounded-full text-[10px] font-bold !text-white shrink-0"
+                                  style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
                                 >
-                                  <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Autorizando...', lang) : tPortal('Autorizar contacto directo', lang)}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={actionInProgressId === inq.id}
-                                  onClick={() => handleRejectAfterResponse(inq)}
-                                  className="py-2 px-3 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-60"
-                                >
-                                  {tPortal('Rechazar sin revelar contacto', lang)}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {isCounterOffer && (
-                            <div className="bg-amber-50/90 border-2 border-amber-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
-                                  <span>⚖️</span>
-                                  <span>{tPortal('CONTRAOFERTA RECIBIDA', lang)}</span>
+                                  {(!ownerSeenMap || !ownerSeenMap[inq.id]) ? tPortal('NUEVO', lang) : tPortal('ACTUALIZADO', lang)}
                                 </span>
-                                {inq.counterOfferAt && (
-                                  <span className="text-[10px] text-amber-800 font-mono">
-                                    {new Date(inq.counterOfferAt).toLocaleDateString()}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
-                                <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
-                                  <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Tu oferta', lang)}</span>
-                                  <span className="font-mono font-bold text-slate-800">
-                                    ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : '-'} USD/MT
-                                  </span>
-                                </div>
-                                <div className="bg-white/90 p-2 rounded-lg border border-amber-300 ring-1 ring-amber-300">
-                                  <span className="block text-[10px] text-amber-800 uppercase font-bold">{tPortal('Target del cargador', lang)}</span>
-                                  <span className="font-mono font-bold text-amber-700 text-sm">
-                                    ${inq.counterOfferRate != null ? Number(inq.counterOfferRate).toFixed(2) : '-'} USD/MT
-                                  </span>
-                                </div>
-                              </div>
-
-                              {inq.counterOfferNotes && (
-                                <div className="bg-white/80 p-2 rounded-lg border border-amber-200 text-slate-700 text-[11px] mb-3">
-                                  <span className="font-bold text-slate-900 block text-[10px] uppercase">{tPortal('Condiciones / Laycan / Notas', lang)}:</span>
-                                  <p className="mt-0.5 italic whitespace-pre-wrap">{inq.counterOfferNotes}</p>
-                                </div>
                               )}
+                            </div>
+                            <p className="text-xs text-slate-500 font-mono truncate mt-0.5">
+                              {inq.polName} ➔ {inq.podName} · {Number(inq.cargoQtyMt).toLocaleString()} MT · {inq.cargoProduct}
+                            </p>
+                          </div>
+                        </div>
 
-                              {activeRequoteInquiryId === inq.id ? (
-                                <div className="bg-white p-3 rounded-lg border border-blue-300 mb-2.5 space-y-2">
-                                  <span className="block text-[11px] font-bold text-blue-900 uppercase">{tPortal('Nueva tarifa firme (USD/MT):', lang)}</span>
-                                  <div className="flex gap-2">
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      min="0.01"
-                                      value={requoteFreightRate}
-                                      onChange={(e) => setRequoteFreightRate(e.target.value)}
-                                      placeholder="Ej. 28.50"
-                                      className="w-32 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
-                                    />
-                                    <input
-                                      type="text"
-                                      maxLength={500}
-                                      value={requoteNotes}
-                                      onChange={(e) => setRequoteNotes(e.target.value)}
-                                      placeholder={tPortal('Condiciones / Laycan / Notas', lang)}
-                                      className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
-                                    />
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span
+                            className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              isPending
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : isQuoted
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : isAcceptedPendingOwner
+                                ? 'bg-purple-100 text-purple-800 border border-purple-300 font-extrabold animate-pulse'
+                                : isCounterOffer
+                                ? 'bg-amber-100 text-amber-900 border border-amber-300 font-extrabold'
+                                : isContactUnlocked
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold'
+                                : isDeclined
+                                ? 'bg-slate-100 text-slate-600 border border-slate-300'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            {isAcceptedPendingOwner
+                              ? tPortal('OFERTA ACEPTADA · DESBLOQUEAR CONTACTO', lang)
+                              : isCounterOffer
+                              ? tPortal('CONTRAOFERTA RECIBIDA', lang)
+                              : isContactUnlocked
+                              ? tPortal('CONTACTO DESBLOQUEADO', lang)
+                              : isDeclined
+                              ? tPortal('DESCARTADA POR CARGADOR', lang)
+                              : inq.status}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInquiryId(null)}
+                            className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                            title={tPortal('Cerrar', lang)}
+                          >
+                            <span>✕</span>
+                            <span>{tPortal('Cerrar', lang)}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Cuerpo en 2 Columnas con Scroll */}
+                      <div className="flex-1 overflow-y-auto p-6">
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                          {/* Columna Izquierda (lg:col-span-7): 1. Operativa y Buque + 3. Contacto Directo */}
+                          <div className="lg:col-span-7 space-y-5">
+                            {/* 1. Operativa y Buque */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                                  <span>🚢</span>
+                                  <span>{tPortal('1. Operativa y Buque', lang)}</span>
+                                </h4>
+                              </div>
+
+                              {/* Cargo parameters */}
+                              <div className="grid grid-cols-2 gap-3 text-xs">
+                                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                                  <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Mercancía & Volumen', lang)}</span>
+                                  <span className="block text-slate-900 font-bold mt-0.5">{inq.cargoProduct}</span>
+                                  <span className="block text-blue-600 font-mono font-bold mt-0.5">
+                                    {Number(inq.cargoQtyMt).toLocaleString()} MT
+                                  </span>
+                                </div>
+
+                                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                                  <span className="block text-[10px] font-bold text-slate-500 uppercase">{tPortal('Ruta POL ➔ POD', lang)}</span>
+                                  <span className="block text-slate-900 font-bold mt-0.5">{inq.polName}</span>
+                                  <span className="block text-slate-500 mt-0.5">➔ {inq.podName}</span>
+                                </div>
+                              </div>
+
+                              {/* Operational terms badge */}
+                              <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-1 font-medium">
+                                <span>
+                                  {tPortal('Condiciones:', lang)} <strong className="font-bold text-blue-950 font-mono">{inq.freightTerms || 'FIOST'}</strong>
+                                </span>
+                                <span className="text-slate-600 text-[11px]">
+                                  POL: <strong className="text-slate-900 font-mono">{(Number(inq.loadRateMtDay) || 1500).toLocaleString()} MT/d</strong> {inq.loadLaytimeTerms || 'SHINC'}
+                                </span>
+                                <span className="text-slate-600 text-[11px]">
+                                  POD: <strong className="text-slate-900 font-mono">{(Number(inq.dischargeRateMtDay) || 2000).toLocaleString()} MT/d</strong> {inq.dischargeLaytimeTerms || 'SHINC'}
+                                </span>
+                              </div>
+
+                              {/* Selector de Buque de la Flota & Matriz de Compatibilidad */}
+                              {(() => {
+                                const compatList = getFleetCompatibilityList(inq.cargoProduct, inq.cargoQtyMt, fleet);
+                                const effectiveVessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
+                                const currentPosId = effectiveVessel.positionId || effectiveVessel.id || inq.positionId;
+                                const activeCompat = compatList.find((c) => String(c.positionId) === String(currentPosId))
+                                  || compatList.find((c) => String(c.imoNumber) === String(effectiveVessel.imoNumber))
+                                  || compatList[0];
+                                const warningObj = inq.vettingSnapshot?.compatibilityWarning || inq.vettingSnapshot?.compatibility_warning;
+
+                                return (
+                                  <div className="bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 space-y-2">
+                                    {warningObj?.hasWarning && (
+                                      <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-[11px] font-medium flex items-start gap-1.5">
+                                        <span className="text-rose-600 font-bold shrink-0">⚠️</span>
+                                        <span>
+                                          <strong>{tPortal('Aviso de Compatibilidad:', lang)}</strong> {warningObj.reason} {tPortal('Selecciona manualmente el buque que prefieras cotizar.', lang)}
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                                        <span>🚢</span>
+                                        <span>{tPortal('Buque de la Flota:', lang)}</span>
+                                      </span>
+                                      {activeCompat && (
+                                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                          activeCompat.statusBadge === 'COMPATIBLE'
+                                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                            : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                            : 'bg-rose-100 text-rose-800 border border-rose-300'
+                                        }`}>
+                                          <span className={`w-1.5 h-1.5 rounded-full ${
+                                            activeCompat.statusBadge === 'COMPATIBLE'
+                                              ? 'bg-emerald-500'
+                                              : activeCompat.statusBadge === 'COMPATIBLE_OPERATIONAL'
+                                              ? 'bg-amber-500'
+                                              : 'bg-rose-500'
+                                          }`}></span>
+                                          {activeCompat.label}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div>
+                                      <select
+                                        value={currentPosId || ''}
+                                        onChange={(e) => {
+                                          const nextPosId = e.target.value;
+                                          setSelectedVesselPositions((prev) => ({ ...prev, [inq.id]: nextPosId }));
+                                          const chosen = fleet.find((v) => String(v.positionId || v.id) === String(nextPosId) || String(v.imoNumber) === String(nextPosId));
+                                          if (chosen) {
+                                            applyVesselToTechnicalState(chosen, inq);
+                                          }
+                                        }}
+                                        className="w-full bg-white border border-slate-300 hover:border-slate-400 rounded-lg text-xs font-semibold px-2.5 py-1.5 text-slate-800 focus:ring-2 focus:ring-blue-500 outline-hidden shadow-2xs cursor-pointer"
+                                        title={tPortal('Seleccionar buque de la flota para cotizar este viaje', lang)}
+                                      >
+                                        {compatList.length === 0 ? (
+                                          <option value="">{inq.vessel?.vesselName || tPortal('Sin buques en flota', lang)}</option>
+                                        ) : (
+                                          compatList.map((item) => (
+                                            <option key={item.positionId || item.imoNumber} value={item.positionId || item.imoNumber}>
+                                              {item.statusBadge === 'COMPATIBLE' ? '🟢 ' : item.statusBadge === 'COMPATIBLE_OPERATIONAL' ? '🟡 ' : '🔴 '}
+                                              {item.vesselName} (IMO {item.imoNumber || 'N/D'} · {item.dwt ? `${item.dwt.toLocaleString()} MT` : item.vessel.dwtRangeLabel || 'DWT N/D'}) — {item.label}
+                                            </option>
+                                          ))
+                                        )}
+                                      </select>
+                                    </div>
+
+                                    <div className="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-200/60">
+                                      <span>
+                                        <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
+                                      </span>
+                                      {activeCompat?.openPort && (
+                                        <span>
+                                          Open: <strong className="text-slate-700">{activeCompat.openPort}</strong> {activeCompat.openDate ? `(${activeCompat.openDate})` : ''}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div className="flex items-center justify-end gap-2 pt-1">
+                                );
+                              })()}
+
+                              {/* Comercial Actions: Aceptada, Contraoferta */}
+                              {isAcceptedPendingOwner && (
+                                <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border-2 border-purple-300 rounded-xl p-3.5 text-xs shadow-xs">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <span className="text-base">🎉</span>
+                                    <strong className="text-purple-950 font-bold text-xs uppercase tracking-wide">
+                                      {tPortal('¡OFERTA ACEPTADA POR EL CARGADOR! · Pendiente de tu confirmación para desbloquear contacto directo', lang)}
+                                    </strong>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
+                                    <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
+                                      <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Flete Acordado', lang)}</span>
+                                      <span className="font-mono font-bold text-purple-900 text-xs">
+                                        ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : (inq.cargoQtyMt ? 'Cotizado' : 'N/D')} USD/MT
+                                      </span>
+                                    </div>
+                                    <div className="bg-white/90 p-2 rounded-lg border border-purple-200">
+                                      <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Aceptación Registrada', lang)}</span>
+                                      <span className="font-mono text-slate-700 text-[11px]">
+                                        {inq.acceptedByChartererAt ? new Date(inq.acceptedByChartererAt).toLocaleString() : 'Reciente'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[11px] text-purple-900 mb-3 bg-purple-100/70 px-2.5 py-1.5 rounded-lg border border-purple-200">
+                                    <span className="text-emerald-600 font-bold">✓</span>
+                                    <span>{tPortal('Cargador verificado con KYC en regla y solicitud vinculada a recap marítimo.', lang)}</span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <button
                                       type="button"
-                                      onClick={() => setActiveRequoteInquiryId(null)}
-                                      className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+                                      disabled={actionInProgressId === inq.id}
+                                      onClick={() => handleUnlockContact(inq)}
+                                      data-solid-action="true"
+                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                      className="sc-btn-solid-emerald flex-1 py-2 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
                                     >
-                                      {tPortal('Cancelar', lang)}
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Autorizando...', lang) : tPortal('Autorizar contacto directo', lang)}</span>
                                     </button>
                                     <button
                                       type="button"
                                       disabled={actionInProgressId === inq.id}
-                                      onClick={() => handleSendRequote(inq)}
-                                      data-solid-action="true"
-                                      style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
-                                      className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg cursor-pointer transition disabled:opacity-60"
+                                      onClick={() => handleRejectAfterResponse(inq)}
+                                      className="py-2 px-3 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
                                     >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Nueva Cotización', lang)}</span>
+                                      {tPortal('Rechazar sin revelar contacto', lang)}
                                     </button>
                                   </div>
                                 </div>
-                              ) : (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={actionInProgressId === inq.id}
-                                    onClick={() => handleUnlockContact(inq)}
-                                    data-solid-action="true"
-                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                    className="sc-btn-solid-emerald flex-1 py-1.5 px-2.5 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer disabled:opacity-60"
-                                  >
-                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar target y desbloquear contacto', lang)}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={actionInProgressId === inq.id}
-                                    onClick={() => handleOpenRequote(inq)}
-                                    className="py-1.5 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
-                                  >
-                                    <span>{tPortal('Recotizar nueva tarifa', lang)}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={actionInProgressId === inq.id}
-                                    onClick={() => handleRejectAfterResponse(inq)}
-                                    className="py-1.5 px-2 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:opacity-60"
-                                    title={tPortal('Rechazar sin revelar contacto', lang)}
-                                  >
-                                    <span>✕</span>
-                                  </button>
-                                </div>
                               )}
-                            </div>
-                          )}
 
-                          {isContactUnlocked && (
-                            (() => {
-                              const charContact = inq.chartererContactSnapshot || {};
-                              const companyName = charContact.companyName || inq.chartererName || 'Charterer Principal';
-                              const contactName = charContact.contactName || inq.chartererContactName || 'Departamento Comercial / Fletamento';
-                              const contactEmail = charContact.email || inq.chartererEmail || '';
-                              const contactPhone = charContact.phone || inq.chartererPhone || '';
-                              const mailtoSubject = encodeURIComponent(`Fixture Recap: ${inq.cargoProduct || 'Cargo'} ${inq.cargoQtyMt || ''} MT ${inq.polName || ''} - ${inq.podName || ''}`);
-                              const mailtoBody = encodeURIComponent(buildOwnerFixtureRecapText(inq));
-                              const mailtoHref = contactEmail ? `mailto:${contactEmail}?subject=${mailtoSubject}&body=${mailtoBody}` : '#';
-
-                              return (
-                                <div className="bg-emerald-50/90 border-2 border-emerald-300 rounded-xl p-3.5 mb-3 text-xs shadow-xs">
+                              {isCounterOffer && (
+                                <div className="bg-amber-50/90 border-2 border-amber-300 rounded-xl p-3.5 text-xs shadow-xs">
                                   <div className="flex items-center justify-between mb-2">
-                                    <span className="font-extrabold text-emerald-950 flex items-center gap-1.5 text-xs">
-                                      <span>🤝</span>
-                                      <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
+                                    <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
+                                      <span>⚖️</span>
+                                      <span>{tPortal('CONTRAOFERTA RECIBIDA', lang)}</span>
                                     </span>
-                                    <span
-                                      data-solid-action="true"
-                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                      className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
-                                    >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Abierto', lang)}</span>
-                                    </span>
+                                    {inq.counterOfferAt && (
+                                      <span className="text-[10px] text-amber-800 font-mono">
+                                        {new Date(inq.counterOfferAt).toLocaleDateString()}
+                                      </span>
+                                    )}
                                   </div>
 
-                                  <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-800 space-y-1.5 mb-3">
-                                    <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
-                                      <span>{companyName}</span>
-                                      <span className="text-[10px] font-normal text-slate-500 font-mono">
-                                        {inq.contactUnlockedAt ? new Date(inq.contactUnlockedAt).toLocaleDateString() : ''}
+                                  <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
+                                    <div className="bg-white/90 p-2 rounded-lg border border-amber-200">
+                                      <span className="block text-[10px] text-slate-500 uppercase">{tPortal('Tu oferta', lang)}</span>
+                                      <span className="font-mono font-bold text-slate-800">
+                                        ${inq.quotedFreightRate != null ? Number(inq.quotedFreightRate).toFixed(2) : '-'} USD/MT
                                       </span>
                                     </div>
-                                    <div className="text-xs text-slate-600 flex items-center gap-1.5">
-                                      <span>👤 {contactName}</span>
-                                    </div>
-                                    <div className="text-xs flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
-                                      {contactEmail && (
-                                        <a
-                                          href={mailtoHref}
-                                          className="text-blue-600 hover:text-blue-800 underline font-medium flex items-center gap-1"
-                                        >
-                                          <span>✉️</span>
-                                          <span>{contactEmail}</span>
-                                        </a>
-                                      )}
-                                      {contactPhone && (
-                                        <a
-                                          href={`tel:${contactPhone}`}
-                                          className="text-emerald-700 hover:text-emerald-900 font-medium flex items-center gap-1"
-                                        >
-                                          <span>📞</span>
-                                          <span>{contactPhone}</span>
-                                        </a>
-                                      )}
+                                    <div className="bg-white/90 p-2 rounded-lg border border-amber-300 ring-1 ring-amber-300">
+                                      <span className="block text-[10px] text-amber-800 uppercase font-bold">{tPortal('Target del cargador', lang)}</span>
+                                      <span className="font-mono font-bold text-amber-700 text-sm">
+                                        ${inq.counterOfferRate != null ? Number(inq.counterOfferRate).toFixed(2) : '-'} USD/MT
+                                      </span>
                                     </div>
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    {contactEmail ? (
-                                      <a
-                                        href={mailtoHref}
+                                  {inq.counterOfferNotes && (
+                                    <div className="bg-white/80 p-2 rounded-lg border border-amber-200 text-slate-700 text-[11px] mb-3">
+                                      <span className="font-bold text-slate-900 block text-[10px] uppercase">{tPortal('Condiciones / Laycan / Notas', lang)}:</span>
+                                      <p className="mt-0.5 italic whitespace-pre-wrap">{inq.counterOfferNotes}</p>
+                                    </div>
+                                  )}
+
+                                  {activeRequoteInquiryId === inq.id ? (
+                                    <div className="bg-white p-3 rounded-lg border border-blue-300 mb-2.5 space-y-2">
+                                      <span className="block text-[11px] font-bold text-blue-900 uppercase">{tPortal('Nueva tarifa firme (USD/MT):', lang)}</span>
+                                      <div className="flex gap-2">
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0.01"
+                                          value={requoteFreightRate}
+                                          onChange={(e) => setRequoteFreightRate(e.target.value)}
+                                          placeholder="Ej. 28.50"
+                                          className="w-32 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                                        />
+                                        <input
+                                          type="text"
+                                          maxLength={500}
+                                          value={requoteNotes}
+                                          onChange={(e) => setRequoteNotes(e.target.value)}
+                                          placeholder={tPortal('Condiciones / Laycan / Notas', lang)}
+                                          className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-hidden"
+                                        />
+                                      </div>
+                                      <div className="flex items-center justify-end gap-2 pt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => setActiveRequoteInquiryId(null)}
+                                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
+                                        >
+                                          {tPortal('Cancelar', lang)}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={actionInProgressId === inq.id}
+                                          onClick={() => handleSendRequote(inq)}
+                                          data-solid-action="true"
+                                          style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                          className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg cursor-pointer transition disabled:opacity-60 whitespace-nowrap"
+                                        >
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>{actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Nueva Cotización', lang)}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={actionInProgressId === inq.id}
+                                        onClick={() => handleUnlockContact(inq)}
                                         data-solid-action="true"
                                         style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                        className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                                        className="sc-btn-solid-emerald flex-1 py-1.5 px-2.5 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-[11px] font-bold transition flex items-center justify-center gap-1 shadow-2xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
                                       >
-                                        <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
-                                      </a>
-                                    ) : null}
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar target y desbloquear contacto', lang)}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={actionInProgressId === inq.id}
+                                        onClick={() => handleOpenRequote(inq)}
+                                        className="py-1.5 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                                      >
+                                        <span>{tPortal('Recotizar nueva tarifa', lang)}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={actionInProgressId === inq.id}
+                                        onClick={() => handleRejectAfterResponse(inq)}
+                                        className="py-1.5 px-2 bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg text-[11px] font-semibold transition cursor-pointer disabled:opacity-60"
+                                        title={tPortal('Rechazar sin revelar contacto', lang)}
+                                      >
+                                        <span>✕</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 3. Contacto Directo del Cargador */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                                  <span>🤝</span>
+                                  <span>{tPortal('3. Contacto Directo del Cargador', lang)}</span>
+                                </h4>
+                              </div>
+
+                              {isContactUnlocked ? (
+                                (() => {
+                                  const charContact = inq.chartererContactSnapshot || {};
+                                  const companyName = charContact.companyName || inq.chartererName || 'Charterer Principal';
+                                  const contactName = charContact.contactName || inq.chartererContactName || 'Departamento Comercial / Fletamento';
+                                  const contactEmail = charContact.email || inq.chartererEmail || '';
+                                  const contactPhone = charContact.phone || inq.chartererPhone || '';
+                                  const mailtoSubject = encodeURIComponent(`Fixture Recap: ${inq.cargoProduct || 'Cargo'} ${inq.cargoQtyMt || ''} MT ${inq.polName || ''} - ${inq.podName || ''}`);
+                                  const mailtoBody = encodeURIComponent(buildOwnerFixtureRecapText(inq));
+                                  const mailtoHref = contactEmail ? `mailto:${contactEmail}?subject=${mailtoSubject}&body=${mailtoBody}` : '#';
+
+                                  return (
+                                    <div className="bg-emerald-50/90 border-2 border-emerald-300 rounded-xl p-4 text-xs shadow-xs space-y-3">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-extrabold text-emerald-950 flex items-center gap-1.5 text-xs">
+                                          <span>🤝</span>
+                                          <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
+                                        </span>
+                                        <span
+                                          data-solid-action="true"
+                                          style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                          className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
+                                        >
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Abierto', lang)}</span>
+                                        </span>
+                                      </div>
+
+                                      <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-800 space-y-1.5">
+                                        <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
+                                          <span>{companyName}</span>
+                                          <span className="text-[10px] font-normal text-slate-500 font-mono">
+                                            {inq.contactUnlockedAt ? new Date(inq.contactUnlockedAt).toLocaleDateString() : ''}
+                                          </span>
+                                        </div>
+                                        <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                                          <span>👤 {contactName}</span>
+                                        </div>
+                                        <div className="text-xs flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
+                                          {contactEmail && (
+                                            <a
+                                              href={mailtoHref}
+                                              className="text-blue-600 hover:text-blue-800 underline font-medium flex items-center gap-1"
+                                            >
+                                              <span>✉️</span>
+                                              <span>{contactEmail}</span>
+                                            </a>
+                                          )}
+                                          {contactPhone && (
+                                            <a
+                                              href={`tel:${contactPhone}`}
+                                              className="text-emerald-700 hover:text-emerald-900 font-medium flex items-center gap-1"
+                                            >
+                                              <span>📞</span>
+                                              <span>{contactPhone}</span>
+                                            </a>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {contactEmail ? (
+                                          <a
+                                            href={mailtoHref}
+                                            data-solid-action="true"
+                                            style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                            className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap"
+                                          >
+                                            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
+                                          </a>
+                                        ) : null}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyChartererDetails(inq)}
+                                          className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                        >
+                                          {copiedChartererId === inq.id && <span>✓ </span>}
+                                          <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+                                  <p>{tPortal('El contacto directo se desbloqueará una vez que ambas partes acepten la cotización.', lang)}</p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Columna Derecha (lg:col-span-5): 2. Vetting MADRE & Evaluación + Barra de Control */}
+                          <div className="lg:col-span-5 space-y-5">
+                            {/* 2. Vetting MADRE & Evaluación */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                                  <span>🛡️</span>
+                                  <span>{tPortal('2. Vetting MADRE & Evaluación', lang)}</span>
+                                </h4>
+                              </div>
+
+                              {/* Alarma si no tiene verificación */}
+                              {!isVerifiedProof && (
+                                <div className="p-3 bg-rose-50/90 border border-rose-300 rounded-xl text-rose-900 text-xs font-bold flex items-center gap-2">
+                                  <span className="text-base shrink-0">🚨</span>
+                                  <span className="leading-snug">
+                                    {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
+                                  </span>
+                                </div>
+                              )}
+
+                              {isVerifiedProof && (
+                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                  <span className="text-emerald-600 font-bold">✓</span>
+                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
+                                </div>
+                              )}
+
+                              {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
+                              <OwnerChartererTrustBadge inquiry={inq} />
+
+                              {/* Cerebro.ia Estimation summary badge if already calculated */}
+                              {inquiryEstimations[inq.id] && (
+                                <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 text-xs shadow-2xs">
+                                  <div className="flex items-center justify-between mb-1.5">
+                                    <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
+                                      <span>🧠 {tPortal('🧠 Estimación Cerebro.ia:', lang)}</span>
+                                    </span>
+                                    <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
+                                      {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
+                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('TCE Proyectado', lang)}</span>
+                                      <strong className="text-emerald-700 font-mono">
+                                        {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
+                                      </strong>
+                                    </div>
+                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('Plancha Laytime', lang)}</span>
+                                      <strong className="text-slate-900 font-mono">
+                                        {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} ${lang === 'en' ? 'days' : 'días'}` : 'Pendiente / N/D'}
+                                      </strong>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => handleCopyChartererDetails(inq)}
-                                      className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                      onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
+                                      style={{ color: '#ffffff', backgroundColor: '#4f46e5' }}
+                                      className="flex-1 py-1.5 px-2 !bg-indigo-600 hover:!bg-indigo-700 !text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs whitespace-nowrap"
                                     >
-                                      {copiedChartererId === inq.id && <span>✓ </span>}
-                                      <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Ver Resultado Completo', lang)}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenInCalculator(inq)}
+                                      className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                                      title="Abrir en Calculadora Técnica (Modo Técnico)"
+                                    >
+                                      {tPortal('Modo Técnico ➔', lang)}
                                     </button>
                                   </div>
                                 </div>
-                              );
-                            })()
-                          )}
+                              )}
 
-                          {isDeclined && (
-                            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-3 text-xs text-slate-600 flex items-center gap-2">
-                              <span className="text-slate-400">ℹ️</span>
-                              <span>{tPortal('Oferta descartada por el cargador', lang)}</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Action buttons */}
-                        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-slate-100">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedVettingInquiry(inq);
-                              setSyncNotice('');
-                            }}
-                            className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                          >
-                            <span>🔍</span>
-                            <span>{tPortal('Ver Informe Vetting', lang)}</span>
-                          </button>
-
-                          {inq.hasMandateProof === true && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenMandateViewer(inq)}
-                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                            >
-                              <span>📄</span>
-                              <span>{tPortal('Ver Mandato', lang)}</span>
-                            </button>
-                          )}
-
-                          {/* Botón Bloquear / Desbloquear cargador */}
-                          {isBlocked ? (
-                            <button
-                              type="button"
-                              onClick={() => handleUnblockShipper(inq)}
-                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                              title="Desbloquear a este cargador para volver a ver sus solicitudes"
-                            >
-                              <span>🔓</span>
-                              <span>{tPortal('Desbloquear', lang)}</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleBlockShipper(inq)}
-                              className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                              title="Bloquear permanentemente a este cargador"
-                            >
-                              <span>🚫</span>
-                              <span>{tPortal('Bloquear cargador', lang)}</span>
-                            </button>
-                          )}
-
-                          {inq.status !== 'REJECTED' && !isDeclined ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
-                                onClick={() => handleCalculateWithCerebro(inq)}
-                                style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
-                                className="flex-1 px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none !bg-indigo-600 hover:!bg-indigo-700 !text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                              >
-                                {calculatingInquiryId === inq.id ? (
-                                  <>
-                                    <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                                    </svg>
-                                    <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span>🧠</span>
-                                    <span>{tPortal(inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia', lang)}</span>
-                                  </>
-                                )}
-                              </button>
-                              {isPending && (
+                              {/* Botones de Vetting, Mandato y Cerebro.ia */}
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
                                 <button
                                   type="button"
-                                  onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
-                                  className="px-2.5 py-1.5 text-[11px] rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
+                                  onClick={() => {
+                                    setSelectedVettingInquiry(inq);
+                                    setSyncNotice('');
+                                  }}
+                                  className="flex-1 px-3 py-2 text-xs rounded-xl whitespace-nowrap bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                                 >
-                                  {tPortal('✕ Rechazar', lang)}
+                                  <span>🔍</span>
+                                  <span>{tPortal('Ver Informe Vetting', lang)}</span>
                                 </button>
-                              )}
-                            </>
-                          ) : (
-                            <span className="flex-1 text-right text-xs text-slate-400 font-mono">
-                              {isDeclined ? tPortal('Oferta descartada por el cargador', lang) : `${tPortal('Decisión procesada', lang)} (${inq.status})`}
-                            </span>
-                          )}
+
+                                {inq.hasMandateProof === true && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenMandateViewer(inq)}
+                                    className="px-3 py-2 text-xs rounded-xl whitespace-nowrap bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                  >
+                                    <span>📄</span>
+                                    <span>{tPortal('Ver Mandato', lang)}</span>
+                                  </button>
+                                )}
+
+                                {inq.status !== 'REJECTED' && !isDeclined && (
+                                  <button
+                                    type="button"
+                                    disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
+                                    onClick={() => handleCalculateWithCerebro(inq)}
+                                    style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
+                                    className="w-full px-3 py-2 text-xs rounded-xl whitespace-nowrap !bg-indigo-600 hover:!bg-indigo-700 !text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                                  >
+                                    {calculatingInquiryId === inq.id ? (
+                                      <>
+                                        <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                        </svg>
+                                        <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span>🧠</span>
+                                        <span>{tPortal(inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia', lang)}</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Barra de Control Discreta al Pie */}
+                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-3">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                {tPortal('Controles y Acciones', lang)}
+                              </span>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  {unreadIds?.has(inq.id) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => markInquirySeenHandler(inq.id)}
+                                      className="text-xs font-bold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 transition cursor-pointer border border-slate-200"
+                                    >
+                                      ✓ {tPortal('Marcar visto', lang)}
+                                    </button>
+                                  )}
+                                  {isPending && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
+                                      className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
+                                    >
+                                      {tPortal('✕ Rechazar', lang)}
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Botón Bloquear / Desbloquear cargador */}
+                                {isBlocked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUnblockShipper(inq)}
+                                    className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                    title="Desbloquear a este cargador para volver a ver sus solicitudes"
+                                  >
+                                    <span>🔓</span>
+                                    <span>{tPortal('Desbloquear', lang)}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleBlockShipper(inq)}
+                                    className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                    title="Bloquear permanentemente a este cargador"
+                                  >
+                                    <span>🚫</span>
+                                    <span>{tPortal('Bloquear cargador', lang)}</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    );
-                  })
-                )}
-              </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}
