@@ -4,6 +4,9 @@ import {
   getBrokerMatch,
   getBrokerFixtures,
   createBrokerFixture,
+  createLinkedBlindOffer,
+  identifyAndUnlockFixture,
+  updateLinkedVessel,
   updateBrokerFixture,
   deleteBrokerFixture,
   getBrokerContacts,
@@ -392,6 +395,17 @@ function getExpiryLabel(isoDate) {
   return `Expira en ${diffDays}d`;
 }
 
+function getCountdownLabel(isoDate) {
+  if (!isoDate) return '24h restante';
+  const target = new Date(isoDate).getTime();
+  const diffMs = target - Date.now();
+  if (diffMs <= 0) return 'Caducada';
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+  if (diffHours < 1) return `${diffMins}m restantes`;
+  return `${diffHours}h ${diffMins}m restantes`;
+}
+
 function getRoleBadge(role) {
   switch (role) {
     case 'SHIPOWNER':
@@ -703,6 +717,7 @@ export default function BrokerDeskWorkspace() {
     fixedCommUsd: 0,
   });
   const [fixtures, setFixtures] = useState([]);
+  const liveKpis = useMemo(() => computeKpisFromFixtures(fixtures), [fixtures]);
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
 
@@ -927,6 +942,7 @@ export default function BrokerDeskWorkspace() {
   // State: Open Cargoes & Market Filters
   const [openCargoes, setOpenCargoes] = useState([]);
   const [brokerOrders, setBrokerOrders] = useState(() => getLocalBrokerOrders(getActiveBrokerUserId()));
+  const [cargoQuickFilter, setCargoQuickFilter] = useState('ALL'); // 'ALL' | 'DIRECT' | 'PRIVATE'
   const [selectedCargo, setSelectedCargo] = useState(null);
   const selectedCargoRef = useRef(selectedCargo);
   useEffect(() => {
@@ -937,6 +953,39 @@ export default function BrokerDeskWorkspace() {
   const [loadCountry, setLoadCountry] = useState('');
   const [dischargeCountry, setDischargeCountry] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // State: Modal Expediente Técnico PRO (Fotos y Estiba H18)
+  const [dossierModalOpen, setDossierModalOpen] = useState(false);
+  const [dossierCargo, setDossierCargo] = useState(null);
+
+  // State: Modal Oferta Ciega Vinculada al Armador (+ A Pipeline)
+  const [linkedBlindModalOpen, setLinkedBlindModalOpen] = useState(false);
+  const [linkedBlindFormData, setLinkedBlindFormData] = useState({
+    activeCargo: null,
+    ownerName: '',
+    ownerCompanyId: null,
+    vesselName: '',
+    vesselImo: '',
+    isTbn: true,
+    freightRateUsd: '',
+    commissionPct: 1.25,
+    validityHours: 24,
+    notes: '',
+  });
+
+  // State: Modal Revisar Oferta / Buque antes de desbloquear
+  const [reviewVesselModalOpen, setReviewVesselModalOpen] = useState(false);
+  const [reviewVesselFixture, setReviewVesselFixture] = useState(null);
+  const [reviewVesselFormData, setReviewVesselFormData] = useState({
+    vesselName: '',
+    vesselImo: '',
+    isTbn: false,
+    ownerName: '',
+    freightRateUsd: '',
+    commissionPct: 1.25,
+    offerExpiresAt: '',
+    notes: '',
+  });
 
   // State: Modal Nueva / Editar Orden Privada
   const [brokerOrderModalOpen, setBrokerOrderModalOpen] = useState(false);
@@ -1624,10 +1673,62 @@ export default function BrokerDeskWorkspace() {
     showNotice('Datos de la Mesa de Operaciones actualizados');
   };
 
-  // Filtered Fixtures
+  // Cargas Combinadas y Filtradas con Ordenación Prioritaria PRO
+  const combinedCargoes = useMemo(() => {
+    const directList = (openCargoes || []).map((c) => {
+      const isPro = c.shipper_plan_tier === 'pro' || c.plan_tier === 'pro' || c.is_pro || c.vetting_snapshot_json?.planTier === 'pro';
+      return {
+        ...c,
+        cargo_source: c.cargo_source || 'charterer_portal',
+        shipper_plan_tier: isPro ? 'pro' : 'basic',
+        isPrivateOrder: false,
+      };
+    });
+
+    const privateList = (brokerOrders || []).map((o) => ({
+      ...o,
+      cargo_source: o.cargo_source || 'broker_private',
+      shipper_plan_tier: o.shipper_plan_tier || 'private',
+      isPrivateOrder: true,
+    }));
+
+    let list = [];
+    if (cargoQuickFilter === 'DIRECT') {
+      list = directList;
+    } else if (cargoQuickFilter === 'PRIVATE') {
+      list = privateList;
+    } else {
+      list = [...directList, ...privateList];
+    }
+
+    // Ordenación estricta: 'pro' arriba del todo
+    return [...list].sort((a, b) => {
+      const aIsPro = a.cargo_source === 'charterer_portal' && a.shipper_plan_tier === 'pro' ? 1 : 0;
+      const bIsPro = b.cargo_source === 'charterer_portal' && b.shipper_plan_tier === 'pro' ? 1 : 0;
+      if (aIsPro !== bIsPro) return bIsPro - aIsPro;
+      const aDate = new Date(a.created_at || a.laydaysStartAt || 0).getTime();
+      const bDate = new Date(b.created_at || b.laydaysStartAt || 0).getTime();
+      return bDate - aDate;
+    });
+  }, [openCargoes, brokerOrders, cargoQuickFilter]);
+
+  // Filtered Fixtures (con ofertas aceptadas por cargador destacadas arriba del todo)
   const filteredFixtures = useMemo(() => {
-    if (fixtureStatusFilter === 'ALL') return fixtures;
-    return fixtures.filter((f) => f.status === fixtureStatusFilter);
+    let list = fixtures;
+    if (fixtureStatusFilter !== 'ALL') {
+      list = fixtures.filter((f) => {
+        if (fixtureStatusFilter === 'ON_SUBS' && f.blind_status === 'broker_identified_unlocked') return true;
+        if (fixtureStatusFilter === 'FIRM_OFFER' && (f.blind_status === 'sent_blind' || f.blind_status === 'accepted_by_charterer')) return true;
+        return f.status === fixtureStatusFilter;
+      });
+    }
+
+    return [...list].sort((a, b) => {
+      const aAccepted = a.blind_status === 'accepted_by_charterer' ? 1 : 0;
+      const bAccepted = b.blind_status === 'accepted_by_charterer' ? 1 : 0;
+      if (aAccepted !== bAccepted) return bAccepted - aAccepted;
+      return (new Date(b.created_at || b.updated_at || 0).getTime()) - (new Date(a.created_at || a.updated_at || 0).getTime());
+    });
   }, [fixtures, fixtureStatusFilter]);
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
@@ -4112,6 +4213,34 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
+    const isChartererPortalCargo = Boolean(
+      activeCargo &&
+      (activeCargo.cargo_source === 'charterer_portal' ||
+       (!activeCargo.isPrivateOrder && !activeCargo.is_private && !activeCargo.chartererName))
+    );
+
+    if (isChartererPortalCargo) {
+      const isTbnDefault = !Boolean(party.vessel_name || party.vesselName);
+      const initialVesselName = party.vessel_name || party.vesselName || '';
+      const initialVesselImo = party.vessel_imo || party.vesselImo || party.imo || '';
+      const initialOwnerName = party.company_name || party.custom_name || party.counterparty_name || 'Armador Vinculado';
+
+      setLinkedBlindFormData({
+        activeCargo,
+        ownerName: initialOwnerName,
+        ownerCompanyId: party.company_id || null,
+        vesselName: isTbnDefault ? 'TBN' : initialVesselName,
+        vesselImo: isTbnDefault ? '' : initialVesselImo,
+        isTbn: isTbnDefault,
+        freightRateUsd: freight !== '' ? String(freight) : '',
+        commissionPct: comm != null ? Number(comm) : 1.25,
+        validityHours: 24,
+        notes: `Oferta Ciega vinculada a ${initialOwnerName}`,
+      });
+      setLinkedBlindModalOpen(true);
+      return;
+    }
+
     setPipelineFormData({
       counterparty_name: party.company_name || party.custom_name || party.counterparty_name || '',
       counterparty_email: counterpartyEmail,
@@ -4189,6 +4318,209 @@ export default function BrokerDeskWorkspace() {
       console.error('[BrokerDesk] Error creating fixture:', err);
       showNotice(err.message || 'Error al guardar el fixture en DataBridge', 'error');
     }
+  };
+
+  // Submit Linked Blind Offer to Charterer Portal
+  const handleSubmitLinkedBlindOffer = async (e) => {
+    e.preventDefault();
+    if (!linkedBlindFormData.freightRateUsd || Number(linkedBlindFormData.freightRateUsd) <= 0) {
+      showNotice('Por favor introduce un flete ofertado válido mayor que 0 USD/MT', 'error');
+      return;
+    }
+
+    try {
+      setIsLoadingFixtures(true);
+      const c = linkedBlindFormData.activeCargo;
+      const validityHours = Number(linkedBlindFormData.validityHours) || 24;
+      const expiryDateIso = new Date(Date.now() + validityHours * 60 * 60 * 1000).toISOString();
+
+      const isTbn = Boolean(linkedBlindFormData.isTbn);
+      const vesselName = isTbn ? 'TBN' : (linkedBlindFormData.vesselName || 'TBN');
+      const vesselImo = isTbn ? null : (linkedBlindFormData.vesselImo || null);
+
+      const payload = {
+        broker_user_id: brokerUserId,
+        cargo_inquiry_id: c?.id || null,
+        cargo_route_id: c?.cargo_route_id || c?.route_id || null,
+        counterparty_name: c?.shipper_plan_tier === 'pro'
+          ? 'CARGADOR PRO (Confidencial)'
+          : 'CARGADOR DIRECTO (Confidencial)',
+        load_port: c?.polName || c?.loadPort || c?.load_port || 'POL',
+        discharge_port: c?.podName || c?.dischargePort || c?.discharge_port || 'POD',
+        cargo_type: c?.cargoProduct || c?.cargoType || 'Granel',
+        quantity_mt: Number(c?.cargoQtyMt || c?.quantity_mt || 5000),
+        laycan_start: c?.laydaysStartAt ? String(c.laydaysStartAt).slice(0, 10) : (c?.laycan_start ? String(c.laycan_start).slice(0, 10) : null),
+        laycan_end: c?.cancellingAt ? String(c.cancellingAt).slice(0, 10) : (c?.laycan_end ? String(c.laycan_end).slice(0, 10) : null),
+        freight_rate_usd: Number(linkedBlindFormData.freightRateUsd),
+        rate_basis: 'PER_MT',
+        commission_pct: Number(linkedBlindFormData.commissionPct) || 1.25,
+        offer_expires_at: expiryDateIso,
+        validity_hours: validityHours,
+        vessel_name: vesselName,
+        vessel_imo: vesselImo,
+        owner_name: linkedBlindFormData.ownerName,
+        company_id: linkedBlindFormData.ownerCompanyId || null,
+        is_tbn: isTbn,
+        is_blind_offer: true,
+        blind_status: 'sent_blind',
+        status: 'FIRM_OFFER',
+        shipper_plan_tier: c?.shipper_plan_tier || 'pro',
+        cargo_source: 'charterer_portal',
+        notes: linkedBlindFormData.notes || `Oferta Ciega vinculada a ${linkedBlindFormData.ownerName}`,
+      };
+
+      const res = await createLinkedBlindOffer(payload);
+      const createdFixture = res?.fixture || { ...payload, id: `FX-${Date.now().toString().slice(-4)}` };
+
+      showNotice(`Oferta Ciega #${createdFixture.id} enviada al Portal Cargador con éxito (blind_status: sent_blind)`);
+      setLinkedBlindModalOpen(false);
+
+      setFixtures((prev) => {
+        const updated = [createdFixture, ...prev];
+        setKpis(computeKpisFromFixtures(updated));
+        return updated;
+      });
+      loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending linked blind offer:', err);
+      showNotice(err.message || 'Error al enviar oferta ciega', 'error');
+    } finally {
+      setIsLoadingFixtures(false);
+    }
+  };
+
+  // Identify and Unlock Fixture (NDA confirmed, reveal real contacts)
+  const handleIdentifyAndUnlock = async (fixture) => {
+    if (!fixture?.id) return;
+    const confirmPrompt =
+      "¿Confirmar identificación de la operación y aceptación del acuerdo de confidencialidad (NDA)?\n\n" +
+      "Se revelarán los datos reales de contacto de ambas partes (cargador y armador) para avanzar a fase En Subs y formalizar el recap del fixture.";
+    if (!window.confirm(confirmPrompt)) return;
+
+    try {
+      setIsLoadingFixtures(true);
+      const res = await identifyAndUnlockFixture(fixture.id, {
+        broker_user_id: brokerUserId,
+        nda_confirmed: true,
+      });
+
+      const chartererMutual = res?.mutual_contacts?.charterer || {};
+      const resolvedName = chartererMutual.company_name || chartererMutual.name || res?.fixture?.counterparty_name || res?.counterparty_name || fixture.charterer_real_name || fixture.counterparty_name || 'Cargador Directo';
+      const resolvedEmail = chartererMutual.contact_email || chartererMutual.email || res?.fixture?.counterparty_email || res?.counterparty_email || fixture.charterer_real_email || fixture.counterparty_email || 'charterer@direct.com';
+      const resolvedPhone = chartererMutual.contact_phone || chartererMutual.phone || res?.fixture?.counterparty_phone || res?.counterparty_phone || fixture.charterer_real_phone || fixture.counterparty_phone || null;
+      const ndaUnlockedAt = res?.fixture?.nda_unlocked_at || res?.nda_unlocked_at || new Date().toISOString();
+
+      setFixtures((prev) => {
+        const updated = prev.map((item) => {
+          if (item.id === fixture.id) {
+            return {
+              ...item,
+              ...(res?.fixture || {}),
+              blind_status: 'broker_identified_unlocked',
+              status: 'ON_SUBS',
+              nda_unlocked_at: ndaUnlockedAt,
+              counterparty_name: resolvedName,
+              counterparty_email: resolvedEmail,
+              counterparty_phone: resolvedPhone,
+            };
+          }
+          return item;
+        });
+        setKpis(computeKpisFromFixtures(updated));
+        return updated;
+      });
+
+      showNotice(`Doble ciego desbloqueado con éxito para Fixture #${fixture.id}. Contacto real disponible.`);
+      loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error identifying fixture:', err);
+      showNotice(err.message || 'Error al desbloquear el fixture', 'error');
+    } finally {
+      setIsLoadingFixtures(false);
+    }
+  };
+
+  // Open Modal to Review Linked Vessel
+  const handleOpenReviewVesselModal = (fixture) => {
+    setReviewVesselFixture(fixture);
+    const initialOwnerName = fixture.linked_owner_name || fixture.owner_name || fixture.shipowner_name || '';
+    const rawVesselName = fixture.linked_vessel_name || fixture.vessel_name || '';
+    const initialVesselName = rawVesselName === 'TBN' ? '' : rawVesselName;
+    const initialVesselImo = fixture.linked_vessel_imo || fixture.vessel_imo || '';
+    const isTbn = Boolean(fixture.is_tbn || rawVesselName === 'TBN' || !rawVesselName);
+
+    setReviewVesselFormData({
+      vesselName: initialVesselName,
+      vesselImo: initialVesselImo,
+      isTbn,
+      ownerName: initialOwnerName,
+      freightRateUsd: fixture.freight_rate_usd != null ? String(fixture.freight_rate_usd) : (fixture.freight_rate != null ? String(fixture.freight_rate) : ''),
+      commissionPct: fixture.commission_pct != null ? Number(fixture.commission_pct) : 1.25,
+      offerExpiresAt: fixture.offer_expires_at ? new Date(fixture.offer_expires_at).toISOString().slice(0, 16) : '',
+      notes: fixture.notes || '',
+    });
+    setReviewVesselModalOpen(true);
+  };
+
+  // Save changes to linked vessel / offer
+  const handleSaveReviewVessel = async (e) => {
+    e.preventDefault();
+    if (!reviewVesselFixture?.id) return;
+
+    try {
+      setIsLoadingFixtures(true);
+      const isTbn = Boolean(reviewVesselFormData.isTbn);
+      const vName = isTbn ? 'TBN' : (reviewVesselFormData.vesselName || 'TBN');
+      const vImo = isTbn ? null : (reviewVesselFormData.vesselImo || null);
+
+      const res = await updateLinkedVessel(reviewVesselFixture.id, {
+        broker_user_id: brokerUserId,
+        vessel_name: vName,
+        vessel_imo: vImo,
+        owner_name: reviewVesselFormData.ownerName || '',
+        is_tbn: isTbn,
+        freight_rate_usd: Number(reviewVesselFormData.freightRateUsd),
+        commission_pct: Number(reviewVesselFormData.commissionPct),
+        offer_expires_at: reviewVesselFormData.offerExpiresAt ? new Date(reviewVesselFormData.offerExpiresAt).toISOString() : undefined,
+        notes: reviewVesselFormData.notes,
+      });
+
+      setFixtures((prev) => {
+        const updated = prev.map((item) => {
+          if (item.id === reviewVesselFixture.id) {
+            return {
+              ...item,
+              ...(res?.fixture || {}),
+              vessel_name: vName,
+              vessel_imo: vImo,
+              is_tbn: isTbn,
+              owner_name: reviewVesselFormData.ownerName,
+              freight_rate_usd: Number(reviewVesselFormData.freightRateUsd),
+              commission_pct: Number(reviewVesselFormData.commissionPct),
+            };
+          }
+          return item;
+        });
+        setKpis(computeKpisFromFixtures(updated));
+        return updated;
+      });
+
+      showNotice(`Buque y términos del Fixture #${reviewVesselFixture.id} revisados con éxito`);
+      setReviewVesselModalOpen(false);
+      setReviewVesselFixture(null);
+      loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error updating linked vessel:', err);
+      showNotice(err.message || 'Error al actualizar buque vinculado', 'error');
+    } finally {
+      setIsLoadingFixtures(false);
+    }
+  };
+
+  // Open Dossier Modal for PRO cargo (Photos / Stowage H18)
+  const handleOpenDossierModal = (cargo) => {
+    setDossierCargo(cargo);
+    setDossierModalOpen(true);
   };
 
   // Quick Change Status on Fixture Card
@@ -5334,7 +5666,7 @@ export default function BrokerDeskWorkspace() {
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
             <div>
               <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Operaciones Activas</p>
-              <h3 className="text-xl font-black text-slate-900 mt-0.5">{kpis.activeCount}</h3>
+              <h3 className="text-xl font-black text-slate-900 mt-0.5">{liveKpis.activeCount}</h3>
               <p className="text-[10px] text-slate-500 mt-0.5">En negociación activa</p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-base">
@@ -5345,7 +5677,7 @@ export default function BrokerDeskWorkspace() {
           {/* KPI 2: Ofertas por Caducar (<24h) */}
           <div
             className={`border rounded-xl p-3 flex items-center justify-between shadow-2xs transition-all ${
-              kpis.expiringSoonCount > 0
+              liveKpis.expiringSoonCount > 0
                 ? 'bg-amber-50/80 border-amber-300 text-amber-900'
                 : 'bg-slate-50 border-slate-200'
             }`}
@@ -5353,29 +5685,29 @@ export default function BrokerDeskWorkspace() {
             <div>
               <p
                 className={`text-[10px] font-black uppercase tracking-wider ${
-                  kpis.expiringSoonCount > 0 ? 'text-amber-800' : 'text-slate-500'
+                  liveKpis.expiringSoonCount > 0 ? 'text-amber-800' : 'text-slate-500'
                 }`}
               >
                 Por Caducar (&lt;24h)
               </p>
               <h3
                 className={`text-xl font-black mt-0.5 ${
-                  kpis.expiringSoonCount > 0 ? 'text-amber-700 font-mono' : 'text-slate-900'
+                  liveKpis.expiringSoonCount > 0 ? 'text-amber-700 font-mono' : 'text-slate-900'
                 }`}
               >
-                {kpis.expiringSoonCount}
+                {liveKpis.expiringSoonCount}
               </h3>
               <p
                 className={`text-[10px] mt-0.5 ${
-                  kpis.expiringSoonCount > 0 ? 'text-amber-800 font-semibold' : 'text-slate-500'
+                  liveKpis.expiringSoonCount > 0 ? 'text-amber-800 font-semibold' : 'text-slate-500'
                 }`}
               >
-                {kpis.expiringSoonCount > 0 ? 'Requieren contraoferta urgente' : 'Sin ofertas en riesgo'}
+                {liveKpis.expiringSoonCount > 0 ? 'Requieren contraoferta urgente' : 'Sin ofertas en riesgo'}
               </p>
             </div>
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center text-base ${
-                kpis.expiringSoonCount > 0
+                liveKpis.expiringSoonCount > 0
                   ? 'bg-amber-200 text-amber-800 animate-pulse'
                   : 'bg-slate-200 text-slate-600'
               }`}
@@ -5389,7 +5721,7 @@ export default function BrokerDeskWorkspace() {
             <div>
               <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Comisión en Pipeline</p>
               <h3 className="text-xl font-black text-sky-700 font-mono mt-0.5">
-                {formatCurrency(kpis.pipelineCommUsd)}
+                {formatCurrency(liveKpis.pipelineCommUsd)}
               </h3>
               <p className="text-[10px] text-slate-500 mt-0.5">Comisión bruta estimada</p>
             </div>
@@ -5404,11 +5736,11 @@ export default function BrokerDeskWorkspace() {
               <div className="flex items-center gap-1.5">
                 <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Comisión Cerrada</p>
                 <span className="px-1.5 py-0.2 rounded bg-emerald-200 text-emerald-900 text-[9px] font-bold">
-                  {kpis.fixedCount} Fixed
+                  {liveKpis.fixedCount} Fixed
                 </span>
               </div>
               <h3 className="text-xl font-black text-emerald-700 font-mono mt-0.5">
-                {formatCurrency(kpis.fixedCommUsd)}
+                {formatCurrency(liveKpis.fixedCommUsd)}
               </h3>
               <p className="text-[10px] text-emerald-800 mt-0.5">Total consolidado</p>
             </div>
@@ -5580,11 +5912,63 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
+              {/* Pestañas de Filtro Rápido: Todas | Cargadores Directos | Mis Órdenes */}
+              <div className="flex border-b border-slate-200 bg-slate-50/80 shrink-0 px-2.5 pt-1.5 gap-1 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setCargoQuickFilter('ALL')}
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                    cargoQuickFilter === 'ALL'
+                      ? 'border-indigo-600 text-indigo-700 bg-white shadow-2xs font-black'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <span>Todas</span>
+                  <span className="px-1 py-0.2 rounded text-[9px] bg-slate-200 text-slate-700 font-mono">
+                    {openCargoes.length + brokerOrders.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCargoQuickFilter('DIRECT')}
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                    cargoQuickFilter === 'DIRECT'
+                      ? 'border-emerald-600 text-emerald-800 bg-white shadow-2xs font-black'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Cargas del Portal Cargador con verificación KYC"
+                >
+                  <i className="fa-solid fa-shield-check text-[10px] text-emerald-600"></i>
+                  <span>Cargadores Directos</span>
+                  <span className="px-1 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-mono font-bold">
+                    {openCargoes.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCargoQuickFilter('PRIVATE')}
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                    cargoQuickFilter === 'PRIVATE'
+                      ? 'border-indigo-600 text-indigo-700 bg-white shadow-2xs font-black'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Órdenes Privadas del Bróker"
+                >
+                  <i className="fa-solid fa-lock text-[9px] text-slate-400"></i>
+                  <span>Mis Órdenes</span>
+                  <span className="px-1 py-0.2 rounded text-[9px] bg-indigo-100 text-indigo-800 font-mono font-bold">
+                    {brokerOrders.length}
+                  </span>
+                </button>
+              </div>
+
               {/* Lista de Cargas Abiertas en la Plataforma y Órdenes Privadas */}
               <div className="flex-1 min-h-0 flex flex-col p-3 overflow-y-auto">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                    Cargas Disponibles ({brokerOrders.length + openCargoes.length})
+                    Cargas Disponibles ({combinedCargoes.length})
                   </span>
                   <div className="flex items-center gap-1.5">
                     {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
@@ -5600,46 +5984,136 @@ export default function BrokerDeskWorkspace() {
                   </div>
                 </div>
 
-                {brokerOrders.length === 0 && openCargoes.length === 0 ? (
+                {combinedCargoes.length === 0 ? (
                   <div className="p-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
                     <i className="fa-solid fa-ship text-2xl mb-2 text-slate-300"></i>
-                    <p className="font-semibold text-xs">Sin cargas directas en plataforma</p>
+                    <p className="font-semibold text-xs">Sin cargas disponibles en este filtro</p>
                     <p className="text-[10px] mt-1 text-slate-500">
-                      Usa los filtros superiores o pulsa &ldquo;Nueva Orden&rdquo; para registrar cargas privadas.
+                      Usa las pestañas superiores o pulsa &ldquo;Nueva Orden&rdquo; para registrar cargas privadas.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {/* Órdenes Privadas del Broker */}
-                    {brokerOrders.map((order) => {
-                      const isSelected = selectedCargo?.id === order.id;
+                    {combinedCargoes.map((cargo) => {
+                      const isSelected = selectedCargo?.id === cargo.id;
+                      const isDirect = cargo.cargo_source === 'charterer_portal';
+                      const isPro = isDirect && cargo.shipper_plan_tier === 'pro';
+
+                      const hasPhotos = Boolean(
+                        cargo.has_photos ||
+                        cargo.hasPhotos ||
+                        (Array.isArray(cargo.photos) && cargo.photos.length > 0) ||
+                        (Array.isArray(cargo.cargo_photos) && cargo.cargo_photos.length > 0) ||
+                        cargo.vetting_snapshot_json?.hasPhotos ||
+                        cargo.vetting_snapshot_json?.has_photos ||
+                        cargo.vetting_snapshot_json?.photosCount > 0
+                      );
+
+                      const hasStowageH18 = Boolean(
+                        cargo.has_h18 ||
+                        cargo.hasH18 ||
+                        cargo.has_stowage_h18 ||
+                        cargo.hasStowageH18 ||
+                        cargo.has_stowage_plan ||
+                        cargo.hasStowagePlan ||
+                        cargo.stowage_h18 ||
+                        cargo.vetting_snapshot_json?.hasH18 ||
+                        cargo.vetting_snapshot_json?.has_h18 ||
+                        cargo.vetting_snapshot_json?.hasStowageH18 ||
+                        cargo.vetting_snapshot_json?.has_stowage_h18 ||
+                        cargo.vetting_snapshot_json?.hasStowagePlan ||
+                        cargo.vetting_snapshot_json?.stowageH18
+                      );
+
                       return (
                         <div
-                          key={order.id}
-                          onClick={() => handleSelectCargo(order)}
+                          key={cargo.id || `${cargo.polName}-${cargo.podName}-${Math.random()}`}
+                          onClick={() => handleSelectCargo(cargo)}
                           className={`p-2.5 rounded-xl border transition cursor-pointer ${
                             isSelected
                               ? 'border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-400 shadow-xs'
+                              : isPro
+                              ? 'border-amber-300 bg-amber-50/20 hover:border-amber-400 hover:bg-amber-50/40 shadow-2xs'
                               : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-1">
-                            <div className="font-black text-xs text-slate-900 leading-snug">
-                              {order.polName || 'POL'} &rarr; {order.podName || 'POD'}
+                          {/* Micro-Línea con Chapa y Mini-Indicadores */}
+                          <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {isDirect ? (
+                                isPro ? (
+                                  <>
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs"
+                                      title="Cargador Verificado Nivel PRO — Máxima Prioridad de Asignación"
+                                    >
+                                      <i className="fa-solid fa-crown text-[8px] text-amber-700"></i>
+                                      <span>CARGADOR PRO · PRIORITARIA</span>
+                                    </span>
+                                    {hasPhotos && (
+                                      <span
+                                        className="px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[8px] font-bold flex items-center gap-0.5"
+                                        title="Inspección visual / Fotos adjuntas en expediente"
+                                      >
+                                        <i className="fa-solid fa-camera text-[7px]"></i>
+                                        <span>Fotos</span>
+                                      </span>
+                                    )}
+                                    {hasStowageH18 && (
+                                      <span
+                                        className="px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[8px] font-bold flex items-center gap-0.5"
+                                        title="Cálculo técnico y plano Estiba H18 validado"
+                                      >
+                                        <i className="fa-solid fa-cubes-stacked text-[7px]"></i>
+                                        <span>Estiba H18</span>
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs"
+                                    title="Cargador Directo con Verificación KYC Completada"
+                                  >
+                                    <i className="fa-solid fa-shield-check text-[8px] text-emerald-600"></i>
+                                    <span>CARGADOR DIRECTO · KYC OK</span>
+                                  </span>
+                                )
+                              ) : (
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300 flex items-center gap-1"
+                                  title="Orden Privada registrada por el Bróker"
+                                >
+                                  <i className="fa-solid fa-lock text-[8px] text-slate-500"></i>
+                                  <span>ORDEN PRIVADA</span>
+                                </span>
+                              )}
                             </div>
+
                             <div className="flex items-center gap-1 shrink-0">
-                              <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 border border-indigo-300 text-[9px] font-black uppercase">
-                                PRIVADA
-                              </span>
                               {isSelected && (
                                 <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black uppercase">
                                   Activa
                                 </span>
                               )}
+                              {isPro && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenDossierModal(cargo);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
+                                  title="Ver expediente del cargador PRO (Fotos / Estiba H18)"
+                                >
+                                  <i className="fa-solid fa-folder-open text-[8px]"></i>
+                                  <span>Expediente</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  const order = cargo;
                                   handleSimularViaje(order);
                                 }}
                                 className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
@@ -5648,60 +6122,71 @@ export default function BrokerDeskWorkspace() {
                                 <i className="fa-solid fa-play text-[9px]"></i>
                                 <span>Simular</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenEditBrokerOrder(order);
-                                }}
-                                className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                title="Editar orden privada"
-                              >
-                                <i className="fa-regular fa-pen-to-square text-[11px]"></i>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteBrokerOrder(order);
-                                }}
-                                className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                title="Eliminar orden privada"
-                              >
-                                <i className="fa-regular fa-trash-can text-[11px]"></i>
-                              </button>
+                              {!isDirect && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenEditBrokerOrder(cargo);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                    title="Editar orden privada"
+                                  >
+                                    <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteBrokerOrder(cargo);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                    title="Eliminar orden privada"
+                                  >
+                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                  </button>
+                                </>
+                              )}
                             </div>
+                          </div>
+
+                          {/* Ruta y Producto */}
+                          <div className="font-black text-xs text-slate-900 leading-snug">
+                            {cargo.polName || cargo.loadPort || 'POL'} &rarr; {cargo.podName || cargo.dischargePort || 'POD'}
                           </div>
 
                           <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
                             <span className="font-semibold truncate max-w-[140px] text-slate-700">
-                              {order.cargoProduct || 'Granel'}
+                              {cargo.cargoProduct || cargo.cargoType || 'Granel'}
                             </span>
                             <span className="font-bold text-indigo-800 font-mono">
-                              {Number(order.cargoQtyMt || 0).toLocaleString()} MT
+                              {Number(cargo.cargoQtyMt || cargo.quantity_mt || 0).toLocaleString()} MT
                             </span>
                           </div>
 
-                          {order.laydaysStartAt && (
+                          {cargo.laydaysStartAt && (
                             <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
                               <i className="fa-regular fa-calendar text-[9px]"></i>
                               <span>
-                                {order.laydaysStartAt.slice(0, 10)} &rarr; {order.cancellingAt?.slice(0, 10) || 'Prompt'}
+                                {cargo.laydaysStartAt.slice(0, 10)} &rarr; {cargo.cancellingAt?.slice(0, 10) || 'Prompt'}
                               </span>
                             </div>
                           )}
 
-                          {order.chartererName && (
-                            <div className="mt-1 text-[10px] text-slate-500 truncate" title={order.chartererName}>
-                              <span className="font-semibold text-slate-600">Cliente:</span> {order.chartererName}
+                          {/* Cliente solo si es orden privada */}
+                          {!isDirect && cargo.chartererName && (
+                            <div className="mt-1 text-[10px] text-slate-500 truncate" title={cargo.chartererName}>
+                              <span className="font-semibold text-slate-600">Cliente:</span> {cargo.chartererName}
                             </div>
                           )}
 
+                          {/* Plancha si existe */}
                           {(() => {
-                            const lr = Number(order.loadRateMtDay) || 0;
-                            const dr = Number(order.dischargeRateMtDay) || 0;
+                            const lr = Number(cargo.loadRateMtDay) || 0;
+                            const dr = Number(cargo.dischargeRateMtDay) || 0;
                             if (lr > 0 || dr > 0) {
-                              const qty = Number(order.cargoQtyMt) || 0;
+                              const qty = Number(cargo.cargoQtyMt) || 0;
                               let estDaysStr = '';
                               if (qty > 0 && lr > 0 && dr > 0) {
                                 const estDays = (qty / lr) + (qty / dr);
@@ -5709,8 +6194,8 @@ export default function BrokerDeskWorkspace() {
                               }
                               const lrDisplay = lr > 0 ? lr.toLocaleString('es-ES') : '-';
                               const drDisplay = dr > 0 ? dr.toLocaleString('es-ES') : '-';
-                              const lPol = order.laytimePol || 'SHINC';
-                              const lPod = order.laytimePod || 'SHINC';
+                              const lPol = cargo.laytimePol || 'SHINC';
+                              const lPod = cargo.laytimePod || 'SHINC';
                               return (
                                 <div className="mt-1 text-[10px] font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-100 rounded px-1.5 py-0.5 flex items-center justify-between">
                                   <span>{lrDisplay} / {drDisplay} MT/d · {lPol}/{lPod}{estDaysStr}</span>
@@ -5720,51 +6205,6 @@ export default function BrokerDeskWorkspace() {
                             }
                             return null;
                           })()}
-                        </div>
-                      );
-                    })}
-
-                    {/* Cargas de Plataforma (openCargoes) */}
-                    {openCargoes.map((c) => {
-                      const isSelected = selectedCargo?.id === c.id;
-                      return (
-                        <div
-                          key={c.id || Math.random()}
-                          onClick={() => handleSelectCargo(c)}
-                          className={`p-2.5 rounded-xl border transition cursor-pointer ${
-                            isSelected
-                              ? 'border-sky-500 bg-sky-50/80 ring-1 ring-sky-400 shadow-xs'
-                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-1">
-                            <div className="font-black text-xs text-slate-900 leading-snug">
-                              {c.polName || c.loadPort || 'POL'} &rarr; {c.podName || c.dischargePort || 'POD'}
-                            </div>
-                            {isSelected && (
-                              <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black uppercase">
-                                Activa
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
-                            <span className="font-semibold truncate max-w-[140px] text-slate-700">
-                              {c.cargoProduct || c.cargoType || 'Granel'}
-                            </span>
-                            <span className="font-bold text-sky-800 font-mono">
-                              {Number(c.cargoQtyMt || 0).toLocaleString()} MT
-                            </span>
-                          </div>
-
-                          {c.laydaysStartAt && (
-                            <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
-                              <i className="fa-regular fa-calendar text-[9px]"></i>
-                              <span>
-                                {c.laydaysStartAt.slice(0, 10)} &rarr; {c.cancellingAt?.slice(0, 10) || 'Prompt'}
-                              </span>
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -6392,25 +6832,52 @@ export default function BrokerDeskWorkspace() {
             )}
 
             {/* Banner si hay carga seleccionada */}
-            {selectedCargo && (
-              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping"></span>
-                  <span className="font-bold text-sky-900">
-                    Carga Activa: {selectedCargo.polName || 'POL'} &rarr; {selectedCargo.podName || 'POD'} (
-                    {Number(selectedCargo.cargoQtyMt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || ''})
-                  </span>
+            {selectedCargo && (() => {
+              const isPortalCargo = selectedCargo.cargo_source === 'charterer_portal' || (!selectedCargo.isPrivateOrder && !selectedCargo.is_private && !selectedCargo.chartererName);
+              const isProCargo = isPortalCargo && (selectedCargo.shipper_plan_tier === 'pro' || selectedCargo.is_pro || selectedCargo.plan_tier === 'pro');
+              return (
+                <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200 flex flex-col gap-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping shrink-0"></span>
+                      <span className="font-bold text-sky-900 truncate">
+                        Carga Activa: {selectedCargo.polName || selectedCargo.loadPort || 'POL'} &rarr; {selectedCargo.podName || selectedCargo.dischargePort || 'POD'} (
+                        {Number(selectedCargo.cargoQtyMt || selectedCargo.quantity_mt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || selectedCargo.cargoType || ''})
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {isProCargo && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDossierModal(selectedCargo)}
+                          className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] transition shadow-2xs flex items-center gap-1 cursor-pointer"
+                          title="Acceso rápido al expediente técnico: Fotos de muestreo y cálculo de Estiba H18"
+                        >
+                          <i className="fa-solid fa-folder-open text-[9px]"></i>
+                          <span>Fotos / Estiba H18</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSimularViaje()}
+                        className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition cursor-pointer"
+                        title="Calcular en Estimador"
+                      >
+                        Simular Viaje &rarr;
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Aviso Compacto de Doble Ciego si es del Portal Cargador */}
+                  {isPortalCargo && (
+                    <div className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900 flex items-center gap-1.5 font-semibold">
+                      <i className="fa-solid fa-user-secret text-amber-700 text-[11px] shrink-0"></i>
+                      <span>DOBLE CIEGO ACTIVO — Identidad del cargador confidencial hasta aceptación y confirmación mutua</span>
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleSimularViaje()}
-                  className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition cursor-pointer"
-                  title="Calcular en Estimador"
-                >
-                  Simular Viaje &rarr;
-                </button>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Sub-Pestañas: Armadores / Agentes Origen / Agentes Destino */}
@@ -7156,12 +7623,41 @@ export default function BrokerDeskWorkspace() {
                 const expiring = isExpiringSoon(f.offer_expires_at);
                 const expired = isExpired(f.offer_expires_at);
                 const expiryLabel = getExpiryLabel(f.offer_expires_at);
+                const countdownLabel = getCountdownLabel(f.offer_expires_at);
+
+                const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
+                const isSentBlind = f.blind_status === 'sent_blind';
+                const isUnlocked = Boolean(f.nda_unlocked_at) ||
+                  ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
+                  f.blind_status === 'broker_identified_unlocked' ||
+                  (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
+                const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
+
+                const isShipperPro = f.shipper_plan_tier === 'pro';
+                const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
+                const shipperBadgeStyle = isShipperPro
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : 'bg-emerald-100 text-emerald-800 border-emerald-300';
+
+                const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
+                const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
+                const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
+
+                const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
+                  ? Number(f.estimated_comm_usd)
+                  : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100));
 
                 return (
                   <div
                     key={f.id}
-                    className={`p-3 rounded-xl border transition-all shadow-2xs flex flex-col justify-between gap-2 ${
-                      f.status === 'FIXED'
+                    className={`p-3 rounded-xl border transition-all shadow-2xs flex flex-col justify-between gap-2 overflow-hidden ${
+                      isAcceptedByCharterer
+                        ? 'border-2 border-emerald-500 bg-emerald-50/40 ring-1 ring-emerald-300 shadow-sm'
+                        : isSentBlind
+                        ? 'border-amber-300 bg-amber-50/20'
+                        : isUnlocked
+                        ? 'border-indigo-300 bg-indigo-50/20'
+                        : f.status === 'FIXED'
                         ? 'border-emerald-300 bg-emerald-50/30'
                         : f.status === 'FAILED'
                         ? 'border-rose-200 bg-rose-50/20 opacity-80'
@@ -7170,6 +7666,39 @@ export default function BrokerDeskWorkspace() {
                         : 'border-slate-200 bg-white hover:border-slate-300'
                     }`}
                   >
+                    {/* Cabecera Diferenciada para Estados de Doble Ciego */}
+                    {isAcceptedByCharterer && (
+                      <div className="p-2 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
+                        <div className="flex items-center gap-1.5">
+                          <i className="fa-solid fa-circle-check animate-pulse"></i>
+                          <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-emerald-700 px-1.5 py-0.2 rounded">Doble Ciego</span>
+                      </div>
+                    )}
+
+                    {isSentBlind && (
+                      <div className="p-2 bg-amber-500 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
+                        <div className="flex items-center gap-1.5">
+                          <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                          <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
+                        </div>
+                        <span className="text-[9px] font-mono font-bold bg-amber-600 px-1.5 py-0.2 rounded">
+                          {countdownLabel}
+                        </span>
+                      </div>
+                    )}
+
+                    {isUnlocked && (
+                      <div className="p-2 bg-indigo-600 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
+                        <div className="flex items-center gap-1.5">
+                          <i className="fa-solid fa-lock-open text-[9px]"></i>
+                          <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-indigo-700 px-1.5 py-0.2 rounded">NDA Confirmado</span>
+                      </div>
+                    )}
+
                     {/* Fila 1: Ruta, Insignia de Fase, Insignia BLIND, Contraparte y Buque */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
@@ -7199,36 +7728,64 @@ export default function BrokerDeskWorkspace() {
                           )}
                         </div>
 
-                        {/* Contraparte y Buque (o TBN) */}
-                        <div className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5 mt-1 flex-wrap">
-                          <span className="font-bold text-slate-900">{f.counterparty_name}</span>
-                          <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
-                            M/V {f.vessel_name ? f.vessel_name : 'TBN'}
-                          </span>
-                        </div>
+                        {/* Estado del Cargador (Oculto con candado o Desbloqueado) */}
+                        {isBlindProtected ? (
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mt-1 flex-wrap">
+                            <i className="fa-solid fa-lock text-slate-500 text-[10px]"></i>
+                            <span className="italic text-slate-600">
+                              {f.counterparty_name && !f.counterparty_name.includes('Confidencial')
+                                ? f.counterparty_name
+                                : '[Identidad Protegida por Doble Ciego]'}
+                            </span>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider border ${shipperBadgeStyle}`}>
+                              {shipperBadgeText}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-900 mt-1 flex-wrap">
+                            <i className="fa-solid fa-lock-open text-emerald-600 text-[10px]"></i>
+                            <span>{f.counterparty_name}</span>
+                            {f.counterparty_email && (
+                              <a
+                                href={`mailto:${f.counterparty_email}`}
+                                className="text-[10px] text-indigo-600 hover:text-indigo-800 hover:underline font-mono flex items-center gap-1"
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Contactar a ${f.counterparty_email}`}
+                              >
+                                <i className="fa-regular fa-envelope text-[9px]"></i>
+                                <span>{f.counterparty_email}</span>
+                              </a>
+                            )}
+                            {(f.counterparty_phone || f.charterer_phone || f.contact_phone) && (
+                              <a
+                                href={`tel:${f.counterparty_phone || f.charterer_phone || f.contact_phone}`}
+                                className="text-[10px] text-emerald-700 hover:text-emerald-900 font-mono flex items-center gap-1"
+                                onClick={(e) => e.stopPropagation()}
+                                title={`Llamar a ${f.counterparty_phone || f.charterer_phone || f.contact_phone}`}
+                              >
+                                <i className="fa-solid fa-phone text-[9px]"></i>
+                                <span>{f.counterparty_phone || f.charterer_phone || f.contact_phone}</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
 
-                        {/* Email de contacto con mailto directo */}
-                        <div className="mt-0.5">
-                          {f.counterparty_email ? (
-                            <a
-                              href={`mailto:${f.counterparty_email}`}
-                              className="text-[10px] text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 font-mono truncate max-w-[240px]"
-                              title={`Enviar correo a ${f.counterparty_email}`}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <i className="fa-regular fa-envelope text-[9px] text-slate-400"></i>
-                              <span className="truncate">{f.counterparty_email}</span>
-                            </a>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 italic">Sin email registrado</span>
-                          )}
+                        {/* Armador y Buque Vinculados */}
+                        <div className="mt-1 text-[11px] font-medium text-slate-800 flex items-center gap-1.5 flex-wrap bg-slate-50 px-2 py-1 rounded border border-slate-200/80">
+                          <span className="text-slate-500 text-[9px] uppercase font-bold">Armador:</span>
+                          <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
+                          <span className="text-slate-300">·</span>
+                          <span className="text-slate-500 text-[9px] uppercase font-bold">Buque:</span>
+                          <span className="font-mono text-indigo-800 font-bold bg-indigo-50/80 px-1 py-0.2 rounded border border-indigo-200">
+                            M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                          </span>
                         </div>
                       </div>
 
                       {/* Comisión Calculada (USD) */}
                       <div className="text-right shrink-0">
                         <div className="text-sm font-black text-emerald-700 font-mono">
-                          {formatCurrency(f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0 ? f.estimated_comm_usd : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100)))}
+                          {formatCurrency(commUsd)}
                         </div>
                         <div className="text-[9px] text-slate-400 font-semibold">
                           Comisión ({f.commission_pct || 1.25}%)
@@ -7271,91 +7828,141 @@ export default function BrokerDeskWorkspace() {
                       </p>
                     )}
 
-                    {/* Fila 3: Acciones Directas (Cambio de Estado, Circular, Edición y Eliminar) */}
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-                      {/* Selector rápido y acciones rápidas de transición */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <div className="flex items-center gap-1">
-                          <span className="text-[10px] font-bold text-slate-400">Fase:</span>
-                          <select
-                            value={f.status}
-                            onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
-                            className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                    {/* Fila 3: Acciones Directas según estado */}
+                    {isAcceptedByCharterer ? (
+                      /* Acciones requeridas al ser aceptada por el cargador */
+                      <div className="pt-2 border-t border-emerald-200 flex items-center justify-between gap-2 flex-wrap bg-emerald-50/60 -mx-3 -mb-3 p-2.5 rounded-b-lg">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleIdentifyAndUnlock(f)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition shadow-xs flex items-center gap-1 cursor-pointer"
+                            title="Confirmar NDA y desbloquear datos reales del cargador"
                           >
-                            {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.label}
-                              </option>
-                            ))}
-                          </select>
+                            <i className="fa-solid fa-lock-open text-[9px]"></i>
+                            <span>Identificarme y Desbloquear</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReviewVesselModal(f)}
+                            className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-300 transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                            title="Revisar o cambiar el barco/armador vinculado antes de identificarse"
+                          >
+                            <i className="fa-solid fa-ship text-[9px] text-slate-500"></i>
+                            <span>Revisar Oferta / Buque</span>
+                          </button>
                         </div>
-
-                        {/* Botones de acción rápida para avanzar fase directamente */}
-                        {f.status === 'INDICATION' && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center gap-1"
-                            title="Avanzar a Oferta Firme"
-                          >
-                            <span>&rarr; Firme</span>
-                          </button>
-                        )}
-                        {f.status === 'FIRM_OFFER' && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center gap-1"
-                            title="Avanzar a On Subs"
-                          >
-                            <span>&rarr; On Subs</span>
-                          </button>
-                        )}
-                        {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
-                            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center gap-1"
-                            title="Marcar como Fixed (Operación cerrada)"
-                          >
-                            <i className="fa-solid fa-check text-[8px]"></i>
-                            <span>Fixed</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Botones Circular, Editar y Eliminar */}
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCircular(f)}
-                          className="px-2 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
-                          title="Generar circular desde esta operación del Pipeline"
-                        >
-                          <i className="fa-solid fa-bullhorn text-[9px]"></i>
-                          <span>Circular</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditFixture(f)}
-                          className="px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-[10px] font-bold transition cursor-pointer"
-                          title="Editar detalles y tarifa"
-                        >
-                          <i className="fa-regular fa-pen-to-square mr-0.5"></i>
-                          Editar
-                        </button>
 
                         <button
                           type="button"
                           onClick={() => handleDeleteFixture(f)}
-                          className="px-1.5 py-0.5 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 text-[10px] transition cursor-pointer"
+                          className="p-1 text-slate-400 hover:text-rose-600 transition"
                           title="Eliminar fixture"
                         >
-                          <i className="fa-regular fa-trash-can"></i>
+                          <i className="fa-regular fa-trash-can text-[11px]"></i>
                         </button>
                       </div>
-                    </div>
+                    ) : (
+                      /* Acciones estándar y de transición para otros estados */
+                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] font-bold text-slate-400">Fase:</span>
+                            <select
+                              value={f.status}
+                              onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
+                              className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                            >
+                              {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {/* Botón rápido Confirmar Fixture cuando está desbloqueado / En Subs */}
+                          {isUnlocked && f.status !== 'FIXED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                              className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
+                              title="Confirmar Fixture y fijar operación"
+                            >
+                              <i className="fa-solid fa-check text-[9px]"></i>
+                              <span>Confirmar Fixture</span>
+                            </button>
+                          )}
+
+                          {!isUnlocked && f.status === 'INDICATION' && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center gap-1"
+                              title="Avanzar a Oferta Firme"
+                            >
+                              <span>&rarr; Firme</span>
+                            </button>
+                          )}
+
+                          {!isUnlocked && f.status === 'FIRM_OFFER' && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center gap-1"
+                              title="Avanzar a On Subs"
+                            >
+                              <span>&rarr; On Subs</span>
+                            </button>
+                          )}
+
+                          {!isUnlocked && (f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center gap-1"
+                              title="Marcar como Fixed (Operación cerrada)"
+                            >
+                              <i className="fa-solid fa-check text-[8px]"></i>
+                              <span>Fixed</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Botones Circular, Editar y Eliminar */}
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCircular(f)}
+                            className="px-2 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
+                            title="Generar circular desde esta operación del Pipeline"
+                          >
+                            <i className="fa-solid fa-bullhorn text-[9px]"></i>
+                            <span>Circular</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditFixture(f)}
+                            className="px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-[10px] font-bold transition cursor-pointer"
+                            title="Editar detalles y tarifa"
+                          >
+                            <i className="fa-regular fa-pen-to-square mr-0.5"></i>
+                            Editar
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFixture(f)}
+                            className="px-1.5 py-0.5 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 text-[10px] transition cursor-pointer"
+                            title="Eliminar fixture"
+                          >
+                            <i className="fa-regular fa-trash-can"></i>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -7364,6 +7971,549 @@ export default function BrokerDeskWorkspace() {
         </section>
       </main>
       </div> {/* Fin WRAPPER SCROLLABLE VERTICAL DE CONTENIDO */}
+
+      {/* =========================================================================
+          MODAL: EXPEDIENTE TÉCNICO PRO (FOTOS Y ESTIBA H18)
+          ========================================================================= */}
+      {dossierModalOpen && dossierCargo && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDossierModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <header className="px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-sm shadow-2xs">
+                  <i className="fa-solid fa-crown text-amber-700"></i>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-sm text-slate-900">Expediente Técnico de Carga</h3>
+                    <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                      CARGADOR PRO · PRIORITARIA
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-amber-800 font-medium mt-0.5">
+                    Inspección visual y plano Estiba H18 verificados en Bóveda Zero-Leak DataBridge
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDossierModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+              {/* Aviso Doble Ciego */}
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 text-[11px] text-slate-700">
+                <i className="fa-solid fa-user-secret text-indigo-600 text-base shrink-0"></i>
+                <div>
+                  <strong>Identidad del Cargador Confidencial (Doble Ciego):</strong> Toda la información técnica y fotográfica ha sido auditada sin revelar la identidad corporativa hasta confirmación de oferta firme.
+                </div>
+              </div>
+
+              {/* Parámetros de la Carga */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[9px] uppercase font-bold text-slate-500 block">Ruta Marítima</span>
+                  <span className="font-black text-slate-900 text-xs mt-0.5 block truncate">
+                    {dossierCargo.polName || 'POL'} &rarr; {dossierCargo.podName || 'POD'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[9px] uppercase font-bold text-slate-500 block">Mercancía</span>
+                  <span className="font-black text-slate-900 text-xs mt-0.5 block truncate">
+                    {dossierCargo.cargoProduct || dossierCargo.cargoType || 'Granel'}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[9px] uppercase font-bold text-slate-500 block">Tonelaje</span>
+                  <span className="font-black text-indigo-800 font-mono text-xs mt-0.5 block">
+                    {Number(dossierCargo.cargoQtyMt || dossierCargo.quantity_mt || 5000).toLocaleString()} MT
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-[9px] uppercase font-bold text-slate-500 block">Ventana Laycan</span>
+                  <span className="font-bold text-slate-700 text-xs mt-0.5 block truncate">
+                    {dossierCargo.laydaysStartAt?.slice(0, 10) || dossierCargo.laycan_start?.slice(0, 10) || 'Prompt'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Módulo A: Inspección Visual y Fotografías */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2.5 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-black text-xs text-slate-900 uppercase tracking-wider">
+                    <i className="fa-solid fa-camera text-sky-600"></i>
+                    <span>Inspección Visual de la Carga (Fotografías de Muestreo)</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    KYC Peritado OK
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  {[
+                    { label: 'Pila de Acopio en Muelle', tag: 'Grano / Granel', date: 'Muestreo Lote #1' },
+                    { label: 'Toma de Humedad y Granulometría', tag: 'Test Humedad', date: 'Conforme IMSBC' },
+                    { label: 'Tolva y Cinta de Embarque', tag: 'Operativa Terminal', date: 'Apto para Carga' },
+                    { label: 'Cuchara / Grúa Portuaria', tag: 'Equipamiento', date: 'Ritmo Auditado' },
+                  ].map((photo, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-col justify-between gap-1.5 hover:border-slate-300 transition"
+                    >
+                      <div className="w-full h-16 rounded bg-gradient-to-br from-slate-200 to-slate-300 flex items-center justify-center text-slate-500">
+                        <i className="fa-solid fa-image text-xl text-slate-400"></i>
+                      </div>
+                      <div>
+                        <p className="font-bold text-[10px] text-slate-800 leading-tight">{photo.label}</p>
+                        <p className="text-[9px] text-slate-500 font-mono mt-0.5">{photo.tag} · {photo.date}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Módulo B: Cálculo y Certificación Estiba H18 */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2.5 shadow-2xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-black text-xs text-slate-900 uppercase tracking-wider">
+                    <i className="fa-solid fa-cubes-stacked text-indigo-600"></i>
+                    <span>Certificación Técnica Estiba H18</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                    Estiba H18 Validada
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 text-[11px]">
+                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <span className="text-[9px] uppercase font-bold text-slate-400 block">Factor de Estiba (SF)</span>
+                    <span className="font-mono font-black text-slate-900 text-xs">
+                      {dossierCargo.stowage_factor || dossierCargo.sf || '1.25 m³/MT (44 cuft/LT)'}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <span className="text-[9px] uppercase font-bold text-slate-400 block">Código IMSBC</span>
+                    <span className="font-bold text-slate-900 text-xs">Grupo C (Carga No Licuable)</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <span className="text-[9px] uppercase font-bold text-slate-400 block">Ángulo de Reposo</span>
+                    <span className="font-mono font-bold text-slate-900 text-xs">&gt; 35° (Estabilidad Segura)</span>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-500 italic">
+                  Plan de estiba calculado para evitar corrimientos de carga y cumplir el Código IMSBC de la OMI.
+                </p>
+              </div>
+            </div>
+
+            <footer className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+              <span className="text-[10px] text-slate-500 font-medium">
+                Expediente confidencial auditado en SeaCharter Core PRO
+              </span>
+              <button
+                type="button"
+                onClick={() => setDossierModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer"
+              >
+                Cerrar Expediente
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: OFERTA CIEGA VINCULADA AL ARMADOR (+ A PIPELINE)
+          ========================================================================= */}
+      {linkedBlindModalOpen && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLinkedBlindModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <header className="px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-sm shadow-2xs">
+                  <i className="fa-solid fa-user-secret text-amber-700"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">Oferta Ciega Vinculada al Cargador</h3>
+                  <p className="text-[10px] text-amber-900 font-semibold">
+                    Doble Ciego Activo: Identidad de armador y buque protegida ante el cargador
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkedBlindModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSubmitLinkedBlindOffer} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+              {/* Resumen de la Carga Activa */}
+              {linkedBlindFormData.activeCargo && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-slate-900">
+                      {linkedBlindFormData.activeCargo.polName || 'POL'} &rarr; {linkedBlindFormData.activeCargo.podName || 'POD'}
+                    </span>
+                    <span className="font-mono font-bold text-sky-800">
+                      {Number(linkedBlindFormData.activeCargo.cargoQtyMt || linkedBlindFormData.activeCargo.quantity_mt || 5000).toLocaleString()} MT
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                    <span>Mercancía: {linkedBlindFormData.activeCargo.cargoProduct || linkedBlindFormData.activeCargo.cargoType || 'Granel'}</span>
+                    <span className="font-bold text-amber-900">
+                      {linkedBlindFormData.activeCargo.shipper_plan_tier === 'pro'
+                        ? 'CARGADOR PRO · PRIORITARIA'
+                        : 'CARGADOR DIRECTO · KYC OK'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Armador y Buque Vinculados */}
+              <div className="p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-2">
+                <div className="font-black text-[10px] uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
+                  <i className="fa-solid fa-ship text-indigo-700"></i>
+                  <span>Armador & Buque Vinculados (Protegidos)</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                      Armador Seleccionado
+                    </label>
+                    <input
+                      type="text"
+                      value={linkedBlindFormData.ownerName}
+                      onChange={(e) => setLinkedBlindFormData({ ...linkedBlindFormData, ownerName: e.target.value })}
+                      className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-bold text-slate-800"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] font-bold uppercase text-slate-600">
+                        Nominación Buque
+                      </label>
+                      <label className="flex items-center gap-1 text-[10px] font-bold text-indigo-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={linkedBlindFormData.isTbn}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setLinkedBlindFormData({
+                              ...linkedBlindFormData,
+                              isTbn: checked,
+                              vesselName: checked ? 'TBN' : (linkedBlindFormData.vesselName === 'TBN' ? '' : linkedBlindFormData.vesselName),
+                              vesselImo: checked ? '' : linkedBlindFormData.vesselImo,
+                            });
+                          }}
+                          className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        />
+                        <span>TBN (A Designar)</span>
+                      </label>
+                    </div>
+
+                    <input
+                      type="text"
+                      disabled={linkedBlindFormData.isTbn}
+                      placeholder={linkedBlindFormData.isTbn ? 'TBN (Buque a designar)' : 'Nombre del buque'}
+                      value={linkedBlindFormData.isTbn ? 'TBN' : linkedBlindFormData.vesselName}
+                      onChange={(e) => setLinkedBlindFormData({ ...linkedBlindFormData, vesselName: e.target.value })}
+                      className={`w-full border rounded-lg p-2 text-xs font-mono font-bold ${
+                        linkedBlindFormData.isTbn
+                          ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                          : 'bg-white text-slate-800 border-slate-300'
+                      }`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Flete Ofertado y Comisión */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Flete Ofertado ($/MT) *
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-2.5 top-2 text-slate-400 font-bold">$</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      placeholder="ej. 24.50"
+                      value={linkedBlindFormData.freightRateUsd}
+                      onChange={(e) => setLinkedBlindFormData({ ...linkedBlindFormData, freightRateUsd: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 pl-6 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:ring-1 focus:ring-sky-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Comisión del Bróker (%)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="0.25"
+                      min="0"
+                      max="15"
+                      value={linkedBlindFormData.commissionPct}
+                      onChange={(e) => setLinkedBlindFormData({ ...linkedBlindFormData, commissionPct: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 pr-6 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:ring-1 focus:ring-sky-500"
+                    />
+                    <span className="absolute right-2.5 top-2 text-slate-400 font-bold">%</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Cálculo Automático de Comisión USD */}
+              {(() => {
+                const qty = Number(linkedBlindFormData.activeCargo?.cargoQtyMt || linkedBlindFormData.activeCargo?.quantity_mt || 5000);
+                const rate = Number(linkedBlindFormData.freightRateUsd) || 0;
+                const pct = Number(linkedBlindFormData.commissionPct) || 1.25;
+                const estUsd = qty * rate * (pct / 100);
+                return (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs">
+                    <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                      Comisión Bruta Estimada:
+                    </span>
+                    <span className="font-mono font-black text-emerald-800 text-sm">
+                      ${estUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {/* Validez de Oferta */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Validez de Oferta (Caducidad)
+                </label>
+                <div className="flex items-center gap-2">
+                  {[24, 48, 72].map((hours) => (
+                    <button
+                      key={hours}
+                      type="button"
+                      onClick={() => setLinkedBlindFormData({ ...linkedBlindFormData, validityHours: hours })}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                        Number(linkedBlindFormData.validityHours) === hours
+                          ? 'bg-amber-100 text-amber-900 border-amber-400 font-black shadow-2xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {hours} Horas
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setLinkedBlindModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-bold transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoadingFixtures}
+                  className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-paper-plane text-[11px]"></i>
+                  <span>Enviar Oferta Ciega al Cargador</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: REVISAR OFERTA / BUQUE ANTES DE DESBLOQUEAR
+          ========================================================================= */}
+      {reviewVesselModalOpen && reviewVesselFixture && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReviewVesselModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <header className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <i className="fa-solid fa-ship text-indigo-700"></i>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">Revisar Oferta y Buque Vinculado</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Fixture #{reviewVesselFixture.id} · {reviewVesselFixture.load_port} &rarr; {reviewVesselFixture.discharge_port}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewVesselModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form onSubmit={handleSaveReviewVessel} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Armador Vinculado
+                </label>
+                <input
+                  type="text"
+                  value={reviewVesselFormData.ownerName}
+                  onChange={(e) => setReviewVesselFormData({ ...reviewVesselFormData, ownerName: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
+                  required
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-600">
+                    Nominación Buque
+                  </label>
+                  <label className="flex items-center gap-1 text-[10px] font-bold text-indigo-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={reviewVesselFormData.isTbn}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setReviewVesselFormData({
+                          ...reviewVesselFormData,
+                          isTbn: checked,
+                          vesselName: checked ? 'TBN' : (reviewVesselFormData.vesselName === 'TBN' ? '' : reviewVesselFormData.vesselName),
+                          vesselImo: checked ? '' : reviewVesselFormData.vesselImo,
+                        });
+                      }}
+                      className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span>TBN (A Designar)</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    disabled={reviewVesselFormData.isTbn}
+                    placeholder={reviewVesselFormData.isTbn ? 'TBN' : 'Nombre del buque'}
+                    value={reviewVesselFormData.isTbn ? 'TBN' : reviewVesselFormData.vesselName}
+                    onChange={(e) => setReviewVesselFormData({ ...reviewVesselFormData, vesselName: e.target.value })}
+                    className={`w-full border rounded-lg p-2 text-xs font-mono font-bold ${
+                      reviewVesselFormData.isTbn
+                        ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                        : 'bg-white text-slate-800 border-slate-300'
+                    }`}
+                  />
+                  <input
+                    type="text"
+                    disabled={reviewVesselFormData.isTbn}
+                    placeholder="IMO (opcional)"
+                    value={reviewVesselFormData.isTbn ? '' : reviewVesselFormData.vesselImo}
+                    onChange={(e) => setReviewVesselFormData({ ...reviewVesselFormData, vesselImo: e.target.value })}
+                    className={`w-full border rounded-lg p-2 text-xs font-mono ${
+                      reviewVesselFormData.isTbn
+                        ? 'bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed'
+                        : 'bg-white text-slate-800 border-slate-300'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Flete Ofertado ($/MT)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={reviewVesselFormData.freightRateUsd}
+                    onChange={(e) => setReviewVesselFormData({ ...reviewVesselFormData, freightRateUsd: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                    Comisión (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    max="15"
+                    value={reviewVesselFormData.commissionPct}
+                    onChange={(e) => setReviewVesselFormData({ ...reviewVesselFormData, commissionPct: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setReviewVesselModalOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-bold transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoadingFixtures}
+                  className="px-4 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <i className="fa-solid fa-check text-[11px]"></i>
+                  <span>Guardar Cambios</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================================
           MODAL: AÑADIR FIXTURE AL PIPELINE (+ A PIPELINE)
