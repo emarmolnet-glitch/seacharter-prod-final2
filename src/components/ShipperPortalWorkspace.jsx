@@ -1323,7 +1323,11 @@ export default function ShipperPortalWorkspace() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        maritimeAlert(data.error || 'Error al aceptar la cotización.');
+        if (!isBroker) {
+          maritimeAlert(data?.error || 'Error al aceptar la cotización.');
+        } else {
+          console.warn('[ShipperPortal] Error al aceptar oferta de bróker:', data?.error);
+        }
         return;
       }
       if (data.inquiry) {
@@ -1331,10 +1335,29 @@ export default function ShipperPortalWorkspace() {
       } else {
         markInquirySeenHandler(inq.id);
       }
+      // Confirmación silenciosa en el estado de la tarjeta ('Oferta Aceptada' / banner interno)
+      // sin ningún alert() ni maritimeAlert() bloqueante residual tras el fetch
+      setInquiries((prev) =>
+        prev.map((item) =>
+          item.id === inq.id
+            ? {
+                ...item,
+                status: 'ACCEPTED_PENDING_OWNER',
+                chartererResponseStatus: 'ACCEPTED_PENDING_OWNER',
+                acceptedByChartererAt: data.inquiry?.acceptedByChartererAt || new Date().toISOString(),
+                ...(data.inquiry || {}),
+              }
+            : item
+        )
+      );
       emitInquiriesSync(inq.id);
       await loadPortalData();
     } catch (err) {
-      maritimeAlert('Error de conexión al aceptar la oferta.');
+      if (!isBroker) {
+        maritimeAlert('Error de conexión al aceptar la oferta.');
+      } else {
+        console.warn('[ShipperPortal] Error de conexión al aceptar oferta de bróker:', err);
+      }
     } finally {
       setActionInProgressId(null);
     }
@@ -2748,10 +2771,14 @@ Departamento de Fletamentos
                                   <span className="text-base">⏳</span>
                                   <div>
                                     <span className="font-bold block text-[11px]">
-                                      {tPortal('Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo', lang)}
+                                      {inq.isBrokerOffer
+                                        ? tPortal('Oferta aceptada · Pendiente de confirmación del bróker para desbloquear contacto directo', lang)
+                                        : tPortal('Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo', lang)}
                                     </span>
                                     <span className="text-[10px] text-amber-700 block mt-0.5">
-                                      {lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the shipowner approves.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el armador confirme.'}
+                                      {inq.isBrokerOffer
+                                        ? (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the broker confirms and identifies.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el bróker confirme e identifique.')
+                                        : (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the shipowner approves.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el armador confirme.')}
                                     </span>
                                   </div>
                                 </div>
