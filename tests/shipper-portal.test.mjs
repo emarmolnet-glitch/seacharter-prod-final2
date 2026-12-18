@@ -45,6 +45,8 @@ const indexHtmlSource = readFileSync(new URL('../index.html', import.meta.url), 
 test('1. Plan CARGO_PUBLISHER_60 restricts access strictly to SHIPPER and blocks calculator/databridge', () => {
   const defaultCaps = planCaps.resolveChartererPlanCapabilities({});
   assert.equal(defaultCaps.planCode, 'CARGO_PUBLISHER_60');
+  assert.equal(defaultCaps.planLabel, 'Plan Publicación de Cargas');
+  assert.doesNotMatch(defaultCaps.planLabel, /60\s*€\/mes/);
   assert.deepEqual(defaultCaps.allowedModules, ['SHIPPER']);
   assert.equal(defaultCaps.canPublishCargo, true);
   assert.equal(defaultCaps.canViewOwnerResponses, true);
@@ -57,10 +59,14 @@ test('1. Plan CARGO_PUBLISHER_60 restricts access strictly to SHIPPER and blocks
 
   const basicCaps = planCaps.resolveChartererPlanCapabilities({ subscription_plan: 'CHARTERER_BASIC' });
   assert.equal(basicCaps.planCode, 'CHARTERER_BASIC');
+  assert.equal(basicCaps.planLabel, 'Plan Fletador Básico');
+  assert.doesNotMatch(basicCaps.planLabel, /149\s*€\/mes/);
   assert.equal(basicCaps.canAccessCalculator, true);
 
   const proCaps = planCaps.resolveChartererPlanCapabilities({ subscription_plan: 'PRO' });
   assert.equal(proCaps.planCode, 'CHARTERER_PRO');
+  assert.equal(proCaps.planLabel, 'Suscripción Activa · Cargador PRO');
+  assert.doesNotMatch(proCaps.planLabel, /299\s*€\/mes/);
   assert.equal(proCaps.canAccessDataBridge, true);
 });
 
@@ -348,6 +354,11 @@ test('6. ShipperPortalWorkspace.jsx and shipper-portal-entry.jsx define tabs, mo
 
   // ShipperKycOnboardingModal allows interaction under Mode 60
   assert.match(kycModalSource, /data-allow-charterer-60="true"/);
+
+  // Badge de cuenta y suscripción: distingue Suscripción Activa · Cargador PRO frente a Plan Publicación de Cargas y nunca expone 60 €/mes
+  assert.match(workspaceSource, /Suscripción Activa · Cargador PRO/);
+  assert.match(workspaceSource, /Plan Publicación de Cargas/);
+  assert.doesNotMatch(workspaceSource, /planLabel\s*=\s*capabilities\.planLabel\s*\|\|\s*['"][^'"]*60\s*€\/mes/);
 
   assert.match(entrySource, /mountShipperPortalWorkspace/);
   assert.match(entrySource, /shipper-portal-root/);

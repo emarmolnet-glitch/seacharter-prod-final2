@@ -416,6 +416,10 @@ export default async (request: Request, _context: Context) => {
       }
 
       const capabilities = resolveChartererPlanCapabilities(org);
+      const sanitizedCapabilities = {
+        ...capabilities,
+        planLabel: String(capabilities?.planLabel || '').replace(/\s*\(\d+\s*€\/mes\)/gi, '').trim(),
+      };
 
       let availableChartererOrgs: any[] | undefined = undefined;
       if (isSuperOrOwner) {
@@ -450,7 +454,7 @@ export default async (request: Request, _context: Context) => {
           name: org.name,
           orgType: org.org_type,
         },
-        capabilities,
+        capabilities: sanitizedCapabilities,
         synced: isSynced,
         availableChartererOrgs,
       }, {
