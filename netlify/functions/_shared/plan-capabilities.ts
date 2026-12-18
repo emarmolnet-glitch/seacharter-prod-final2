@@ -15,7 +15,7 @@ export interface PlanCapabilities {
 
 export const CARGO_PUBLISHER_60: PlanCapabilities = {
   planCode: 'CARGO_PUBLISHER_60',
-  planLabel: 'Plan Publicación de Cargas (60 €/mes)',
+  planLabel: 'Plan Publicación de Cargas',
   allowedModules: ['SHIPPER'],
   canPublishCargo: true,
   canViewOwnerResponses: true,
@@ -30,7 +30,7 @@ export const CARGO_PUBLISHER_60: PlanCapabilities = {
 
 export const CHARTERER_BASIC: PlanCapabilities = {
   planCode: 'CHARTERER_BASIC',
-  planLabel: 'Plan Fletador Básico (149 €/mes)',
+  planLabel: 'Plan Fletador Básico',
   allowedModules: ['*'],
   canPublishCargo: true,
   canViewOwnerResponses: true,
@@ -45,7 +45,7 @@ export const CHARTERER_BASIC: PlanCapabilities = {
 
 export const CHARTERER_PRO: PlanCapabilities = {
   planCode: 'CHARTERER_PRO',
-  planLabel: 'Plan Fletador PRO (299 €/mes)',
+  planLabel: 'Suscripción Activa · Cargador PRO',
   allowedModules: ['*'],
   canPublishCargo: true,
   canViewOwnerResponses: true,
@@ -60,7 +60,7 @@ export const CHARTERER_PRO: PlanCapabilities = {
 
 export const CHARTERER_ENTERPRISE: PlanCapabilities = {
   planCode: 'CHARTERER_ENTERPRISE',
-  planLabel: 'Plan Fletador Enterprise (599 €/mes)',
+  planLabel: 'Suscripción Activa · Cargador Enterprise',
   allowedModules: ['*'],
   canPublishCargo: true,
   canViewOwnerResponses: true,

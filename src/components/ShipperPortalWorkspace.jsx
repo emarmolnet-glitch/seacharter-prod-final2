@@ -286,6 +286,41 @@ export default function ShipperPortalWorkspace() {
   // State & Effects: Panel Checklist & Decisión del Cargador
   // =========================================================================
   const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
+  const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('seacharter_shipper_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleRightPanel = useCallback(() => {
+    setIsRightPanelCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('seacharter_shipper_sidebar_collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const [isInfoCollapsed, setIsInfoCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('seacharter_shipper_info_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleInfoCollapsed = useCallback(() => {
+    setIsInfoCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('seacharter_shipper_info_collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
   const [copySuccess, setCopySuccess] = useState(false);
   const [estimationSnapshot, setEstimationSnapshot] = useState(() => readLiveEstimationStateCharterer());
 
@@ -1631,367 +1666,133 @@ Departamento de Fletamentos
 
   const company = profile?.company || {};
   const capabilities = profile?.capabilities || {};
-  const planLabel = capabilities.planLabel || 'Plan Publicación de Cargas (60 €/mes)';
+  const isChartererPro = !isMode60Active && (
+    capabilities.planCode === 'CHARTERER_PRO' ||
+    capabilities.planCode === 'CHARTERER_ENTERPRISE' ||
+    capabilities.planCode === 'CHARTERER_BASIC' ||
+    Boolean(capabilities.canAccessCalculator) ||
+    Boolean(capabilities.canAccessDataBridge) ||
+    company.orgType === 'ADMIN'
+  );
+
+  const planLabel = isChartererPro
+    ? tPortal('Suscripción Activa · Cargador PRO', lang)
+    : tPortal('Plan Publicación de Cargas', lang);
 
   return (
     <div
-      className="w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden bg-[#0B3040]"
+      className="w-full h-full flex-1 min-h-0 flex flex-row font-sans select-none overflow-hidden bg-[#0B3040]"
       style={{ backgroundColor: '#0B3040' }}
     >
       {/* ------------------------------------------------------------------- */}
-      {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
+      {/* ZONA 1: ÁREA PRINCIPAL (flex-1 min-w-0)                             */}
       {/* ------------------------------------------------------------------- */}
-      <div className="hidden bg-slate-900 text-slate-200 px-6 py-2 text-xs flex flex-wrap items-center justify-between border-b border-slate-800 z-30 shrink-0 gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span className="font-bold text-white uppercase tracking-wider text-[11px]">
-              Portal del Cargador · SeaCharter Core PRO
-            </span>
-          </div>
-
-          <div className="h-4 w-px bg-slate-700 hidden sm:block"></div>
-
-          {/* Interruptor Modo Cargador 60 € */}
-          <div className="flex items-center gap-2 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
-            <span className="text-[11px] font-semibold text-slate-300">
-              🧪 Modo Bloqueo Plan 60 €/mes:
-            </span>
-            <button
-              type="button"
-              data-allow-charterer-60="true"
-              onClick={() => handleToggleMode60(!isMode60Active)}
-              className={`px-2 py-0.5 rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer ${
-                isMode60Active
-                  ? 'bg-amber-500 text-slate-950 shadow-xs'
-                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
-              }`}
-            >
-              <span>{isMode60Active ? '🔒 ACTIVADO (Bloquea otros módulos)' : '🔓 DESACTIVADO'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Selector de Organización Cargadora (modo pruebas antes del VPS) */}
-        {availableOrgs.length > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 text-[11px]">Empresa de pruebas:</span>
-            <select
-              value={selectedOrgId || company.id || ''}
-              onChange={(e) => handleOrgChange(e.target.value)}
-              className="bg-slate-800 text-white text-xs rounded border border-slate-700 px-2 py-1 font-mono focus:outline-none focus:ring-1 focus:ring-blue-400"
-            >
-              {availableOrgs.map((org) => (
-                <option key={org.id} value={org.id}>
-                  {org.name} ({org.country_code || 'INT'})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
-      {/* ------------------------------------------------------------------- */}
-      {/* 2. CABECERA PRINCIPAL DEL WORKSPACE                                  */}
-      {/* ------------------------------------------------------------------- */}
-      <header className="h-16 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between shadow-xs z-20">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 font-black text-lg">
-            📦
-          </div>
-          <div>
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+        {/* 1. BARRA SUPERIOR DE PRUEBAS PRE-VPS (MODO CHARTERER 60 €)           */}
+        <div className="hidden bg-slate-900 text-slate-200 px-6 py-2 text-xs flex flex-wrap items-center justify-between border-b border-slate-800 z-30 shrink-0 gap-3">
+          <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold tracking-tight text-slate-900 uppercase">
-                {company.name || 'Cargador Internacional'}
-              </h1>
-              {company.countryCode && (
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                  {company.countryCode} {company.taxIdVat ? `· ${company.taxIdVat}` : ''}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                <span>🏷️</span>
-                <span>{planLabel}</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span className="font-bold text-white uppercase tracking-wider text-[11px]">
+                Portal del Cargador · SeaCharter Core PRO
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Gestión comercial de requerimientos de carga y trazabilidad de ofertas recibidas de armadores.
-            </p>
+
+            <div className="h-4 w-px bg-slate-700 hidden sm:block"></div>
+
+            {/* Interruptor Modo Cargador 60 € */}
+            <div className="flex items-center gap-2 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
+              <span className="text-[11px] font-semibold text-slate-300">
+                🧪 Modo Bloqueo Plan 60 €/mes:
+              </span>
+              <button
+                type="button"
+                data-allow-charterer-60="true"
+                onClick={() => handleToggleMode60(!isMode60Active)}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold transition flex items-center gap-1 cursor-pointer ${
+                  isMode60Active
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+                }`}
+              >
+                <span>{isMode60Active ? '🔒 ACTIVADO (Bloquea otros módulos)' : '🔓 DESACTIVADO'}</span>
+              </button>
+            </div>
           </div>
+
+          {/* Selector de Organización Cargadora (modo pruebas antes del VPS) */}
+          {availableOrgs.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-slate-400 text-[11px]">Empresa de pruebas:</span>
+              <select
+                value={selectedOrgId || company.id || ''}
+                onChange={(e) => handleOrgChange(e.target.value)}
+                className="bg-slate-800 text-white text-xs rounded border border-slate-700 px-2 py-1 font-mono focus:outline-none focus:ring-1 focus:ring-blue-400"
+              >
+                {availableOrgs.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name} ({org.country_code || 'INT'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        {/* Pestañas de Navegación del Portal */}
-        <div className="flex items-center gap-3">
-          <nav className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('inquiries')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === 'inquiries'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{tPortal('📦 Mis Cargas & Respuestas', lang)}</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold">
-                {stats.total}
-              </span>
-              {unreadCount > 0 && (
-                <span
-                  data-solid-action="true"
-                  style={{ color: '#ffffff', backgroundColor: '#e11d48' }}
-                  className="sc-btn-solid-rose px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white animate-pulse"
-                >
-                  <span className="!text-white" style={{ color: '#ffffff' }}>
-                    +{unreadCount} {lang === 'en' ? 'new' : 'nuevas'}
-                  </span>
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('kyc')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === 'kyc'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{tPortal('🛡️ Mi Expediente KYC', lang)}</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                company.kycLevel >= 2
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                  : company.kycLevel === 1
-                  ? 'bg-sky-100 text-sky-800 border border-sky-300'
-                  : 'bg-amber-100 text-amber-800 border border-amber-300'
-              }`}>
-                {company.kycLevel >= 1 ? `${lang === 'en' ? 'Level' : 'Nivel'} ${company.kycLevel}` : tPortal('Pendiente', lang)}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('radar')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === 'radar'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{tPortal('📡 Radar de Tonelaje (POL)', lang)}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('recaps')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                activeTab === 'recaps'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>{tPortal('📜 Historial de Recaps', lang)}</span>
-              {recapsList.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-indigo-100 text-indigo-800 font-bold">
-                  {recapsList.length}
-                </span>
-              )}
-            </button>
-          </nav>
-
-          {/* Botón Checklist & Decisión del Cargador */}
-          <button
-            type="button"
-            data-testid="shipper-checklist-decision-btn"
-            onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
-              isChecklistDecisionOpen
-                ? 'border-blue-500 bg-blue-50 text-blue-800'
-                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
-            }`}
-            title={tPortal('Desplegar/Plegar Checklist de Contratación y Toma de Decisión del Cargador', lang)}
-          >
-            <i className="fa-solid fa-clipboard-check text-blue-600"></i>
-            <span>{tPortal('Checklist & Decisión', lang)}</span>
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
-                checklistPassedCount === checklistTotalCount
-                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                  : 'bg-amber-100 text-amber-800 border-amber-300'
-              }`}
-            >
-              {checklistPassedCount}/{checklistTotalCount} OK
-            </span>
-            <i
-              className={`fa-solid fa-chevron-${
-                isChecklistDecisionOpen ? 'up' : 'down'
-              } text-[10px] text-slate-400`}
-            ></i>
-          </button>
-
-          {/* Alarma de Novedades (Campana) */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsBellOpen(!isBellOpen)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition cursor-pointer relative"
-              title={lang === 'en' ? 'Commercial updates' : 'Novedades comerciales'}
-              aria-label="Notificaciones"
-              data-testid="shipper-bell-btn"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+        {/* Live Toast Notification */}
+        {toastNotification && (
+          <div className="fixed top-20 right-6 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-200 max-w-sm">
+            <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              {unreadCount > 0 && (
-                <span
-                  data-solid-action="true"
-                  style={{ color: '#ffffff', backgroundColor: '#e11d48', borderColor: '#be123c' }}
-                  className="sc-btn-solid-rose absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 text-[10px] font-extrabold !text-white rounded-full flex items-center justify-center border shadow-xs animate-pulse"
-                >
-                  <span className="!text-white" style={{ color: '#ffffff' }}>
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                </span>
-              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-slate-800 truncate">
+                {tPortal('Nuevas novedades comerciales detectadas', lang)}
+              </p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {toastNotification.count} {tPortal(toastNotification.count === 1 ? 'nueva alerta' : 'nuevas alertas', lang)}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-solid-action="true"
+              onClick={handleToastClick}
+              className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-xs font-bold !text-white cursor-pointer transition shadow-2xs shrink-0"
+              style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+            >
+              {tPortal('Ver ahora', lang)}
             </button>
-
-            {/* Dropdown de Novedades */}
-            {isBellOpen && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden text-slate-800">
-                <div className="p-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-slate-800">{tPortal('Novedades Comerciales', lang)}</span>
-                    {unreadCount > 0 && (
-                      <span
-                        data-solid-action="true"
-                        style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-                        className="sc-btn-solid-blue px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white"
-                      >
-                        <span className="!text-white" style={{ color: '#ffffff' }}>{unreadCount}</span>
-                      </span>
-                    )}
-                  </div>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={markAllSeenHandler}
-                      className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                    >
-                      {tPortal('Marcar todo como visto', lang)}
-                    </button>
-                  )}
-                </div>
-
-                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                  {alerts.length === 0 ? (
-                    <div className="p-6 text-center text-slate-400 text-xs">
-                      <svg className="w-8 h-8 mx-auto mb-2 opacity-50 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                      </svg>
-                      <p className="font-medium">{tPortal('No hay novedades pendientes', lang)}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">{tPortal('Todas las cargas y respuestas están al día', lang)}</p>
-                    </div>
-                  ) : (
-                    alerts.map((al) => (
-                      <div
-                        key={al.inquiryId}
-                        onClick={() => handleAlertClick(al)}
-                        className="p-3 hover:bg-slate-50 transition cursor-pointer flex flex-col gap-1 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 truncate">{al.cargo || al.company}</span>
-                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                            {formatRelativeTime(al.timestamp, lang)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-semibold text-blue-700">
-                          {typeof al.title === 'object' ? (al.title[lang] || al.title.es) : al.title}
-                        </p>
-                        <p className="text-[11px] text-slate-500 line-clamp-2">
-                          {typeof al.description === 'object' ? (al.description[lang] || al.description.es) : al.description}
-                        </p>
-                        <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5">
-                          <span className="truncate">{al.route}</span>
-                          <span className="font-semibold text-slate-600 uppercase text-[9px] px-1.5 py-0.2 rounded bg-slate-100">
-                            {al.filterId}
-                          </span>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setToastNotification(null)}
+              className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" stroke="currentColor" fill="none">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
+        )}
 
-          {/* Botón Principal Publicar Carga */}
-          <button
-            type="button"
-            onClick={() => setIsNewCargoModalOpen(true)}
-            data-solid-action="true"
-            style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
-            className="sc-btn-solid-blue px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center gap-2 transition cursor-pointer"
-          >
-            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('+ Publicar Nueva Carga', lang)}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Live Toast Notification */}
-      {toastNotification && (
-        <div className="fixed top-20 right-6 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 flex items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-200 max-w-sm">
-          <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
+        {/* Banner de error si existe */}
+        {errorMsg && (
+          <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-6 py-2.5 text-xs font-semibold flex items-center justify-between z-10 shrink-0">
+            <div className="flex items-center gap-2">
+              <span>⚠️</span>
+              <span>{errorMsg}</span>
+            </div>
+            <button type="button" onClick={() => setErrorMsg('')} className="text-rose-500 hover:text-rose-700 font-bold">
+              ✕
+            </button>
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold text-slate-800 truncate">
-              {tPortal('Nuevas novedades comerciales detectadas', lang)}
-            </p>
-            <p className="text-[11px] text-slate-500 truncate">
-              {toastNotification.count} {tPortal(toastNotification.count === 1 ? 'nueva alerta' : 'nuevas alertas', lang)}
-            </p>
-          </div>
-          <button
-            type="button"
-            data-solid-action="true"
-            onClick={handleToastClick}
-            className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-xs font-bold !text-white cursor-pointer transition shadow-2xs shrink-0"
-            style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
-          >
-            {tPortal('Ver ahora', lang)}
-          </button>
-          <button
-            type="button"
-            onClick={() => setToastNotification(null)}
-            className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" stroke="currentColor" fill="none">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-      )}
+        )}
 
-      {/* Banner de error si existe */}
-      {errorMsg && (
-        <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-6 py-2.5 text-xs font-semibold flex items-center justify-between z-10 shrink-0">
-          <div className="flex items-center gap-2">
-            <span>⚠️</span>
-            <span>{errorMsg}</span>
-          </div>
-          <button type="button" onClick={() => setErrorMsg('')} className="text-rose-500 hover:text-rose-700 font-bold">
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* ------------------------------------------------------------------- */}
-      {/* CONTENEDOR PRINCIPAL CON SCROLL VERTICAL FLUIDO (HEADER PERMANECE FIJO) */}
-      {/* ------------------------------------------------------------------- */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+        {/* ------------------------------------------------------------------- */}
+        {/* CONTENEDOR PRINCIPAL CON SCROLL VERTICAL FLUIDO                    */}
+        {/* ------------------------------------------------------------------- */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
         {/* =========================================================================
             PANEL INLINE: CHECKLIST DE CONTRATACIÓN & DECISIÓN (LIGHT UI CARGADOR)
             ========================================================================= */}
@@ -2330,33 +2131,7 @@ Departamento de Fletamentos
         {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
         {/* =============================================================== */}
         {activeTab === 'inquiries' && (
-          <div className="w-full max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-[260px_minmax(0,1fr)_260px] gap-6 items-start">
-            {/* Panel Izquierdo de Confianza */}
-            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-2 md:order-2 2xl:order-1 2xl:col-span-1 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <span className="text-base">🛡️</span>
-                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                  {tPortal('PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL', lang)}
-                </h3>
-              </div>
-              <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
-                <li className="flex items-start gap-2">
-                  <span className="text-blue-600 font-bold shrink-0">1.</span>
-                  <span>{tPortal('PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.', lang)}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-blue-600 font-bold shrink-0">2.</span>
-                  <span>{tPortal('LOS ARMADORES VERIFICADOS SOLO PUEDEN INSPECCIONAR TU DOCUMENTO CENSURADO DENTRO DE UN VISOR PROTEGIDO CON MARCA DE AGUA Y SIN DESCARGA DIRECTA, ÚNICAMENTE PARA VALIDAR QUE LA CARGA ES REAL.', lang)}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-blue-600 font-bold shrink-0">3.</span>
-                  <span>{tPortal('ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.', lang)}</span>
-                </li>
-              </ul>
-            </aside>
-
-            {/* Contenido Central: KPIs, Filtros, Listado de Cargas */}
-            <div className="col-span-1 md:col-span-2 2xl:col-span-1 space-y-6 order-1 2xl:order-2 min-w-0">
+          <div className="w-full max-w-[1800px] mx-auto space-y-6 min-w-0">
               {/* 3 KPIs Resumen */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
@@ -3001,27 +2776,6 @@ Departamento de Fletamentos
                   })}
                 </div>
               )}
-            </div>
-
-            {/* Panel Derecho de Confianza */}
-            <aside className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm 2xl:sticky 2xl:top-6 order-3 md:order-3 2xl:order-3 2xl:col-span-1 space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <span className="text-base">🔒</span>
-                <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wide">
-                  {tPortal('TU OPERACIÓN NO SE QUEMA EN EL MERCADO', lang)}
-                </h3>
-              </div>
-              <ul className="space-y-2.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-600 font-bold shrink-0">1.</span>
-                  <span>{tPortal('ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.', lang)}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-emerald-600 font-bold shrink-0">2.</span>
-                  <span>{tPortal('TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.', lang)}</span>
-                </li>
-              </ul>
-            </aside>
           </div>
         )}
 
@@ -3826,6 +3580,399 @@ Departamento de Fletamentos
         )}
         </div>
       </div>
+      </div>
+
+      {/* ------------------------------------------------------------------- */}
+      {/* ZONA 2: PANEL LATERAL DERECHO VERTICAL (w-72 / ~288px)             */}
+      {/* ------------------------------------------------------------------- */}
+      {isRightPanelCollapsed ? (
+        <aside className="w-12 shrink-0 bg-white border-l border-slate-200 h-full flex flex-col items-center py-3.5 gap-3 z-20 shadow-xs">
+          <button
+            type="button"
+            onClick={handleToggleRightPanel}
+            className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+            title={tPortal('Expandir panel lateral', lang)}
+            aria-label={tPortal('Expandir panel lateral', lang)}
+          >
+            <i className="fa-solid fa-chevron-left text-xs"></i>
+          </button>
+        </aside>
+      ) : (
+        <aside className="w-72 shrink-0 bg-white border-l border-slate-200 h-full flex flex-col z-20 shadow-xs">
+          {/* Cabecera del Panel con botón para colapsar */}
+          <div className="p-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              <span className="text-[11px] font-black uppercase tracking-wider text-slate-800">
+                {tPortal('Panel del Cargador', lang)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleRightPanel}
+              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-200 transition cursor-pointer text-xs"
+              title={tPortal('Colapsar panel lateral', lang)}
+              aria-label={tPortal('Colapsar panel lateral', lang)}
+            >
+              <i className="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+
+          {/* Scroll Interno Independiente */}
+          <div className="overflow-y-auto flex-1 p-4 space-y-4 pb-16">
+            {/* 1. Bloque de Identidad del Cliente + Campana */}
+            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-700 font-black text-sm shrink-0">
+                    📦
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-xs font-bold text-slate-900 uppercase line-clamp-2 leading-tight" title={company.name || 'Cargador Internacional'}>
+                      {company.name || 'Cargador Internacional'}
+                    </h2>
+                    {company.countryCode && (
+                      <span className="text-[10px] font-mono font-semibold text-slate-600 block truncate">
+                        {company.countryCode} {company.taxIdVat ? `· ${company.taxIdVat}` : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Alarma de Novedades (Campana) */}
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsBellOpen(!isBellOpen)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200 border border-transparent hover:border-slate-300 transition cursor-pointer relative"
+                    title={lang === 'en' ? 'Commercial updates' : 'Novedades comerciales'}
+                    aria-label="Notificaciones"
+                    data-testid="shipper-bell-btn"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                    </svg>
+                    {unreadCount > 0 && (
+                      <span
+                        data-solid-action="true"
+                        style={{ color: '#ffffff', backgroundColor: '#e11d48', borderColor: '#be123c' }}
+                        className="sc-btn-solid-rose absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 text-[9px] font-extrabold !text-white rounded-full flex items-center justify-center border shadow-xs animate-pulse"
+                      >
+                        <span className="!text-white" style={{ color: '#ffffff' }}>
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Badge de Plan */}
+              <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-1">
+                {isChartererPro ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    <span>{planLabel}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                    <span>{planLabel}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Botón CTA Principal & Selector Checklist & Decisión */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setIsNewCargoModalOpen(true)}
+                data-solid-action="true"
+                style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
+                className="sc-btn-solid-blue w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('+ Publicar Nueva Carga', lang)}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="shipper-checklist-decision-btn"
+                onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border font-bold text-xs transition shadow-2xs cursor-pointer ${
+                  isChecklistDecisionOpen
+                    ? 'border-blue-500 bg-blue-50 text-blue-800'
+                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+                title={tPortal('Desplegar/Plegar Checklist de Contratación y Toma de Decisión del Cargador', lang)}
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <i className="fa-solid fa-clipboard-check text-blue-600 shrink-0"></i>
+                  <span className="truncate">{tPortal('Checklist & Decisión', lang)}</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      checklistPassedCount === checklistTotalCount
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                    }`}
+                  >
+                    {checklistPassedCount}/{checklistTotalCount} OK
+                  </span>
+                  <i
+                    className={`fa-solid fa-chevron-${
+                      isChecklistDecisionOpen ? 'up' : 'down'
+                    } text-[10px] text-slate-400`}
+                  ></i>
+                </div>
+              </button>
+            </div>
+
+            {/* 3. Menú de Navegación Vertical con las 4 Pestañas */}
+            <nav className="flex flex-col space-y-1 bg-slate-50 p-1.5 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setActiveTab('inquiries')}
+                className={`w-full px-3 py-2 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                  activeTab === 'inquiries'
+                    ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <span className="truncate">{tPortal('📦 Mis Cargas & Respuestas', lang)}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold">
+                    {stats.total}
+                  </span>
+                  {unreadCount > 0 && (
+                    <span
+                      data-solid-action="true"
+                      style={{ color: '#ffffff', backgroundColor: '#e11d48' }}
+                      className="sc-btn-solid-rose px-1.5 py-0.2 rounded-full text-[10px] font-bold !text-white animate-pulse"
+                    >
+                      <span className="!text-white" style={{ color: '#ffffff' }}>
+                        +{unreadCount}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('kyc')}
+                className={`w-full px-3 py-2 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                  activeTab === 'kyc'
+                    ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <span className="truncate">{tPortal('🛡️ Mi Expediente KYC', lang)}</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold shrink-0 ${
+                  company.kycLevel >= 2
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : company.kycLevel === 1
+                    ? 'bg-sky-100 text-sky-800 border border-sky-300'
+                    : 'bg-amber-100 text-amber-800 border border-amber-300'
+                }`}>
+                  {company.kycLevel >= 1 ? `${lang === 'en' ? 'Level' : 'Nivel'} ${company.kycLevel}` : tPortal('Pendiente', lang)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('radar')}
+                className={`w-full px-3 py-2 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                  activeTab === 'radar'
+                    ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <span className="truncate">{tPortal('📡 Radar de Tonelaje (POL)', lang)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('recaps')}
+                className={`w-full px-3 py-2 rounded-lg text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                  activeTab === 'recaps'
+                    ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <span className="truncate">{tPortal('📜 Historial de Recaps', lang)}</span>
+                {recapsList.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-indigo-100 text-indigo-800 font-bold shrink-0">
+                    {recapsList.length}
+                  </span>
+                )}
+              </button>
+            </nav>
+
+            {/* 4. Sección Desplegable/Ocultable: Información y Protocolo Zero-Leak */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+              <button
+                type="button"
+                onClick={handleToggleInfoCollapsed}
+                className="w-full px-3 py-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-left transition cursor-pointer border-b border-slate-200"
+                title={isInfoCollapsed ? tPortal('Mostrar Información y Protocolo Zero-Leak', lang) : tPortal('Ocultar Información y Protocolo Zero-Leak', lang)}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs">🛡️</span>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 truncate">
+                    {tPortal('Información y Protocolo Zero-Leak', lang)}
+                  </span>
+                </div>
+                <i className={`fa-solid fa-chevron-${isInfoCollapsed ? 'down' : 'up'} text-[10px] text-slate-400 shrink-0`}></i>
+              </button>
+
+              {!isInfoCollapsed && (
+                <div className="p-3 space-y-4 text-xs">
+                  {/* Aviso 1: PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL */}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-100">
+                      <span className="text-sm">🛡️</span>
+                      <h3 className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wide">
+                        {tPortal('PROTOCOLO ZERO-LEAK · PRUEBA CONFIDENCIAL', lang)}
+                      </h3>
+                    </div>
+                    <ul className="space-y-2 text-[10px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-blue-600 font-bold shrink-0">1.</span>
+                        <span>{tPortal('PUEDES TACHAR PRECIOS Y DATOS DE TU COMPRADOR ANTES DE ADJUNTAR EL DOCUMENTO.', lang)}</span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-blue-600 font-bold shrink-0">2.</span>
+                        <span>{tPortal('LOS ARMADORES VERIFICADOS SOLO PUEDEN INSPECCIONAR TU DOCUMENTO CENSURADO DENTRO DE UN VISOR PROTEGIDO CON MARCA DE AGUA Y SIN DESCARGA DIRECTA, ÚNICAMENTE PARA VALIDAR QUE LA CARGA ES REAL.', lang)}</span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-blue-600 font-bold shrink-0">3.</span>
+                        <span>{tPortal('ESTE FILTRO JUEGA A TU FAVOR: CON LA BOLSA LIBRE DE CURIOSOS, LOS ARMADORES PRIORIZAN TU SOLICITUD Y RESPONDEN ANTES CON MEJORES FLETES.', lang)}</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  {/* Aviso 2: TU OPERACIÓN NO SE QUEMA EN EL MERCADO */}
+                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                    <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-100">
+                      <span className="text-sm">🔒</span>
+                      <h3 className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wide">
+                        {tPortal('TU OPERACIÓN NO SE QUEMA EN EL MERCADO', lang)}
+                      </h3>
+                    </div>
+                    <ul className="space-y-2 text-[10px] font-semibold text-slate-700 uppercase tracking-wide leading-relaxed">
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-600 font-bold shrink-0">1.</span>
+                        <span>{tPortal('ESTO NO ES UN TABLÓN PÚBLICO ABIERTO: TUS SOLICITUDES CIRCULAN SOLO EN UN ENTORNO CERRADO DE ARMADORES VERIFICADOS.', lang)}</span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-600 font-bold shrink-0">2.</span>
+                        <span>{tPortal('TUS RUTAS, HISTORIAL Y DOCUMENTACIÓN OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA Y TRAZABILIDAD REAL DE SEGURIDAD.', lang)}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* ------------------------------------------------------------------- */}
+      {/* POPOVER FLOTANTE DE NOVEDADES (FIXED Z-[9999] SIN RECORTE)          */}
+      {/* ------------------------------------------------------------------- */}
+      {isBellOpen && (
+        <>
+          {/* Backdrop para cerrar al hacer clic fuera */}
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={() => setIsBellOpen(false)}
+            aria-hidden="true"
+          />
+
+          {/* Panel Desplegable */}
+          <div
+            className={`fixed top-16 sm:top-20 ${
+              isRightPanelCollapsed ? 'right-4 sm:right-16' : 'right-4 sm:right-[19rem]'
+            } w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-2xl shadow-2xl z-[9999] overflow-hidden text-slate-800 animate-in fade-in slide-in-from-top-2 duration-150`}
+          >
+            <div className="p-3 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-xs text-slate-800">{tPortal('Novedades Comerciales', lang)}</span>
+                {unreadCount > 0 && (
+                  <span
+                    data-solid-action="true"
+                    style={{ color: '#ffffff', backgroundColor: '#2563eb' }}
+                    className="sc-btn-solid-blue px-2 py-0.2 rounded-full text-[10px] font-bold !text-white"
+                  >
+                    <span className="!text-white" style={{ color: '#ffffff' }}>{unreadCount}</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2.5">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllSeenHandler}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                  >
+                    {tPortal('Marcar todo como visto', lang)}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsBellOpen(false)}
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200 transition cursor-pointer text-xs font-bold leading-none"
+                  title={tPortal('Cerrar notificaciones', lang)}
+                  aria-label="Cerrar notificaciones"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+              {alerts.length === 0 ? (
+                <div className="p-6 text-center text-slate-400 text-xs">
+                  <svg className="w-8 h-8 mx-auto mb-2 opacity-50 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                  </svg>
+                  <p className="font-medium">{tPortal('No hay novedades pendientes', lang)}</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">{tPortal('Todas las cargas y respuestas están al día', lang)}</p>
+                </div>
+              ) : (
+                alerts.map((al) => (
+                  <div
+                    key={al.inquiryId}
+                    onClick={() => handleAlertClick(al)}
+                    className="p-3 hover:bg-slate-50 transition cursor-pointer flex flex-col gap-1 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 truncate">{al.cargo || al.company}</span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {formatRelativeTime(al.timestamp, lang)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-semibold text-blue-700">
+                      {typeof al.title === 'object' ? (al.title[lang] || al.title.es) : al.title}
+                    </p>
+                    <p className="text-[11px] text-slate-500 line-clamp-2">
+                      {typeof al.description === 'object' ? (al.description[lang] || al.description.es) : al.description}
+                    </p>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5">
+                      <span className="truncate">{al.route}</span>
+                      <span className="font-semibold text-slate-600 uppercase text-[9px] px-1.5 py-0.2 rounded bg-slate-100">
+                        {al.filterId}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ------------------------------------------------------------------- */}
       {/* 4. MODAL RÁPIDO: PUBLICAR NUEVA CARGA                               */}
@@ -4257,7 +4404,7 @@ Departamento de Fletamentos
                 {/* Plan actual */}
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tu Plan Actual</span>
-                  <strong className="block text-slate-900 font-bold text-sm">Plan Publicación (60 €/mes)</strong>
+                  <strong className="block text-slate-900 font-bold text-sm">{tPortal('Plan Publicación de Cargas', lang)}</strong>
                   <ul className="space-y-1.5 text-[11px] text-slate-600">
                     <li className="flex items-center gap-1.5 text-emerald-700">
                       <span>✓</span>
