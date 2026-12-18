@@ -1077,26 +1077,49 @@ export default async (request: Request, _context: Context) => {
         if (action === 'charterer_accept' || action === 'accept_quote' || body.is_broker_offer || body.broker_fixture_id) {
           try {
             const { origin: apiOrigin, secret: apiSecret, apiKey } = resolveDataBridgeTarget();
-            const fixtureId = body.broker_fixture_id || body.fixture_id || body.fixtureId || singleInquiryId;
-            const headers: Record<string, string> = {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            };
-            if (apiSecret) headers['Authorization'] = `Bearer ${apiSecret}`;
-            if (apiKey) headers['x-api-key'] = apiKey;
+            let resolvedFixtureId = body.broker_fixture_id || body.fixture_id || body.fixtureId;
+            if (!resolvedFixtureId) {
+              const upstreamUrl = `${apiOrigin}/api/broker-fixtures?chartererCargoId=${encodeURIComponent(singleInquiryId)}&viewer=charterer`;
+              const lookupRes = await fetch(upstreamUrl, {
+                method: 'GET',
+                headers,
+                signal: AbortSignal.timeout(3000),
+              }).catch(() => null);
+              if (lookupRes && lookupRes.ok) {
+                const lookupData = await lookupRes.json().catch(() => ({}));
+                const fixturesList = Array.isArray(lookupData.fixtures) ? lookupData.fixtures : (Array.isArray(lookupData.offers) ? lookupData.offers : []);
+                if (fixturesList.length > 0 && fixturesList[0].id) {
+                  resolvedFixtureId = String(fixturesList[0].id);
+                }
+              }
+            }
+            if (!resolvedFixtureId) {
+              resolvedFixtureId = singleInquiryId;
+            }
 
             const bridgeRes = await fetch(`${apiOrigin}/api/broker-fixtures`, {
               method: 'PATCH',
               headers,
               body: JSON.stringify({
-                id: String(fixtureId),
+                id: String(resolvedFixtureId),
+                charterer_cargo_id: singleInquiryId,
                 action: 'charterer_accept',
                 blind_status: 'accepted_by_charterer',
                 charterer_accepted_at: new Date().toISOString(),
+                charterer_company_name: session.orgName || 'Fletador verificado',
+                charterer_email: session.email || null,
               }),
               signal: AbortSignal.timeout(5000),
             });
-            const bridgeJson = bridgeRes.ok ? await bridgeRes.json().catch(() => ({})) : {};
+            if (!bridgeRes.ok) {
+              const errBody = await bridgeRes.json().catch(() => ({}));
+              console.error('[charterer-portal] DataBridge error on charterer_accept (404 fallback):', bridgeRes.status, errBody);
+              return Response.json({
+                success: false,
+                error: errBody.error || `DataBridge error (${bridgeRes.status}): fallo al notificar aceptación al bróker.`,
+              }, { status: bridgeRes.status || 502 });
+            }
+            const bridgeJson = await bridgeRes.json().catch(() => ({}));
 
             return Response.json({
               success: true,
@@ -1146,19 +1169,6 @@ export default async (request: Request, _context: Context) => {
 
       // 4A. Action: accept_quote / charterer_accept -> ACCEPTED_PENDING_OWNER
       if (action === 'accept_quote' || action === 'charterer_accept') {
-        if (existing.status !== 'QUOTED' && existing.status !== 'COUNTER_OFFER' && existing.status !== 'ACCEPTED_PENDING_OWNER') {
-          return Response.json({
-            success: false,
-            error: t('Solo se pueden aceptar ofertas en estado COTIZADA o CONTRAOFERTA.')
-          }, { status: 400 });
-        }
-        if (existing.status === 'REJECTED' || snapshot.isBlockedByOwner) {
-          return Response.json({
-            success: false,
-            error: t('La oferta está bloqueada o rechazada por el armador.')
-          }, { status: 400 });
-        }
-
         const isBrokerOffer = Boolean(
           snapshot.isBrokerOffer ||
           snapshot.is_broker_offer ||
@@ -1171,11 +1181,30 @@ export default async (request: Request, _context: Context) => {
           body.is_broker_offer
         );
 
+        if (
+          existing.status !== 'QUOTED' &&
+          existing.status !== 'COUNTER_OFFER' &&
+          existing.status !== 'ACCEPTED_PENDING_OWNER' &&
+          !(isBrokerOffer && existing.status === 'PENDING')
+        ) {
+          return Response.json({
+            success: false,
+            error: t('Solo se pueden aceptar ofertas en estado COTIZADA o CONTRAOFERTA.')
+          }, { status: 400 });
+        }
+        if (existing.status === 'REJECTED' || snapshot.isBlockedByOwner) {
+          return Response.json({
+            success: false,
+            error: t('La oferta está bloqueada o rechazada por el armador.')
+          }, { status: 400 });
+        }
+
         if (isBrokerOffer) {
+          snapshot.isBrokerOffer = true;
           // Notify DataBridge broker-fixtures endpoint
           try {
             const { origin: apiOrigin, secret: apiSecret, apiKey } = resolveDataBridgeTarget();
-            const fixtureId = snapshot.broker_fixture_id || snapshot.fixtureId || body.fixture_id || body.fixtureId || singleInquiryId;
+            let resolvedFixtureId = snapshot.broker_fixture_id || body.broker_fixture_id || body.fixture_id || body.fixtureId;
             const headers: Record<string, string> = {
               'Content-Type': 'application/json',
               Accept: 'application/json',
@@ -1183,23 +1212,78 @@ export default async (request: Request, _context: Context) => {
             if (apiSecret) headers['Authorization'] = `Bearer ${apiSecret}`;
             if (apiKey) headers['x-api-key'] = apiKey;
 
-            await fetch(`${apiOrigin}/api/broker-fixtures`, {
+            if (!resolvedFixtureId) {
+              const upstreamUrl = `${apiOrigin}/api/broker-fixtures?chartererCargoId=${encodeURIComponent(singleInquiryId)}&viewer=charterer`;
+              const lookupRes = await fetch(upstreamUrl, {
+                method: 'GET',
+                headers,
+                signal: AbortSignal.timeout(3000),
+              }).catch(() => null);
+              if (lookupRes && lookupRes.ok) {
+                const lookupData = await lookupRes.json().catch(() => ({}));
+                const fixturesList = Array.isArray(lookupData.fixtures) ? lookupData.fixtures : (Array.isArray(lookupData.offers) ? lookupData.offers : []);
+                if (fixturesList.length > 0 && fixturesList[0].id) {
+                  resolvedFixtureId = String(fixturesList[0].id);
+                }
+              }
+            }
+            if (!resolvedFixtureId) {
+              resolvedFixtureId = singleInquiryId;
+            }
+
+            // Extract charterer organization and user details from DB
+            let chartererCompanyName = session.orgName || 'Fletador verificado';
+            let chartererEmail = session.email || null;
+            if (existing.charterer_org_id) {
+              const [orgRes, userRes] = await Promise.all([
+                pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [existing.charterer_org_id]),
+                pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 LIMIT 1;', [existing.charterer_org_id])
+              ]);
+              if (orgRes.rows.length > 0 && orgRes.rows[0].name) {
+                chartererCompanyName = orgRes.rows[0].name;
+              }
+              if (userRes.rows.length > 0 && userRes.rows[0].email) {
+                chartererEmail = userRes.rows[0].email;
+              } else if (orgRes.rows.length > 0 && orgRes.rows[0].contact_email) {
+                chartererEmail = orgRes.rows[0].contact_email;
+              }
+            }
+
+            const bridgeRes = await fetch(`${apiOrigin}/api/broker-fixtures`, {
               method: 'PATCH',
               headers,
               body: JSON.stringify({
-                id: String(fixtureId),
+                id: String(resolvedFixtureId),
+                charterer_cargo_id: singleInquiryId,
                 action: 'charterer_accept',
                 blind_status: 'accepted_by_charterer',
                 charterer_accepted_at: new Date().toISOString(),
+                charterer_company_name: chartererCompanyName,
+                charterer_email: chartererEmail,
               }),
               signal: AbortSignal.timeout(5000),
-            }).catch((e) => console.warn('[charterer-portal] DataBridge charterer_accept notice:', e));
-          } catch (err) {
-            console.warn('[charterer-portal] Error contacting DataBridge for charterer_accept:', err);
-          }
+            });
 
-          snapshot.chartererAccepted = true;
-          snapshot.blindStatus = 'accepted_by_charterer';
+            if (!bridgeRes.ok) {
+              const errBody = await bridgeRes.json().catch(() => ({}));
+              console.error('[charterer-portal] DataBridge error on charterer_accept:', bridgeRes.status, errBody);
+              return Response.json({
+                success: false,
+                error: errBody.error || `Error en DataBridge (${bridgeRes.status}): no se pudo registrar la aceptación del fletador.`
+              }, { status: bridgeRes.status || 502 });
+            }
+
+            snapshot.chartererAccepted = true;
+            snapshot.blindStatus = 'accepted_by_charterer';
+            snapshot.broker_fixture_id = resolvedFixtureId;
+            snapshot.isBrokerOffer = true;
+          } catch (err: any) {
+            console.error('[charterer-portal] Error contacting DataBridge for charterer_accept:', err);
+            return Response.json({
+              success: false,
+              error: t('Fallo de conexión con DataBridge al registrar la aceptación de la oferta del bróker.')
+            }, { status: 502 });
+          }
         }
 
         const updateRes = await pool.query(`

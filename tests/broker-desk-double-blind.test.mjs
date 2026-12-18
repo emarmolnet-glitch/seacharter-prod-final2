@@ -304,3 +304,36 @@ test('9. charterer-portal.ts queries DataBridge broker-fixtures, protects blind 
   );
   assert.match(src, /accepted_by_charterer/, 'Debe actualizar blind_status a accepted_by_charterer');
 });
+
+test('10. charterer-portal.ts allows accept_quote / charterer_accept when isBrokerOffer is true even if existing.status is PENDING', async () => {
+  const src = await readFile(new URL('../netlify/functions/charterer-portal.ts', import.meta.url), 'utf8');
+
+  // isBrokerOffer evaluation positioned before the status check
+  const acceptBlockIdx = src.indexOf("if (action === 'accept_quote' || action === 'charterer_accept')");
+  assert.ok(acceptBlockIdx !== -1, 'Debe existir el bloque 4A accept_quote / charterer_accept');
+
+  const slice = src.slice(acceptBlockIdx, acceptBlockIdx + 5000);
+  const isBrokerOfferIdx = slice.indexOf('const isBrokerOffer = Boolean(');
+  const statusCheckIdx = slice.indexOf('existing.status !== \'QUOTED\'');
+
+  assert.ok(isBrokerOfferIdx !== -1, 'Debe evaluar isBrokerOffer en el bloque 4A');
+  assert.ok(statusCheckIdx !== -1, 'Debe contener la validación de estado');
+  assert.ok(
+    isBrokerOfferIdx < statusCheckIdx,
+    'isBrokerOffer debe evaluarse antes de validar el estado del requerimiento'
+  );
+
+  // Status check allows PENDING for broker offers
+  assert.match(
+    slice,
+    /!\(isBrokerOffer\s*&&\s*existing\.status\s*===\s*['"]PENDING['"]\)/,
+    'Debe permitir aceptar la cotización cuando isBrokerOffer sea true y el estado sea PENDING'
+  );
+
+  // snapshot.isBrokerOffer persistence
+  assert.match(
+    slice,
+    /snapshot\.isBrokerOffer\s*=\s*true/,
+    'Debe persistir snapshot.isBrokerOffer = true al aceptar'
+  );
+});

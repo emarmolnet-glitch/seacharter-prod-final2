@@ -238,6 +238,8 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Carga Inactiva": "Inactive Cargo",
   "Carga Activa · Prueba Adjunta": "Active Cargo · Proof Attached",
   "Oferta Formal del Armador": "Formal Shipowner Offer",
+  "Oferta Ciega de Bróker Verificado": "Verified Broker Blind Offer",
+  "Origen: Bróker Verificado": "Source: Verified Broker",
   "Flete Ofertado:": "Offered Freight:",
   "Flete N/D": "Freight N/A",
   "TCE Estimado Armador:": "Estimated Owner TCE:",

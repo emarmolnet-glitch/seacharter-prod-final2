@@ -1296,9 +1296,14 @@ export default function ShipperPortalWorkspace() {
 
   // Charterer Commercial Actions
   const handleAcceptQuote = async (inq) => {
-    const promptText = lang === 'en'
-      ? "Confirm offer acceptance under 'Subject to Recap / Stem'? The shipowner will receive an immediate notification and direct contact will be unlocked upon their confirmation."
-      : "¿Confirmar aceptación de la oferta bajo 'Subject to Recap / Stem'? El armador recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.";
+    const isBroker = Boolean(inq.isBrokerOffer || inq.is_broker_offer || inq.ownerResponse?.isBrokerOffer);
+    const promptText = isBroker
+      ? (lang === 'en'
+          ? "Confirm offer acceptance under 'Subject to Recap / Stem'? The broker will be notified and will identify and unlock direct contacts upon confirmation."
+          : "¿Confirmar aceptación de la oferta bajo 'Subject to Recap / Stem'? El bróker recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.")
+      : (lang === 'en'
+          ? "Confirm offer acceptance under 'Subject to Recap / Stem'? The shipowner will receive an immediate notification and direct contact will be unlocked upon their confirmation."
+          : "¿Confirmar aceptación de la oferta bajo 'Subject to Recap / Stem'? El armador recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.");
     if (!maritimeConfirm(promptText)) return;
 
     setActionInProgressId(inq.id);
@@ -1310,7 +1315,11 @@ export default function ShipperPortalWorkspace() {
           ...getMaritimeApiHeaders(),
           ...(selectedOrgId ? { 'x-organization-id': selectedOrgId } : {}),
         },
-        body: JSON.stringify({ action: 'accept_quote' }),
+        body: JSON.stringify({
+          action: 'accept_quote',
+          broker_fixture_id: inq.ownerResponse?.brokerFixtureId || inq.brokerFixtureId || inq.broker_fixture_id,
+          is_broker_offer: Boolean(inq.isBrokerOffer || inq.is_broker_offer || inq.ownerResponse?.isBrokerOffer),
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -2507,7 +2516,11 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
 
                           <div className="text-xs text-slate-500 flex items-center justify-between mb-4">
                             <span>
-                              <strong>{lang === 'en' ? 'Shipowner:' : 'Armador:'}</strong> {inq.ownerName}
+                              {inq.isBrokerOffer ? (
+                                <span><strong>{lang === 'en' ? 'Source:' : 'Origen:'}</strong> {inq.ownerName || 'Bróker Verificado'}</span>
+                              ) : (
+                                <span><strong>{lang === 'en' ? 'Shipowner:' : 'Armador:'}</strong> {inq.ownerName}</span>
+                              )}
                             </span>
                             <span>
                               <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
@@ -2533,7 +2546,11 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                               <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3 text-xs">
                                 <div className="flex items-center justify-between mb-1.5">
                                   <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-[11px]">
-                                    <span>🤝 {tPortal('Oferta Formal del Armador', lang)}:</span>
+                                    {inq.isBrokerOffer ? (
+                                      <span>🤝 {tPortal('Oferta Ciega de Bróker Verificado', lang)}:</span>
+                                    ) : (
+                                      <span>🤝 {tPortal('Oferta Formal del Armador', lang)}:</span>
+                                    )}
                                   </span>
                                   <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs shadow-2xs">
                                     {resp.quoteFreightUsd
