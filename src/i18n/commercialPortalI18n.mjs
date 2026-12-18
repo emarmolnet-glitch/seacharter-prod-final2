@@ -582,6 +582,7 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "CONTACTO DESBLOQUEADO": "CONTACT UNLOCKED",
   "DESCARTADA POR CARGADOR": "DECLINED BY CHARTERER",
   "Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo": "Offer accepted · Pending shipowner confirmation to unlock direct contact",
+  "Oferta aceptada · Pendiente de confirmación del bróker para desbloquear contacto directo": "Offer accepted · Pending broker confirmation to unlock direct contact",
   "Contraoferta enviada · Esperando respuesta del armador": "Counter-offer submitted · Awaiting shipowner response",
   "Oferta descartada por el cargador": "Offer declined by charterer",
   "Contacto Directo Desbloqueado": "Direct Contact Unlocked",
