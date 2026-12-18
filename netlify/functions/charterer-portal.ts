@@ -606,8 +606,15 @@ export default async (request: Request, _context: Context) => {
 
                   if (isUnlocked) {
                     const brokerName = fix.broker_contact?.broker_name || 'Bróker Verificado';
+                    const brokerContactName = fix.broker_contact?.contact_name || null;
                     const brokerEmail = fix.broker_contact?.email || null;
+                    const brokerPhone = fix.broker_contact?.phone || null;
                     const brokerUserId = fix.broker_contact?.broker_user_id || null;
+
+                    const agreedVesselName = fix.is_tbn
+                      ? 'M/V TBN (Pendiente de nominación final por el bróker)'
+                      : (fix.linked_vessel_name || fix.vessel_name || 'Buque Nominado');
+                    const agreedImo = fix.is_tbn ? null : (fix.linked_vessel_imo || fix.vessel_imo || null);
 
                     inq.ownerName = brokerName;
                     inq.status = 'CONTACT_UNLOCKED';
@@ -615,14 +622,16 @@ export default async (request: Request, _context: Context) => {
 
                     const brokerSnapshot = {
                       companyName: brokerName,
+                      contactName: brokerContactName,
                       email: brokerEmail,
+                      phone: brokerPhone,
+                      vesselName: agreedVesselName,
+                      imoNumber: agreedImo,
+                      isBrokerOffer: true,
                       brokerUserId: brokerUserId,
                     };
                     inq.ownerContactSnapshot = brokerSnapshot;
                     inq.owner_contact_snapshot = brokerSnapshot;
-
-                    const agreedVesselName = fix.is_tbn ? 'TBN' : (fix.linked_vessel_name || fix.vessel_name || 'Buque Nominado');
-                    const agreedImo = fix.is_tbn ? null : (fix.linked_vessel_imo || fix.vessel_imo || null);
 
                     if (!isNaN(fixFreight) && fixFreight > 0) {
                       inq.quotedFreightRate = fixFreight;
@@ -1097,6 +1106,46 @@ export default async (request: Request, _context: Context) => {
               resolvedFixtureId = singleInquiryId;
             }
 
+            // Extract real charterer details (tables/columns in Neon)
+            let fallbackChartComp = session.orgName && session.orgName !== 'Fletador verificado' ? session.orgName : null;
+            let fallbackChartContact = session.fullName || null;
+            let fallbackChartEmail = session.email || null;
+            let fallbackChartPhone: string | null = null;
+            const fallbackOrgId = targetChartererOrgId || session.organizationId;
+            if (fallbackOrgId) {
+              try {
+                const [orgRes, userRes] = await Promise.all([
+                  pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [fallbackOrgId]),
+                  pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 ORDER BY created_at ASC LIMIT 1;', [fallbackOrgId])
+                ]);
+                if (orgRes.rows.length > 0 && orgRes.rows[0].name) fallbackChartComp = orgRes.rows[0].name;
+                if (userRes.rows.length > 0) {
+                  if (userRes.rows[0].full_name) fallbackChartContact = userRes.rows[0].full_name;
+                  if (userRes.rows[0].email) fallbackChartEmail = userRes.rows[0].email;
+                }
+                if (!fallbackChartEmail && orgRes.rows.length > 0 && orgRes.rows[0].contact_email) {
+                  fallbackChartEmail = orgRes.rows[0].contact_email;
+                }
+              } catch (_) {}
+              try {
+                const phoneRes = await pool.query(
+                  'SELECT phone FROM tenant_profiles WHERE id = $1 OR company_name ILIKE $2 LIMIT 1;',
+                  [fallbackOrgId, `%${fallbackChartComp || ''}%`]
+                );
+                if (phoneRes.rows.length > 0 && phoneRes.rows[0].phone) {
+                  fallbackChartPhone = phoneRes.rows[0].phone;
+                } else if (fallbackChartComp) {
+                  const mcRes = await pool.query(
+                    'SELECT phone FROM "Market_Contacts" WHERE company_name ILIKE $1 OR email = $2 LIMIT 1;',
+                    [`%${fallbackChartComp}%`, fallbackChartEmail]
+                  );
+                  if (mcRes.rows.length > 0 && mcRes.rows[0].phone) {
+                    fallbackChartPhone = mcRes.rows[0].phone;
+                  }
+                }
+              } catch (_) {}
+            }
+
             const bridgeRes = await fetch(`${apiOrigin}/api/broker-fixtures`, {
               method: 'PATCH',
               headers,
@@ -1106,8 +1155,10 @@ export default async (request: Request, _context: Context) => {
                 action: 'charterer_accept',
                 blind_status: 'accepted_by_charterer',
                 charterer_accepted_at: new Date().toISOString(),
-                charterer_company_name: session.orgName || 'Fletador verificado',
-                charterer_email: session.email || null,
+                charterer_company_name: fallbackChartComp || session.orgName || 'Fletador verificado',
+                charterer_contact_name: fallbackChartContact || null,
+                charterer_email: fallbackChartEmail || null,
+                charterer_phone: fallbackChartPhone || null,
               }),
               signal: AbortSignal.timeout(5000),
             });
@@ -1232,21 +1283,47 @@ export default async (request: Request, _context: Context) => {
             }
 
             // Extract charterer organization and user details from DB
-            let chartererCompanyName = session.orgName || 'Fletador verificado';
+            let chartererCompanyName = session.orgName && session.orgName !== 'Fletador verificado' ? session.orgName : null;
+            let chartererContactName = session.fullName || null;
             let chartererEmail = session.email || null;
-            if (existing.charterer_org_id) {
-              const [orgRes, userRes] = await Promise.all([
-                pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [existing.charterer_org_id]),
-                pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 LIMIT 1;', [existing.charterer_org_id])
-              ]);
-              if (orgRes.rows.length > 0 && orgRes.rows[0].name) {
-                chartererCompanyName = orgRes.rows[0].name;
-              }
-              if (userRes.rows.length > 0 && userRes.rows[0].email) {
-                chartererEmail = userRes.rows[0].email;
-              } else if (orgRes.rows.length > 0 && orgRes.rows[0].contact_email) {
-                chartererEmail = orgRes.rows[0].contact_email;
-              }
+            let chartererPhone: string | null = null;
+            const targetOrgIdForInquiry = existing.charterer_org_id || targetChartererOrgId || session.organizationId;
+
+            if (targetOrgIdForInquiry) {
+              try {
+                const [orgRes, userRes] = await Promise.all([
+                  pool.query('SELECT name, contact_email FROM organizations WHERE id = $1;', [targetOrgIdForInquiry]),
+                  pool.query('SELECT full_name, email FROM users WHERE organization_id = $1 ORDER BY created_at ASC LIMIT 1;', [targetOrgIdForInquiry])
+                ]);
+                if (orgRes.rows.length > 0 && orgRes.rows[0].name) {
+                  chartererCompanyName = orgRes.rows[0].name;
+                }
+                if (userRes.rows.length > 0) {
+                  if (userRes.rows[0].full_name) chartererContactName = userRes.rows[0].full_name;
+                  if (userRes.rows[0].email) chartererEmail = userRes.rows[0].email;
+                }
+                if (!chartererEmail && orgRes.rows.length > 0 && orgRes.rows[0].contact_email) {
+                  chartererEmail = orgRes.rows[0].contact_email;
+                }
+              } catch (_) {}
+
+              try {
+                const phoneRes = await pool.query(
+                  'SELECT phone FROM tenant_profiles WHERE id = $1 OR company_name ILIKE $2 LIMIT 1;',
+                  [targetOrgIdForInquiry, `%${chartererCompanyName || ''}%`]
+                );
+                if (phoneRes.rows.length > 0 && phoneRes.rows[0].phone) {
+                  chartererPhone = phoneRes.rows[0].phone;
+                } else if (chartererCompanyName) {
+                  const mcRes = await pool.query(
+                    'SELECT phone FROM "Market_Contacts" WHERE company_name ILIKE $1 OR email = $2 LIMIT 1;',
+                    [`%${chartererCompanyName}%`, chartererEmail]
+                  );
+                  if (mcRes.rows.length > 0 && mcRes.rows[0].phone) {
+                    chartererPhone = mcRes.rows[0].phone;
+                  }
+                }
+              } catch (_) {}
             }
 
             const bridgeRes = await fetch(`${apiOrigin}/api/broker-fixtures`, {
@@ -1258,8 +1335,10 @@ export default async (request: Request, _context: Context) => {
                 action: 'charterer_accept',
                 blind_status: 'accepted_by_charterer',
                 charterer_accepted_at: new Date().toISOString(),
-                charterer_company_name: chartererCompanyName,
-                charterer_email: chartererEmail,
+                charterer_company_name: chartererCompanyName || session.orgName || 'Fletador verificado',
+                charterer_contact_name: chartererContactName || null,
+                charterer_email: chartererEmail || null,
+                charterer_phone: chartererPhone || null,
               }),
               signal: AbortSignal.timeout(5000),
             });

@@ -333,6 +333,82 @@ const CORRIDORS = [
   { value: 'ASIA_ME', label: 'Asia & Oriente Medio (ASIA_ME)' },
 ];
 
+export function buildBrokerFixtureRecapText(f = {}) {
+  const chartererName =
+    (f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
+    (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
+    f.charterer_real_name ||
+    'Cargador Directo Verificado';
+  const chartererContact = f.charterer_contact_name || f.counterparty_contact_name || f.contact_name || '';
+  const chartererEmail = f.charterer_email || f.counterparty_email || f.contact_email || '';
+  const chartererPhone = f.charterer_phone || f.counterparty_phone || f.contact_phone || '';
+
+  const ownerName = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Verificado';
+  const vesselName = f.is_tbn
+    ? 'M/V TBN (A designar por el armador / bróker)'
+    : (f.linked_vessel_name || f.vessel_name || 'Buque Nominado');
+  const imoNumber = (!f.is_tbn && (f.linked_vessel_imo || f.vessel_imo)) ? String(f.linked_vessel_imo || f.vessel_imo) : null;
+  const vesselDisplay = imoNumber ? `${vesselName} (IMO ${imoNumber})` : vesselName;
+
+  const pol = f.load_port || 'POL';
+  const pod = f.discharge_port || 'POD';
+  const cargo = f.cargo_type || 'Granel / Carga Seca';
+  const qty = Number(f.quantity_mt || 0).toLocaleString();
+  const freight = f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : (f.freight_rate || 0);
+  const basis = f.rate_basis || 'USD/MT';
+  const freightTerms = f.freight_terms || 'FIOST bss 1/1';
+  const commPct = f.commission_pct || 1.25;
+  const laycanStart = f.laycan_start ? String(f.laycan_start).slice(0, 10) : '';
+  const laycanEnd = f.laycan_end ? String(f.laycan_end).slice(0, 10) : '';
+  const laycanStr = laycanStart && laycanEnd ? `${laycanStart} / ${laycanEnd}` : (laycanStart || laycanEnd || 'Prompt / A convenir');
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  return `======================================================================
+FIXTURE RECAP (ON SUBS) — SEACHARTER CORE PRO · BROKER DESK
+Ref: FIXTURE-${f.id || 'ON_SUBS'} | Fecha: ${dateStr}
+======================================================================
+
+1. MAIN TERMS & PARTIES:
+   - CHARTERERS: ${chartererName}${chartererContact ? ` (Attn: ${chartererContact})` : ''}${chartererEmail ? ` | Email: ${chartererEmail}` : ''}${chartererPhone ? ` | Tel: ${chartererPhone}` : ''}
+   - OWNERS / DISPONENT OWNERS: ${ownerName}
+   - BROKER: Mesa Bróker SeaCharter Core PRO (Intermediación Neutral Verificada)
+
+2. VESSEL NOMINATION:
+   - VESSEL: ${vesselDisplay}
+   - BUILT / FLAG / CLASS: Built as per Q88 / Fully Classed IACS
+   - ITINERARY / POSITION: Open prompt on position
+
+3. CARGO & QUANTITY:
+   - COMMODITY: ${cargo}
+   - QUANTITY: ${qty} MT (5% MOLOO at Owners' option)
+
+4. ROUTE & LAYCAN:
+   - PORT OF LOADING (POL): 1 Safe Berth, 1 Safe Port ${pol}
+   - PORT OF DISCHARGE (POD): 1 Safe Berth, 1 Safe Port ${pod}
+   - LAYCAN: ${laycanStr}
+
+5. COMMERCIAL TERMS & FREIGHT:
+   - FREIGHT RATE: USD $${freight} per MT
+   - FREIGHT BASIS & TERMS: ${freightTerms}
+   - FREIGHT PAYMENT: 100% within 3 banking days after signing/releasing Bs/L, marked "Freight payable as per Charter Party"
+   - DEMURRAGE / DESPATCH: USD PDPR / half despatch (as per proforma C/P)
+
+6. BROKERAGE COMMISSION:
+   - COMMISSION: ${commPct}% total address/brokerage commission payable by Owners on gross amount of freight, deadfreight and demurrage.
+
+7. PROFORMA C/P & GOVERNING LAW:
+   - Proforma Charter Party: GENCON 1994 with standard logical amendments / English Law & London Arbitration.
+
+8. SUBJECTS (24 HOURS):
+   - Subject to Recap / Stem / Owners' & Charterers' Approval 24h
+   - Subject to stem confirmation and shippers' / receivers' approval
+   - Subject to Owners' and Charterers' board/management approval within 24 hours of recap
+
+======================================================================
+End of Fixture Recap — Please confirm acceptance of above terms.
+======================================================================`;
+}
+
 export const LAYTIME_OPTIONS = [
   'SHINC',
   'SHEX',
@@ -987,6 +1063,12 @@ export default function BrokerDeskWorkspace() {
     notes: '',
   });
 
+  // State: Modal Fixture Recap (On Subs)
+  const [recapModalOpen, setRecapModalOpen] = useState(false);
+  const [recapModalFixture, setRecapModalFixture] = useState(null);
+  const [recapModalText, setRecapModalText] = useState('');
+  const [copiedRecapModal, setCopiedRecapModal] = useState(false);
+
   // State: Modal Nueva / Editar Orden Privada
   const [brokerOrderModalOpen, setBrokerOrderModalOpen] = useState(false);
   const [isEditingBrokerOrder, setIsEditingBrokerOrder] = useState(false);
@@ -1063,6 +1145,8 @@ export default function BrokerDeskWorkspace() {
         setContactModalOpen(false);
         setOpenPositionModalOpen(false);
         setImportPositionListModalOpen(false);
+        setReviewVesselModalOpen(false);
+        setRecapModalOpen(false);
         setPolSuggestions([]);
         setPodSuggestions([]);
       }
@@ -4399,15 +4483,89 @@ export default function BrokerDeskWorkspace() {
 
     try {
       setIsLoadingFixtures(true);
+
+      const activeBrokerName =
+        (typeof window !== 'undefined' && (
+          window.brokerCompanyName ||
+          window.currentUser?.company_name ||
+          window.currentUser?.org_name ||
+          window.session?.orgName ||
+          window.session?.company_name ||
+          window.localStorage?.getItem('seacharter_broker_company')
+        )) || 'Mesa Bróker SeaCharter';
+
+      const activeBrokerContactName =
+        (typeof window !== 'undefined' && (
+          window.brokerContactName ||
+          window.currentUser?.full_name ||
+          window.currentUser?.name ||
+          window.session?.fullName ||
+          window.session?.user?.full_name ||
+          window.localStorage?.getItem('seacharter_broker_contact_name')
+        )) || 'Broker de Fletamentos';
+
+      const activeBrokerEmail =
+        getActiveBrokerCorporateEmail() ||
+        (typeof window !== 'undefined' && (window.currentUser?.email || window.session?.email)) ||
+        'chartering@brokerdesk.com';
+
+      const activeBrokerPhone =
+        (typeof window !== 'undefined' && (
+          window.brokerPhone ||
+          window.currentUser?.phone ||
+          window.currentUser?.contact_phone ||
+          window.session?.phone ||
+          window.localStorage?.getItem('seacharter_broker_phone')
+        )) || '+34 910 00 22 44';
+
       const res = await identifyAndUnlockFixture(fixture.id, {
         broker_user_id: brokerUserId,
+        broker_name: activeBrokerName,
+        broker_contact_name: activeBrokerContactName,
+        broker_email: activeBrokerEmail,
+        broker_phone: activeBrokerPhone,
         nda_confirmed: true,
       });
 
       const chartererMutual = res?.mutual_contacts?.charterer || {};
-      const resolvedName = chartererMutual.company_name || chartererMutual.name || res?.fixture?.counterparty_name || res?.counterparty_name || fixture.charterer_real_name || fixture.counterparty_name || 'Cargador Directo';
-      const resolvedEmail = chartererMutual.contact_email || chartererMutual.email || res?.fixture?.counterparty_email || res?.counterparty_email || fixture.charterer_real_email || fixture.counterparty_email || 'charterer@direct.com';
-      const resolvedPhone = chartererMutual.contact_phone || chartererMutual.phone || res?.fixture?.counterparty_phone || res?.counterparty_phone || fixture.charterer_real_phone || fixture.counterparty_phone || null;
+      const resolvedName =
+        chartererMutual.company_name ||
+        chartererMutual.name ||
+        res?.fixture?.charterer_company_name ||
+        res?.fixture?.counterparty_name ||
+        res?.counterparty_name ||
+        fixture.charterer_company_name ||
+        fixture.charterer_real_name ||
+        fixture.counterparty_name ||
+        'Cargador Directo';
+      const resolvedContactName =
+        chartererMutual.contact_name ||
+        res?.fixture?.charterer_contact_name ||
+        res?.fixture?.counterparty_contact_name ||
+        res?.counterparty_contact_name ||
+        fixture.charterer_contact_name ||
+        fixture.counterparty_contact_name ||
+        null;
+      const resolvedEmail =
+        chartererMutual.contact_email ||
+        chartererMutual.email ||
+        res?.fixture?.charterer_email ||
+        res?.fixture?.counterparty_email ||
+        res?.counterparty_email ||
+        fixture.charterer_email ||
+        fixture.charterer_real_email ||
+        fixture.counterparty_email ||
+        'charterer@direct.com';
+      const resolvedPhone =
+        chartererMutual.contact_phone ||
+        chartererMutual.phone ||
+        res?.fixture?.charterer_phone ||
+        res?.fixture?.counterparty_phone ||
+        res?.counterparty_phone ||
+        fixture.charterer_phone ||
+        fixture.charterer_real_phone ||
+        fixture.counterparty_phone ||
+        null;
       const ndaUnlockedAt = res?.fixture?.nda_unlocked_at || res?.nda_unlocked_at || new Date().toISOString();
 
       setFixtures((prev) => {
@@ -4420,8 +4578,13 @@ export default function BrokerDeskWorkspace() {
               status: 'ON_SUBS',
               nda_unlocked_at: ndaUnlockedAt,
               counterparty_name: resolvedName,
+              counterparty_contact_name: resolvedContactName,
               counterparty_email: resolvedEmail,
               counterparty_phone: resolvedPhone,
+              charterer_company_name: resolvedName,
+              charterer_contact_name: resolvedContactName,
+              charterer_email: resolvedEmail,
+              charterer_phone: resolvedPhone,
             };
           }
           return item;
@@ -4521,6 +4684,24 @@ export default function BrokerDeskWorkspace() {
   const handleOpenDossierModal = (cargo) => {
     setDossierCargo(cargo);
     setDossierModalOpen(true);
+  };
+
+  // Open Modal to Emit Fixture Recap (On Subs)
+  const handleOpenFixtureRecapModal = (fixture) => {
+    if (!fixture) return;
+    setRecapModalFixture(fixture);
+    setRecapModalText(buildBrokerFixtureRecapText(fixture));
+    setCopiedRecapModal(false);
+    setRecapModalOpen(true);
+  };
+
+  const handleCopyRecapModalText = () => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(recapModalText);
+      setCopiedRecapModal(true);
+      setTimeout(() => setCopiedRecapModal(false), 2500);
+      showNotice('Fixture Recap copiado al portapapeles con éxito');
+    }
   };
 
   // Quick Change Status on Fixture Card
@@ -7744,27 +7925,37 @@ export default function BrokerDeskWorkspace() {
                         ) : (
                           <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-900 mt-1 flex-wrap">
                             <i className="fa-solid fa-lock-open text-emerald-600 text-[10px]"></i>
-                            <span>{f.counterparty_name}</span>
-                            {f.counterparty_email && (
+                            <span className="text-emerald-950 font-black">
+                              {(f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
+                                (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
+                                f.charterer_real_name ||
+                                'Cargador Directo Verificado'}
+                            </span>
+                            {(f.charterer_contact_name || f.counterparty_contact_name || f.contact_name) && (
+                              <span className="text-slate-600 font-semibold">
+                                ({f.charterer_contact_name || f.counterparty_contact_name || f.contact_name})
+                              </span>
+                            )}
+                            {(f.charterer_email || f.counterparty_email || f.contact_email) && (
                               <a
-                                href={`mailto:${f.counterparty_email}`}
+                                href={`mailto:${f.charterer_email || f.counterparty_email || f.contact_email}`}
                                 className="text-[10px] text-indigo-600 hover:text-indigo-800 hover:underline font-mono flex items-center gap-1"
                                 onClick={(e) => e.stopPropagation()}
-                                title={`Contactar a ${f.counterparty_email}`}
+                                title={`Contactar a ${f.charterer_email || f.counterparty_email || f.contact_email}`}
                               >
                                 <i className="fa-regular fa-envelope text-[9px]"></i>
-                                <span>{f.counterparty_email}</span>
+                                <span>{f.charterer_email || f.counterparty_email || f.contact_email}</span>
                               </a>
                             )}
-                            {(f.counterparty_phone || f.charterer_phone || f.contact_phone) && (
+                            {(f.charterer_phone || f.counterparty_phone || f.contact_phone) && (
                               <a
-                                href={`tel:${f.counterparty_phone || f.charterer_phone || f.contact_phone}`}
+                                href={`tel:${f.charterer_phone || f.counterparty_phone || f.contact_phone}`}
                                 className="text-[10px] text-emerald-700 hover:text-emerald-900 font-mono flex items-center gap-1"
                                 onClick={(e) => e.stopPropagation()}
-                                title={`Llamar a ${f.counterparty_phone || f.charterer_phone || f.contact_phone}`}
+                                title={`Llamar a ${f.charterer_phone || f.counterparty_phone || f.contact_phone}`}
                               >
                                 <i className="fa-solid fa-phone text-[9px]"></i>
-                                <span>{f.counterparty_phone || f.charterer_phone || f.contact_phone}</span>
+                                <span>{f.charterer_phone || f.counterparty_phone || f.contact_phone}</span>
                               </a>
                             )}
                           </div>
@@ -7892,6 +8083,18 @@ export default function BrokerDeskWorkspace() {
                             >
                               <i className="fa-solid fa-check text-[9px]"></i>
                               <span>Confirmar Fixture</span>
+                            </button>
+                          )}
+
+                          {isUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenFixtureRecapModal(f)}
+                              className="px-2 py-0.5 rounded text-[10px] font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
+                              title="Abrir y emitir Fixture Recap (On Subs)"
+                            >
+                              <i className="fa-solid fa-file-contract text-[9px]"></i>
+                              <span>Fixture Recap</span>
                             </button>
                           )}
 
@@ -10591,6 +10794,100 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: FIXTURE RECAP (ON SUBS)
+          ========================================================================= */}
+      {recapModalOpen && recapModalFixture && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRecapModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <header className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center text-xs">
+                  <i className="fa-solid fa-file-contract"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">Borrador Fixture Recap (On Subs)</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Ref #{recapModalFixture.id} · {recapModalFixture.load_port} &rarr; {recapModalFixture.discharge_port} · {Number(recapModalFixture.quantity_mt || 0).toLocaleString()} MT
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecapModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                title="Cerrar modal"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <div className="p-4 overflow-y-auto space-y-3 flex-1 text-xs">
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-[11px] text-amber-900 flex items-center gap-2">
+                <i className="fa-solid fa-circle-info text-amber-600 shrink-0"></i>
+                <span>
+                  Borrador oficial para formalizar los <strong>Main Terms</strong> de la operación con cargador y armador antes de levantar <em>subjects</em>.
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                  Texto del Recap (100% Editable)
+                </label>
+                <textarea
+                  rows={14}
+                  value={recapModalText}
+                  onChange={(e) => setRecapModalText(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-[11px] font-mono leading-relaxed text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 resize-none shadow-inner"
+                  spellCheck={false}
+                />
+              </div>
+            </div>
+
+            <footer className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setRecapModalOpen(false)}
+                className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-200/70 text-xs font-bold transition cursor-pointer"
+              >
+                Cerrar
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyRecapModalText}
+                  className="px-3.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs border border-slate-300 transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                  title="Copiar texto del Recap al portapapeles"
+                >
+                  <i className={`fa-solid ${copiedRecapModal ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                  <span>{copiedRecapModal ? '✓ Copiado' : 'Copiar Recap'}</span>
+                </button>
+
+                <a
+                  href={`mailto:${[recapModalFixture.counterparty_email, recapModalFixture.charterer_email, recapModalFixture.contact_email].filter(Boolean).join(',')}?subject=${encodeURIComponent(`[SeaCharter Core PRO] FIXTURE RECAP (ON SUBS) - Ref #${recapModalFixture.id} - ${recapModalFixture.load_port} / ${recapModalFixture.discharge_port}`)}&body=${encodeURIComponent(recapModalText)}`}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center gap-1.5"
+                  title="Abrir cliente de correo con el Fixture Recap"
+                >
+                  <i className="fa-regular fa-envelope text-[11px]"></i>
+                  <span>Enviar Recap por Email</span>
+                </a>
+              </div>
+            </footer>
           </div>
         </div>
       )}
