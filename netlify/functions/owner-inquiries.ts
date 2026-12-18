@@ -3,6 +3,58 @@ import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 
+// Sanitizador Zero-Leak de Recaps para Portal del Armador
+export function sanitizeRecapForPortal(recap: any, role: 'charterer' | 'owner' = 'owner') {
+  if (!recap) return null;
+  const isCharterer = role === 'charterer';
+  const isOwner = role === 'owner';
+
+  let filteredText = String(recap.recap_text || recap.recapText || '');
+
+  // 1. Eliminar sección de comisiones y address (Zero-Leak)
+  filteredText = filteredText.replace(
+    /\n\s*6\.\s*BROKERAGE\s*COMMISSION[\s\S]*?(?=\n\s*7\.\s*PROFORMA|\n\s*8\.\s*SUBJECTS|$)/i,
+    '\n6. BROKERAGE & TERMS:\n   - Commission and brokerage terms as per SeaCharter Core PRO verified broker appointment.\n\n'
+  );
+
+  // 2. Eliminar notas privadas del bróker
+  filteredText = filteredText.replace(/\[INTERNAL_NOTE:[^\]]+\]/gi, '');
+  filteredText = filteredText.replace(/\[PRIVATE_BROKER_NOTE:[^\]]+\]/gi, '');
+
+  // 3. Eliminar contactos cruzados del cargador (Doble Ciego)
+  if (isCharterer) {
+    filteredText = filteredText.replace(/(OWNERS\s*\/\s*DISPONENT OWNERS:\s*[^\n|]+)(?:\|[^\n]+)?/gi, '$1');
+  } else if (isOwner) {
+    filteredText = filteredText.replace(/(CHARTERERS:\s*[^\n|(]+)(?:\([^\n)]+\))?(?:\|[^\n]+)?/gi, '$1');
+  }
+
+  return {
+    id: recap.id || `recap_${recap.fixture_id || 'FX'}_${Date.now()}`,
+    fixture_id: recap.fixture_id || recap.fixtureId,
+    mode: recap.mode || 'on_subs',
+    created_at: recap.created_at || recap.createdAt || new Date().toISOString(),
+    trigger_type: recap.trigger_type || recap.triggerType || 'manual',
+    load_port: recap.load_port || recap.loadPort,
+    discharge_port: recap.discharge_port || recap.dischargePort,
+    cargo_type: recap.cargo_type || recap.cargoType,
+    quantity_mt: Number(recap.quantity_mt || recap.quantityMt) || 0,
+    freight_rate_usd: recap.freight_rate_usd != null ? recap.freight_rate_usd : recap.freightRateUsd,
+    rate_basis: recap.rate_basis || recap.rateBasis || 'USD/MT',
+    freight_terms: recap.freight_terms || recap.freightTerms,
+    vessel_name: recap.vessel_name || recap.vesselName,
+    vessel_imo: recap.vessel_imo || recap.vesselImo,
+    is_tbn: Boolean(recap.is_tbn || recap.isTbn),
+    charterer_cargo_id: recap.charterer_cargo_id || recap.chartererCargoId || recap.cargo_inquiry_id,
+    charterer_company_name: 'Cargador Directo Verificado',
+    owner_name: recap.owner_name || recap.ownerName || 'Armador Verificado',
+    recap_text: filteredText.trim(),
+    commission_pct: undefined,
+    estimated_comm_usd: undefined,
+    notes: undefined,
+    broker_private_notes: undefined,
+  };
+}
+
 export default async (request: Request, context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
@@ -517,10 +569,46 @@ export default async (request: Request, context: Context) => {
         };
       }));
 
+      // Sincronización de Historial de Recaps para Armador (Zero-Leak)
+      let portalRecaps: any[] = [];
+      try {
+        const apiOrigin = process.env.DATABRIDGE_API_URL || process.env.DATABRIDGE_ORIGIN || 'https://calm-shortbread-55bcfc.netlify.app';
+        const apiKey = process.env.DATABRIDGE_API_KEY || '';
+        const bridgeHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (apiKey) bridgeHeaders['x-api-key'] = apiKey;
+
+        const upstreamRecapsUrl = `${apiOrigin}/api/broker-fixtures?viewer=owner`;
+        let recapsRes = await fetch(upstreamRecapsUrl, {
+          method: 'GET',
+          headers: bridgeHeaders,
+          signal: AbortSignal.timeout(2500),
+        }).catch(() => null);
+
+        // Fallback silencioso a /recaps si broker-fixtures no respondió ok
+        if (!recapsRes || !recapsRes.ok) {
+          recapsRes = await fetch(`${apiOrigin}/api/broker-fixtures/recaps?viewer=owner`, {
+            method: 'GET',
+            headers: bridgeHeaders,
+            signal: AbortSignal.timeout(2000),
+          }).catch(() => null);
+        }
+
+        if (recapsRes && recapsRes.ok) {
+          const recapsData = await recapsRes.json().catch(() => ({}));
+          const rawList = Array.isArray(recapsData.recaps)
+            ? recapsData.recaps
+            : (Array.isArray(recapsData.recap_history) ? recapsData.recap_history : (Array.isArray(recapsData.fixtures) ? recapsData.fixtures.flatMap((f: any) => f.recaps || f.recap_history || []).filter(Boolean) : []));
+          portalRecaps = rawList.map((r: any) => sanitizeRecapForPortal(r, 'owner')).filter(Boolean);
+        }
+      } catch (err) {
+        console.warn('[owner-inquiries] Fallback seguro a [] para recaps:', err);
+      }
+
       return Response.json({
         success: true,
         organizationId: effectiveOrgId,
         inquiries,
+        recaps: portalRecaps,
         stats: {
           total: inquiries.length,
           pending: inquiries.filter(i => i.status === 'PENDING').length,

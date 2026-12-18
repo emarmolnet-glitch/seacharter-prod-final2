@@ -390,6 +390,8 @@ export async function updateBrokerFixture(updateData = {}) {
   if (updateData.is_tbn !== undefined) payload.is_tbn = Boolean(updateData.is_tbn);
   if (updateData.is_blind_offer !== undefined) payload.is_blind_offer = Boolean(updateData.is_blind_offer);
   if (updateData.nda_confirmed !== undefined) payload.nda_confirmed = Boolean(updateData.nda_confirmed);
+  if (updateData.owner_confirmed !== undefined) payload.owner_confirmed = Boolean(updateData.owner_confirmed);
+  if (updateData.owner_confirmation_at !== undefined) payload.owner_confirmation_at = updateData.owner_confirmation_at;
   if (updateData.freight_rate_usd != null && !isNaN(updateData.freight_rate_usd)) payload.freight_rate_usd = Number(updateData.freight_rate_usd);
   if (updateData.commission_pct != null && !isNaN(updateData.commission_pct)) payload.commission_pct = Number(updateData.commission_pct);
   if (updateData.quantity_mt != null && !isNaN(updateData.quantity_mt)) payload.quantity_mt = Number(updateData.quantity_mt);
@@ -2022,6 +2024,357 @@ CONTACT          : ${contactDisplay}
 PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 }
 
+export function isFixtureOwnerConfirmed(f) {
+  if (!f) return false;
+  if (f.owner_confirmed === true || f.owner_confirmed === 'true' || f.owner_confirmed === 1) return true;
+  if (f.owner_confirmation_at) return true;
+  if (f.status === 'FIXED') return true;
+  if (typeof f.notes === 'string' && (f.notes.includes('[OWNER_CONFIRMED') || f.notes.includes('[ARMADOR_CONFIRMADO'))) return true;
+  return false;
+}
+
+export function buildBrokerFixtureRecapText(f = {}, options = {}) {
+  const mode = (typeof options === 'string' ? options : options?.mode) || 'on_subs';
+  const isFinal = mode === 'final';
+
+  const chartererName =
+    (f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
+    (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
+    f.charterer_real_name ||
+    'Cargador Directo Verificado';
+  const chartererContact = f.charterer_contact_name || f.counterparty_contact_name || f.contact_name || '';
+  const chartererEmail = f.charterer_email || f.counterparty_email || f.contact_email || '';
+  const chartererPhone = f.charterer_phone || f.counterparty_phone || f.contact_phone || '';
+
+  const ownerName = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Verificado';
+  const rawVesselName = f.linked_vessel_name || f.vessel_name;
+  const isTbn = Boolean(f.is_tbn || !rawVesselName || String(rawVesselName).trim().toUpperCase() === 'TBN');
+
+  let vesselName = isTbn
+    ? (isFinal ? 'M/V TBN [ADVERTENCIA: Buque pendiente de nominación definitiva por el armador]' : 'M/V TBN (A designar por el armador / bróker)')
+    : (rawVesselName || 'Buque Nominado');
+  const imoNumber = (!isTbn && (f.linked_vessel_imo || f.vessel_imo)) ? String(f.linked_vessel_imo || f.vessel_imo) : null;
+  const vesselDisplay = imoNumber ? `${vesselName} (IMO ${imoNumber})` : vesselName;
+
+  const pol = f.load_port || 'POL';
+  const pod = f.discharge_port || 'POD';
+  const cargo = f.cargo_type || 'Granel / Carga Seca';
+  const qty = Number(f.quantity_mt || 0).toLocaleString();
+  const freight = f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : (f.freight_rate || 0);
+  const basis = f.rate_basis || 'USD/MT';
+  const freightTerms = f.freight_terms || 'FIOST bss 1/1';
+  const commPct = f.commission_pct || 1.25;
+  const laycanStart = f.laycan_start ? String(f.laycan_start).slice(0, 10) : '';
+  const laycanEnd = f.laycan_end ? String(f.laycan_end).slice(0, 10) : '';
+  const laycanStr = laycanStart && laycanEnd ? `${laycanStart} / ${laycanEnd}` : (laycanStart || laycanEnd || 'Prompt / A convenir');
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  const titleHeader = isFinal
+    ? `FINAL RECAP (FIXED / CLEAN) — SEACHARTER CORE PRO · BROKER DESK\nRef: FIXTURE-${f.id || 'FIXED'} | Fecha: ${dateStr}`
+    : `FIXTURE RECAP (ON SUBS) — SEACHARTER CORE PRO · BROKER DESK\nRef: FIXTURE-${f.id || 'ON_SUBS'} | Fecha: ${dateStr}`;
+
+  const commissionSection = isFinal
+    ? `6. BROKERAGE COMMISSION & ADDRESS CONFIRMATION:
+   - COMMISSION: ${commPct}% total address/brokerage commission confirmed and payable by Owners on gross amount of freight, deadfreight and demurrage.
+   - ADDRESS & REMITTANCE: Deductible from freight payment or remitted directly to SeaCharter Core PRO broker account upon B/L release.`
+    : `6. BROKERAGE COMMISSION:
+   - COMMISSION: ${commPct}% total address/brokerage commission payable by Owners on gross amount of freight, deadfreight and demurrage.`;
+
+  const subjectsSection = isFinal
+    ? `8. SUBJECTS STATUS:
+   - Subjects lifted / Confirmed clean. All subjects lifted with full approval from Owners and Charterers.
+   - Clean and binding fixture agreement as per agreed terms and proforma charter party.`
+    : `8. SUBJECTS (24 HOURS):
+   - Subject to Recap / Stem / Owners' & Charterers' Approval 24h
+   - Subject to stem confirmation and shippers' / receivers' approval
+   - Subject to Owners' and Charterers' board/management approval within 24 hours of recap`;
+
+  const footerText = isFinal
+    ? `======================================================================
+End of Final Recap — Clean and fully fixed operation.
+======================================================================`
+    : `======================================================================
+End of Fixture Recap — Please confirm acceptance of above terms.
+======================================================================`;
+
+  return `======================================================================
+${titleHeader}
+======================================================================
+
+1. MAIN TERMS & PARTIES:
+   - CHARTERERS: ${chartererName}${chartererContact ? ` (Attn: ${chartererContact})` : ''}${chartererEmail ? ` | Email: ${chartererEmail}` : ''}${chartererPhone ? ` | Tel: ${chartererPhone}` : ''}
+   - OWNERS / DISPONENT OWNERS: ${ownerName}
+   - BROKER: Mesa Bróker SeaCharter Core PRO (Intermediación Neutral Verificada)
+
+2. VESSEL NOMINATION:
+   - VESSEL: ${vesselDisplay}
+   - BUILT / FLAG / CLASS: Built as per Q88 / Fully Classed IACS
+   - ITINERARY / POSITION: Open prompt on position
+
+3. CARGO & QUANTITY:
+   - COMMODITY: ${cargo}
+   - QUANTITY: ${qty} MT (5% MOLOO at Owners' option)
+
+4. ROUTE & LAYCAN:
+   - PORT OF LOADING (POL): 1 Safe Berth, 1 Safe Port ${pol}
+   - PORT OF DISCHARGE (POD): 1 Safe Berth, 1 Safe Port ${pod}
+   - LAYCAN: ${laycanStr}
+
+5. COMMERCIAL TERMS & FREIGHT:
+   - FREIGHT RATE: USD $${freight} per MT
+   - FREIGHT BASIS & TERMS: ${freightTerms}
+   - FREIGHT PAYMENT: 100% within 3 banking days after signing/releasing Bs/L, marked "Freight payable as per Charter Party"
+   - DEMURRAGE / DESPATCH: USD PDPR / half despatch (as per proforma C/P)
+
+${commissionSection}
+
+7. PROFORMA C/P & GOVERNING LAW:
+   - Proforma Charter Party: GENCON 1994 with standard logical amendments / English Law & London Arbitration.
+
+${subjectsSection}
+
+${footerText}`;
+}
+
+/**
+ * Encapsulated storage for Broker Fixture Recaps (with local fallback)
+ */
+const _memoryRecapsMap = new Map();
+
+function getRecapsStorage() {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage;
+  }
+  if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+    return globalThis.localStorage;
+  }
+  return {
+    getItem: (key) => (_memoryRecapsMap.has(key) ? _memoryRecapsMap.get(key) : null),
+    setItem: (key, val) => _memoryRecapsMap.set(key, String(val)),
+    removeItem: (key) => _memoryRecapsMap.delete(key),
+  };
+}
+
+export function filterRecapTextForRole(rawText, role = 'charterer') {
+  if (!rawText || typeof rawText !== 'string') return '';
+  let filtered = rawText;
+
+  // 1. Eliminar sección de comisiones y address (Zero-Leak)
+  filtered = filtered.replace(
+    /\n\s*6\.\s*BROKERAGE\s*COMMISSION[\s\S]*?(?=\n\s*7\.\s*PROFORMA|\n\s*8\.\s*SUBJECTS|$)/i,
+    '\n6. BROKERAGE & TERMS:\n   - Commission and brokerage terms as per SeaCharter Core PRO verified broker appointment.\n\n'
+  );
+
+  // 2. Eliminar notas privadas del bróker
+  filtered = filtered.replace(/\[INTERNAL_NOTE:[^\]]+\]/gi, '');
+  filtered = filtered.replace(/\[PRIVATE_BROKER_NOTE:[^\]]+\]/gi, '');
+
+  // 3. Eliminar contactos cruzados según el rol (Doble Ciego)
+  if (role === 'charterer') {
+    filtered = filtered.replace(/(OWNERS\s*\/\s*DISPONENT OWNERS:\s*[^\n|]+)(?:\|[^\n]+)?/gi, '$1');
+  } else if (role === 'owner' || role === 'shipowner') {
+    filtered = filtered.replace(/(CHARTERERS:\s*[^\n|(]+)(?:\([^\n)]+\))?(?:\|[^\n]+)?/gi, '$1');
+  }
+
+  return filtered.trim();
+}
+
+export function filterRecapForRole(recap, role = 'charterer') {
+  if (!recap) return null;
+  const isCharterer = role === 'charterer';
+  const isOwner = role === 'owner' || role === 'shipowner';
+
+  return {
+    id: recap.id || `recap_${recap.fixture_id || 'fixture'}_${Date.now()}`,
+    fixture_id: recap.fixture_id || recap.fixtureId,
+    mode: recap.mode || 'on_subs',
+    created_at: recap.created_at || recap.createdAt || new Date().toISOString(),
+    trigger_type: recap.trigger_type || recap.triggerType || 'manual',
+    load_port: recap.load_port || recap.loadPort,
+    discharge_port: recap.discharge_port || recap.dischargePort,
+    cargo_type: recap.cargo_type || recap.cargoType,
+    quantity_mt: Number(recap.quantity_mt || recap.quantityMt) || 0,
+    freight_rate_usd: recap.freight_rate_usd != null ? recap.freight_rate_usd : recap.freightRateUsd,
+    rate_basis: recap.rate_basis || recap.rateBasis || 'USD/MT',
+    freight_terms: recap.freight_terms || recap.freightTerms,
+    vessel_name: recap.vessel_name || recap.vesselName,
+    vessel_imo: recap.vessel_imo || recap.vesselImo,
+    is_tbn: Boolean(recap.is_tbn || recap.isTbn),
+    charterer_cargo_id: recap.charterer_cargo_id || recap.chartererCargoId || recap.cargo_inquiry_id,
+    charterer_company_name: isCharterer
+      ? (recap.charterer_company_name || recap.chartererCompanyName || 'Cargador Directo Verificado')
+      : 'Cargador Directo Verificado',
+    owner_name: isOwner
+      ? (recap.owner_name || recap.ownerName || 'Armador Verificado')
+      : 'Armador Verificado',
+    recap_text: filterRecapTextForRole(recap.recap_text || recap.recapText || '', role),
+    commission_pct: undefined,
+    estimated_comm_usd: undefined,
+    notes: undefined,
+    broker_private_notes: undefined,
+  };
+}
+
+export function getLocalBrokerRecaps(options = {}) {
+  const storage = getRecapsStorage();
+  try {
+    const raw = storage.getItem('seacharter_broker_recaps');
+    if (!raw) return [];
+    let list = JSON.parse(raw);
+    if (!Array.isArray(list)) list = [];
+
+    if (options.fixtureId) {
+      list = list.filter((r) => String(r.fixture_id || r.fixtureId) === String(options.fixtureId));
+    }
+    if (options.chartererCargoId) {
+      list = list.filter((r) => String(r.charterer_cargo_id || r.chartererCargoId) === String(options.chartererCargoId));
+    }
+    return list;
+  } catch (err) {
+    console.warn('[BrokerService] Error reading local broker recaps:', err);
+    return [];
+  }
+}
+
+export function saveLocalBrokerRecap(recapData = {}) {
+  const storage = getRecapsStorage();
+  try {
+    const raw = storage.getItem('seacharter_broker_recaps');
+    let list = [];
+    try {
+      if (raw) list = JSON.parse(raw);
+    } catch (_) {}
+    if (!Array.isArray(list)) list = [];
+
+    const entryId = recapData.id || `recap_${recapData.fixture_id || 'FX'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const entry = {
+      ...recapData,
+      id: entryId,
+      created_at: recapData.created_at || new Date().toISOString(),
+    };
+
+    const updated = [entry, ...list.filter((r) => r.id !== entryId)];
+    storage.setItem('seacharter_broker_recaps', JSON.stringify(updated.slice(0, 100)));
+    return entry;
+  } catch (err) {
+    console.warn('[BrokerService] Error saving local broker recap:', err);
+    return recapData;
+  }
+}
+
+export async function saveBrokerFixtureRecap(recapData = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const brokerUserId = recapData.created_by_broker_user_id || recapData.broker_user_id || getActiveBrokerUserId();
+  const recapType = recapData.recap_type || (recapData.mode === 'final' ? 'final' : 'on_subs');
+  const fixtureId = recapData.fixture_id || recapData.fixtureId || recapData.id;
+
+  const payload = {
+    action: 'record_recap',
+    fixture_id: String(fixtureId),
+    recap_type: recapType,
+    recap_text: recapData.recap_text || recapData.recapText || '',
+    owner_confirmed: Boolean(recapData.owner_confirmed),
+    owner_confirmed_at: recapData.owner_confirmed_at || recapData.owner_confirmation_at || null,
+    created_by_broker_user_id: brokerUserId,
+    load_port: recapData.load_port || recapData.loadPort,
+    discharge_port: recapData.discharge_port || recapData.dischargePort,
+    cargo_type: recapData.cargo_type || recapData.cargoType,
+    quantity_mt: Number(recapData.quantity_mt || recapData.quantityMt) || 0,
+    freight_rate_usd: recapData.freight_rate_usd != null ? recapData.freight_rate_usd : recapData.freightRateUsd,
+    rate_basis: recapData.rate_basis || recapData.rateBasis || 'USD/MT',
+    freight_terms: recapData.freight_terms || recapData.freightTerms,
+    vessel_name: recapData.vessel_name || recapData.vesselName,
+    vessel_imo: recapData.vessel_imo || recapData.vesselImo,
+    is_tbn: Boolean(recapData.is_tbn || recapData.isTbn),
+    charterer_cargo_id: recapData.charterer_cargo_id || recapData.chartererCargoId || recapData.cargo_inquiry_id,
+    recipient_role: recapData.recipient_role || recapData.recipientRole || 'charterer',
+    recipient_email: recapData.recipient_email || recapData.recipientEmail || '',
+  };
+
+  // Respaldo local siempre activo
+  const localEntry = saveLocalBrokerRecap({
+    ...recapData,
+    ...payload,
+    mode: recapType,
+  });
+
+  try {
+    const url = `${origin}/api/broker-fixtures`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: buildDataBridgeHeaders(),
+      body: JSON.stringify(payload),
+      mode: 'cors',
+      signal: AbortSignal.timeout(3500),
+    });
+
+    if (res.status === 409) {
+      const errJson = await res.json().catch(() => ({}));
+      const err = new Error(errJson.error || errJson.message || 'Se requiere confirmación previa del armador para registrar el Final Recap');
+      err.status = 409;
+      err.requiresOwnerConfirmation = true;
+      throw err;
+    }
+
+    if (res.ok) {
+      const json = await res.json().catch(() => ({}));
+      return { success: true, savedDataBridge: true, recap: json.recap || json.fixture || localEntry };
+    }
+  } catch (err) {
+    if (err?.status === 409 || err?.requiresOwnerConfirmation) {
+      throw err;
+    }
+    console.warn('[BrokerService] Fallback local tras error en DataBridge broker-fixtures:', err);
+  }
+
+  return { success: true, savedLocally: true, recap: localEntry };
+}
+
+export async function getBrokerFixtureRecaps(options = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const localList = getLocalBrokerRecaps(options);
+
+  try {
+    const url = new URL(`${origin}/api/broker-fixtures`);
+    url.searchParams.set('action', 'get_recaps');
+    if (options.fixtureId || options.fixture_id) {
+      url.searchParams.set('fixture_id', String(options.fixtureId || options.fixture_id));
+    }
+    if (options.viewer) {
+      url.searchParams.set('viewer', String(options.viewer));
+    }
+    if (options.chartererCargoId || options.charterer_cargo_id) {
+      url.searchParams.set('chartererCargoId', String(options.chartererCargoId || options.charterer_cargo_id));
+    }
+
+    const res = await fetch(url.toString(), {
+      method: 'GET',
+      headers: buildDataBridgeHeaders(),
+      mode: 'cors',
+      signal: AbortSignal.timeout(3000),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const serverList = Array.isArray(data.recaps)
+        ? data.recaps
+        : (Array.isArray(data.recap_history) ? data.recap_history : []);
+
+      const mergedMap = new Map();
+      [...serverList, ...localList].forEach((item) => {
+        if (item && item.id && !mergedMap.has(item.id)) {
+          mergedMap.set(item.id, item);
+        }
+      });
+      return Array.from(mergedMap.values());
+    }
+  } catch (err) {
+    console.warn('[BrokerService] Fallback local para consulta de recaps:', err);
+  }
+
+  return localList;
+}
+
 export default {
   extractOrigin,
   resolveDataBridgeOrigin,
@@ -2066,4 +2419,12 @@ export default {
   computeKpisFromFixtures,
   getFixtureStatusBadge,
   buildMaritimeCircularText,
+  isFixtureOwnerConfirmed,
+  buildBrokerFixtureRecapText,
+  filterRecapTextForRole,
+  filterRecapForRole,
+  getLocalBrokerRecaps,
+  saveLocalBrokerRecap,
+  saveBrokerFixtureRecap,
+  getBrokerFixtureRecaps,
 };

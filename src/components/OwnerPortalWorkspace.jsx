@@ -15,6 +15,7 @@ import {
   markAllOwnerInquiriesSeen,
   formatRelativeTime
 } from '../utils/ownerInquiryAlerts.mjs';
+import { getLocalBrokerRecaps, filterRecapForRole } from '../services/dataBridgeBrokerService.mjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -553,7 +554,9 @@ export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
   const tPortal = useCallback((key, targetLang = lang, params) => commercialTPortal(key, targetLang, params), [lang]);
-  const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages'
+  const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages' | 'recaps'
+  const [ownerRecapsList, setOwnerRecapsList] = useState([]);
+  const [copiedOwnerRecapId, setCopiedOwnerRecapId] = useState(null);
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
@@ -1544,6 +1547,17 @@ export function OwnerPortalWorkspace() {
         const unblockedInqs = nextInqs.filter((i) => !isChartererBlocked(i));
         const { alerts: initialAlerts } = getOwnerInquiryAlerts(unblockedInqs, seen);
         prevUnreadIdsRef.current = new Set(initialAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
+
+        // Sincronización de Recaps desde API o fallback local (Zero-Leak)
+        const apiRecaps = Array.isArray(inqData.recaps) ? inqData.recaps : [];
+        const localRecaps = getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
+        const mergedRecapsMap = new Map();
+        [...apiRecaps, ...localRecaps].forEach((r) => {
+          if (r && r.id && !mergedRecapsMap.has(r.id)) {
+            mergedRecapsMap.set(r.id, filterRecapForRole(r, 'owner'));
+          }
+        });
+        setOwnerRecapsList(Array.from(mergedRecapsMap.values()));
       }
     } catch (err) {
       console.error('[OwnerPortal] Error loading data:', err);
@@ -1578,6 +1592,17 @@ export function OwnerPortalWorkspace() {
         }
         prevUnreadIdsRef.current = currentUnreadKeys;
         setInquiries(nextInquiries);
+
+        // Sincronización de Recaps en recarga silenciosa
+        const apiRecaps = Array.isArray(inqData.recaps) ? inqData.recaps : [];
+        const localRecaps = getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
+        const mergedRecapsMap = new Map();
+        [...apiRecaps, ...localRecaps].forEach((r) => {
+          if (r && r.id && !mergedRecapsMap.has(r.id)) {
+            mergedRecapsMap.set(r.id, filterRecapForRole(r, 'owner'));
+          }
+        });
+        setOwnerRecapsList(Array.from(mergedRecapsMap.values()));
       }
     } catch (err) {
       console.warn('[OwnerPortal] Error en recarga silenciosa de consultas:', err);
@@ -3333,6 +3358,24 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'voyages' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-600'}`}>
                 {voyages.length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('recaps')}
+              style={activeTab === 'recaps' ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                activeTab === 'recaps'
+                  ? '!bg-blue-600 !text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+            >
+              <span>{tPortal('📜 Historial de Recaps', lang)}</span>
+              {ownerRecapsList.length > 0 && (
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${activeTab === 'recaps' ? 'bg-blue-700 text-blue-100' : 'bg-slate-200 text-slate-600'}`}>
+                  {ownerRecapsList.length}
+                </span>
+              )}
             </button>
           </nav>
 
@@ -5681,6 +5724,148 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   </table>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ----------------------------------------------------------------------- */}
+        {/* PESTAÑA 4: HISTORIAL DE RECAPS (SOLO LECTURA / ZERO-LEAK)               */}
+        {/* ----------------------------------------------------------------------- */}
+        {activeTab === 'recaps' && (
+          <div className="flex-1 overflow-y-auto p-6 min-h-0 pb-32" style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}>
+            <div className="max-w-7xl mx-auto w-full space-y-6">
+              <header className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center justify-between flex-wrap gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-lg">
+                    <i className="fa-solid fa-file-contract"></i>
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                      <span>{tPortal('Historial de Recaps de Fletamento', lang)}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono">
+                        {ownerRecapsList.length}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {tPortal('Copia oficial de términos acordados para tus buques bajo intermediación de bróker (On Subs & Final Recaps).', lang)}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-500 font-medium bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 flex items-center gap-2">
+                  <i className="fa-solid fa-shield-halved text-blue-600"></i>
+                  <span>{tPortal('Zero-Leak: Vista confidencial filtrada para el armador', lang)}</span>
+                </div>
+              </header>
+
+              {ownerRecapsList.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center text-xl">
+                    <i className="fa-regular fa-folder-open"></i>
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-800">
+                    {tPortal('No hay recapitulativos registrados todavía', lang)}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    {tPortal('Cuando el bróker formalice un Fixture Recap (On Subs) o un Final Recap (Clean) asociado a tus buques, se archivará aquí de forma automática.', lang)}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {ownerRecapsList.map((recap) => {
+                    const isFinal = recap.mode === 'final';
+                    const dateLabel = recap.created_at ? new Date(recap.created_at).toLocaleString() : 'Fecha N/D';
+
+                    return (
+                      <article
+                        key={recap.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4 hover:border-slate-300 transition"
+                      >
+                        <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 pb-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                                isFinal
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                              }`}
+                            >
+                              <i className={`fa-solid ${isFinal ? 'fa-certificate' : 'fa-hourglass-half'}`}></i>
+                              <span>{isFinal ? 'FINAL RECAP (FIXED / CLEAN)' : 'FIXTURE RECAP (ON SUBS)'}</span>
+                            </span>
+
+                            <span className="text-xs font-mono font-bold text-slate-800">
+                              Ref #{recap.fixture_id || recap.id}
+                            </span>
+
+                            <span className="text-slate-300">·</span>
+
+                            <span className="text-xs font-black text-slate-900">
+                              {recap.load_port} &rarr; {recap.discharge_port}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-slate-400 font-medium">
+                              {dateLabel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (navigator?.clipboard?.writeText) {
+                                  navigator.clipboard.writeText(recap.recap_text);
+                                  setCopiedOwnerRecapId(recap.id);
+                                  setTimeout(() => setCopiedOwnerRecapId(null), 2500);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-slate-200"
+                              title={tPortal('Copiar texto de este recap', lang)}
+                            >
+                              <i className={`fa-solid ${copiedOwnerRecapId === recap.id ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                              <span>{copiedOwnerRecapId === recap.id ? tPortal('Copiado', lang) : tPortal('Copiar', lang)}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Resumen de Términos Operativos */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs">
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Buque Nominado', lang)}</span>
+                            <span className="font-bold text-blue-900 font-mono">
+                              {recap.is_tbn ? 'M/V TBN' : `M/V ${recap.vessel_name || 'Nominado'}${recap.vessel_imo ? ` (IMO ${recap.vessel_imo})` : ''}`}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Mercancía / Cantidad', lang)}</span>
+                            <span className="font-bold text-slate-800">
+                              {recap.cargo_type || 'Granel'} · {Number(recap.quantity_mt || 0).toLocaleString()} MT
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Flete Acordado', lang)}</span>
+                            <span className="font-bold text-emerald-700 font-mono">
+                              ${recap.freight_rate_usd != null ? recap.freight_rate_usd : '-'} {recap.rate_basis || 'USD/MT'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Términos de Flete', lang)}</span>
+                            <span className="font-bold text-slate-800">{recap.freight_terms || 'FIOST'}</span>
+                          </div>
+                        </div>
+
+                        {/* Visor de Texto del Recap (Solo Lectura) */}
+                        <div>
+                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                            <span>{tPortal('Copia Oficial (Solo Lectura · Sin datos sensibles)', lang)}</span>
+                          </div>
+                          <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-800">
+                            {recap.recap_text}
+                          </pre>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

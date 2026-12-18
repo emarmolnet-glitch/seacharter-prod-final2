@@ -748,3 +748,65 @@ test('13. Endpoints return Cache-Control: no-store and components sync via seach
   assert.match(currentOwnerSource, /navigation:view-change/);
 });
 
+// ---------------------------------------------------------------------------
+// 14. Historial de Recaps en Portal Cargador y sanitización Zero-Leak
+// ---------------------------------------------------------------------------
+test('14. Historial de Recaps en Portal Cargador: pestaña solo lectura, sanitización Zero-Leak y fallback local', async () => {
+  const currentShipperSource = readFileSync(new URL('../src/components/ShipperPortalWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Pestaña y navegación (sin duplicados)
+  assert.match(currentShipperSource, /Historial de Recaps/, 'Debe existir la pestaña Historial de Recaps en el portal del cargador');
+  assert.match(currentShipperSource, /activeTab === 'recaps'/, 'Debe renderizar la sección para activeTab === recaps');
+  assert.match(currentShipperSource, /recapsList/, 'Debe gestionar el estado recapsList');
+
+  // Comprobación estricta de ausencia de renders duplicados
+  const tabBlockMatches = (currentShipperSource.match(/\{activeTab === 'recaps' && \(/g) || []).length;
+  assert.equal(tabBlockMatches, 1, 'Debe existir un ÚNICO bloque {activeTab === "recaps" && ( en ShipperPortalWorkspace.jsx');
+
+  const tabButtonMatches = (currentShipperSource.match(/onClick=\{\(\) => setActiveTab\('recaps'\)\}/g) || []).length;
+  assert.equal(tabButtonMatches, 1, 'Debe existir un ÚNICO botón setActiveTab("recaps") en la barra de navegación');
+
+  // 2. Integración y fallback local
+  assert.match(currentShipperSource, /getLocalBrokerRecaps/, 'Debe importar y usar getLocalBrokerRecaps como fallback');
+  assert.match(currentShipperSource, /filterRecapForRole/, 'Debe invocar filterRecapForRole para asegurar que no haya fugas');
+
+  // 3. netlify/functions/charterer-portal.ts sanitiza recaps sin comisiones ni notas privadas
+  const testRecapRaw = {
+    id: 'recap-test-01',
+    fixture_id: 'FX-8899',
+    mode: 'final',
+    load_port: 'VALENCIA',
+    discharge_port: 'CASABLANCA',
+    cargo_type: 'Fertilizantes',
+    quantity_mt: 8000,
+    freight_rate_usd: 28.5,
+    commission_pct: 1.25,
+    estimated_comm_usd: 2850,
+    notes: '[INTERNAL_NOTE: Broker target comm $2,850]',
+    recap_text: `FIXTURE RECAP (ON SUBS)
+1. MAIN TERMS & PARTIES:
+   - CHARTERERS: Fertilizantes del Este S.A. | Email: chartering@fertilizantes.com | Tel: +34 961 000 000
+   - OWNERS / DISPONENT OWNERS: Naviera del Mediterráneo | Email: armador@naviera.com | Tel: +34 912 000 000
+   - BROKER: Mesa Bróker SeaCharter Core PRO
+
+6. BROKERAGE COMMISSION:
+   - COMMISSION: 1.25% total address/brokerage commission payable by Owners.
+
+[INTERNAL_NOTE: Margen confidencial del bróker]
+8. SUBJECTS STATUS:
+   - Subjects lifted / Confirmed clean.`,
+  };
+
+  const chartererModule = loadTs('./netlify/functions/charterer-portal.ts');
+  assert.equal(typeof chartererModule.sanitizeRecapForPortal, 'function', 'charterer-portal.ts debe exportar sanitizeRecapForPortal');
+
+  const sanitizedForCharterer = chartererModule.sanitizeRecapForPortal(testRecapRaw, 'charterer');
+  assert.equal(sanitizedForCharterer.commission_pct, undefined, 'commission_pct debe estar indefinido para el cargador');
+  assert.equal(sanitizedForCharterer.estimated_comm_usd, undefined, 'estimated_comm_usd no debe existir');
+  assert.equal(sanitizedForCharterer.notes, undefined, 'notes privadas no deben existir');
+  assert.doesNotMatch(sanitizedForCharterer.recap_text, /1\.25% total address\/brokerage commission/, 'No debe figurar la comisión');
+  assert.doesNotMatch(sanitizedForCharterer.recap_text, /INTERNAL_NOTE/, 'No debe figurar nota interna');
+  assert.doesNotMatch(sanitizedForCharterer.recap_text, /armador@naviera\.com/, 'No debe filtrarse el email del armador al cargador');
+  assert.match(sanitizedForCharterer.recap_text, /Fertilizantes del Este S\.A\./, 'Debe conservar la identidad del cargador');
+});
+

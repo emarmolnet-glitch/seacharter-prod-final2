@@ -9,6 +9,13 @@ import {
   updateBrokerFixture,
   getBrokerFixtures,
   getChartererBrokerOffers,
+  isFixtureOwnerConfirmed,
+  buildBrokerFixtureRecapText,
+  saveBrokerFixtureRecap,
+  getBrokerFixtureRecaps,
+  getLocalBrokerRecaps,
+  filterRecapForRole,
+  filterRecapTextForRole,
 } from '../src/services/dataBridgeBrokerService.mjs';
 
 test('1. DataBridge Broker Service exports double-blind, linked vessel and charterer broker offers functions', () => {
@@ -380,4 +387,206 @@ test('12. BrokerDeskWorkspace.jsx includes Fixture Recap modal, identify_unlock 
   assert.match(src, /Copiar Recap/, 'Debe incluir botón Copiar Recap');
   assert.match(src, /Enviar Recap por Email/, 'Debe incluir botón Enviar Recap por Email');
   assert.match(src, /Subject to Recap \/ Stem \/ Owners' & Charterers' Approval 24h/, 'Debe incluir cláusula canónica de subjects');
+});
+
+test('13. Pre-requisito de confirmación del armador, Final Recap (Clean / Fixed) y envío separado por doble ciego', async () => {
+  const src = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1) Existencia del modo final (FINAL RECAP (FIXED / CLEAN)) y selector On Subs / Final Recap
+  const testFixtureOnSubs = {
+    id: 'FX-7701',
+    load_port: 'TARRAGONA',
+    discharge_port: 'ALEXANDRIA',
+    quantity_mt: 12000,
+    cargo_type: 'Trigo / Granos',
+    freight_rate_usd: 31.5,
+    linked_owner_name: 'Naviera Levante S.L.',
+    linked_vessel_name: 'LEVANT LEADER',
+    linked_vessel_imo: '9456789',
+    charterer_company_name: 'Agrícola del Sur S.A.',
+    charterer_email: 'chartering@agricolasur.com',
+  };
+
+  const recapOnSubs = buildBrokerFixtureRecapText(testFixtureOnSubs, { mode: 'on_subs' });
+  assert.match(recapOnSubs, /FIXTURE RECAP \(ON SUBS\)/, 'Modo on_subs debe incluir cabecera FIXTURE RECAP (ON SUBS)');
+  assert.match(recapOnSubs, /Subject to Recap \/ Stem \/ Owners' & Charterers' Approval 24h/, 'Modo on_subs debe incluir subjects pendientes 24h');
+
+  const recapFinal = buildBrokerFixtureRecapText(testFixtureOnSubs, { mode: 'final' });
+  assert.match(recapFinal, /FINAL RECAP \(FIXED \/ CLEAN\)/, 'Modo final debe incluir cabecera FINAL RECAP (FIXED / CLEAN)');
+  assert.match(recapFinal, /Subjects lifted \/ Confirmed clean/, 'Modo final debe indicar Subjects lifted / Confirmed clean');
+  assert.match(recapFinal, /LEVANT LEADER \(IMO 9456789\)/, 'Modo final debe reflejar el buque nominado e IMO');
+  assert.match(recapFinal, /BROKERAGE COMMISSION & ADDRESS CONFIRMATION/, 'Modo final debe confirmar comisión y dirección');
+
+  // Advertencia TBN en modo final
+  const testFixtureTbn = { ...testFixtureOnSubs, is_tbn: true, linked_vessel_name: 'TBN' };
+  const recapFinalTbn = buildBrokerFixtureRecapText(testFixtureTbn, { mode: 'final' });
+  assert.match(recapFinalTbn, /M\/V TBN \[ADVERTENCIA: Buque pendiente de nominación definitiva/, 'Modo final con TBN debe advertir buque pendiente');
+
+  // Selector On Subs / Final Recap en modal
+  assert.match(src, /handleSwitchRecapMode/, 'Debe existir función handleSwitchRecapMode');
+  assert.match(src, />On Subs<\/span>/, 'Debe incluir botón/pestaña On Subs');
+  assert.match(src, />Final Recap \(Clean\)<\/span>/, 'Debe incluir botón/pestaña Final Recap (Clean)');
+
+  // 2) Selector de destinatario separado (Solo Cargador / Solo Armador) sin concatenar ambos correos en un único TO
+  assert.match(src, /Solo Cargador/, 'Debe incluir opción Solo Cargador');
+  assert.match(src, /Solo Armador/, 'Debe incluir opción Solo Armador');
+  assert.match(src, /setRecapModalRecipient/, 'Debe gestionar estado de destinatario separado');
+  assert.match(src, /selectedRecipientEmail\s*=\s*recapModalRecipient\s*===\s*['"]charterer['"]\s*\?\s*modalChartererEmail\s*:\s*modalOwnerEmail/, 'Debe aislar destinatario único según selector');
+  assert.match(src, /href=\{`mailto:\$\{selectedRecipientEmail\s*\|\|\s*''\}\?subject=/, 'mailto: debe recibir únicamente el email del destinatario elegido sin mezclar partes');
+  assert.doesNotMatch(src, /mailto:\$\{.*charterer.*owner.*\}\?/, 'Queda prohibido concatenar emails de cargador y armador en el mismo mailto');
+  assert.match(src, /Falta el email registrado de/, 'Debe advertir si falta el email del destinatario elegido');
+
+  // 3) Comprobación/aviso de confirmación previa del armador
+  assert.equal(isFixtureOwnerConfirmed({ owner_confirmed: true }), true);
+  assert.equal(isFixtureOwnerConfirmed({ owner_confirmation_at: '2026-12-18T14:00:00Z' }), true);
+  assert.equal(isFixtureOwnerConfirmed({ status: 'FIXED' }), true);
+  assert.equal(isFixtureOwnerConfirmed({ notes: 'Flete acordado [OWNER_CONFIRMED: 2026-12-18]' }), true);
+  assert.equal(isFixtureOwnerConfirmed({ status: 'ON_SUBS', owner_confirmed: false }), false);
+
+  assert.match(src, /isFixtureOwnerConfirmed/, 'Debe exportar e invocar isFixtureOwnerConfirmed');
+  assert.match(src, /Armador Confirmado/, 'Debe mostrar chapa de Armador Confirmado');
+  assert.match(src, /Pendiente Confirmación Armador/, 'Debe mostrar indicador de Pendiente Confirmación Armador');
+  assert.match(src, /Confirmar Armador/, 'Debe incluir acción rápida Confirmar Armador');
+  assert.match(src, /handleToggleOwnerConfirmation/, 'Debe incluir manejador handleToggleOwnerConfirmation');
+  assert.match(src, /Confirmación del Armador Pendiente/, 'Debe mostrar advertencia si se intenta emitir Final Recap sin confirmar armador');
+  assert.match(src, /Bloqueado \(Confirmar Armador Requerido\)/, 'Debe bloquear envío de email de Final Recap si falta confirmación de armador');
+});
+
+test('14. Persistencia de Recap con fallback local y filtrado Zero-Leak para portales', async () => {
+  const brokerSrc = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const ownerSrc = await readFile(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. BrokerDeskWorkspace llama a handlePersistRecap al copiar o al lanzar mailto
+  assert.match(brokerSrc, /handlePersistRecap/, 'Debe implementar handlePersistRecap');
+  assert.match(brokerSrc, /saveBrokerFixtureRecap/, 'Debe invocar saveBrokerFixtureRecap');
+  assert.match(brokerSrc, /handleCopyRecapModalText[\s\S]*?handlePersistRecap\(['"]copy['"]\)/, 'Al copiar debe persistir recap');
+  assert.match(brokerSrc, /onClick=\{\(\)\s*=>\s*handlePersistRecap\(['"]mailto['"]\)\}/, 'Al enviar mailto debe persistir recap');
+
+  // 2. saveBrokerFixtureRecap con fallback local si la red falla
+  const sampleRecap = {
+    fixture_id: 'FX-LOCAL-101',
+    mode: 'final',
+    recipient_role: 'charterer',
+    recipient_email: 'fletador@test.com',
+    load_port: 'SANTANDER',
+    discharge_port: 'CASABLANCA',
+    cargo_type: 'Trigo',
+    quantity_mt: 5500,
+    freight_rate_usd: 30.0,
+    commission_pct: 1.25,
+    notes: '[INTERNAL_NOTE: Confidencial]',
+    recap_text: `FINAL RECAP (FIXED / CLEAN)
+1. MAIN TERMS & PARTIES:
+   - CHARTERERS: Harinas del Norte | Email: fletador@test.com | Tel: +34 942 000 000
+   - OWNERS / DISPONENT OWNERS: Naviera Cantábrica | Email: armador@test.com | Tel: +34 985 000 000
+
+6. BROKERAGE COMMISSION:
+   - COMMISSION: 1.25% payable by Owners.
+
+[INTERNAL_NOTE: Comisión acordada]
+8. SUBJECTS STATUS:
+   - Confirmed clean.`,
+  };
+
+  const persistResult = await saveBrokerFixtureRecap(sampleRecap);
+  assert.ok(persistResult.success, 'saveBrokerFixtureRecap debe retornar success: true');
+  assert.ok(persistResult.savedLocally || persistResult.savedDataBridge, 'Debe guardarse localmente o en DataBridge');
+
+  const localRecaps = getLocalBrokerRecaps({ fixtureId: 'FX-LOCAL-101' });
+  assert.ok(localRecaps.length > 0, 'Debe recuperarse del fallback local');
+  assert.equal(localRecaps[0].fixture_id, 'FX-LOCAL-101');
+
+  // 3. filterRecapForRole sanitiza sin comisiones, sin notas privadas ni contactos cruzados
+  const chartererFiltered = filterRecapForRole(localRecaps[0], 'charterer');
+  assert.equal(chartererFiltered.commission_pct, undefined);
+  assert.doesNotMatch(chartererFiltered.recap_text, /1\.25% payable by Owners/);
+  assert.doesNotMatch(chartererFiltered.recap_text, /INTERNAL_NOTE/);
+  assert.doesNotMatch(chartererFiltered.recap_text, /armador@test\.com/);
+
+  const ownerFiltered = filterRecapForRole(localRecaps[0], 'owner');
+  assert.equal(ownerFiltered.commission_pct, undefined);
+  assert.doesNotMatch(ownerFiltered.recap_text, /1\.25% payable by Owners/);
+  assert.doesNotMatch(ownerFiltered.recap_text, /INTERNAL_NOTE/);
+  assert.doesNotMatch(ownerFiltered.recap_text, /fletador@test\.com/);
+
+  // 4. OwnerPortalWorkspace incluye pestaña e historial de recaps
+  assert.match(ownerSrc, /Historial de Recaps/, 'OwnerPortalWorkspace debe incluir pestaña Historial de Recaps');
+  assert.match(ownerSrc, /activeTab === 'recaps'/, 'OwnerPortalWorkspace debe renderizar contenido de recaps');
+  assert.match(ownerSrc, /ownerRecapsList/, 'OwnerPortalWorkspace debe gestionar ownerRecapsList');
+
+  // 5. Contrato con broker-fixtures.ts: POST con action: 'record_recap', recap_type, owner_confirmed
+  const originalFetch = globalThis.fetch;
+  let capturedPostUrl = '';
+  let capturedPostBody = null;
+
+  globalThis.fetch = async (url, options) => {
+    capturedPostUrl = String(url);
+    capturedPostBody = options?.body ? JSON.parse(options.body) : null;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, recap: { id: 'recap-srv-1', ...capturedPostBody } })
+    };
+  };
+
+  try {
+    const srvResult = await saveBrokerFixtureRecap({
+      fixture_id: 'FX-RECORD-99',
+      mode: 'final',
+      recap_text: 'FINAL RECAP (FIXED / CLEAN)',
+      owner_confirmed: true,
+      owner_confirmed_at: '2026-12-18T16:00:00Z',
+      created_by_broker_user_id: 'broker-test-user',
+    });
+
+    assert.ok(srvResult.success);
+    assert.match(capturedPostUrl, /\/api\/broker-fixtures/);
+    assert.equal(capturedPostBody.action, 'record_recap');
+    assert.equal(capturedPostBody.fixture_id, 'FX-RECORD-99');
+    assert.equal(capturedPostBody.recap_type, 'final');
+    assert.equal(capturedPostBody.owner_confirmed, true);
+    assert.equal(capturedPostBody.created_by_broker_user_id, 'broker-test-user');
+
+    // 6. Manejo de error 409 cuando falta confirmación del armador
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'Falta confirmación de armador', requiresOwnerConfirmation: true })
+    });
+
+    await assert.rejects(
+      async () => {
+        await saveBrokerFixtureRecap({
+          fixture_id: 'FX-409',
+          mode: 'final',
+          owner_confirmed: false,
+        });
+      },
+      (err) => {
+        assert.equal(err.status, 409);
+        assert.equal(err.requiresOwnerConfirmation, true);
+        return true;
+      },
+      'Debe propagar requiresOwnerConfirmation: true en HTTP 409'
+    );
+
+    // 7. getBrokerFixtureRecaps consulta con action=get_recaps
+    let capturedGetUrl = '';
+    globalThis.fetch = async (url) => {
+      capturedGetUrl = String(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, recaps: [{ id: 'recap-srv-1', fixture_id: 'FX-GET-1', mode: 'on_subs' }] })
+      };
+    };
+
+    const recapsList = await getBrokerFixtureRecaps({ fixtureId: 'FX-GET-1', viewer: 'charterer' });
+    assert.match(capturedGetUrl, /action=get_recaps/);
+    assert.match(capturedGetUrl, /fixture_id=FX-GET-1/);
+    assert.match(capturedGetUrl, /viewer=charterer/);
+    assert.ok(recapsList.some((r) => r.id === 'recap-srv-1'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
