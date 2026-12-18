@@ -1928,7 +1928,7 @@ test('30. Controles de Envío de Circulares y Seguimiento del Pipeline en tema c
 
   // 3. Tarjeta compacta del Pipeline en tema claro con todos los campos requeridos
   assert.match(brokerDeskSource, /f\.counterparty_email/, 'Tarjeta de fixture debe mostrar email de contraparte');
-  assert.match(brokerDeskSource, /M\/V \{f\.vessel_name \? f\.vessel_name : 'TBN'\}/, 'Tarjeta debe mostrar buque o TBN');
+  assert.match(brokerDeskSource, /M\/V \{(linkedVesselDisplay|f\.vessel_name \? f\.vessel_name : 'TBN')\}/, 'Tarjeta debe mostrar buque o TBN');
   assert.match(brokerDeskSource, /getFixtureStatusBadge\(f\.status\)/, 'Tarjeta debe calcular e incluir la insignia de fase actual');
   assert.match(brokerDeskSource, /handleOpenCircular\(f\)/, 'Tarjeta del Pipeline debe incluir botón para generar circular desde el fixture');
   assert.match(brokerDeskSource, /handleQuickStatusChange\(f\.id,\s*['"]FIRM_OFFER['"]\)/, 'Tarjeta debe ofrecer acción rápida para avanzar a Oferta Firme');

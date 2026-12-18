@@ -498,6 +498,33 @@ export default async (request: Request, _context: Context) => {
         const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (hasMandateProof ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
         const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
+        const isBrokerOffer = Boolean(
+          snapshot.isBrokerOffer ||
+          snapshot.is_broker_offer ||
+          snapshot.isBlindOffer ||
+          snapshot.is_blind_offer ||
+          snapshot.brokerOffer ||
+          snapshot.broker_fixture_id ||
+          snapshot.offerSource === 'broker' ||
+          (row.owner_name && String(row.owner_name).toLowerCase().includes('broker'))
+        );
+
+        const displayedOwnerName = isContactUnlocked && row.owner_contact_snapshot?.companyName
+          ? row.owner_contact_snapshot.companyName
+          : (isBrokerOffer ? 'Bróker Verificado' : (row.owner_name || 'Armador Verificado'));
+
+        const displayedVesselName = isBrokerOffer
+          ? 'Buque en Proceso de Nominación (Doble Ciego)'
+          : (quotedVesselName || 'Flota Comercial');
+
+        const displayedImo = isBrokerOffer ? null : quotedImoNumber;
+
+        if (ownerResponse) {
+          ownerResponse.vesselName = displayedVesselName;
+          ownerResponse.imoNumber = displayedImo;
+          ownerResponse.isBrokerOffer = isBrokerOffer;
+          ownerResponse.isBlindOffer = isBrokerOffer;
+        }
 
         return {
           id: row.id,
@@ -537,16 +564,123 @@ export default async (request: Request, _context: Context) => {
           ownerContactSnapshot: isContactUnlocked ? (row.owner_contact_snapshot || null) : null,
           owner_contact_snapshot: isContactUnlocked ? (row.owner_contact_snapshot || null) : null,
           createdAt: row.created_at,
-          ownerName: isContactUnlocked && row.owner_contact_snapshot?.companyName ? row.owner_contact_snapshot.companyName : (row.owner_name || 'Armador Verificado'),
+          ownerName: displayedOwnerName,
+          isBrokerOffer,
+          isBlindOffer: isBrokerOffer,
           vesselSummary: {
             dwtRangeLabel: row.dwt_range_label || 'Flota Comercial',
             publicZoneLabel: row.public_zone_label || null,
-            vesselName: quotedVesselName || 'Flota Comercial',
-            imoNumber: quotedImoNumber,
+            vesselName: displayedVesselName,
+            imoNumber: displayedImo,
           },
           ownerResponse,
         };
       });
+
+      // Live sync broker fixtures from DataBridge for charterer's cargo inquiries
+      try {
+        const { origin: apiOrigin, secret: apiSecret, apiKey } = resolveDataBridgeTarget();
+        const bridgeHeaders: Record<string, string> = { Accept: 'application/json' };
+        if (apiSecret) bridgeHeaders['Authorization'] = `Bearer ${apiSecret}`;
+        if (apiKey) bridgeHeaders['x-api-key'] = apiKey;
+
+        await Promise.allSettled(
+          inquiries.map(async (inq) => {
+            try {
+              const upstreamUrl = `${apiOrigin}/api/broker-fixtures?chartererCargoId=${encodeURIComponent(inq.id)}&viewer=charterer`;
+              const res = await fetch(upstreamUrl, {
+                method: 'GET',
+                headers: bridgeHeaders,
+                signal: AbortSignal.timeout(3000),
+              });
+              if (res.ok) {
+                const data = await res.json();
+                const fixturesList = Array.isArray(data.fixtures) ? data.fixtures : (Array.isArray(data.offers) ? data.offers : []);
+                for (const fix of fixturesList) {
+                  const fixFreight = Number(fix.freight_rate ?? fix.freight_rate_usd);
+                  const isAccepted = fix.blind_status === 'accepted_by_charterer' || fix.status === 'ACCEPTED_PENDING_OWNER' || fix.status === 'ON_SUBS';
+                  const isUnlocked = fix.blind_status === 'broker_identified_unlocked' || ['in_subs', 'fixed'].includes(fix.blind_status) || Boolean(fix.nda_unlocked_at);
+
+                  inq.isBrokerOffer = true;
+                  inq.isBlindOffer = true;
+
+                  if (isUnlocked) {
+                    const brokerName = fix.broker_contact?.broker_name || 'Bróker Verificado';
+                    const brokerEmail = fix.broker_contact?.email || null;
+                    const brokerUserId = fix.broker_contact?.broker_user_id || null;
+
+                    inq.ownerName = brokerName;
+                    inq.status = 'CONTACT_UNLOCKED';
+                    inq.chartererResponseStatus = 'CONTACT_UNLOCKED';
+
+                    const brokerSnapshot = {
+                      companyName: brokerName,
+                      email: brokerEmail,
+                      brokerUserId: brokerUserId,
+                    };
+                    inq.ownerContactSnapshot = brokerSnapshot;
+                    inq.owner_contact_snapshot = brokerSnapshot;
+
+                    const agreedVesselName = fix.is_tbn ? 'TBN' : (fix.linked_vessel_name || fix.vessel_name || 'Buque Nominado');
+                    const agreedImo = fix.is_tbn ? null : (fix.linked_vessel_imo || fix.vessel_imo || null);
+
+                    if (!isNaN(fixFreight) && fixFreight > 0) {
+                      inq.quotedFreightRate = fixFreight;
+                      if (!inq.ownerResponse) inq.ownerResponse = {};
+                      inq.ownerResponse.decision = 'CONTACT_UNLOCKED';
+                      inq.ownerResponse.quoteFreightUsd = fixFreight;
+                      inq.ownerResponse.vesselName = agreedVesselName;
+                      inq.ownerResponse.imoNumber = agreedImo;
+                      inq.ownerResponse.isBrokerOffer = true;
+                      inq.ownerResponse.isBlindOffer = true;
+                      inq.ownerResponse.brokerFixtureId = fix.id;
+                    }
+                    inq.vesselSummary = {
+                      dwtRangeLabel: inq.vesselSummary?.dwtRangeLabel || 'Flota Comercial',
+                      publicZoneLabel: inq.vesselSummary?.publicZoneLabel || null,
+                      vesselName: agreedVesselName,
+                      imoNumber: agreedImo,
+                    };
+                  } else {
+                    inq.ownerName = 'Bróker Verificado';
+                    inq.ownerContactSnapshot = null;
+                    inq.owner_contact_snapshot = null;
+
+                    if (!isNaN(fixFreight) && fixFreight > 0) {
+                      inq.quotedFreightRate = fixFreight;
+                      if (isAccepted) {
+                        inq.status = 'ACCEPTED_PENDING_OWNER';
+                        inq.chartererResponseStatus = 'ACCEPTED_PENDING_OWNER';
+                      } else if (inq.status === 'PENDING') {
+                        inq.status = 'QUOTED';
+                        inq.chartererResponseStatus = 'QUOTED';
+                      }
+                      if (!inq.ownerResponse) inq.ownerResponse = {};
+                      inq.ownerResponse.decision = inq.status;
+                      inq.ownerResponse.quoteFreightUsd = fixFreight;
+                      inq.ownerResponse.vesselName = 'Buque en Proceso de Nominación (Doble Ciego)';
+                      inq.ownerResponse.imoNumber = null;
+                      inq.ownerResponse.isBrokerOffer = true;
+                      inq.ownerResponse.isBlindOffer = true;
+                      inq.ownerResponse.brokerFixtureId = fix.id;
+                    }
+                    inq.vesselSummary = {
+                      dwtRangeLabel: inq.vesselSummary?.dwtRangeLabel || 'Flota Comercial',
+                      publicZoneLabel: inq.vesselSummary?.publicZoneLabel || null,
+                      vesselName: 'Buque en Proceso de Nominación (Doble Ciego)',
+                      imoNumber: null,
+                    };
+                  }
+                }
+              }
+            } catch (_) {
+              // Silent fallback
+            }
+          })
+        );
+      } catch (err) {
+        console.warn('[charterer-portal] Fallback silencioso en consulta a DataBridge broker-fixtures:', err);
+      }
 
       return Response.json({
         success: true,
@@ -925,11 +1059,69 @@ export default async (request: Request, _context: Context) => {
     // 4. PATCH/POST /api/v1/charterer/inquiries/:id -> Commercial closing actions & updates
     // ------------------------------------------------------------------------
     if ((request.method === 'PATCH' || request.method === 'PUT' || (request.method === 'POST' && singleInquiryId)) && isChartererInquiriesPath && singleInquiryId) {
+      let body: any = {};
+      try {
+        body = await request.json();
+      } catch {
+        return Response.json({ success: false, error: t('JSON no válido (HTTP 400)') }, { status: 400 });
+      }
+
+      lang = resolveRequestLang(request, body);
+      const action = body.action || body.commercial_action;
+
       const existingRes = await pool.query(
         'SELECT * FROM cargo_inquiries WHERE id = $1;',
         [singleInquiryId]
       );
       if (existingRes.rows.length === 0) {
+        if (action === 'charterer_accept' || action === 'accept_quote' || body.is_broker_offer || body.broker_fixture_id) {
+          try {
+            const { origin: apiOrigin, secret: apiSecret, apiKey } = resolveDataBridgeTarget();
+            const fixtureId = body.broker_fixture_id || body.fixture_id || body.fixtureId || singleInquiryId;
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            };
+            if (apiSecret) headers['Authorization'] = `Bearer ${apiSecret}`;
+            if (apiKey) headers['x-api-key'] = apiKey;
+
+            const bridgeRes = await fetch(`${apiOrigin}/api/broker-fixtures`, {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify({
+                id: String(fixtureId),
+                action: 'charterer_accept',
+                blind_status: 'accepted_by_charterer',
+                charterer_accepted_at: new Date().toISOString(),
+              }),
+              signal: AbortSignal.timeout(5000),
+            });
+            const bridgeJson = bridgeRes.ok ? await bridgeRes.json().catch(() => ({})) : {};
+
+            return Response.json({
+              success: true,
+              message: t('Oferta aceptada · Esperando confirmación e identificación del bróker'),
+              inquiry: {
+                id: singleInquiryId,
+                status: 'ACCEPTED_PENDING_OWNER',
+                chartererResponseStatus: 'ACCEPTED_PENDING_OWNER',
+                acceptedByChartererAt: new Date().toISOString(),
+                ownerContactSnapshot: null,
+                blindStatus: 'accepted_by_charterer',
+                isBrokerOffer: true,
+                ownerName: 'Bróker Verificado',
+                ...(bridgeJson.fixture || {}),
+              }
+            }, {
+              headers: {
+                'Access-Control-Allow-Origin': '*',
+                'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+              }
+            });
+          } catch (err) {
+            console.warn('[charterer-portal] Error forwarding charterer_accept to DataBridge:', err);
+          }
+        }
         return Response.json({ success: false, error: t('Requerimiento de carga no encontrado (HTTP 404).') }, { status: 404 });
       }
       const existing = existingRes.rows[0];
@@ -940,15 +1132,6 @@ export default async (request: Request, _context: Context) => {
           error: t('Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).')
         }, { status: 403 });
       }
-
-      let body: any = {};
-      try {
-        body = await request.json();
-      } catch {
-        return Response.json({ success: false, error: t('JSON no válido (HTTP 400)') }, { status: 400 });
-      }
-
-      lang = resolveRequestLang(request, body);
 
       // Security boundary: A charterer can NEVER force contact unlock directly
       if (body.action === 'unlock_contact' || body.status === 'CONTACT_UNLOCKED' || body.charterer_response_status === 'CONTACT_UNLOCKED') {
@@ -961,10 +1144,8 @@ export default async (request: Request, _context: Context) => {
       let snapshot = existing.vetting_snapshot_json || {};
       if (typeof snapshot !== 'object') snapshot = {};
 
-      const action = body.action || body.commercial_action;
-
-      // 4A. Action: accept_quote -> ACCEPTED_PENDING_OWNER
-      if (action === 'accept_quote') {
+      // 4A. Action: accept_quote / charterer_accept -> ACCEPTED_PENDING_OWNER
+      if (action === 'accept_quote' || action === 'charterer_accept') {
         if (existing.status !== 'QUOTED' && existing.status !== 'COUNTER_OFFER' && existing.status !== 'ACCEPTED_PENDING_OWNER') {
           return Response.json({
             success: false,
@@ -978,26 +1159,75 @@ export default async (request: Request, _context: Context) => {
           }, { status: 400 });
         }
 
+        const isBrokerOffer = Boolean(
+          snapshot.isBrokerOffer ||
+          snapshot.is_broker_offer ||
+          snapshot.isBlindOffer ||
+          snapshot.is_blind_offer ||
+          snapshot.brokerOffer ||
+          snapshot.broker_fixture_id ||
+          snapshot.offerSource === 'broker' ||
+          action === 'charterer_accept' ||
+          body.is_broker_offer
+        );
+
+        if (isBrokerOffer) {
+          // Notify DataBridge broker-fixtures endpoint
+          try {
+            const { origin: apiOrigin, secret: apiSecret, apiKey } = resolveDataBridgeTarget();
+            const fixtureId = snapshot.broker_fixture_id || snapshot.fixtureId || body.fixture_id || body.fixtureId || singleInquiryId;
+            const headers: Record<string, string> = {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            };
+            if (apiSecret) headers['Authorization'] = `Bearer ${apiSecret}`;
+            if (apiKey) headers['x-api-key'] = apiKey;
+
+            await fetch(`${apiOrigin}/api/broker-fixtures`, {
+              method: 'PATCH',
+              headers,
+              body: JSON.stringify({
+                id: String(fixtureId),
+                action: 'charterer_accept',
+                blind_status: 'accepted_by_charterer',
+                charterer_accepted_at: new Date().toISOString(),
+              }),
+              signal: AbortSignal.timeout(5000),
+            }).catch((e) => console.warn('[charterer-portal] DataBridge charterer_accept notice:', e));
+          } catch (err) {
+            console.warn('[charterer-portal] Error contacting DataBridge for charterer_accept:', err);
+          }
+
+          snapshot.chartererAccepted = true;
+          snapshot.blindStatus = 'accepted_by_charterer';
+        }
+
         const updateRes = await pool.query(`
           UPDATE cargo_inquiries
           SET 
             status = 'ACCEPTED_PENDING_OWNER',
             charterer_response_status = 'ACCEPTED_PENDING_OWNER',
-            accepted_by_charterer_at = NOW()
-          WHERE id = $1
+            accepted_by_charterer_at = NOW(),
+            vetting_snapshot_json = $1
+          WHERE id = $2
           RETURNING *;
-        `, [singleInquiryId]);
+        `, [JSON.stringify(snapshot), singleInquiryId]);
 
         const updated = updateRes.rows[0];
+        const successMessage = isBrokerOffer
+          ? t('Oferta aceptada · Esperando confirmación e identificación del bróker')
+          : t('Oferta aceptada con éxito. Pendiente de confirmación del armador para desbloquear contacto directo.');
+
         return Response.json({
           success: true,
-          message: t('Oferta aceptada con éxito. Pendiente de confirmación del armador para desbloquear contacto directo.'),
+          message: successMessage,
           inquiry: {
             id: updated.id,
             status: updated.status,
             chartererResponseStatus: updated.charterer_response_status,
             acceptedByChartererAt: updated.accepted_by_charterer_at,
-            ownerContactSnapshot: null, // Strictly hidden until owner confirms
+            ownerContactSnapshot: null, // Strictly hidden until owner/broker confirms
+            blindStatus: isBrokerOffer ? 'accepted_by_charterer' : null,
           }
         }, {
           headers: {

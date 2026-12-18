@@ -258,25 +258,73 @@ export async function createBrokerFixture(fixtureData = {}) {
     discharge_port: fixtureData.discharge_port,
   };
 
-  // Optional fields
+  // Optional and canonical DataBridge fields
+  const chartererCargoId = fixtureData.charterer_cargo_id ?? fixtureData.cargo_inquiry_id ?? fixtureData.inquiry_id;
+  if (chartererCargoId != null) {
+    payload.charterer_cargo_id = chartererCargoId;
+    payload.cargo_inquiry_id = chartererCargoId;
+  }
   if (fixtureData.cargo_route_id != null) payload.cargo_route_id = fixtureData.cargo_route_id;
+  if (fixtureData.inquiry_id != null) payload.inquiry_id = fixtureData.inquiry_id;
   if (fixtureData.company_id != null) payload.company_id = Number(fixtureData.company_id);
   if (fixtureData.counterparty_email) payload.counterparty_email = fixtureData.counterparty_email;
-  if (fixtureData.vessel_name) payload.vessel_name = fixtureData.vessel_name;
-  if (fixtureData.vessel_imo) payload.vessel_imo = fixtureData.vessel_imo;
+
+  const vName = fixtureData.linked_vessel_name ?? fixtureData.vessel_name;
+  if (vName !== undefined) {
+    payload.vessel_name = vName;
+    payload.linked_vessel_name = vName;
+  }
+
+  const vImo = fixtureData.linked_vessel_imo ?? fixtureData.vessel_imo;
+  if (vImo !== undefined) {
+    payload.vessel_imo = vImo;
+    payload.linked_vessel_imo = vImo;
+  }
+
+  const oName = fixtureData.linked_owner_name ?? fixtureData.owner_name ?? fixtureData.shipowner_name;
+  if (oName !== undefined) {
+    payload.owner_name = oName;
+    payload.linked_owner_name = oName;
+  }
+
+  const oId = fixtureData.linked_owner_id ?? fixtureData.owner_id ?? fixtureData.company_id;
+  if (oId !== undefined && oId !== null) {
+    payload.owner_id = oId;
+    payload.linked_owner_id = oId;
+  }
+
+  if (fixtureData.is_tbn !== undefined) payload.is_tbn = Boolean(fixtureData.is_tbn);
   if (fixtureData.cargo_type) payload.cargo_type = fixtureData.cargo_type;
   if (fixtureData.quantity_mt != null && !isNaN(fixtureData.quantity_mt)) payload.quantity_mt = Number(fixtureData.quantity_mt);
   if (fixtureData.laycan_start) payload.laycan_start = fixtureData.laycan_start;
   if (fixtureData.laycan_end) payload.laycan_end = fixtureData.laycan_end;
-  if (fixtureData.freight_rate_usd != null && !isNaN(fixtureData.freight_rate_usd)) payload.freight_rate_usd = Number(fixtureData.freight_rate_usd);
+
+  const freightRate = fixtureData.freight_rate ?? fixtureData.freight_rate_usd;
+  if (freightRate != null && !isNaN(Number(freightRate))) {
+    payload.freight_rate_usd = Number(freightRate);
+    payload.freight_rate = Number(freightRate);
+  }
+
   if (fixtureData.rate_basis) payload.rate_basis = fixtureData.rate_basis;
   if (fixtureData.commission_pct != null && !isNaN(fixtureData.commission_pct)) {
     payload.commission_pct = Number(fixtureData.commission_pct);
   } else {
     payload.commission_pct = 1.25;
   }
+
+  const qty = Number(payload.quantity_mt) || 0;
+  const rateNum = Number(payload.freight_rate_usd) || 0;
+  const commPctNum = Number(payload.commission_pct) || 1.25;
+  const commEstimated = fixtureData.commission_estimated_usd ?? fixtureData.estimated_comm_usd ?? (qty > 0 && rateNum > 0 ? (qty * rateNum * (commPctNum / 100)) : null);
+  if (commEstimated != null && !isNaN(Number(commEstimated))) {
+    payload.commission_estimated_usd = Number(Number(commEstimated).toFixed(2));
+  }
+
   if (fixtureData.status) payload.status = fixtureData.status;
   if (fixtureData.is_blind_offer !== undefined) payload.is_blind_offer = Boolean(fixtureData.is_blind_offer);
+  if (fixtureData.blind_status !== undefined) payload.blind_status = fixtureData.blind_status;
+  if (fixtureData.shipper_plan_tier !== undefined) payload.shipper_plan_tier = fixtureData.shipper_plan_tier;
+  if (fixtureData.cargo_source !== undefined) payload.cargo_source = fixtureData.cargo_source;
   if (fixtureData.offer_expires_at) payload.offer_expires_at = fixtureData.offer_expires_at;
 
   const loadRateMtDay = fixtureData.load_rate_mt_day ?? fixtureData.loadRateMtDay;
@@ -335,6 +383,13 @@ export async function updateBrokerFixture(updateData = {}) {
   };
 
   if (updateData.status) payload.status = updateData.status;
+  if (updateData.action) payload.action = updateData.action;
+  if (updateData.blind_status) payload.blind_status = updateData.blind_status;
+  if (updateData.owner_name !== undefined) payload.owner_name = updateData.owner_name;
+  if (updateData.vessel_imo !== undefined) payload.vessel_imo = updateData.vessel_imo;
+  if (updateData.is_tbn !== undefined) payload.is_tbn = Boolean(updateData.is_tbn);
+  if (updateData.is_blind_offer !== undefined) payload.is_blind_offer = Boolean(updateData.is_blind_offer);
+  if (updateData.nda_confirmed !== undefined) payload.nda_confirmed = Boolean(updateData.nda_confirmed);
   if (updateData.freight_rate_usd != null && !isNaN(updateData.freight_rate_usd)) payload.freight_rate_usd = Number(updateData.freight_rate_usd);
   if (updateData.commission_pct != null && !isNaN(updateData.commission_pct)) payload.commission_pct = Number(updateData.commission_pct);
   if (updateData.quantity_mt != null && !isNaN(updateData.quantity_mt)) payload.quantity_mt = Number(updateData.quantity_mt);
@@ -381,6 +436,204 @@ export async function updateBrokerFixture(updateData = {}) {
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
     throw new Error(errorBody.error || `Error updating fixture: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * POST /api/broker-fixtures (Blind Offer Linked to Shipowner/Vessel)
+ * Sends a blind offer linked to a specific shipowner/vessel with commission and expiration.
+ */
+export async function createLinkedBlindOffer(payload = {}) {
+  const isTbn = Boolean(payload.is_tbn ?? payload.isTbn);
+  const vesselName = isTbn ? 'TBN' : (payload.linked_vessel_name || payload.vessel_name || payload.vesselName || 'TBN');
+  const vesselImo = isTbn ? null : (payload.linked_vessel_imo || payload.vessel_imo || payload.vesselImo || null);
+  const ownerName = payload.linked_owner_name || payload.owner_name || payload.ownerName || payload.shipowner_name || payload.shipownerName || '';
+  const ownerId = payload.linked_owner_id ?? payload.owner_id ?? payload.ownerCompanyId ?? payload.company_id ?? null;
+  const chartererCargoId = payload.charterer_cargo_id ?? payload.cargo_inquiry_id ?? payload.inquiry_id ?? null;
+
+  const defaultValidityHours = payload.validity_hours != null ? Number(payload.validity_hours) : 24;
+  const expiryDate = payload.offer_expires_at || new Date(Date.now() + defaultValidityHours * 60 * 60 * 1000).toISOString();
+
+  const counterpartyName = payload.counterparty_name ||
+    (payload.shipper_plan_tier === 'pro' ? 'CARGADOR PRO (Confidencial)' : 'CARGADOR DIRECTO (Confidencial)');
+
+  const rateNum = Number(payload.freight_rate ?? payload.freight_rate_usd) || 0;
+  const commPct = payload.commission_pct != null && !isNaN(Number(payload.commission_pct)) ? Number(payload.commission_pct) : 1.25;
+  const qty = Number(payload.quantity_mt) || 0;
+  const commEstimated = payload.commission_estimated_usd ?? payload.estimated_comm_usd ?? (qty > 0 && rateNum > 0 ? (qty * rateNum * (commPct / 100)) : null);
+
+  const fixtureData = {
+    ...payload,
+    is_blind_offer: true,
+    blind_status: payload.blind_status || 'sent_blind',
+    status: payload.status || 'FIRM_OFFER',
+    charterer_cargo_id: chartererCargoId,
+    cargo_inquiry_id: chartererCargoId,
+    vessel_name: vesselName,
+    vessel_imo: vesselImo,
+    linked_vessel_name: vesselName,
+    linked_vessel_imo: vesselImo,
+    owner_name: ownerName,
+    linked_owner_name: ownerName,
+    owner_id: ownerId,
+    linked_owner_id: ownerId,
+    is_tbn: isTbn,
+    counterparty_name: counterpartyName,
+    freight_rate: rateNum,
+    freight_rate_usd: rateNum,
+    commission_pct: commPct,
+    commission_estimated_usd: commEstimated != null ? Number(Number(commEstimated).toFixed(2)) : undefined,
+    offer_expires_at: expiryDate,
+  };
+
+  return createBrokerFixture(fixtureData);
+}
+
+/**
+ * PATCH /api/broker-fixtures (action: 'identify_unlock')
+ * Unlocks real contact and counterparty details after charterer acceptance with NDA confirmation.
+ */
+export async function identifyAndUnlockFixture(fixtureId, options = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const brokerUserId = options.broker_user_id || getActiveBrokerUserId();
+  if (!fixtureId) throw new Error('Fixture ID is required to identify and unlock');
+
+  const payload = {
+    id: String(fixtureId),
+    broker_user_id: brokerUserId,
+    action: 'identify_unlock',
+    blind_status: 'broker_identified_unlocked',
+    status: options.status || 'ON_SUBS',
+    nda_confirmed: true,
+    ...options,
+  };
+
+  const url = `${origin}/api/broker-fixtures`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error unlocking fixture: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * PATCH /api/broker-fixtures
+ * Allows reviewing/changing linked shipowner or vessel before unlocking identification.
+ */
+export async function updateLinkedVessel(fixtureId, vesselPayload = {}) {
+  const origin = resolveDataBridgeOrigin();
+  const brokerUserId = vesselPayload.broker_user_id || getActiveBrokerUserId();
+  if (!fixtureId) throw new Error('Fixture ID is required to update linked vessel');
+
+  const isTbn = vesselPayload.is_tbn !== undefined
+    ? Boolean(vesselPayload.is_tbn)
+    : (vesselPayload.isTbn !== undefined ? Boolean(vesselPayload.isTbn) : undefined);
+
+  const vName = vesselPayload.linked_vessel_name ?? vesselPayload.vessel_name ?? vesselPayload.vesselName;
+  const vImo = vesselPayload.linked_vessel_imo ?? vesselPayload.vessel_imo ?? vesselPayload.vesselImo;
+  const oName = vesselPayload.linked_owner_name ?? vesselPayload.owner_name ?? vesselPayload.ownerName;
+  const oId = vesselPayload.linked_owner_id ?? vesselPayload.owner_id;
+
+  const payload = {
+    id: String(fixtureId),
+    broker_user_id: brokerUserId,
+    action: 'update_linked_vessel',
+  };
+
+  if (vName !== undefined) {
+    payload.vessel_name = isTbn ? 'TBN' : vName;
+    payload.linked_vessel_name = isTbn ? 'TBN' : vName;
+  }
+  if (vImo !== undefined) {
+    payload.vessel_imo = isTbn ? null : vImo;
+    payload.linked_vessel_imo = isTbn ? null : vImo;
+  }
+  if (oName !== undefined) {
+    payload.owner_name = oName;
+    payload.linked_owner_name = oName;
+  }
+  if (oId !== undefined) {
+    payload.owner_id = oId;
+    payload.linked_owner_id = oId;
+  }
+  if (isTbn !== undefined) {
+    payload.is_tbn = isTbn;
+    if (isTbn) {
+      payload.vessel_name = 'TBN';
+      payload.linked_vessel_name = 'TBN';
+      payload.vessel_imo = null;
+      payload.linked_vessel_imo = null;
+    }
+  }
+  if (vesselPayload.freight_rate_usd !== undefined || vesselPayload.freight_rate !== undefined) {
+    const rate = Number(vesselPayload.freight_rate ?? vesselPayload.freight_rate_usd);
+    payload.freight_rate_usd = rate;
+    payload.freight_rate = rate;
+  }
+  if (vesselPayload.commission_pct !== undefined) {
+    payload.commission_pct = Number(vesselPayload.commission_pct);
+  }
+  if (vesselPayload.commission_estimated_usd !== undefined || vesselPayload.estimated_comm_usd !== undefined) {
+    payload.commission_estimated_usd = Number(vesselPayload.commission_estimated_usd ?? vesselPayload.estimated_comm_usd);
+  }
+  if (vesselPayload.offer_expires_at !== undefined) {
+    payload.offer_expires_at = vesselPayload.offer_expires_at;
+  }
+  if (vesselPayload.notes !== undefined) {
+    payload.notes = vesselPayload.notes;
+  }
+  if (vesselPayload.blind_status !== undefined) {
+    payload.blind_status = vesselPayload.blind_status;
+  }
+  if (vesselPayload.status !== undefined) {
+    payload.status = vesselPayload.status;
+  }
+
+  const url = `${origin}/api/broker-fixtures`;
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: buildDataBridgeHeaders(),
+    body: JSON.stringify(payload),
+    mode: 'cors'
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error updating linked vessel: ${response.status} ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * GET /api/broker-fixtures?chartererCargoId=...&viewer=charterer
+ * Fetches broker offers submitted for a charterer cargo requirement.
+ */
+export async function getChartererBrokerOffers(chartererCargoId) {
+  if (!chartererCargoId) return { success: true, fixtures: [], offers: [] };
+  const origin = resolveDataBridgeOrigin();
+  const url = `${origin}/api/broker-fixtures?chartererCargoId=${encodeURIComponent(chartererCargoId)}&viewer=charterer`;
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: buildDataBridgeHeaders(),
+    mode: 'cors',
+    signal: AbortSignal.timeout(5000),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    throw new Error(errorBody.error || `Error fetching charterer broker offers: ${response.status} ${response.statusText}`);
   }
 
   return response.json();
@@ -1779,6 +2032,10 @@ export default {
   getBrokerMatch,
   getBrokerFixtures,
   createBrokerFixture,
+  createLinkedBlindOffer,
+  identifyAndUnlockFixture,
+  updateLinkedVessel,
+  getChartererBrokerOffers,
   updateBrokerFixture,
   deleteBrokerFixture,
   getBrokerContacts,
