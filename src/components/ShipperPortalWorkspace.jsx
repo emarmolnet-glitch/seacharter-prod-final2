@@ -1468,9 +1468,86 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
 --------------------------------------------------`;
   };
 
+  const buildBrokerCargoDetailsEmailText = (inq) => {
+    const isEn = lang === 'en';
+    const brokerSnap = inq.ownerContactSnapshot || {};
+    const vessel = brokerSnap.vesselName || inq.vesselSummary?.vesselName || (isEn ? 'M/V TBN (Pending broker nomination)' : 'M/V TBN (Pendiente de nominación final por el bróker)');
+    const freightVal = inq.quotedFreightRate != null
+      ? inq.quotedFreightRate
+      : (inq.ownerResponse?.quoteFreightUsd != null
+        ? inq.ownerResponse.quoteFreightUsd
+        : (inq.counterOfferRate || (isEn ? 'Agreed Rate' : 'Tarifa acordada')));
+
+    if (isEn) {
+      return `[SeaCharter Core PRO] OPERATIONAL CARGO DETAILS & CHARTER PARTY TERMS
+----------------------------------------------------------------------
+Ref: Cargo Inquiry #${inq.id}
+Broker Desk: ${brokerSnap.companyName || inq.ownerName || 'Verified Broker'}
+
+Dear Broker,
+
+Following our agreed commercial quotation:
+- Commodity: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
+- Route: ${inq.polName} ➔ ${inq.podName}
+- Agreed Freight: $${freightVal} USD/MT (${inq.freightTerms || 'FIOST'})
+- Nominated Vessel / Status: ${vessel}
+- Laycan: ${inq.laycanStart || 'Prompt'} to ${inq.laycanEnd || 'Open'}
+
+Please find our operational details to formalize the C/P with Owners:
+1. Charterer Full Legal Style / C/P Party: [Company Name, VAT/Tax ID, Registered Address]
+2. Operational PIC & 24/7 Contact: [Name, Direct Email, Phone]
+3. Terminal & Draft Restrictions:
+   - POL (${inq.polName}): [Max draft, max LOA, loading rate: ${Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d ${inq.loadLaytimeTerms || 'SHINC'}]
+   - POD (${inq.podName}): [Max draft, max LOA, discharge rate: ${Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d ${inq.dischargeLaytimeTerms || 'SHINC'}]
+4. Preferred Proforma C/P: Gencon 1994 with standard logical amendments
+5. Operational Subjects:
+   - Stem approval
+   - Shippers' / Receivers' approval
+   - Recap confirmation (24h)
+
+Awaiting your formal Fixture Recap to lift subjects.
+
+Best regards,
+Chartering Operations
+----------------------------------------------------------------------`;
+    }
+
+    return `[SeaCharter Core PRO] DETALLES OPERATIVOS DE CARGA Y CONDICIONES C/P
+----------------------------------------------------------------------
+Ref: Requerimiento de Carga #${inq.id}
+Mesa Bróker: ${brokerSnap.companyName || inq.ownerName || 'Bróker Verificado'}
+
+Estimado Bróker,
+
+En referencia a la cotización comercial acordada:
+- Mercancía: ${inq.cargoProduct} (${Number(inq.cargoQtyMt).toLocaleString()} MT)
+- Ruta: ${inq.polName} ➔ ${inq.podName}
+- Flete Acordado: $${freightVal} USD/MT (${inq.freightTerms || 'FIOST'})
+- Buque Acordado / Estado: ${vessel}
+- Laycan: ${inq.laycanStart || 'Inmediato'} a ${inq.laycanEnd || 'Abierto'}
+
+Compartimos los detalles operativos de la carga para formalizar la C/P con el armador:
+1. Razón Social Completa del Fletador / C/P Party: [Razón Social, NIF/VAT, Domicilio Fiscal]
+2. Persona de Contacto Operativa 24/7: [Nombre, Email Directo, Teléfono]
+3. Restricciones de Terminal y Calado Máximo:
+   - POL (${inq.polName}): [Calado máx., eslora máx., ritmo de carga: ${Number(inq.loadRateMtDay || 1500).toLocaleString()} MT/d ${inq.loadLaytimeTerms || 'SHINC'}]
+   - POD (${inq.podName}): [Calado máx., eslora máx., ritmo de descarga: ${Number(inq.dischargeRateMtDay || 2000).toLocaleString()} MT/d ${inq.dischargeLaytimeTerms || 'SHINC'}]
+4. Proforma C/P Preferida: Gencon 1994 con enmiendas lógicas habituales
+5. Subjects Operativos Requeridos:
+   - Stem approval
+   - Shippers' / Receivers' approval
+   - Re-cap confirmation (24h)
+
+Quedamos a la espera del Fixture Recap oficial para levantar subs.
+
+Atentamente,
+Departamento de Fletamentos
+----------------------------------------------------------------------`;
+  };
+
   const handleCopyRecap = (inq) => {
     markInquirySeenHandler(inq.id);
-    const text = buildFixtureRecapText(inq);
+    const text = inq.isBrokerOffer ? buildBrokerCargoDetailsEmailText(inq) : buildFixtureRecapText(inq);
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(text);
       setCopiedRecapId(inq.id);
@@ -2703,53 +2780,100 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                 <div className="flex items-center justify-between mb-2 pb-2 border-b border-emerald-200">
                                   <span className="font-extrabold text-[12px] flex items-center gap-1.5 text-emerald-900">
                                     <span>🔓</span>
-                                    <span>{tPortal('Contacto Directo del Armador', lang)}</span>
+                                    <span>
+                                      {inq.isBrokerOffer
+                                        ? tPortal('Contacto Directo del Bróker', lang)
+                                        : tPortal('Contacto Directo del Armador', lang)}
+                                    </span>
                                   </span>
                                   <span
                                     data-solid-action="true"
                                     style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
                                     className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white uppercase tracking-wider"
                                   >
-                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Confirmado por Armador', lang)}</span>
+                                    <span className="!text-white" style={{ color: '#ffffff' }}>
+                                      {inq.isBrokerOffer
+                                        ? tPortal('CONFIRMADO POR BRÓKER', lang)
+                                        : tPortal('Confirmado por Armador', lang)}
+                                    </span>
                                   </span>
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] mb-3">
                                   <div>
-                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Naviera / Armador', lang)}:</span>
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">
+                                      {inq.isBrokerOffer
+                                        ? tPortal('BRÓKER / MESA VERIFICADA', lang)
+                                        : tPortal('Naviera / Armador', lang)}:
+                                    </span>
                                     <strong className="text-slate-900">{inq.ownerContactSnapshot?.companyName || inq.ownerName}</strong>
                                   </div>
                                   <div>
                                     <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Contacto Operativo', lang)}:</span>
-                                    <strong className="text-slate-900">{inq.ownerContactSnapshot?.contactName || 'Cap. Fernando Morales'}</strong>
+                                    <strong className="text-slate-900">
+                                      {inq.isBrokerOffer
+                                        ? (inq.ownerContactSnapshot?.contactName || tPortal('Mesa de Operaciones Verificada', lang))
+                                        : (inq.ownerContactSnapshot?.contactName || 'Cap. Fernando Morales')}
+                                    </strong>
                                   </div>
                                   <div>
                                     <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Email Directo', lang)}:</span>
-                                    <a href={`mailto:${inq.ownerContactSnapshot?.email || ''}`} className="text-blue-600 underline font-mono font-bold">
-                                      {inq.ownerContactSnapshot?.email || 'owner@atlanticosur.com'}
-                                    </a>
+                                    {inq.ownerContactSnapshot?.email ? (
+                                      <a href={`mailto:${inq.ownerContactSnapshot.email}`} className="text-blue-600 underline font-mono font-bold">
+                                        {inq.ownerContactSnapshot.email}
+                                      </a>
+                                    ) : (
+                                      <span className="text-slate-500 font-mono">
+                                        {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : 'owner@atlanticosur.com'}
+                                      </span>
+                                    )}
                                   </div>
                                   <div>
                                     <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Teléfono', lang)}:</span>
-                                    <a href={`tel:${inq.ownerContactSnapshot?.phone || ''}`} className="text-slate-800 font-mono font-bold">
-                                      {inq.ownerContactSnapshot?.phone || '+34 942 21 00 90'}
-                                    </a>
+                                    {inq.ownerContactSnapshot?.phone ? (
+                                      <a href={`tel:${inq.ownerContactSnapshot.phone}`} className="text-slate-800 font-mono font-bold">
+                                        {inq.ownerContactSnapshot.phone}
+                                      </a>
+                                    ) : (
+                                      <span className="text-slate-500 font-mono">
+                                        {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : '+34 942 21 00 90'}
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="col-span-1 sm:col-span-2">
                                     <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Buque / Referencia', lang)}:</span>
-                                    <span className="font-mono text-slate-800">{inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.dwtRangeLabel || 'Buque Comercial'}</span>
+                                    <span className="font-mono text-slate-800 font-bold">
+                                      {inq.isBrokerOffer
+                                        ? (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || 'M/V TBN (Pendiente de nominación final por el bróker)')
+                                        : (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || inq.vesselSummary?.dwtRangeLabel || 'Buque Comercial')}
+                                    </span>
                                   </div>
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200">
-                                  <a
-                                    href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
-                                    data-solid-action="true"
-                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                    className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center"
-                                  >
-                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Preparar Email / Fixture Recap', lang)}</span>
-                                  </a>
+                                  {inq.isBrokerOffer ? (
+                                    <a
+                                      href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(inq))}`}
+                                      data-solid-action="true"
+                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                      className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                                    >
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>
+                                        {tPortal('Contactar Bróker / Enviar Detalles de Carga', lang)}
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <a
+                                      href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
+                                      data-solid-action="true"
+                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                      className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center"
+                                    >
+                                      <span className="!text-white" style={{ color: '#ffffff' }}>
+                                        {tPortal('Preparar Email / Fixture Recap', lang)}
+                                      </span>
+                                    </a>
+                                  )}
 
                                   <button
                                     type="button"
@@ -2757,7 +2881,11 @@ Fecha: ${new Date().toISOString().slice(0, 10)}
                                     className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                                   >
                                     {copiedRecapId === inq.id && <span>✓</span>}
-                                    <span>{copiedRecapId === inq.id ? tPortal('✓ Copiado', lang) : tPortal('Copiar resumen', lang)}</span>
+                                    <span>
+                                      {copiedRecapId === inq.id
+                                        ? tPortal('✓ Copiado', lang)
+                                        : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
+                                    </span>
                                   </button>
                                 </div>
                               </div>

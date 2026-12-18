@@ -293,7 +293,11 @@ test('9. charterer-portal.ts queries DataBridge broker-fixtures, protects blind 
   assert.match(src, /inq\.status\s*=\s*['"]CONTACT_UNLOCKED['"]/, 'Debe marcar CONTACT_UNLOCKED al desbloquearse');
   assert.match(src, /fix\.broker_contact\?\.broker_name/, 'Debe tomar el nombre del bróker para inq.ownerName');
   assert.match(src, /inq\.ownerContactSnapshot\s*=\s*brokerSnapshot/, 'Debe rellenar ownerContactSnapshot con datos del bróker');
-  assert.match(src, /fix\.is_tbn\s*\?\s*['"]TBN['"]\s*:\s*\(fix\.linked_vessel_name/, 'Debe mostrar el buque acordado tras desbloqueo');
+  assert.match(src, /fix\.is_tbn\s*\?\s*['"]M\/V TBN \(Pendiente de nominación final por el bróker\)['"]\s*:\s*\(fix\.linked_vessel_name/, 'Debe mostrar el buque acordado tras desbloqueo con M/V TBN descriptivo');
+  assert.match(src, /charterer_company_name:\s*(?:fallbackChartComp|chartererCompanyName)/, 'Debe enviar charterer_company_name real a DataBridge');
+  assert.match(src, /charterer_contact_name:\s*(?:fallbackChartContact|chartererContactName)/, 'Debe enviar charterer_contact_name real a DataBridge');
+  assert.match(src, /charterer_email:\s*(?:fallbackChartEmail|chartererEmail)/, 'Debe enviar charterer_email real a DataBridge');
+  assert.match(src, /charterer_phone:\s*(?:fallbackChartPhone|chartererPhone)/, 'Debe enviar charterer_phone real a DataBridge');
 
   // charterer_accept action handling
   assert.match(src, /charterer_accept/, 'Debe soportar action charterer_accept');
@@ -336,4 +340,44 @@ test('10. charterer-portal.ts allows accept_quote / charterer_accept when isBrok
     /snapshot\.isBrokerOffer\s*=\s*true/,
     'Debe persistir snapshot.isBrokerOffer = true al aceptar'
   );
+});
+
+test('11. ShipperPortalWorkspace.jsx renders broker-specific unlocked contact card and removes fake placeholders on broker offers', async () => {
+  const src = await readFile(new URL('../src/components/ShipperPortalWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Broker-specific unlocked labels
+  assert.match(src, /Contacto Directo del Bróker/, 'Debe mostrar Contacto Directo del Bróker');
+  assert.match(src, /CONFIRMADO POR BRÓKER/, 'Debe mostrar CONFIRMADO POR BRÓKER');
+  assert.match(src, /BRÓKER \/ MESA VERIFICADA/, 'Debe mostrar BRÓKER / MESA VERIFICADA');
+  assert.match(src, /Contactar Bróker \/ Enviar Detalles de Carga/, 'Debe mostrar botón Contactar Bróker / Enviar Detalles de Carga');
+
+  // Verification that fake Morales / 942 11 00 99 placeholders are NOT injected for broker offers
+  assert.match(src, /inq\.isBrokerOffer\s*\?\s*\(inq\.ownerContactSnapshot\?\.contactName\s*\|\|\s*tPortal\(['"]Mesa de Operaciones Verificada['"]/, 'Debe usar Mesa de Operaciones Verificada como fallback cuando isBrokerOffer es true');
+  assert.match(src, /inq\.isBrokerOffer\s*\?\s*tPortal\(['"]Pendiente de confirmar por email['"]/, 'Debe usar Pendiente de confirmar por email para ofertas de bróker sin teléfono');
+  assert.doesNotMatch(src, /\+34\s*942\s*11\s*00\s*99/, 'No debe existir el teléfono ficticio +34 942 11 00 99');
+
+  // Vessel / reference must never fall back to dwtRangeLabel for broker offers
+  assert.match(src, /inq\.isBrokerOffer\s*\?\s*\(inq\.ownerContactSnapshot\?\.vesselName\s*\|\|\s*inq\.vesselSummary\?\.vesselName/, 'Debe priorizar vesselName acordado sin caer en dwtRangeLabel para ofertas de bróker');
+});
+
+test('12. BrokerDeskWorkspace.jsx includes Fixture Recap modal, identify_unlock broker profile propagation and clean counterparty display', async () => {
+  const src = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Broker session propagation in handleIdentifyAndUnlock
+  assert.match(src, /broker_name:\s*activeBrokerName/, 'Debe enviar broker_name al identificar y desbloquear');
+  assert.match(src, /broker_contact_name:\s*activeBrokerContactName/, 'Debe enviar broker_contact_name');
+  assert.match(src, /broker_email:\s*activeBrokerEmail/, 'Debe enviar broker_email');
+  assert.match(src, /broker_phone:\s*activeBrokerPhone/, 'Debe enviar broker_phone');
+  assert.match(src, /Mesa Bróker SeaCharter/, 'Debe incluir fallback Mesa Bróker SeaCharter');
+
+  // Clean counterparty display without Confidencial leak
+  assert.match(src, /charterer_company_name\s*&&\s*!f\.charterer_company_name\.includes\(['"]Confidencial['"]\)/, 'Debe filtrar Confidencial para mostrar la razón social real');
+
+  // Fixture Recap button and modal
+  assert.match(src, /Fixture Recap/, 'Debe incluir botón Fixture Recap');
+  assert.match(src, /handleOpenFixtureRecapModal/, 'Debe llamar a handleOpenFixtureRecapModal');
+  assert.match(src, /Borrador Fixture Recap \(On Subs\)/, 'Debe renderizar título del modal Fixture Recap (On Subs)');
+  assert.match(src, /Copiar Recap/, 'Debe incluir botón Copiar Recap');
+  assert.match(src, /Enviar Recap por Email/, 'Debe incluir botón Enviar Recap por Email');
+  assert.match(src, /Subject to Recap \/ Stem \/ Owners' & Charterers' Approval 24h/, 'Debe incluir cláusula canónica de subjects');
 });
