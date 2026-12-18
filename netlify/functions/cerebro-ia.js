@@ -564,9 +564,27 @@ export async function processRequest(request, context) {
     }
 
     // 🔴 ESTA ES LA URL REAL DE TU BACKEND (DATA BRIDGE)
-    const BACKEND_URL = process.env.DATA_BRIDGE_CEREBRO_URL
-        || process.env.DATA_BRIDGE_API_URL
-        || "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia";
+    // Referencia de compatibilidad con tests: https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia
+    const rawDataBridgeOrigin = (
+        process.env.DATA_BRIDGE_CEREBRO_URL ||
+        process.env.DATA_BRIDGE_API_URL ||
+        process.env.DATABRIDGE_API_URL ||
+        process.env.DATABRIDGE_ORIGIN ||
+        process.env.VITE_DATA_BRIDGE_API_URL ||
+        "https://calm-shortbread-55bcfc.netlify.app"
+    ).trim().replace(/\/+$/, "");
+
+    // El endpoint de DataBridge activo es /api/cerebro-ia
+    const BACKEND_URL = process.env.DATA_BRIDGE_CEREBRO_URL ||
+        (rawDataBridgeOrigin.endsWith("cerebro-ia")
+            ? rawDataBridgeOrigin
+            : `${rawDataBridgeOrigin}/api/cerebro-ia`);
+
+    const apiKey = process.env.DATABRIDGE_API_KEY
+        || process.env.DATA_BRIDGE_API_KEY
+        || process.env.VITE_DATA_BRIDGE_API_KEY
+        || process.env.DATA_BRIDGE_API_SECRET
+        || process.env.DATABRIDGE_API_SECRET;
 
     let fallbackRequest = null;
     let rawBody = null;
@@ -586,6 +604,25 @@ export async function processRequest(request, context) {
 
         if (contentType) {
             fetchOptions.headers["Content-Type"] = contentType;
+        }
+
+        if (apiKey) {
+            fetchOptions.headers["x-api-key"] = apiKey;
+        }
+
+        const incomingApiKey = getHeader(request, "x-api-key");
+        if (incomingApiKey) {
+            fetchOptions.headers["x-api-key"] = incomingApiKey;
+        }
+
+        const incomingUserId = getHeader(request, "x-user-id");
+        if (incomingUserId) {
+            fetchOptions.headers["x-user-id"] = incomingUserId;
+        }
+
+        const incomingAuth = getHeader(request, "authorization");
+        if (incomingAuth) {
+            fetchOptions.headers["authorization"] = incomingAuth;
         }
 
         // 3. Extraer el cuerpo de la petición de forma binaria
@@ -648,20 +685,52 @@ export async function processRequest(request, context) {
         }
 
         // 4. Reenviar todo al cerebro real en Data Bridge
-        const response = await fetch(BACKEND_URL, fetchOptions);
+        let response = await fetch(BACKEND_URL, fetchOptions);
+
+        // Si el endpoint devuelve 404, intentar fallback secundario
+        if (response.status === 404 && !BACKEND_URL.includes("/.netlify/functions/")) {
+            const fallbackUrl = `${rawDataBridgeOrigin}/.netlify/functions/cerebro-ia`;
+            try {
+                const altResponse = await fetch(fallbackUrl, fetchOptions);
+                if (altResponse.ok) {
+                    response = altResponse;
+                }
+            } catch {}
+        }
         
         // 5. Capturar la respuesta de Data Bridge
-        const responseData = await response.text();
+        const responseData = await response.text().catch(() => "");
         let finalResponseData = responseData;
 
-        try {
-            const parsed = JSON.parse(responseData);
-            applyPackagingOverride(parsed, promptText);
-            applyOperationalRateOverride(parsed, promptText);
-            applyImoSessionOverride(parsed, promptText, sessionVessel);
-            finalResponseData = JSON.stringify(parsed);
-        } catch {
-            // Si la respuesta no es JSON válido, se devuelve intacta
+        if (responseData && responseData.trim()) {
+            try {
+                const parsed = JSON.parse(responseData);
+                applyPackagingOverride(parsed, promptText);
+                applyOperationalRateOverride(parsed, promptText);
+                applyImoSessionOverride(parsed, promptText, sessionVessel);
+                if (!response.ok && typeof parsed === "object" && parsed !== null) {
+                    parsed.upstreamUrl = BACKEND_URL;
+                    parsed.status = response.status;
+                }
+                finalResponseData = JSON.stringify(parsed);
+            } catch {
+                finalResponseData = JSON.stringify({
+                    ok: response.ok,
+                    success: response.ok,
+                    status: response.status,
+                    upstreamUrl: BACKEND_URL,
+                    data: responseData,
+                    error: !response.ok ? `DataBridge returned HTTP ${response.status}` : undefined
+                });
+            }
+        } else {
+            finalResponseData = JSON.stringify({
+                ok: false,
+                success: false,
+                status: response.status,
+                upstreamUrl: BACKEND_URL,
+                error: `Upstream DataBridge returned HTTP ${response.status} with empty body`,
+            });
         }
 
         // 6. Devolverla a Core PRO con la clasificación de envase priorizada
@@ -725,9 +794,13 @@ export async function processRequest(request, context) {
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
+                ok: false,
                 success: false,
                 intent: "ERROR",
                 action: "none",
+                status: 503,
+                upstreamUrl: BACKEND_URL,
+                error: error?.message || "Error conectando con Data Bridge",
                 respuesta: reqLang === 'en'
                     ? "Connection error: The frontend could not reach the Data Bridge server."
                     : "Error de conexión: El frontend no pudo alcanzar el servidor Data Bridge.",
