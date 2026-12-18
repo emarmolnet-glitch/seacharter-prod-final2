@@ -7906,7 +7906,7 @@ export default function BrokerDeskWorkspace() {
                             </button>
                           )}
 
-                          {!isUnlocked && f.status === 'FIRM_OFFER' && (
+                          {!isUnlocked && f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
                             <button
                               type="button"
                               onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
