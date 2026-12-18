@@ -1053,6 +1053,50 @@ export default function BrokerDeskWorkspace() {
   // State: Columna 1 Pestañas ('market' | 'contacts')
   const [col1ActiveTab, setCol1ActiveTab] = useState('market');
 
+  // State: Navegación Principal Mesa Bróker (2 Pestañas de Trabajo)
+  const [workspaceTab, setWorkspaceTab] = useState('market_matching'); // 'market_matching' | 'pipeline'
+  const [isMarketFiltersDropdownOpen, setIsMarketFiltersDropdownOpen] = useState(false);
+  const [drawerFixtureId, setDrawerFixtureId] = useState(null);
+  const [drawerNotes, setDrawerNotes] = useState('');
+  const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
+
+  // Fixture activo en el Drawer derecho
+  const drawerFixture = useMemo(() => {
+    if (!drawerFixtureId) return null;
+    return fixtures.find((f) => f.id === drawerFixtureId) || null;
+  }, [drawerFixtureId, fixtures]);
+
+  // Sincronizar notas cuando cambia el fixture en el Drawer
+  useEffect(() => {
+    if (drawerFixture) {
+      setDrawerNotes(drawerFixture.notes || '');
+    }
+  }, [drawerFixture?.id]);
+
+  // Guardar notas privadas desde el Drawer
+  const handleSaveDrawerNotes = async (fixtureId) => {
+    if (!fixtureId) return;
+    setIsSavingDrawerNotes(true);
+    try {
+      const res = await updateBrokerFixture({
+        id: fixtureId,
+        broker_user_id: brokerUserId,
+        notes: drawerNotes,
+      });
+      if (res?.success) {
+        showNotice('Notas privadas guardadas');
+        loadFixturesData();
+      } else {
+        showNotice(res?.error || 'Error al guardar notas', 'error');
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error saving drawer notes:', err);
+      showNotice(err.message || 'Error al guardar notas', 'error');
+    } finally {
+      setIsSavingDrawerNotes(false);
+    }
+  };
+
   // State: Open Cargoes & Market Filters
   const [openCargoes, setOpenCargoes] = useState([]);
   const [brokerOrders, setBrokerOrders] = useState(() => getLocalBrokerOrders(getActiveBrokerUserId()));
@@ -5504,35 +5548,141 @@ export default function BrokerDeskWorkspace() {
       )}
 
       {/* =========================================================================
-          CABECERA & BARRA SUPERIOR DE KPIS
+          CABECERA & BARRA SUPERIOR DE KPIS COMPACTA (1 SOLA FRANJA)
           ========================================================================= */}
-      <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-sky-700 text-white flex items-center justify-center font-black text-sm shadow-xs">
+      <header className="shrink-0 bg-white border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs" aria-label="Cabecera y KPIs del Broker">
+        {/* Lado Izquierdo: Branding & Selector de 2 Pestañas de Trabajo */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-sky-700 text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
             <i className="fa-solid fa-compass"></i>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-black text-sm text-slate-900 tracking-tight">Broker Desk</h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-300">
-                Mesa de Operaciones
+          <div className="flex items-center gap-1.5">
+            <h1 className="font-black text-xs sm:text-sm text-slate-900 tracking-tight">Broker Desk</h1>
+            <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-300">
+              Mesa de Operaciones
+            </span>
+            <span className="hidden md:inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>DataBridge Live</span>
+            </span>
+          </div>
+
+          {/* Navegación en 2 Pestañas de Trabajo */}
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 shadow-2xs ml-1 sm:ml-2">
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab('market_matching')}
+              className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
+                workspaceTab === 'market_matching'
+                  ? 'bg-sky-700 text-white shadow-xs font-black'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Pestaña de Trabajo 1: Mercado & Matching (2 Columnas Holgadas)"
+            >
+              <i className="fa-solid fa-boxes-stacked text-[10px]"></i>
+              <span>Mercado & Matching</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab('pipeline')}
+              className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer ${
+                workspaceTab === 'pipeline'
+                  ? 'bg-indigo-700 text-white shadow-xs font-black'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Pestaña de Trabajo 2: Pipeline de Fixtures"
+            >
+              <i className="fa-solid fa-timeline text-[10px]"></i>
+              <span>Pipeline Fixtures</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold ${
+                  workspaceTab === 'pipeline'
+                    ? 'bg-indigo-900 text-indigo-100'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {filteredFixtures.length}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>DataBridge Live</span>
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              Matching automático de armadores y consignatarios + control de fixtures, cartera y comisiones
-            </p>
+            </button>
           </div>
         </div>
 
-        {/* Acciones de Cabecera: User, Checklist & Decisión, Refresh */}
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-600">
-            <span className="font-semibold text-slate-400">Broker ID:</span>
-            <span className="font-mono font-bold text-slate-700 truncate max-w-[120px]" title={brokerUserId}>
+        {/* Centro: KPIs Compactos en Franja Estilizada */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5" aria-label="KPIs del Broker">
+          {/* KPI 1: Operaciones Activas */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Operaciones en negociación activa">
+            <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center text-[10px]">
+              <i className="fa-solid fa-handshake"></i>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Operaciones Activas:</span>
+              <span className="text-xs font-black text-slate-900 font-mono">{liveKpis.activeCount}</span>
+            </div>
+          </div>
+
+          {/* KPI 2: Por Caducar (<24h) */}
+          <div
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shrink-0 shadow-2xs transition-all ${
+              liveKpis.expiringSoonCount > 0
+                ? 'bg-amber-50/90 border-amber-300 text-amber-900'
+                : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+            title={liveKpis.expiringSoonCount > 0 ? 'Ofertas que requieren contraoferta urgente (<24h)' : 'Sin ofertas en riesgo'}
+          >
+            <div
+              className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] ${
+                liveKpis.expiringSoonCount > 0 ? 'bg-amber-200 text-amber-800 animate-pulse' : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              <i className="fa-solid fa-clock"></i>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className={`text-[10px] font-black uppercase tracking-wider ${
+                liveKpis.expiringSoonCount > 0 ? 'text-amber-800' : 'text-slate-500'
+              }`}>
+                Por Caducar (&lt;24h):
+              </span>
+              <span
+                className={`text-xs font-black font-mono ${
+                  liveKpis.expiringSoonCount > 0 ? 'text-amber-700' : 'text-slate-900'
+                }`}
+              >
+                {liveKpis.expiringSoonCount}
+              </span>
+            </div>
+          </div>
+
+          {/* KPI 3: Comisión en Pipeline */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Comisión bruta estimada en Pipeline">
+            <div className="w-5 h-5 rounded-md bg-sky-100 text-sky-700 flex items-center justify-center text-[10px]">
+              <i className="fa-solid fa-file-invoice-dollar"></i>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Comisión en Pipeline:</span>
+              <span className="text-xs font-black text-sky-700 font-mono">{formatCurrency(liveKpis.pipelineCommUsd)}</span>
+            </div>
+          </div>
+
+          {/* KPI 4: Comisión Cerrada (Fixed) */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50/80 border border-emerald-200 text-emerald-900 shrink-0 shadow-2xs" title="Total consolidado de comisiones cerradas">
+            <div className="w-5 h-5 rounded-md bg-emerald-200 text-emerald-800 flex items-center justify-center text-[10px]">
+              <i className="fa-solid fa-award"></i>
+            </div>
+            <div className="flex items-baseline gap-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Comisión Cerrada:</span>
+              <span className="text-xs font-black text-emerald-700 font-mono">{formatCurrency(liveKpis.fixedCommUsd)}</span>
+              <span className="px-1 py-0.2 rounded bg-emerald-200 text-emerald-900 text-[8px] font-bold font-mono">
+                {liveKpis.fixedCount} Fixed
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Lado Derecho: Checklist & Decisión y Refrescar */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden 2xl:flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-600">
+            <span className="font-semibold text-slate-400">ID:</span>
+            <span className="font-mono font-bold text-slate-700 truncate max-w-[100px]" title={brokerUserId}>
               {brokerUserId}
             </span>
           </div>
@@ -5541,17 +5691,17 @@ export default function BrokerDeskWorkspace() {
           <button
             type="button"
             onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer ${
               isChecklistDecisionOpen
                 ? 'border-sky-500 bg-sky-50 text-sky-800'
                 : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
             }`}
             title="Desplegar/Plegar Checklist Operativo y Resumen de Decisión"
           >
-            <i className="fa-solid fa-clipboard-check text-sky-600"></i>
-            <span>Checklist & Decisión</span>
+            <i className="fa-solid fa-clipboard-check text-sky-600 text-[11px]"></i>
+            <span className="hidden sm:inline">Checklist & Decisión</span>
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black border ${
+              className={`px-1.5 py-0.2 rounded-full text-[9px] font-black border ${
                 checklistPassedCount === checklistTotalCount
                   ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                   : 'bg-amber-100 text-amber-800 border-amber-300'
@@ -5562,19 +5712,20 @@ export default function BrokerDeskWorkspace() {
             <i
               className={`fa-solid fa-chevron-${
                 isChecklistDecisionOpen ? 'up' : 'down'
-              } text-[10px] text-slate-400`}
+              } text-[9px] text-slate-400`}
             ></i>
           </button>
 
+          {/* Botón Refrescar */}
           <button
             type="button"
             onClick={handleRefreshAll}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer disabled:opacity-50"
             title="Refrescar datos de DataBridge"
           >
-            <i className={`fa-solid fa-arrows-rotate text-xs text-sky-600 ${isRefreshing ? 'animate-spin' : ''}`}></i>
-            <span>Refrescar</span>
+            <i className={`fa-solid fa-arrows-rotate text-[11px] text-sky-600 ${isRefreshing ? 'animate-spin' : ''}`}></i>
+            <span className="hidden sm:inline">Refrescar</span>
           </button>
         </div>
       </header>
@@ -6022,110 +6173,17 @@ export default function BrokerDeskWorkspace() {
       )}
 
       {/* =========================================================================
-          TARJETAS KPIS (4 CARDS COMPACTAS A ANCHO COMPLETO)
+          PESTAÑA 1: MERCADO & MATCHING (2 COLUMNAS HOLGADAS)
           ========================================================================= */}
-      <section className="shrink-0 bg-white border-b border-slate-200 px-4 py-2.5" aria-label="KPIs del Broker">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {/* KPI 1: Operaciones Activas */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Operaciones Activas</p>
-              <h3 className="text-xl font-black text-slate-900 mt-0.5">{liveKpis.activeCount}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">En negociación activa</p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-base">
-              <i className="fa-solid fa-handshake"></i>
-            </div>
-          </div>
-
-          {/* KPI 2: Ofertas por Caducar (<24h) */}
-          <div
-            className={`border rounded-xl p-3 flex items-center justify-between shadow-2xs transition-all ${
-              liveKpis.expiringSoonCount > 0
-                ? 'bg-amber-50/80 border-amber-300 text-amber-900'
-                : 'bg-slate-50 border-slate-200'
-            }`}
+      {workspaceTab === 'market_matching' && (
+        <main className="flex-1 min-h-[680px] lg:min-h-[720px] grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+          {/* -----------------------------------------------------------------------
+              COLUMNA 1 (IZQUIERDA, lg:col-span-5): MERCADO & CARGAS O MI CARTERA
+              ----------------------------------------------------------------------- */}
+          <section
+            className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+            aria-label="Cargas, Filtros y Cartera de Contactos"
           >
-            <div>
-              <p
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  liveKpis.expiringSoonCount > 0 ? 'text-amber-800' : 'text-slate-500'
-                }`}
-              >
-                Por Caducar (&lt;24h)
-              </p>
-              <h3
-                className={`text-xl font-black mt-0.5 ${
-                  liveKpis.expiringSoonCount > 0 ? 'text-amber-700 font-mono' : 'text-slate-900'
-                }`}
-              >
-                {liveKpis.expiringSoonCount}
-              </h3>
-              <p
-                className={`text-[10px] mt-0.5 ${
-                  liveKpis.expiringSoonCount > 0 ? 'text-amber-800 font-semibold' : 'text-slate-500'
-                }`}
-              >
-                {liveKpis.expiringSoonCount > 0 ? 'Requieren contraoferta urgente' : 'Sin ofertas en riesgo'}
-              </p>
-            </div>
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center text-base ${
-                liveKpis.expiringSoonCount > 0
-                  ? 'bg-amber-200 text-amber-800 animate-pulse'
-                  : 'bg-slate-200 text-slate-600'
-              }`}
-            >
-              <i className="fa-solid fa-clock"></i>
-            </div>
-          </div>
-
-          {/* KPI 3: Comisión en Pipeline */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Comisión en Pipeline</p>
-              <h3 className="text-xl font-black text-sky-700 font-mono mt-0.5">
-                {formatCurrency(liveKpis.pipelineCommUsd)}
-              </h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Comisión bruta estimada</p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-base">
-              <i className="fa-solid fa-file-invoice-dollar"></i>
-            </div>
-          </div>
-
-          {/* KPI 4: Comisión Cerrada (Fixed) */}
-          <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-center justify-between shadow-2xs">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Comisión Cerrada</p>
-                <span className="px-1.5 py-0.2 rounded bg-emerald-200 text-emerald-900 text-[9px] font-bold">
-                  {liveKpis.fixedCount} Fixed
-                </span>
-              </div>
-              <h3 className="text-xl font-black text-emerald-700 font-mono mt-0.5">
-                {formatCurrency(liveKpis.fixedCommUsd)}
-              </h3>
-              <p className="text-[10px] text-emerald-800 mt-0.5">Total consolidado</p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-200 text-emerald-800 flex items-center justify-center text-base">
-              <i className="fa-solid fa-award"></i>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          LAYOUT DE 3 COLUMNAS OPERATIVAS (A ANCHO COMPLETO)
-          ========================================================================= */}
-      <main className="flex-1 min-h-[680px] lg:min-h-[720px] grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
-        {/* -----------------------------------------------------------------------
-            COLUMNA 1 (IZQUIERDA, lg:col-span-3): MERCADO & CARGAS O MI CARTERA
-            ----------------------------------------------------------------------- */}
-        <section
-          className="lg:col-span-3 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
-          aria-label="Cargas, Filtros y Cartera de Contactos"
-        >
           {/* Pestañas Superiores de Columna 1 */}
           <div className="flex border-b border-slate-200 bg-slate-50 shrink-0">
             <button
@@ -6183,97 +6241,143 @@ export default function BrokerDeskWorkspace() {
           {/* VISTA 1A: MERCADO & CARGAS ABIERTAS */}
           {col1ActiveTab === 'market' && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* Formulario de Filtros de Mercado Rápido */}
-              <div className="p-3 border-b border-slate-200 bg-white shrink-0 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                    Filtros de Mercado
-                  </span>
-                  {selectedCargo && (
-                    <button
-                      type="button"
-                      onClick={handleClearSelectedCargo}
-                      className="text-[10px] text-rose-600 hover:text-rose-800 font-bold underline cursor-pointer"
-                    >
-                      Limpiar Selección
-                    </button>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                    Corredor Marítimo
-                  </label>
-                  <select
-                    value={corridor}
-                    onChange={(e) => {
-                      setCorridor(e.target.value);
-                      triggerBrokerMatch({ corridor: e.target.value });
-                    }}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                  >
-                    {CORRIDORS.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                      País Carga (ISO)
-                    </label>
+              {/* Barra Superior de Mercado: Buscador, Desplegable Filtros y + Nueva Orden */}
+              <div className="p-2.5 border-b border-slate-200 bg-white shrink-0 space-y-2">
+                <div className="flex items-center gap-1.5">
+                  {/* Buscador Visible */}
+                  <div className="relative flex-1">
                     <input
                       type="text"
-                      placeholder="ej. DZ, ES"
-                      maxLength={2}
-                      value={loadCountry}
-                      onChange={(e) => setLoadCountry(e.target.value.toUpperCase())}
-                      onBlur={() => triggerBrokerMatch()}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                      País Descarga (ISO)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="ej. ES, IT"
-                      maxLength={2}
-                      value={dischargeCountry}
-                      onChange={(e) => setDischargeCountry(e.target.value.toUpperCase())}
-                      onBlur={() => triggerBrokerMatch()}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
-                    Búsqueda Libre (Empresa)
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      placeholder="ej. Navitrans, Algiers..."
+                      placeholder="Buscar empresa, puerto..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && triggerBrokerMatch()}
-                      className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 font-medium"
                     />
-                    <button
-                      type="button"
-                      onClick={() => triggerBrokerMatch()}
-                      className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer"
-                      title="Filtrar Mercado"
-                    >
-                      <i className="fa-solid fa-magnifying-glass"></i>
-                    </button>
+                    <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-slate-400 text-[10px]"></i>
                   </div>
+
+                  {/* Botón Buscar */}
+                  <button
+                    type="button"
+                    onClick={() => triggerBrokerMatch()}
+                    className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer shrink-0"
+                    title="Filtrar Mercado"
+                  >
+                    <i className="fa-solid fa-magnifying-glass"></i>
+                  </button>
+
+                  {/* Desplegable Filtros (Corredor Marítimo, País Carga, País Descarga) */}
+                  <button
+                    type="button"
+                    onClick={() => setIsMarketFiltersDropdownOpen((prev) => !prev)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-bold transition shadow-2xs cursor-pointer shrink-0 ${
+                      isMarketFiltersDropdownOpen || corridor !== 'ALL' || loadCountry || dischargeCountry
+                        ? 'border-sky-500 bg-sky-50 text-sky-800'
+                        : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                    }`}
+                    title="Desplegar/Plegar filtros avanzados"
+                  >
+                    <i className="fa-solid fa-sliders text-sky-600 text-[10px]"></i>
+                    <span>Filtros</span>
+                    {(corridor !== 'ALL' || loadCountry || dischargeCountry) && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-sky-600"></span>
+                    )}
+                    <i
+                      className={`fa-solid fa-chevron-${
+                        isMarketFiltersDropdownOpen ? 'up' : 'down'
+                      } text-[8px] text-slate-400`}
+                    ></i>
+                  </button>
+
+                  {/* Nueva Orden Visible */}
+                  <button
+                    type="button"
+                    onClick={handleOpenNewBrokerOrderModal}
+                    className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
+                    title="Registrar nueva orden privada de cliente"
+                  >
+                    <i className="fa-solid fa-plus text-[10px]"></i>
+                    <span>Nueva Orden</span>
+                  </button>
                 </div>
+
+                {/* Desplegable de Filtros */}
+                {isMarketFiltersDropdownOpen && (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Filtros de Mercado
+                      </span>
+                      {(corridor !== 'ALL' || loadCountry || dischargeCountry || selectedCargo) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCorridor('ALL');
+                            setLoadCountry('');
+                            setDischargeCountry('');
+                            handleClearSelectedCargo();
+                            triggerBrokerMatch({ corridor: 'ALL' });
+                          }}
+                          className="text-[10px] text-rose-600 hover:text-rose-800 font-bold underline cursor-pointer"
+                        >
+                          Limpiar Filtros
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                        Corredor Marítimo
+                      </label>
+                      <select
+                        value={corridor}
+                        onChange={(e) => {
+                          setCorridor(e.target.value);
+                          triggerBrokerMatch({ corridor: e.target.value });
+                        }}
+                        className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      >
+                        {CORRIDORS.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          País Carga (ISO)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="ej. DZ, ES"
+                          maxLength={2}
+                          value={loadCountry}
+                          onChange={(e) => setLoadCountry(e.target.value.toUpperCase())}
+                          onBlur={() => triggerBrokerMatch()}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          País Descarga (ISO)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="ej. ES, IT"
+                          maxLength={2}
+                          value={dischargeCountry}
+                          onChange={(e) => setDischargeCountry(e.target.value.toUpperCase())}
+                          onBlur={() => triggerBrokerMatch()}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 uppercase focus:outline-none focus:ring-1 focus:ring-sky-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Pestañas de Filtro Rápido: Todas | Cargadores Directos | Mis Órdenes */}
@@ -7167,10 +7271,10 @@ export default function BrokerDeskWorkspace() {
         </section>
 
         {/* -----------------------------------------------------------------------
-            COLUMNA 2 (CENTRAL, lg:col-span-5): MOTOR DE MATCHING & ACCIONES
+            COLUMNA 2 (DERECHA, lg:col-span-7): MOTOR DE MATCHING & ACCIONES
             ----------------------------------------------------------------------- */}
         <section
-          className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+          className="lg:col-span-7 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
           aria-label="Motor de Matching y Acciones Rápidas"
         >
           {/* Header Columna 2 */}
@@ -7922,507 +8026,681 @@ export default function BrokerDeskWorkspace() {
           </div>
         </section>
 
-        {/* -----------------------------------------------------------------------
-            COLUMNA 3 (DERECHA, lg:col-span-4): PIPELINE DE FIXTURES
-            ----------------------------------------------------------------------- */}
-        <section
-          className="lg:col-span-4 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
-          aria-label="Pipeline de Fixtures y Negociaciones"
-        >
-          {/* Header Columna 3 */}
-          <div className="p-3 border-b border-slate-200 bg-slate-50/70 shrink-0 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <i className="fa-solid fa-timeline text-indigo-700"></i>
-              <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Pipeline Fixtures</h2>
+        </main>
+      )}
+
+      {/* =========================================================================
+          PESTAÑA 2: PIPELINE FIXTURES (TABLA LIMPIA 1 FILA = 1 FIXTURE + DRAWER)
+          ========================================================================= */}
+      {workspaceTab === 'pipeline' && (
+        <main className="flex-1 min-h-[680px] lg:min-h-[720px] flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+          {/* SECCIÓN IZQUIERDA / CENTRAL: TABLA LIMPIA DEL PIPELINE */}
+          <section
+            className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+            aria-label="Pipeline de Fixtures y Negociaciones"
+          >
+            {/* Header de Pipeline */}
+            <div className="p-3 border-b border-slate-200 bg-slate-50/80 shrink-0 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs">
+                  <i className="fa-solid fa-timeline"></i>
+                </div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Pipeline Fixtures</h2>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800">
+                    {filteredFixtures.length} operaciones
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddToPipeline({})}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                  title="Añadir nuevo fixture manualmente"
+                >
+                  <i className="fa-solid fa-plus text-[10px]"></i>
+                  <span>+ Nuevo Fixture</span>
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleOpenAddToPipeline({})}
-              className="px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1"
-            >
-              <i className="fa-solid fa-plus text-[10px]"></i>
-              <span>Nuevo Fixture</span>
-            </button>
-          </div>
-
-          {/* Filtros Rápidos de Estado */}
-          <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
-            {FIXTURE_STATUSES.map((st) => {
-              const isSelected = fixtureStatusFilter === st.id;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setFixtureStatusFilter(st.id)}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border ${
-                    isSelected
-                      ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
-                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Lista de Tarjetas de Fixtures */}
-          <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2.5">
-            {isLoadingFixtures ? (
-              <div className="p-8 text-center text-slate-500">
-                <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
-                <p className="font-semibold text-xs">Cargando negociaciones del Pipeline...</p>
-              </div>
-            ) : filteredFixtures.length === 0 ? (
-              <div className="p-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
-                <i className="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
-                <p className="font-semibold text-xs">No hay fixtures en esta fase</p>
-                <p className="text-[10px] mt-1 text-slate-500">
-                  Haz clic en "+ A Pipeline" desde una contraparte o pulsa "+ Nuevo Fixture" arriba.
-                </p>
-              </div>
-            ) : (
-              filteredFixtures.map((f) => {
-                const expiring = isExpiringSoon(f.offer_expires_at);
-                const expired = isExpired(f.offer_expires_at);
-                const expiryLabel = getExpiryLabel(f.offer_expires_at);
-                const countdownLabel = getCountdownLabel(f.offer_expires_at);
-
-                const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
-                const isSentBlind = f.blind_status === 'sent_blind';
-                const isUnlocked = Boolean(f.nda_unlocked_at) ||
-                  ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
-                  f.blind_status === 'broker_identified_unlocked' ||
-                  (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
-                const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
-
-                const isShipperPro = f.shipper_plan_tier === 'pro';
-                const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
-                const shipperBadgeStyle = isShipperPro
-                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                  : 'bg-emerald-100 text-emerald-800 border-emerald-300';
-
-                const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
-                const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
-                const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
-                const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
-
-                const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
-                  ? Number(f.estimated_comm_usd)
-                  : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100));
-
+            {/* Filtros Rápidos de Estado */}
+            <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
+              {FIXTURE_STATUSES.map((st) => {
+                const isSelected = fixtureStatusFilter === st.id;
+                const countForStatus = st.id === 'ALL'
+                  ? fixtures.length
+                  : fixtures.filter((fx) => fx.status === st.id).length;
                 return (
-                  <div
-                    key={f.id}
-                    className={`p-3 rounded-xl border transition-all shadow-2xs flex flex-col justify-between gap-2 overflow-hidden ${
-                      isAcceptedByCharterer
-                        ? 'border-2 border-emerald-500 bg-emerald-50/40 ring-1 ring-emerald-300 shadow-sm'
-                        : isSentBlind
-                        ? 'border-amber-300 bg-amber-50/20'
-                        : isUnlocked
-                        ? 'border-indigo-300 bg-indigo-50/20'
-                        : f.status === 'FIXED'
-                        ? 'border-emerald-300 bg-emerald-50/30'
-                        : f.status === 'FAILED'
-                        ? 'border-rose-200 bg-rose-50/20 opacity-80'
-                        : expiring
-                        ? 'border-amber-300 bg-amber-50/30'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setFixtureStatusFilter(st.id)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    {/* Cabecera Diferenciada para Estados de Doble Ciego */}
-                    {isAcceptedByCharterer && (
-                      <div className="p-2 bg-emerald-600 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
-                        <div className="flex items-center gap-1.5">
+                    <span>{st.label}</span>
+                    <span
+                      className={`px-1 py-0.2 rounded-full text-[9px] font-mono ${
+                        isSelected ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {countForStatus}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tabla Limpia: 1 fila = 1 fixture */}
+            <div className="flex-1 min-h-0 overflow-auto">
+              {isLoadingFixtures ? (
+                <div className="p-12 text-center text-slate-500">
+                  <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
+                  <p className="font-semibold text-xs">Cargando negociaciones del Pipeline...</p>
+                </div>
+              ) : filteredFixtures.length === 0 ? (
+                <div className="p-12 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400 m-4">
+                  <i className="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
+                  <p className="font-semibold text-xs">No hay fixtures en esta fase</p>
+                  <p className="text-[10px] mt-1 text-slate-500">
+                    Haz clic en &ldquo;+ A Pipeline&rdquo; desde una contraparte o pulsa &ldquo;+ Nuevo Fixture&rdquo; arriba.
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
+                      <th className="py-2.5 px-3">Ruta / Carga</th>
+                      <th className="py-2.5 px-3">Contraparte (Doble Ciego)</th>
+                      <th className="py-2.5 px-3">Armador / Buque</th>
+                      <th className="py-2.5 px-3">Fase</th>
+                      <th className="py-2.5 px-3 text-right">Comisión</th>
+                      <th className="py-2.5 px-3 text-center">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredFixtures.map((f) => {
+                      const expiring = isExpiringSoon(f.offer_expires_at);
+                      const expired = isExpired(f.offer_expires_at);
+                      const expiryLabel = getExpiryLabel(f.offer_expires_at);
+                      const countdownLabel = getCountdownLabel(f.offer_expires_at);
+
+                      const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
+                      const isSentBlind = f.blind_status === 'sent_blind';
+                      const isUnlocked = Boolean(f.nda_unlocked_at) ||
+                        ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
+                        f.blind_status === 'broker_identified_unlocked' ||
+                        (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
+                      const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
+
+                      const isShipperPro = f.shipper_plan_tier === 'pro';
+                      const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
+                      const shipperBadgeStyle = isShipperPro
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-300';
+
+                      const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
+                      const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
+                      const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
+                      const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
+
+                      const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
+                        ? Number(f.estimated_comm_usd)
+                        : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100));
+
+                      const statusBadge = getFixtureStatusBadge(f.status);
+                      const isSelectedInDrawer = drawerFixtureId === f.id;
+
+                      return (
+                        <tr
+                          key={f.id}
+                          onClick={() => {
+                            setDrawerFixtureId(f.id);
+                            setDrawerNotes(f.notes || '');
+                          }}
+                          className={`transition cursor-pointer hover:bg-slate-50/80 ${
+                            isSelectedInDrawer
+                              ? 'bg-indigo-50/70 ring-1 ring-inset ring-indigo-300 font-medium'
+                              : isAcceptedByCharterer
+                              ? 'bg-emerald-50/30'
+                              : isSentBlind
+                              ? 'bg-amber-50/20'
+                              : ''
+                          }`}
+                        >
+                          {/* Columna 1: Ruta / Carga */}
+                          <td className="py-2.5 px-3 align-top min-w-[160px]">
+                            <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
+                              <span>{f.load_port}</span>
+                              <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
+                              <span>{f.discharge_port}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              {f.cargo_type ? `${f.cargo_type} · ` : ''}
+                              <span className="font-bold text-slate-800">{Number(f.quantity_mt || 0).toLocaleString()} MT</span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              Flete: ${f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : 0} {f.rate_basis || 'USD/MT'}
+                            </div>
+                          </td>
+
+                          {/* Columna 2: Contraparte (estado doble ciego) */}
+                          <td className="py-2.5 px-3 align-top min-w-[200px]">
+                            {isAcceptedByCharterer && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
+                                <i className="fa-solid fa-circle-check text-emerald-600 text-[8px] animate-pulse"></i>
+                                <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
+                              </span>
+                            )}
+                            {isSentBlind && !isAcceptedByCharterer && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
+                                <i className="fa-solid fa-paper-plane text-amber-600 text-[8px]"></i>
+                                <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
+                              </span>
+                            )}
+                            {isUnlocked && !isAcceptedByCharterer && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-300 mb-1">
+                                <i className="fa-solid fa-lock-open text-indigo-600 text-[8px]"></i>
+                                <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
+                              </span>
+                            )}
+
+                            {isBlindProtected ? (
+                              <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                                <i className="fa-solid fa-lock text-slate-400 text-[9px]"></i>
+                                <span className="italic text-slate-600">
+                                  {f.counterparty_name && !f.counterparty_name.includes('Confidencial')
+                                    ? f.counterparty_name
+                                    : '[Identidad Protegida por Doble Ciego]'}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5">
+                                <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                                  <i className="fa-solid fa-lock-open text-emerald-600 text-[9px]"></i>
+                                  <span>
+                                    {(f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
+                                      (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
+                                      f.charterer_real_name ||
+                                      'Cargador Directo Verificado'}
+                                  </span>
+                                </div>
+                                {(f.charterer_email || f.counterparty_email || f.contact_email) && (
+                                  <div className="text-[10px] text-indigo-600 font-mono">
+                                    {f.charterer_email || f.counterparty_email || f.contact_email}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex items-center gap-1 mt-1">
+                              <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider border ${shipperBadgeStyle}`}>
+                                {shipperBadgeText}
+                              </span>
+                              {f.is_blind_offer && (
+                                <span className="px-1 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-300">
+                                  BLIND
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Columna 3: Armador / Buque */}
+                          <td className="py-2.5 px-3 align-top min-w-[190px]">
+                            <div className="text-xs text-slate-800">
+                              <span className="font-bold text-slate-500 text-[10px] uppercase">Armador:</span>{' '}
+                              <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
+                            </div>
+                            <div className="text-xs text-slate-800 mt-0.5">
+                              <span className="font-bold text-slate-500 text-[10px] uppercase">Buque:</span>{' '}
+                              <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
+                                M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                              </span>
+                            </div>
+                            <div className="mt-1">
+                              {isOwnerConfirmed ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                  <i className="fa-solid fa-circle-check text-[7px] text-emerald-600"></i>
+                                  <span>Armador Confirmado</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                  <i className="fa-solid fa-clock text-[7px] text-amber-600"></i>
+                                  <span>Pendiente Confirmación Armador</span>
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Columna 4: Fase */}
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
+                              {statusBadge.label}
+                            </span>
+                            {expiryLabel && (
+                              <div className="mt-1">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider ${
+                                    expired
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : expiring
+                                      ? 'bg-amber-100 text-amber-900 animate-pulse'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <i className="fa-regular fa-clock text-[7px]"></i>
+                                  <span>{expiryLabel}</span>
+                                </span>
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Columna 5: Comisión */}
+                          <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                            <div className="font-mono font-black text-xs text-emerald-700">
+                              {formatCurrency(commUsd)}
+                            </div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {f.commission_pct || 1.25}%
+                            </div>
+                          </td>
+
+                          {/* Columna 6: Acciones */}
+                          <td className="py-2.5 px-3 align-top text-center whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDrawerFixtureId(f.id);
+                                setDrawerNotes(f.notes || '');
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer shadow-2xs ${
+                                isSelectedInDrawer
+                                  ? 'bg-indigo-700 text-white shadow-xs'
+                                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                              }`}
+                              title="Abrir panel de gestión de este fixture"
+                            >
+                              <span>Gestionar &rarr;</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+
+          {/* SECCIÓN DERECHA: DRAWER DE GESTIÓN DE FIXTURE */}
+          {drawerFixture && (() => {
+            const f = drawerFixture;
+            const expiring = isExpiringSoon(f.offer_expires_at);
+            const expired = isExpired(f.offer_expires_at);
+            const countdownLabel = getCountdownLabel(f.offer_expires_at);
+
+            const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
+            const isSentBlind = f.blind_status === 'sent_blind';
+            const isUnlocked = Boolean(f.nda_unlocked_at) ||
+              ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
+              f.blind_status === 'broker_identified_unlocked' ||
+              (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
+            const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
+
+            const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
+            const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
+            const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
+            const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
+
+            const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
+              ? Number(f.estimated_comm_usd)
+              : ((Number(f.quantity_mt) || 0) * (Number(f.freight_rate_usd) || 0) * ((Number(f.commission_pct) || 1.25) / 100));
+
+            const statusBadge = getFixtureStatusBadge(f.status);
+
+            return (
+              <aside
+                className="w-full lg:w-[400px] xl:w-[440px] flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden shrink-0 min-h-0 z-20"
+                aria-label="Panel de Gestión de Fixture"
+              >
+                {/* Cabecera del Drawer */}
+                <div className="p-3 border-b border-slate-200 bg-slate-50/90 shrink-0 flex items-center justify-between">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs shrink-0 font-bold">
+                      <i className="fa-solid fa-sliders"></i>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-black text-xs text-slate-900 truncate">
+                          Gestionar Fixture
+                        </h3>
+                        <span className="font-mono text-[10px] text-slate-500 font-bold">
+                          #{f.id}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 truncate font-semibold">
+                        {f.load_port} ➔ {f.discharge_port}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawerFixtureId(null)}
+                    className="w-6 h-6 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition flex items-center justify-center cursor-pointer text-xs"
+                    title="Cerrar panel de gestión"
+                  >
+                    <i className="fa-solid fa-xmark"></i>
+                  </button>
+                </div>
+
+                {/* Cuerpo del Drawer (Scrollable) */}
+                <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3.5">
+                  {/* Banners de Doble Ciego */}
+                  {isAcceptedByCharterer && (
+                    <div className="p-2.5 rounded-lg bg-emerald-500 text-white shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
                           <i className="fa-solid fa-circle-check animate-pulse"></i>
                           <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
                         </div>
                         <span className="text-[9px] font-bold bg-emerald-700 px-1.5 py-0.2 rounded">Doble Ciego</span>
                       </div>
-                    )}
-
-                    {isSentBlind && (
-                      <div className="p-2 bg-amber-500 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
-                        <div className="flex items-center gap-1.5">
-                          <i className="fa-solid fa-paper-plane text-[9px]"></i>
-                          <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
-                        </div>
-                        <span className="text-[9px] font-mono font-bold bg-amber-600 px-1.5 py-0.2 rounded">
-                          {countdownLabel}
-                        </span>
-                      </div>
-                    )}
-
-                    {isUnlocked && (
-                      <div className="p-2 bg-indigo-600 text-white font-black text-[10px] uppercase tracking-wider rounded-t-lg flex items-center justify-between -m-3 mb-1.5 shadow-2xs">
-                        <div className="flex items-center gap-1.5">
-                          <i className="fa-solid fa-lock-open text-[9px]"></i>
-                          <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
-                        </div>
-                        <span className="text-[9px] font-bold bg-indigo-700 px-1.5 py-0.2 rounded">NDA Confirmado</span>
-                      </div>
-                    )}
-
-                    {/* Fila 1: Ruta, Insignia de Fase, Insignia BLIND, Contraparte y Buque */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-black text-xs text-slate-900 leading-snug flex items-center gap-1.5 flex-wrap">
-                          <span>{f.load_port} &rarr; {f.discharge_port}</span>
-                          {/* Insignia de Fase Actual */}
-                          {(() => {
-                            const badge = getFixtureStatusBadge(f.status);
-                            return (
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${badge.style}`}
-                                title={`Fase actual: ${badge.label}`}
-                              >
-                                {badge.label}
-                              </span>
-                            );
-                          })()}
-                          {/* Badge BLIND si la oferta es ciega */}
-                          {f.is_blind_offer && (
-                            <span
-                              className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-300 flex items-center gap-1"
-                              title="Oferta Blind (identidad del cargador protegida)"
-                            >
-                              <i className="fa-solid fa-user-secret text-[8px]"></i>
-                              <span>BLIND</span>
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Estado del Cargador (Oculto con candado o Desbloqueado) */}
-                        {isBlindProtected ? (
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mt-1 flex-wrap">
-                            <i className="fa-solid fa-lock text-slate-500 text-[10px]"></i>
-                            <span className="italic text-slate-600">
-                              {f.counterparty_name && !f.counterparty_name.includes('Confidencial')
-                                ? f.counterparty_name
-                                : '[Identidad Protegida por Doble Ciego]'}
-                            </span>
-                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider border ${shipperBadgeStyle}`}>
-                              {shipperBadgeText}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-900 mt-1 flex-wrap">
-                            <i className="fa-solid fa-lock-open text-emerald-600 text-[10px]"></i>
-                            <span className="text-emerald-950 font-black">
-                              {(f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
-                                (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
-                                f.charterer_real_name ||
-                                'Cargador Directo Verificado'}
-                            </span>
-                            {(f.charterer_contact_name || f.counterparty_contact_name || f.contact_name) && (
-                              <span className="text-slate-600 font-semibold">
-                                ({f.charterer_contact_name || f.counterparty_contact_name || f.contact_name})
-                              </span>
-                            )}
-                            {(f.charterer_email || f.counterparty_email || f.contact_email) && (
-                              <a
-                                href={`mailto:${f.charterer_email || f.counterparty_email || f.contact_email}`}
-                                className="text-[10px] text-indigo-600 hover:text-indigo-800 hover:underline font-mono flex items-center gap-1"
-                                onClick={(e) => e.stopPropagation()}
-                                title={`Contactar a ${f.charterer_email || f.counterparty_email || f.contact_email}`}
-                              >
-                                <i className="fa-regular fa-envelope text-[9px]"></i>
-                                <span>{f.charterer_email || f.counterparty_email || f.contact_email}</span>
-                              </a>
-                            )}
-                            {(f.charterer_phone || f.counterparty_phone || f.contact_phone) && (
-                              <a
-                                href={`tel:${f.charterer_phone || f.counterparty_phone || f.contact_phone}`}
-                                className="text-[10px] text-emerald-700 hover:text-emerald-900 font-mono flex items-center gap-1"
-                                onClick={(e) => e.stopPropagation()}
-                                title={`Llamar a ${f.charterer_phone || f.counterparty_phone || f.contact_phone}`}
-                              >
-                                <i className="fa-solid fa-phone text-[9px]"></i>
-                                <span>{f.charterer_phone || f.counterparty_phone || f.contact_phone}</span>
-                              </a>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Armador y Buque Vinculados + Indicador de Confirmación de Armador */}
-                        <div className="mt-1 text-[11px] font-medium text-slate-800 flex items-center justify-between gap-1.5 flex-wrap bg-slate-50 px-2 py-1 rounded border border-slate-200/80">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-slate-500 text-[9px] uppercase font-bold">Armador:</span>
-                            <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
-                            <span className="text-slate-300">·</span>
-                            <span className="text-slate-500 text-[9px] uppercase font-bold">Buque:</span>
-                            <span className="font-mono text-indigo-800 font-bold bg-indigo-50/80 px-1 py-0.2 rounded border border-indigo-200">
-                              M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
-                            </span>
-                          </div>
-
-                          {/* Indicador visible de confirmación del armador */}
-                          {isOwnerConfirmed ? (
-                            <span
-                              className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shrink-0"
-                              title={f.owner_confirmation_at ? `Confirmado por armador: ${new Date(f.owner_confirmation_at).toLocaleString()}` : 'Oferta y nominación confirmadas formalmente por el armador'}
-                            >
-                              <i className="fa-solid fa-circle-check text-[8px] text-emerald-600"></i>
-                              <span>Armador Confirmado</span>
-                            </span>
-                          ) : (
-                            <span
-                              className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1 shrink-0"
-                              title="Pendiente de confirmación formal de oferta/nominación por el armador"
-                            >
-                              <i className="fa-solid fa-clock text-[8px] text-amber-600"></i>
-                              <span>Pendiente Confirmación Armador</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Comisión Calculada (USD) */}
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-black text-emerald-700 font-mono">
-                          {formatCurrency(commUsd)}
-                        </div>
-                        <div className="text-[9px] text-slate-400 font-semibold">
-                          Comisión ({f.commission_pct || 1.25}%)
-                        </div>
+                      <p className="text-[10px] leading-tight text-emerald-100">
+                        El cargador ha aceptado la oferta ciega. Debes confirmar el NDA e identificarte para desbloquear los datos de contacto mutuos.
+                      </p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleIdentifyAndUnlock(f)}
+                          className="flex-1 py-1.5 px-2 rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <i className="fa-solid fa-lock-open text-xs"></i>
+                          <span>Identificarme y Desbloquear</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReviewVesselModal(f)}
+                          className="py-1.5 px-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1 cursor-pointer"
+                          title="Revisar o cambiar buque"
+                        >
+                          <i className="fa-solid fa-ship text-[10px]"></i>
+                          <span>Revisar Oferta / Buque</span>
+                        </button>
                       </div>
                     </div>
+                  )}
 
-                    {/* Fila 2: Tonelaje, Tarifa y Aviso Expiración */}
-                    <div className="flex items-center justify-between text-[11px] flex-wrap gap-2 text-slate-600 bg-slate-50/80 rounded-lg p-1.5 border border-slate-100">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-800">
-                          {f.cargo_type ? `${f.cargo_type} · ` : ''}{Number(f.quantity_mt || 0).toLocaleString()} MT
-                        </span>
-                        <span>·</span>
-                        <span className="font-bold text-sky-800 font-mono">
-                          ${f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : 0} {f.rate_basis || 'USD/MT'}
-                        </span>
+                  {isSentBlind && !isAcceptedByCharterer && (
+                    <div className="p-2.5 rounded-lg bg-amber-500 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-paper-plane text-xs"></i>
+                        <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
                       </div>
+                      <span className="text-[10px] font-mono font-bold bg-amber-600 px-2 py-0.5 rounded">
+                        {countdownLabel}
+                      </span>
+                    </div>
+                  )}
 
-                      {expiryLabel && (
-                        <span
-                          className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 ${
-                            expired
-                              ? 'bg-rose-100 text-rose-800'
-                              : expiring
-                              ? 'bg-amber-100 text-amber-900 animate-pulse'
-                              : 'bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          <i className="fa-regular fa-clock"></i>
-                          <span>{expiryLabel}</span>
+                  {isUnlocked && !isAcceptedByCharterer && (
+                    <div className="p-2.5 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-lock-open text-xs"></i>
+                        <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
+                      </div>
+                      <span className="text-[10px] font-bold bg-indigo-700 px-2 py-0.5 rounded">
+                        NDA Confirmado
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Ficha Resumen de la Operación */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Resumen Comercial
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
+                        {statusBadge.label}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Mercancía</span>
+                        <span className="font-bold text-slate-900">{f.cargo_type || 'N/D'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Cantidad</span>
+                        <span className="font-mono font-bold text-slate-900">{Number(f.quantity_mt || 0).toLocaleString()} MT</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Tarifa Flete</span>
+                        <span className="font-mono font-bold text-sky-800">${f.freight_rate_usd || 0} {f.rate_basis || 'USD/MT'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Comisión Bruta ({f.commission_pct || 1.25}%)</span>
+                        <span className="font-mono font-black text-emerald-700">{formatCurrency(commUsd)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Ficha Armador / Buque Vinculado */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Armador & Buque Nominado
+                      </span>
+                      {isOwnerConfirmed ? (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                          <i className="fa-solid fa-circle-check text-[8px] text-emerald-600"></i>
+                          <span>Armador Confirmado</span>
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                          <i className="fa-solid fa-clock text-[8px] text-amber-600"></i>
+                          <span>Pendiente Confirmación Armador</span>
                         </span>
                       )}
                     </div>
 
-                    {/* Notas breves si existen */}
-                    {f.notes && (
-                      <p className="text-[10px] text-slate-500 italic line-clamp-1" title={f.notes}>
-                        &ldquo;{f.notes}&rdquo;
-                      </p>
-                    )}
+                    <div className="space-y-1 text-xs">
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-bold">Armador:</span>{' '}
+                        <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-bold">Buque:</span>{' '}
+                        <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
+                          M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                        </span>
+                      </div>
+                    </div>
 
-                    {/* Fila 3: Acciones Directas según estado */}
-                    {isAcceptedByCharterer ? (
-                      /* Acciones requeridas al ser aceptada por el cargador */
-                      <div className="pt-2 border-t border-emerald-200 flex items-center justify-between gap-2 flex-wrap bg-emerald-50/60 -mx-3 -mb-3 p-2.5 rounded-b-lg">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => handleIdentifyAndUnlock(f)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition shadow-xs flex items-center gap-1 cursor-pointer"
-                            title="Confirmar NDA y desbloquear datos reales del cargador"
-                          >
-                            <i className="fa-solid fa-lock-open text-[9px]"></i>
-                            <span>Identificarme y Desbloquear</span>
-                          </button>
+                    {/* Botón Acción Rápida: Confirmar Armador */}
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOwnerConfirmation(f)}
+                        className={`w-full py-1.5 px-2.5 rounded-lg font-bold text-xs transition border flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs ${
+                          isOwnerConfirmed
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                            : 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 font-black shadow-xs'
+                        }`}
+                        title={isOwnerConfirmed ? 'Hacer clic para revocar confirmación' : 'Confirmar formalmente oferta con el armador'}
+                      >
+                        <i className={`fa-solid ${isOwnerConfirmed ? 'fa-check text-emerald-600' : 'fa-circle-check'}`}></i>
+                        <span>{isOwnerConfirmed ? 'Armador Confirmado (Modificar)' : 'Confirmar Armador'}</span>
+                      </button>
+                    </div>
+                  </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleOpenReviewVesselModal(f)}
-                            className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 font-bold text-[10px] border border-slate-300 transition flex items-center gap-1 cursor-pointer shadow-2xs"
-                            title="Revisar o cambiar el barco/armador vinculado antes de identificarse"
-                          >
-                            <i className="fa-solid fa-ship text-[9px] text-slate-500"></i>
-                            <span>Revisar Oferta / Buque</span>
-                          </button>
+                  {/* Cambio de Fase del Pipeline */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                        Cambio de Fase
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-semibold">Estado actual: {statusBadge.label}</span>
+                    </div>
 
-                          {!isOwnerConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOwnerConfirmation(f)}
-                              className="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-[10px] border border-amber-300 transition flex items-center gap-1 cursor-pointer shadow-2xs"
-                              title="Registrar confirmación de oferta/nominación del armador"
-                            >
-                              <i className="fa-solid fa-user-check text-[9px] text-amber-700"></i>
-                              <span>Confirmar Armador</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOwnerConfirmation(f)}
-                              className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[10px] border border-emerald-200 transition flex items-center gap-1 cursor-pointer shadow-2xs"
-                              title="Armador confirmado. Clic para revocar confirmación"
-                            >
-                              <i className="fa-solid fa-check text-[9px] text-emerald-600"></i>
-                              <span>Armador Confirmado</span>
-                            </button>
-                          )}
-                        </div>
+                    {/* Selector de Fase */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold text-slate-500">Fase:</span>
+                      <select
+                        value={f.status}
+                        onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
+                        className="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                      >
+                        {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
+                    {/* Botones de Transición Rápida */}
+                    <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                      {f.status === 'INDICATION' && (
                         <button
                           type="button"
-                          onClick={() => handleDeleteFixture(f)}
-                          className="p-1 text-slate-400 hover:text-rose-600 transition"
-                          title="Eliminar fixture"
+                          onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Avanzar a Oferta Firme"
                         >
-                          <i className="fa-regular fa-trash-can text-[11px]"></i>
+                          <span>&rarr; Firme</span>
                         </button>
-                      </div>
-                    ) : (
-                      /* Acciones estándar y de transición para otros estados */
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-bold text-slate-400">Fase:</span>
-                            <select
-                              value={f.status}
-                              onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
-                              className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                            >
-                              {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                      )}
 
-                          {/* Botón rápido Confirmar Armador cuando aún no esté confirmada */}
-                          {!isOwnerConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOwnerConfirmation(f)}
-                              className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 shadow-2xs cursor-pointer transition flex items-center gap-1"
-                              title="Registrar confirmación formal de la oferta/nominación del armador"
-                            >
-                              <i className="fa-solid fa-user-check text-[9px] text-amber-700"></i>
-                              <span>Confirmar Armador</span>
-                            </button>
-                          ) : f.status !== 'FIXED' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOwnerConfirmation(f)}
-                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer transition flex items-center gap-1"
-                              title="Armador confirmado. Clic para revocar confirmación"
-                            >
-                              <i className="fa-solid fa-check text-[8px] text-emerald-600"></i>
-                              <span>Armador Confirmado</span>
-                            </button>
-                          ) : null}
+                      {f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Avanzar a On Subs"
+                        >
+                          <span>&rarr; On Subs</span>
+                        </button>
+                      )}
 
-                          {/* Botón rápido Confirmar Fixture cuando está desbloqueado / En Subs */}
-                          {isUnlocked && f.status !== 'FIXED' && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
-                              className="px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
-                              title="Confirmar Fixture y fijar operación"
-                            >
-                              <i className="fa-solid fa-check text-[9px]"></i>
-                              <span>Confirmar Fixture</span>
-                            </button>
-                          )}
+                      {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Marcar como Fixed (Operación cerrada)"
+                        >
+                          <i className="fa-solid fa-check text-[9px]"></i>
+                          <span>Fixed</span>
+                        </button>
+                      )}
 
-                          {isUnlocked && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenFixtureRecapModal(f, f.status === 'FIXED' || isOwnerConfirmed ? 'final' : 'on_subs')}
-                              className="px-2 py-0.5 rounded text-[10px] font-black bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
-                              title="Abrir y emitir Fixture Recap (On Subs / Final Clean)"
-                            >
-                              <i className="fa-solid fa-file-contract text-[9px]"></i>
-                              <span>{f.status === 'FIXED' ? 'Final Recap' : 'Fixture Recap'}</span>
-                            </button>
-                          )}
-
-                          {!isUnlocked && f.status === 'INDICATION' && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
-                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center gap-1"
-                              title="Avanzar a Oferta Firme"
-                            >
-                              <span>&rarr; Firme</span>
-                            </button>
-                          )}
-
-                          {!isUnlocked && f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
-                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center gap-1"
-                              title="Avanzar a On Subs"
-                            >
-                              <span>&rarr; On Subs</span>
-                            </button>
-                          )}
-
-                          {!isUnlocked && (f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
-                              className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center gap-1"
-                              title="Marcar como Fixed (Operación cerrada)"
-                            >
-                              <i className="fa-solid fa-check text-[8px]"></i>
-                              <span>Fixed</span>
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Botones Circular, Editar y Eliminar */}
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenCircular(f)}
-                            className="px-2 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
-                            title="Generar circular desde esta operación del Pipeline"
-                          >
-                            <i className="fa-solid fa-bullhorn text-[9px]"></i>
-                            <span>Circular</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditFixture(f)}
-                            className="px-2 py-0.5 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-[10px] font-bold transition cursor-pointer"
-                            title="Editar detalles y tarifa"
-                          >
-                            <i className="fa-regular fa-pen-to-square mr-0.5"></i>
-                            Editar
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFixture(f)}
-                            className="px-1.5 py-0.5 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 text-[10px] transition cursor-pointer"
-                            title="Eliminar fixture"
-                          >
-                            <i className="fa-regular fa-trash-can"></i>
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                      {isUnlocked && f.status !== 'FIXED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                          className="py-1 px-2 rounded-lg text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
+                          title="Confirmar Fixture y fijar operación"
+                        >
+                          <i className="fa-solid fa-check text-[9px]"></i>
+                          <span>Confirmar Fixture</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-      </main>
+
+                  {/* Acciones del Fixture: Recap, Circular, Editar, Eliminar */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                      Acciones Operativas
+                    </span>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Fixture Recap */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRecapModal(f)}
+                        className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Abrir y emitir Fixture Recap (On Subs / Final Clean)"
+                      >
+                        <i className="fa-solid fa-file-contract text-indigo-600"></i>
+                        <span>Fixture Recap</span>
+                      </button>
+
+                      {/* Circular */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCircular(f)}
+                        className="py-1.5 px-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Generar circular marítima desde este fixture"
+                      >
+                        <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                        <span>Circular</span>
+                      </button>
+
+                      {/* Editar */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditFixture(f)}
+                        className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Editar detalles de la orden"
+                      >
+                        <i className="fa-regular fa-pen-to-square text-slate-600"></i>
+                        <span>Editar</span>
+                      </button>
+
+                      {/* Eliminar */}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteFixture(f)}
+                        className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Eliminar fixture"
+                      >
+                        <i className="fa-regular fa-trash-can text-rose-600"></i>
+                        <span>Eliminar</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Notas Privadas del Broker */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1">
+                        <i className="fa-solid fa-note-sticky text-amber-500"></i>
+                        <span>Notas Privadas (Seguimiento)</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveDrawerNotes(f.id)}
+                        disabled={isSavingDrawerNotes}
+                        className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {isSavingDrawerNotes ? 'Guardando...' : 'Guardar Notas'}
+                      </button>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={drawerNotes}
+                      onChange={(e) => setDrawerNotes(e.target.value)}
+                      placeholder="Escribe notas de negociación privadas, acuerdos telefónicos, subjects..."
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              </aside>
+            );
+          })()}
+        </main>
+      )}
       </div> {/* Fin WRAPPER SCROLLABLE VERTICAL DE CONTENIDO */}
 
       {/* =========================================================================
