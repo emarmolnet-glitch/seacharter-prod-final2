@@ -818,8 +818,13 @@ export function buildEmailPayload(params: {
   const finalRecap = workflow.final_recap_json || {};
   const ownerProposal = workflow.owner_proposal_json || {};
   const chartererDetails = workflow.charterer_details_json || {};
+  const editorState = workflow.charter_party_json?.editorState || {};
 
-  const vesselName = finalRecap.vesselName || ownerProposal.vesselName || 'TBN Vessel';
+  const vesselName = editorState.vessel
+    || (workflow as any).fixture_vessel_name
+    || finalRecap.vesselName
+    || ownerProposal.vesselName
+    || 'TBN Vessel';
   const pol = finalRecap.pol || chartererDetails.pol || 'POL';
   const pod = finalRecap.pod || chartererDetails.pod || 'POD';
   const cargo = finalRecap.cargoProduct || chartererDetails.cargoProduct || 'Bulk Cargo';
@@ -857,7 +862,7 @@ Resumen de la Operación:
 - Ruta: ${pol} -> ${pod}
 - Estado: FIJADO / FIXED (Contrato Definitivo Ejecutado)
 
-El documento completo en formato GENCON 1994 / 2022 con todas las cláusulas Rider y auditoría criptográfica de verificación se encuentra disponible en su panel SeaCharter.
+El documento oficial en PDF con la póliza BIMCO GENCON 1994, cláusulas Rider y sello digital se encuentra adjunto a este correo (y disponible para descarga en su panel SeaCharter).
 
 Agradecemos su confianza en nuestro entorno operativo cerrado.
 

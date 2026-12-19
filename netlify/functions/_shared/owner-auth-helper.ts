@@ -12,6 +12,10 @@ export interface OwnerSessionContext {
   subscriptionStatus: string;
   trialEndsAt: string | null;
   vettingStatus: string;
+  taxIdVat?: string | null;
+  fiscalAddress?: string | null;
+  contactEmail?: string | null;
+  countryCode?: string | null;
 }
 
 export interface AuthResult {
@@ -88,9 +92,12 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
 
     // 2. Check or insert Owner Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
-      VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED')
-      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, fiscal_address, contact_email)
+      VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED', 'B98765432', 'ES', 'Paseo del Muelle 12, 39004 Santander, España', 'chartering@atlanticosur.com')
+      ON CONFLICT (id) DO UPDATE SET
+        tax_id_vat = COALESCE(organizations.tax_id_vat, EXCLUDED.tax_id_vat),
+        fiscal_address = COALESCE(organizations.fiscal_address, EXCLUDED.fiscal_address),
+        contact_email = COALESCE(organizations.contact_email, EXCLUDED.contact_email);
     `, [DEMO_OWNER_ORG_ID]);
 
     // 3. Check or insert Charterer Org
@@ -310,7 +317,11 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
       o.org_type,
       o.subscription_status,
       o.trial_ends_at,
-      o.vetting_status
+      o.vetting_status,
+      o.tax_id_vat,
+      o.fiscal_address,
+      o.contact_email,
+      o.country_code
     FROM users u
     JOIN organizations o ON u.organization_id = o.id
   `;
@@ -425,6 +436,10 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
     subscriptionStatus: row.subscription_status,
     trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at).toISOString() : null,
     vettingStatus: row.vetting_status,
+    taxIdVat: row.tax_id_vat || null,
+    fiscalAddress: row.fiscal_address || null,
+    contactEmail: row.contact_email || null,
+    countryCode: row.country_code || null,
   };
 }
 

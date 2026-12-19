@@ -14,6 +14,14 @@ import {
   formatRelativeTime
 } from '../utils/shipperInquiryAlerts.mjs';
 import { getLocalBrokerRecaps, filterRecapForRole } from '../services/dataBridgeBrokerService.mjs';
+import {
+  fetchRecapWorkflows,
+  submitChartererDetails,
+  chartererAcceptRecap,
+  partyVerifyCp,
+  dispatchWorkflowEmail,
+} from '../services/recapWorkflowService.mjs';
+import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -301,6 +309,97 @@ export default function ShipperPortalWorkspace() {
   // State & Effects: Panel Checklist & Decisión del Cargador
   // =========================================================================
   const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
+
+  // State: Circuito Cerrado Fixture Recap & Charter Party
+  const [inquiryWorkflowsMap, setInquiryWorkflowsMap] = useState({});
+  const [chartererDetailsModalOpen, setChartererDetailsModalOpen] = useState(false);
+  const [detailsFormData, setDetailsFormData] = useState({
+    companyName: '',
+    vatNumber: '',
+    fiscalAddress: '',
+    contact247: '',
+    restrictions: '',
+    requestedClauses: '',
+    freightTerms: 'FIOST',
+    loadRate: '',
+    dischargeRate: '',
+  });
+  const [recapAdjustModalOpen, setRecapAdjustModalOpen] = useState(false);
+  const [recapAdjustmentRemarks, setRecapAdjustmentRemarks] = useState('');
+  const [cpCorrectionModalOpen, setCpCorrectionModalOpen] = useState(false);
+  const [cpCorrectionRemarks, setCpCorrectionRemarks] = useState('');
+  const [isSubmittingWorkflowAction, setIsSubmittingWorkflowAction] = useState(false);
+
+  const fetchWorkflowForInquiry = useCallback(async (inquiryId) => {
+    if (!inquiryId) return;
+    try {
+      const res = await fetchRecapWorkflows({
+        inquiry_id: inquiryId,
+        role: 'CHARTERER',
+      });
+      if (res?.workflows && res.workflows.length > 0) {
+        setInquiryWorkflowsMap((prev) => ({
+          ...prev,
+          [inquiryId]: res.workflows[0],
+        }));
+      }
+    } catch (err) {
+      console.warn('[ShipperPortal] fetchRecapWorkflows warning:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedShipperInquiryId) {
+      fetchWorkflowForInquiry(selectedShipperInquiryId);
+    }
+  }, [selectedShipperInquiryId, fetchWorkflowForInquiry]);
+
+  // Sincronización en tiempo real del workflow ante eventos de cambio o foco
+  useEffect(() => {
+    const handleWorkflowUpdated = (e) => {
+      const updatedWf = e.detail;
+      if (!updatedWf) return;
+      setInquiryWorkflowsMap((prev) => {
+        const nextMap = { ...prev };
+        if (updatedWf.inquiry_id) nextMap[updatedWf.inquiry_id] = updatedWf;
+        if (updatedWf.id) nextMap[updatedWf.id] = updatedWf;
+        return nextMap;
+      });
+      if (selectedShipperInquiryId) {
+        fetchWorkflowForInquiry(selectedShipperInquiryId);
+      }
+    };
+    window.addEventListener('seacharter:recap-workflow-updated', handleWorkflowUpdated);
+    const handleFocus = () => {
+      if (selectedShipperInquiryId) {
+        fetchWorkflowForInquiry(selectedShipperInquiryId);
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('seacharter:recap-workflow-updated', handleWorkflowUpdated);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [selectedShipperInquiryId, fetchWorkflowForInquiry]);
+
+  useEffect(() => {
+    if (activeTab === 'recaps') {
+      (async () => {
+        try {
+          const res = await fetchRecapWorkflows({ role: 'CHARTERER' });
+          if (res?.workflows) {
+            const map = {};
+            for (const wf of res.workflows) {
+              if (wf.inquiry_id) map[wf.inquiry_id] = wf;
+            }
+            setInquiryWorkflowsMap((prev) => ({ ...prev, ...map }));
+          }
+        } catch (err) {
+          console.warn('[ShipperPortal] error loading all recaps for charterer:', err);
+        }
+      })();
+    }
+  }, [activeTab]);
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -1657,6 +1756,199 @@ Departamento de Fletamentos
     }
   };
 
+  const handleOpenChartererDetailsModal = (inq) => {
+    if (!inq) return;
+    markInquirySeenHandler(inq.id);
+    const comp = profile?.company || {};
+    const org = profile?.organization || {};
+    const contactSnap = inq.chartererContactSnapshot || {};
+    const activeSession = sessionRef?.current || session;
+
+    // Resolve real shipper KYC data without mock fallbacks
+    const resolvedCompanyName = comp.name || org.name || inq.chartererName || activeSession?.user?.organizationName || 'Cargador Directo Verificado';
+    const resolvedVatNumber = comp.taxIdVat || contactSnap.taxId || contactSnap.vat || '';
+    const resolvedFiscalAddress = comp.fiscalAddress || contactSnap.address || '';
+    const resolvedContact247 = comp.contactEmail || contactSnap.email || inq.contactEmail || activeSession?.user?.email || '';
+
+    // Real operational rates from inquiry without fake 2500 / 2000 fallbacks
+    const resolvedLoadRate = inq.loadRateMtDay
+      ? `${inq.loadRateMtDay} MT/day (${inq.loadLaytimeTerms || 'SHINC'})`
+      : (inq.loadLaytimeTerms ? String(inq.loadLaytimeTerms) : '');
+    const resolvedDischRate = inq.dischargeRateMtDay
+      ? `${inq.dischargeRateMtDay} MT/day (${inq.dischargeLaytimeTerms || 'SHINC'})`
+      : (inq.dischargeLaytimeTerms ? String(inq.dischargeLaytimeTerms) : '');
+
+    setDetailsFormData({
+      companyName: resolvedCompanyName,
+      vatNumber: resolvedVatNumber,
+      fiscalAddress: resolvedFiscalAddress,
+      contact247: resolvedContact247,
+      restrictions: inq.restrictions || (inq.polDraftLimit ? `Max draft POL: ${inq.polDraftLimit}m, POD: ${inq.podDraftLimit}m` : ''),
+      requestedClauses: Array.isArray(inq.requestedClauses) ? inq.requestedClauses.join('\n') : (inq.requestedClauses || ''),
+      freightTerms: inq.freightTerms || 'FIOST',
+      loadRate: resolvedLoadRate,
+      dischargeRate: resolvedDischRate,
+    });
+    setChartererDetailsModalOpen(true);
+  };
+
+  const handleSubmitChartererDetailsForm = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedShipperInquiry) return;
+    setIsSubmittingWorkflowAction(true);
+    try {
+      const clausesArr = detailsFormData.requestedClauses
+        ? detailsFormData.requestedClauses.split('\n').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const detailsPayload = {
+        ...detailsFormData,
+        requestedClauses: clausesArr,
+        pol: selectedShipperInquiry.polName,
+        pod: selectedShipperInquiry.podName,
+        cargoProduct: selectedShipperInquiry.cargoProduct,
+        cargoQtyMt: selectedShipperInquiry.cargoQtyMt,
+        laycanStart: selectedShipperInquiry.laycanStart || selectedShipperInquiry.laycan_start || undefined,
+        laycanEnd: selectedShipperInquiry.laycanEnd || selectedShipperInquiry.laycan_end || undefined,
+      };
+      const res = await submitChartererDetails({
+        inquiry_id: selectedShipperInquiry.id,
+        fixture_id: selectedShipperInquiry.brokerFixtureId || selectedShipperInquiry.fixtureId || undefined,
+        channel_mode: selectedShipperInquiry.isBrokerOffer ? 'BROKER' : 'DIRECT',
+        ...detailsPayload,
+        charterer_details: detailsPayload,
+        charterer_details_json: detailsPayload,
+        role: 'CHARTERER',
+      });
+      if (res?.workflow) {
+        setInquiryWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedShipperInquiry.id]: res.workflow,
+        }));
+      }
+      setChartererDetailsModalOpen(false);
+      alert('✅ Detalles operativos y C/P transmitidos formalmente a la Mesa de Brókers.');
+    } catch (err) {
+      console.error('[ShipperPortal] Error submitting charterer details:', err);
+      alert('❌ Error al enviar detalles: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setIsSubmittingWorkflowAction(false);
+    }
+  };
+
+  const handleChartererAcceptRecap = async (workflowId) => {
+    if (!confirm('¿Confirmas la aceptación formal y vinculante del Fixture Recap acordado?')) return;
+    setIsSubmittingWorkflowAction(true);
+    try {
+      const res = await chartererAcceptRecap({
+        workflow_id: workflowId,
+        accepted: true,
+        role: 'CHARTERER',
+      });
+      if (res?.workflow && selectedShipperInquiryId) {
+        setInquiryWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedShipperInquiryId]: res.workflow,
+        }));
+      }
+      alert('✅ Fixture Recap aceptado con éxito. El bróker procederá con la emisión de la Charter Party GENCON 94.');
+    } catch (err) {
+      console.error('[ShipperPortal] Error accepting recap:', err);
+      alert('❌ Error al aceptar recap: ' + err.message);
+    } finally {
+      setIsSubmittingWorkflowAction(false);
+    }
+  };
+
+  const handleChartererSubmitAdjustment = async (e) => {
+    if (e) e.preventDefault();
+    const currentWf = inquiryWorkflowsMap[selectedShipperInquiryId];
+    if (!currentWf) return;
+    if (!recapAdjustmentRemarks.trim()) {
+      alert('Por favor indica las observaciones o términos a ajustar.');
+      return;
+    }
+    setIsSubmittingWorkflowAction(true);
+    try {
+      const res = await chartererAcceptRecap({
+        workflow_id: currentWf.id,
+        request_revision: true,
+        accepted: false,
+        action_type: 'revision',
+        remarks: recapAdjustmentRemarks.trim(),
+        role: 'CHARTERER',
+      });
+      if (res?.workflow) {
+        setInquiryWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedShipperInquiryId]: res.workflow,
+        }));
+      }
+      setRecapAdjustModalOpen(false);
+      alert('✏️ Solicitud de ajuste transmitida a la Mesa de Brókers.');
+    } catch (err) {
+      console.error('[ShipperPortal] Error submitting recap adjustment:', err);
+      alert('❌ Error al solicitar ajuste: ' + err.message);
+    } finally {
+      setIsSubmittingWorkflowAction(false);
+    }
+  };
+
+  const handleChartererVerifyCp = async (workflowId, approved, remarks = '') => {
+    setIsSubmittingWorkflowAction(true);
+    try {
+      const res = await partyVerifyCp({
+        workflow_id: workflowId,
+        party: 'CHARTERER',
+        approved,
+        remarks: remarks || undefined,
+        role: 'CHARTERER',
+      });
+      if (res?.workflow && selectedShipperInquiryId) {
+        setInquiryWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedShipperInquiryId]: res.workflow,
+        }));
+      }
+      if (approved) {
+        alert('✅ Conformidad con Charter Party sellada digitalmente.');
+      } else {
+        setCpCorrectionModalOpen(false);
+        alert('✏️ Observaciones de corrección transmitidas a la Mesa de Brókers.');
+      }
+    } catch (err) {
+      console.error('[ShipperPortal] Error verifying CP:', err);
+      alert('❌ Error al verificar Charter Party: ' + err.message);
+    } finally {
+      setIsSubmittingWorkflowAction(false);
+    }
+  };
+
+  const handleDispatchEmailCharterer = async (workflowId) => {
+    try {
+      const res = await dispatchWorkflowEmail({
+        workflow_id: workflowId,
+        target_role: 'CHARTERER',
+      });
+      if (res?.sentViaServer) {
+        alert('📧 Copia formal de la Charter Party enviada a tu email registrado (con PDF adjunto).');
+      } else {
+        const currentWorkflow = Object.values(inquiryWorkflowsMap).find((w) => w?.id === workflowId);
+        downloadCpDraftEmlOrPdf({
+          filename: res?.pdfFilename || `CP-${workflowId?.slice(0, 8) || 'FINAL'}.pdf`,
+          text: currentWorkflow?.cp_document_text || '',
+          to: res?.payload?.to,
+          subject: res?.payload?.subject,
+          body: res?.payload?.text,
+          pdfBase64: res?.pdfBase64,
+          fallbackMailto: res?.fallbackMailto,
+        });
+      }
+    } catch (err) {
+      console.error('[ShipperPortal] Error dispatching email:', err);
+      alert('Error al enviar email: ' + err.message);
+    }
+  };
+
   // Contadores por estado de filtro calculados reactivamente
   const filterCounts = useMemo(() => {
     const counts = {
@@ -2153,7 +2445,7 @@ Departamento de Fletamentos
         {/* PESTAÑA 1: MIS CARGAS & RESPUESTAS                              */}
         {/* =============================================================== */}
         {activeTab === 'inquiries' && (
-          <div className="w-full max-w-[1800px] mx-auto space-y-6 min-w-0">
+          <div className="w-full max-w-none px-4 lg:px-6 space-y-6 min-w-0">
               {/* 3 KPIs Resumen Compactos */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
@@ -2494,7 +2786,7 @@ Departamento de Fletamentos
                     />
 
                     {/* Caja Central Amplia */}
-                    <div className="relative w-full max-w-6xl max-h-[calc(100vh-5.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
+                    <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="relative w-[95vw] max-w-7xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
                       {/* Cabecera Fija Siempre Visible */}
                       <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-4 shrink-0">
                         <div className="flex items-center gap-3 min-w-0">
@@ -2876,6 +3168,7 @@ Departamento de Fletamentos
                                   )}
                                 </div>
                               ) : isContactUnlocked ? (
+                                <>
                                 <div className="bg-emerald-50 border-2 border-emerald-400 rounded-xl p-4 text-xs text-emerald-950 shadow-xs space-y-3">
                                   <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
                                     <span className="font-extrabold text-[12px] flex items-center gap-1.5 text-emerald-900">
@@ -2913,7 +3206,7 @@ Departamento de Fletamentos
                                       <strong className="text-slate-900">
                                         {inq.isBrokerOffer
                                           ? (inq.ownerContactSnapshot?.contactName || tPortal('Mesa de Operaciones Verificada', lang))
-                                          : (inq.ownerContactSnapshot?.contactName || 'Cap. Fernando Morales')}
+                                          : (inq.ownerContactSnapshot?.contactName || tPortal('Pendiente de asignar', lang))}
                                       </strong>
                                     </div>
                                     <div>
@@ -2924,7 +3217,7 @@ Departamento de Fletamentos
                                         </a>
                                       ) : (
                                         <span className="text-slate-500 font-mono">
-                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : 'owner@atlanticosur.com'}
+                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
                                         </span>
                                       )}
                                     </div>
@@ -2936,7 +3229,7 @@ Departamento de Fletamentos
                                         </a>
                                       ) : (
                                         <span className="text-slate-500 font-mono">
-                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : '+34 942 21 00 90'}
+                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
                                         </span>
                                       )}
                                     </div>
@@ -2950,45 +3243,403 @@ Departamento de Fletamentos
                                     </div>
                                   </div>
 
-                                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200">
+                                  <div className="flex flex-col gap-2 pt-2 border-t border-emerald-200 w-full">
                                     {inq.isBrokerOffer ? (
-                                      <a
-                                        href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(inq))}`}
-                                        data-solid-action="true"
-                                        style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                        className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
-                                      >
-                                        <span className="!text-white" style={{ color: '#ffffff' }}>
-                                          {tPortal('Contactar Bróker / Enviar Detalles de Carga', lang)}
-                                        </span>
-                                      </a>
-                                    ) : (
-                                      <a
-                                        href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
-                                        data-solid-action="true"
-                                        style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                        className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
-                                      >
-                                        <span className="!text-white" style={{ color: '#ffffff' }}>
-                                          {tPortal('Preparar Email / Fixture Recap', lang)}
-                                        </span>
-                                      </a>
-                                    )}
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenChartererDetailsModal(inq)}
+                                          data-solid-action="true"
+                                          style={{ width: '100%', color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857', whiteSpace: 'nowrap' }}
+                                          className="sc-btn-solid-emerald w-full px-4 py-2.5 rounded-xl text-xs font-black !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-xs transition flex items-center justify-center gap-2 cursor-pointer text-center"
+                                          title="Contactar Bróker / Enviar Detalles de Carga"
+                                        >
+                                          <i className="fa-solid fa-file-signature text-xs"></i>
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>
+                                            {tPortal('Contactar Bróker / Enviar Detalles de Carga', lang)}
+                                          </span>
+                                        </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopyRecap(inq)}
-                                      className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
-                                    >
-                                      {copiedRecapId === inq.id && <span>✓</span>}
-                                      <span>
-                                        {copiedRecapId === inq.id
-                                          ? tPortal('✓ Copiado', lang)
-                                          : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
-                                      </span>
-                                    </button>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
+                                          <a
+                                            href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(inq))}`}
+                                            className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-2xs text-center"
+                                            title={tPortal('Enviar también copia por Email', lang)}
+                                          >
+                                            <i className="fa-regular fa-envelope text-slate-500"></i>
+                                            <span>{tPortal('Enviar también copia por Email', lang)}</span>
+                                          </a>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyRecap(inq)}
+                                            className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap text-center"
+                                          >
+                                            {copiedRecapId === inq.id && <span>✓</span>}
+                                            <span>
+                                              {copiedRecapId === inq.id
+                                                ? tPortal('✓ Copiado', lang)
+                                                : tPortal('Copiar Detalles de Carga', lang)}
+                                            </span>
+                                          </button>
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <a
+                                          href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
+                                          data-solid-action="true"
+                                          style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                          className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
+                                        >
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>
+                                            {tPortal('Preparar Email / Fixture Recap', lang)}
+                                          </span>
+                                        </a>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyRecap(inq)}
+                                          className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
+                                        >
+                                          {copiedRecapId === inq.id && <span>✓</span>}
+                                          <span>
+                                            {copiedRecapId === inq.id
+                                              ? tPortal('✓ Copiado', lang)
+                                              : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
+                                          </span>
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
+
+                                {/* PANEL DE SEGUIMIENTO DEL CIRCUITO CERRADO (RECAP WORKFLOW) */}
+                                {(() => {
+                                  const currentWorkflow = inquiryWorkflowsMap[inq.id];
+                                  if (!currentWorkflow && !inq.isBrokerOffer) return null;
+                                  const stage = currentWorkflow?.workflow_stage || 'PENDING';
+                                  const isFinalRecapSent = stage === 'FINAL_RECAP_SENT_TO_CHARTERER';
+                                  const isCpSentVerification = stage === 'CP_SENT_FOR_VERIFICATION';
+                                  const isCpFinalIssued = stage === 'CP_FINAL_ISSUED';
+                                  const isChartererVerified = Boolean(currentWorkflow?.charterer_cp_verified_at);
+
+                                  return (
+                                    <div className="p-4 bg-gradient-to-br from-indigo-50/60 to-white rounded-2xl border border-indigo-200 shadow-xs space-y-3 mt-3">
+                                      <div className="flex items-center justify-between border-b border-indigo-100 pb-2 flex-wrap gap-2">
+                                        <div className="flex items-center gap-2">
+                                          <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                                            <i className="fa-solid fa-file-contract"></i>
+                                          </div>
+                                          <div>
+                                            <h5 className="font-black text-xs text-slate-900 uppercase tracking-wider">
+                                              Circuito Cerrado: Fixture Recap & Charter Party
+                                            </h5>
+                                            <p className="text-[10px] text-slate-500 font-medium">
+                                              Seguimiento contractual formal verificado en SeaCharter
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => fetchWorkflowForInquiry(inq.id)}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer"
+                                            title="Actualizar estado del expediente en tiempo real"
+                                          >
+                                            <i className="fa-solid fa-arrows-rotate text-[9px] text-indigo-600"></i>
+                                            <span>↻ Actualizar</span>
+                                          </button>
+                                          {currentWorkflow && (
+                                            <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-100 text-indigo-900 border border-indigo-300">
+                                              {stage} · v{currentWorkflow.version || 1}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {!currentWorkflow ? (
+                                        <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-3">
+                                          <span>Inicia el circuito formal transmitiendo tus datos operativos y de empresa al bróker.</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenChartererDetailsModal(inq)}
+                                            data-solid-action="true"
+                                            style={{ color: '#ffffff', backgroundColor: '#4f46e5', borderColor: '#4338ca' }}
+                                            className="sc-btn-solid-indigo px-3 py-1.5 rounded-lg text-white font-bold text-xs transition cursor-pointer shrink-0"
+                                          >
+                                            Enviar Detalles C/P (Sistema)
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="space-y-3 text-xs">
+                                          {/* FASE INTERMEDIA: CHARTERER_DETAILS_SUBMITTED */}
+                                          {stage === 'CHARTERER_DETAILS_SUBMITTED' && (
+                                            <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-bold flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-clock text-blue-600"></i>
+                                                  <span>Detalles Operativos Transmitidos al Bróker</span>
+                                                </span>
+                                                <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold">Paso 1</span>
+                                              </div>
+                                              <p className="text-[11px] text-blue-800 leading-relaxed">
+                                                Tus datos de empresa, calado, restricciones y cláusulas solicitadas han sido registrados con éxito. La Mesa de Brókers está preparando el borrador de Recap preliminar para negociar con el Armador.
+                                              </p>
+                                            </div>
+                                          )}
+
+                                          {/* FASE INTERMEDIA: SENT_TO_OWNER_FOR_RECAP */}
+                                          {stage === 'SENT_TO_OWNER_FOR_RECAP' && (
+                                            <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-bold flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-ship text-amber-600"></i>
+                                                  <span>En Negociación con el Armador</span>
+                                                </span>
+                                                <span className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">Paso 2</span>
+                                              </div>
+                                              <p className="text-[11px] text-amber-800 leading-relaxed">
+                                                El Bróker ha transmitido el borrador de términos al Armador para proceder con la nominación definitiva del buque (sustituyendo TBN) y fijación de flete.
+                                              </p>
+                                            </div>
+                                          )}
+
+                                          {/* FASE INTERMEDIA: OWNER_RECAP_PROPOSED */}
+                                          {stage === 'OWNER_RECAP_PROPOSED' && (
+                                            <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-bold flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-user-check text-purple-600"></i>
+                                                  <span>Nominación Recibida · Consolidando Recap</span>
+                                                </span>
+                                                <span className="text-[10px] font-mono bg-purple-100 text-purple-800 px-2 py-0.5 rounded font-bold">Paso 3</span>
+                                              </div>
+                                              <p className="text-[11px] text-purple-800 leading-relaxed">
+                                                El Armador ha remitido su propuesta y buque nominado. La Mesa de Brókers está consolidando el Fixture Recap Definitivo para enviártelo a revisión y aceptación formal.
+                                              </p>
+                                            </div>
+                                          )}
+
+                                          {/* FASE INTERMEDIA: RECAP_ACCEPTED_BY_CHARTERER o CP_DRAFT_READY */}
+                                          {(stage === 'RECAP_ACCEPTED_BY_CHARTERER' || stage === 'CP_DRAFT_READY') && (
+                                            <div className="p-3.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-bold flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-pen-ruler text-indigo-600"></i>
+                                                  <span>Fixture Recap Aceptado · Redactando Charter Party</span>
+                                                </span>
+                                                <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-bold">Paso 5</span>
+                                              </div>
+                                              <p className="text-[11px] text-indigo-800 leading-relaxed">
+                                                Has aceptado el Fixture Recap. El Bróker está redactando la Póliza oficial GENCON 1994 en el módulo Editor. En cuanto sea emitida, aparecerá aquí para tu verificación digital.
+                                              </p>
+                                            </div>
+                                          )}
+
+                                          {/* FASE: FINAL_RECAP_SENT_TO_CHARTERER */}
+                                          {isFinalRecapSent && (
+                                            <div className="p-3.5 bg-white rounded-xl border border-purple-200 space-y-3">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-black text-xs text-purple-900 uppercase flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-file-signature text-purple-700"></i>
+                                                  <span>Fixture Recap Definitivo Transmitido por el Bróker</span>
+                                                </span>
+                                                <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
+                                                  Revisión y Aceptación
+                                                </span>
+                                              </div>
+
+                                              {/* Vista Amplia del Fixture Recap */}
+                                              <pre className="p-3 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto shadow-inner">
+                                                {currentWorkflow.recap_text || 'Borrador de Recap oficial emitido por la Mesa de Brókers.'}
+                                              </pre>
+
+                                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleChartererAcceptRecap(currentWorkflow.id)}
+                                                  disabled={isSubmittingWorkflowAction}
+                                                  data-solid-action="true"
+                                                  style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                                  className="sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                                >
+                                                  <i className="fa-solid fa-circle-check"></i>
+                                                  <span className="!text-white" style={{ color: '#ffffff' }}>✅ Aceptar Fixture Recap</span>
+                                                </button>
+
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setRecapAdjustmentRemarks('');
+                                                    setRecapAdjustModalOpen(true);
+                                                  }}
+                                                  className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                  <i className="fa-solid fa-pen text-slate-500"></i>
+                                                  <span>✏️ Solicitar ajuste</span>
+                                                </button>
+                                              </div>
+                                            </div>
+                                          )}
+
+                                          {/* FASE: CP_SENT_FOR_VERIFICATION */}
+                                          {isCpSentVerification && (
+                                            <div className="p-3.5 bg-white rounded-xl border border-indigo-200 space-y-3">
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-black text-xs text-indigo-900 uppercase flex items-center gap-1.5">
+                                                  <i className="fa-solid fa-file-contract text-indigo-600"></i>
+                                                  <span>Charter Party (GENCON 94) Emitida para Verificación</span>
+                                                </span>
+                                                <span className="text-[9px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded">
+                                                  {isChartererVerified ? 'Verificado por Cargador OK' : 'Pendiente tu Verificación'}
+                                                </span>
+                                              </div>
+
+                                              {/* Visor amplio de la Charter Party */}
+                                              {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
+                                                <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                                  <div
+                                                    className="gencon-rendered-container w-full"
+                                                    dangerouslySetInnerHTML={{
+                                                      __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                    }}
+                                                  />
+                                                </div>
+                                              ) : (
+                                                <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                                  {currentWorkflow.cp_document_text || 'Documento de Charter Party GENCON 94 emitido por el bróker.'}
+                                                </pre>
+                                              )}
+
+                                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
+                                                    printCleanGenconDocument({
+                                                      html: renderedHtml,
+                                                      text: currentWorkflow.cp_document_text,
+                                                      title: `SeaCharter Core PRO - Charter Party ${currentWorkflow.charter_party_number || ''}`,
+                                                      sealInfo: null,
+                                                    });
+                                                  }}
+                                                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                                >
+                                                  <i className="fa-solid fa-print text-slate-600"></i>
+                                                  <span>PDF / Imprimir</span>
+                                                </button>
+
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleChartererVerifyCp(currentWorkflow.id, true)}
+                                                  disabled={isSubmittingWorkflowAction || isChartererVerified}
+                                                  data-solid-action="true"
+                                                  style={{ color: '#ffffff', backgroundColor: isChartererVerified ? '#047857' : '#059669', borderColor: '#047857' }}
+                                                  className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
+                                                    isChartererVerified
+                                                      ? '!bg-emerald-700 !text-white'
+                                                      : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                                  }`}
+                                                >
+                                                  <i className="fa-solid fa-certificate"></i>
+                                                  <span className="!text-white" style={{ color: '#ffffff' }}>{isChartererVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
+                                                </button>
+
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setCpCorrectionRemarks('');
+                                                    setCpCorrectionModalOpen(true);
+                                                  }}
+                                                  className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                  <i className="fa-solid fa-pen-to-square text-rose-600"></i>
+                                                  <span>✏️ Solicitar corrección</span>
+                                                </button>
+                                              </div>
+                                            </div>
+                                          )}
+
+                                          {/* FASE: CP_FINAL_ISSUED */}
+                                          {isCpFinalIssued && (
+                                            <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-3">
+                                              <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-2">
+                                                  <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs">
+                                                    <i className="fa-solid fa-circle-check"></i>
+                                                  </div>
+                                                  <div>
+                                                    <h6 className="font-black text-xs text-emerald-950 uppercase">
+                                                      FIXED · Charter Party Definitiva
+                                                    </h6>
+                                                    <span className="font-mono text-[10px] text-emerald-800 font-bold">
+                                                      {currentWorkflow.charter_party_number || 'CP Cerrada'}
+                                                    </span>
+                                                  </div>
+                                                </div>
+                                                <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">
+                                                  Operación Cerrada
+                                                </span>
+                                              </div>
+
+                                              {/* Visor Completo */}
+                                              {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
+                                                <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                                  <div
+                                                    className="gencon-rendered-container w-full"
+                                                    dangerouslySetInnerHTML={{
+                                                      __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                    }}
+                                                  />
+                                                </div>
+                                              ) : (
+                                                <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                                  {currentWorkflow.cp_document_text || 'Charter Party Definitiva formalizada.'}
+                                                </pre>
+                                              )}
+
+                                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
+                                                    printCleanGenconDocument({
+                                                      html: renderedHtml,
+                                                      text: currentWorkflow.cp_document_text,
+                                                      title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWorkflow.charter_party_number || ''}`,
+                                                      sealInfo: {
+                                                        isFinal: true,
+                                                        cpNumber: currentWorkflow.charter_party_number,
+                                                        issuedAt: currentWorkflow.cp_final_issued_at,
+                                                        ownerVerifiedAt: currentWorkflow.owner_cp_verified_at,
+                                                        chartererVerifiedAt: currentWorkflow.charterer_cp_verified_at,
+                                                      },
+                                                    });
+                                                  }}
+                                                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                                >
+                                                  <i className="fa-solid fa-print"></i>
+                                                  <span>PDF / Imprimir</span>
+                                                </button>
+
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleDispatchEmailCharterer(currentWorkflow.id)}
+                                                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                  <i className="fa-regular fa-envelope text-emerald-700"></i>
+                                                  <span>📧 Enviar copia por Email</span>
+                                                </button>
+                                              </div>
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                                </>
                               ) : isDeclined ? (
                                 <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 text-xs text-slate-700">
                                   <span className="font-bold block text-[11px]">
@@ -3051,7 +3702,7 @@ Departamento de Fletamentos
         {/* PESTAÑA 2: MI EXPEDIENTE KYC                                    */}
         {/* =============================================================== */}
         {activeTab === 'kyc' && (
-          <div className="max-w-5xl mx-auto w-full space-y-6">
+          <div className="w-full max-w-none px-4 lg:px-6 space-y-6">
               {/* Notificación de Sync si existe */}
               {syncNotice && (
                 <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs flex items-center justify-between">
@@ -3175,7 +3826,7 @@ Departamento de Fletamentos
         {/* PESTAÑA 3: RADAR DE TONELAJE (POL)                              */}
         {/* =============================================================== */}
         {activeTab === 'radar' && (
-          <div className="w-full max-w-6xl mx-auto space-y-6">
+          <div className="w-full max-w-none px-4 lg:px-6 space-y-6">
             {radarSubscriptionRequired ? (
               <div className="bg-slate-900 border border-slate-700/80 rounded-3xl p-8 md:p-10 shadow-2xl text-white relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -3711,7 +4362,7 @@ Departamento de Fletamentos
         {/* PESTAÑA 4: HISTORIAL DE RECAPS (SOLO LECTURA / DOBLE CIEGO)    */}
         {/* =============================================================== */}
         {activeTab === 'recaps' && (
-          <div className="w-full max-w-6xl mx-auto space-y-6">
+          <div className="w-full max-w-none px-4 lg:px-6 space-y-6">
             <header className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center justify-between flex-wrap gap-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg">
@@ -5094,6 +5745,372 @@ Departamento de Fletamentos
         onChange={handleCardProofSelected}
         className="hidden"
       />
+
+      {/* ========================================================================= */}
+      {/* MODAL: ENVIAR DETALLES OPERATIVOS Y C/P (SISTEMA)                         */}
+      {/* ========================================================================= */}
+      {chartererDetailsModalOpen && selectedShipperInquiry && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="bg-white border border-slate-200 rounded-3xl w-[95vw] max-w-7xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-indigo-50/40 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-lg shrink-0">
+                  <i className="fa-solid fa-file-contract"></i>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-black text-slate-900 truncate">
+                      Enviar Detalles Operativos y C/P (Sistema)
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                      Entorno Cerrado
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 truncate">
+                    Formalización de términos y datos de fletador para emisión de Fixture Recap & Charter Party GENCON 94
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChartererDetailsModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body en 2 Columnas */}
+            <form onSubmit={handleSubmitChartererDetailsForm} className="flex-1 overflow-y-auto p-6 flex flex-col">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
+                {/* Columna Izquierda (lg:col-span-7): Datos de Empresa y Restricciones */}
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                        1. Identidad Legal del Fletador (Charterer)
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <i className="fa-solid fa-circle-check text-emerald-600"></i>
+                        <span>✓ Datos de empresa y carga autocompletados desde tu perfil inscrito</span>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Razón Social / C/P Party *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={detailsFormData.companyName}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, companyName: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-900"
+                          placeholder="Nombre formal de tu empresa"
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          NIF / VAT / Tax ID *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={detailsFormData.vatNumber}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, vatNumber: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900"
+                          placeholder="ej. ESB99887766"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Domicilio Fiscal Completo
+                        </label>
+                        <input
+                          type="text"
+                          value={detailsFormData.fiscalAddress}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, fiscalAddress: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900"
+                          placeholder="Calle, número, CP, Ciudad y País"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Contacto Operativo 24/7 (Email & Teléfono)
+                        </label>
+                        <input
+                          type="text"
+                          value={detailsFormData.contact247}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, contact247: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-mono text-slate-900"
+                          placeholder="ops@empresa.com / +34 912 345 678"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                      2. Restricciones Portuarias & Cláusulas Solicitadas
+                    </span>
+
+                    <div className="space-y-3 text-xs">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Restricciones de Calado, Eslora y Terminal (POL y POD)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={detailsFormData.restrictions}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, restrictions: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900"
+                          placeholder="ej. Calado máx. 10.5m en POL Muelle Sur; LOA máx. 140m en POD."
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Cláusulas Solicitadas (Rider Clauses del Cargador)
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={detailsFormData.requestedClauses}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, requestedClauses: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-mono"
+                          placeholder="Introduce una cláusula por línea (ej. Certificado de limpieza de bodegas previo al embarque)..."
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Columna Derecha (lg:col-span-5): Resumen de la Carga & Términos */}
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                      3. Resumen de la Operación en Firme
+                    </span>
+
+                    <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-2 text-xs">
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-semibold">Ruta:</span>
+                        <span className="font-bold text-slate-900">{selectedShipperInquiry.polName} &rarr; {selectedShipperInquiry.podName}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-semibold">Mercancía:</span>
+                        <span className="font-bold text-slate-900">{selectedShipperInquiry.cargoProduct}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-semibold">Cantidad:</span>
+                        <span className="font-mono font-bold text-indigo-700">{Number(selectedShipperInquiry.cargoQtyMt).toLocaleString()} MT</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-500 font-semibold">Tarifa Acordada:</span>
+                        <span className="font-mono font-bold text-emerald-700">${selectedShipperInquiry.ownerResponse?.quoteFreightUsd || selectedShipperInquiry.quotedFreightRate || 0} USD/MT</span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Términos Flete
+                        </label>
+                        <input
+                          type="text"
+                          value={detailsFormData.freightTerms}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, freightTerms: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-bold text-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Ritmo Carga POL
+                        </label>
+                        <input
+                          type="text"
+                          value={detailsFormData.loadRate}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, loadRate: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-mono text-slate-800"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                          Ritmo Descarga POD
+                        </label>
+                        <input
+                          type="text"
+                          value={detailsFormData.dischargeRate}
+                          onChange={(e) => setDetailsFormData({ ...detailsFormData, dischargeRate: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-mono text-slate-800"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-bold text-indigo-950">
+                      <i className="fa-solid fa-shield-halved text-indigo-700"></i>
+                      <span>Garantía de Circuito Cerrado SeaCharter</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                      Al enviar estos detalles, el Bróker preparará el borrador formal de Recap y solicitará la nominación definitiva del buque al Armador sin intermediarios no auditados.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="pt-4 mt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <a
+                  href={`mailto:${selectedShipperInquiry.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${selectedShipperInquiry.polName} / ${selectedShipperInquiry.podName} - ${selectedShipperInquiry.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(selectedShipperInquiry))}`}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Enviar también copia por Email (Opcional)"
+                >
+                  <i className="fa-regular fa-envelope text-slate-500"></i>
+                  <span>Enviar también copia por Email</span>
+                </a>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setChartererDetailsModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-bold transition cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmittingWorkflowAction}
+                    className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center gap-2 cursor-pointer"
+                  >
+                    {isSubmittingWorkflowAction ? (
+                      <>
+                        <i className="fa-solid fa-spinner fa-spin"></i>
+                        <span>Transmitiendo al Sistema...</span>
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-check"></i>
+                        <span>Enviar Detalles Operativos y C/P (Sistema)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: SOLICITAR AJUSTE EN RECAP                                          */}
+      {/* ========================================================================= */}
+      {recapAdjustModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+            <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <span>✏️</span>
+              <span>Solicitar Ajuste en Fixture Recap</span>
+            </h4>
+            <p className="text-xs text-slate-600">
+              Indica qué cláusulas, ritmos o términos necesitas que el bróker ajuste antes de aceptar el Recap.
+            </p>
+            <textarea
+              rows={4}
+              required
+              value={recapAdjustmentRemarks}
+              onChange={(e) => setRecapAdjustmentRemarks(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs text-slate-900 focus:bg-white"
+              placeholder="Detalla las modificaciones requeridas..."
+            />
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setRecapAdjustModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleChartererSubmitAdjustment}
+                disabled={isSubmittingWorkflowAction}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
+              >
+                Enviar Solicitud de Ajuste
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: SOLICITAR CORRECCIÓN EN CHARTER PARTY                              */}
+      {/* ========================================================================= */}
+      {cpCorrectionModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
+          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+            <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <span>✏️</span>
+              <span>Solicitar Corrección en Charter Party (GENCON 94)</span>
+            </h4>
+            <p className="text-xs text-slate-600">
+              Describe los puntos o enmiendas que el bróker debe corregir en la póliza contractual.
+            </p>
+            <textarea
+              rows={4}
+              required
+              value={cpCorrectionRemarks}
+              onChange={(e) => setCpCorrectionRemarks(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs text-slate-900 focus:bg-white"
+              placeholder="Detalla las cláusulas a corregir..."
+            />
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCpCorrectionModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const currentWf = inquiryWorkflowsMap[selectedShipperInquiryId];
+                  if (currentWf) {
+                    handleChartererVerifyCp(currentWf.id, false, cpCorrectionRemarks);
+                  }
+                }}
+                disabled={isSubmittingWorkflowAction}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs cursor-pointer"
+              >
+                Enviar Observaciones al Bróker
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
