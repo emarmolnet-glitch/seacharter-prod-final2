@@ -1571,8 +1571,8 @@ export default function BrokerDeskWorkspace() {
   const loadOpenCargoes = useCallback(async () => {
     setIsLoadingCargoes(true);
     try {
-      const res = await fetch(`/api/v1/owner/inquiries?_ts=${Date.now()}`, {
-        headers: { Accept: 'application/json' },
+      const res = await fetch(`/api/v1/owner/inquiries?viewer=broker&channel=broker&_ts=${Date.now()}`, {
+        headers: { Accept: 'application/json', 'x-role': 'BROKER' },
       });
       if (res.ok) {
         const data = await res.json();
@@ -4541,7 +4541,17 @@ export default function BrokerDeskWorkspace() {
       const isTbn = Boolean(linkedBlindFormData.isTbn);
       const vesselName = isTbn ? 'TBN' : (linkedBlindFormData.vesselName || 'TBN');
       const vesselImo = isTbn ? null : (linkedBlindFormData.vesselImo || null);
-      const brokerName = brokerProfile?.broker_name || brokerProfile?.company_name || 'Mesa Bróker Verificada';
+      const brokerName =
+        (typeof window !== 'undefined' && (
+          window.brokerCompanyName ||
+          window.brokerName ||
+          window.currentUser?.company_name ||
+          window.currentUser?.org_name ||
+          window.session?.orgName ||
+          window.session?.company_name ||
+          window.localStorage?.getItem('seacharter_broker_company') ||
+          window.localStorage?.getItem('seacharter_broker_name')
+        )) || 'Mesa Bróker Verificada';
 
       const payload = {
         broker_user_id: brokerUserId,
@@ -9019,7 +9029,7 @@ export default function BrokerDeskWorkspace() {
                   <i className="fa-solid fa-user-secret text-amber-700"></i>
                 </div>
                 <div>
-                  <h3 className="font-black text-sm text-slate-900">Oferta Ciega Vinculada al Cargador</h3>
+                  <h3 className="font-black text-sm text-slate-900">Solicitar Cotización al Armador (Doble Ciego)</h3>
                   <p className="text-[10px] text-amber-900 font-semibold">
                     Doble Ciego Activo: Identidad de armador y buque protegida ante el cargador
                   </p>
@@ -9213,7 +9223,7 @@ export default function BrokerDeskWorkspace() {
                   className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <i className="fa-solid fa-paper-plane text-[11px]"></i>
-                  <span>Enviar Oferta Ciega al Cargador</span>
+                  <span>Solicitar Cotización al Armador</span>
                 </button>
               </div>
             </form>

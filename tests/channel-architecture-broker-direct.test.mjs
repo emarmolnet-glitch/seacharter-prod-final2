@@ -122,3 +122,50 @@ test('13. OwnerPortalWorkspace propaga buque y tarifa en decision, y BrokerDesk 
   assert.match(brokerWorkspaceSource, /broker_display_name:\s*brokerName/);
   assert.match(brokerWorkspaceSource, /!createdFixture\?\.owner_inquiry_id/);
 });
+
+test('14. Cargas BROKERS_ONLY y BOTH quedan disponibles para Mesa Bróker y DIRECT_OWNERS queda estrictamente excluida', () => {
+  // 1. Detección de viewer broker
+  assert.match(ownerInquiriesFunc, /isBrokerViewer/);
+  assert.match(ownerInquiriesFunc, /get\(['"]viewer['"]\)\s*===\s*['"]broker['"]/);
+
+  // 2. Query de base de datos para el bróker incluye DIRECT_SHIPPER, PENDING y BROKERS_ONLY / BOTH
+  assert.match(ownerInquiriesFunc, /COALESCE\(ci\.source_type,\s*['"]DIRECT_SHIPPER['"]\)\s*=\s*['"]DIRECT_SHIPPER['"]/);
+  assert.match(ownerInquiriesFunc, /COALESCE\(ci\.target_channel,\s*['"]BOTH['"]\)\s*IN\s*\(\s*['"]BROKERS_ONLY['"],\s*['"]BOTH['"]\s*\)/);
+  assert.match(ownerInquiriesFunc, /ci\.status\s*=\s*['"]PENDING['"]/);
+
+  // 3. Aislamiento estricto: DIRECT_OWNERS se excluye en Mesa Bróker
+  assert.match(ownerInquiriesFunc, /if\s*\(isBrokerViewer\)\s*\{[\s\S]*?targetChannel\s*===\s*['"]DIRECT_OWNERS['"][\s\S]*?return\s+null/);
+
+  // 4. Aislamiento intacto: BROKERS_ONLY se excluye en Portal Armador
+  assert.match(ownerInquiriesFunc, /targetChannel\s*===\s*['"]BROKERS_ONLY['"]\s*&&\s*!isBrokerRfq/);
+
+  // 5. Mesa Bróker loader invoca con viewer=broker y x-role: BROKER
+  assert.match(brokerWorkspaceSource, /\/api\/v1\/owner\/inquiries\?viewer=broker/);
+  assert.match(brokerWorkspaceSource, /['"]x-role['"]:\s*['"]BROKER['"]/);
+
+  // 6. charterer-portal sincroniza a open_cargoes para BROKERS_ONLY y BOTH pero nunca para DIRECT_OWNERS
+  assert.match(chartererPortalFunc, /targetChannel\s*===\s*['"]BROKERS_ONLY['"]\s*\|\|\s*targetChannel\s*===\s*['"]BOTH['"]/);
+  assert.match(chartererPortalFunc, /INSERT INTO open_cargoes/);
+});
+
+test('15. ShipperPortalWorkspace muestra etiquetas coherentes por canal para cargas pendientes', () => {
+  assert.match(shipperWorkspaceSource, /targetCh\s*===\s*['"]BROKERS_ONLY['"]/);
+  assert.match(shipperWorkspaceSource, /Activa en la mesa de brókers verificados/);
+  assert.match(shipperWorkspaceSource, /Activa en bolsa de armadores y mesa de brókers/);
+  assert.match(shipperWorkspaceSource, /Activa en la bolsa de armadores/);
+});
+
+test('16. Trazabilidad crítica de charterer_cargo_id y exportación en dataBridgeBrokerService', () => {
+  // 1. owner-inquiries retorna charterer_cargo_id mapeado exactamente a row.id (UUID de cargo_inquiries)
+  assert.match(ownerInquiriesFunc, /charterer_cargo_id:\s*row\.id/);
+  assert.match(ownerInquiriesFunc, /chartererCargoId:\s*row\.id/);
+
+  // 2. dataBridgeBrokerService exporta fetchBrokerMarketCargoes con canal y x-role
+  assert.match(dataBridgeBrokerService, /export\s+async\s+function\s+fetchBrokerMarketCargoes/);
+  assert.match(dataBridgeBrokerService, /\/api\/v1\/owner\/inquiries\?viewer=broker&channel=broker/);
+
+  // 3. BrokerDeskWorkspace vincula cargo_inquiry_id desde c?.id al crear la oferta ciega
+  assert.match(brokerWorkspaceSource, /cargo_inquiry_id:\s*c\?\.id/);
+});
+
+

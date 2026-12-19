@@ -347,6 +347,13 @@ export default async (request: Request, context: Context) => {
     // ------------------------------------------------------------------------
     if (request.method === 'GET') {
       const isSuperAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
+      const isBrokerViewer = url.searchParams.get('viewer') === 'broker' ||
+        url.searchParams.get('channel') === 'broker' ||
+        url.searchParams.get('target_channel')?.toLowerCase() === 'broker' ||
+        url.searchParams.get('for_broker') === '1' ||
+        url.searchParams.get('for_broker') === 'true' ||
+        request.headers.get('x-role')?.toUpperCase() === 'BROKER' ||
+        session.role === 'BROKER';
       const queryOrg = url.searchParams.get('organization_id')?.trim();
       const hasExplicitOrg = Boolean(queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg));
       const effectiveOrgId = resolveEffectiveOrgId(request, session);
@@ -359,7 +366,69 @@ export default async (request: Request, context: Context) => {
         ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_display_name text;
       `).catch(() => {});
 
-      const inqRes = (isSuperAdmin && !hasExplicitOrg)
+      const inqRes = isBrokerViewer
+        ? await pool.query(`
+        SELECT 
+          ci.id,
+          ci.position_id,
+          ci.owner_org_id,
+          ci.charterer_org_id,
+          ci.cargo_product,
+          ci.cargo_qty_mt,
+          ci.pol_name,
+          ci.pod_name,
+          ci.laycan_start,
+          ci.laycan_end,
+          ci.load_rate_mt_day,
+          ci.discharge_rate_mt_day,
+          ci.load_laytime_terms,
+          ci.discharge_laytime_terms,
+          ci.freight_terms,
+          ci.vetting_snapshot_json,
+          ci.status,
+          ci.charterer_response_status,
+          ci.counter_offer_rate,
+          ci.counter_offer_notes,
+          ci.counter_offer_at,
+          ci.accepted_by_charterer_at,
+          ci.contact_unlocked_at,
+          ci.contact_unlocked_by,
+          ci.owner_contact_snapshot,
+          ci.charterer_contact_snapshot,
+          ci.created_at,
+          ci.mandate_proof_name,
+          ci.mandate_proof_mime,
+          ci.mandate_proof_size,
+          ci.target_channel,
+          ci.source_type,
+          ci.broker_fixture_id,
+          ci.broker_user_id,
+          ci.broker_display_name,
+          (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
+          p.imo_number,
+          p.open_port,
+          p.open_date,
+          p.commercial_status,
+          p.dwt_range_label,
+          o.name as charterer_name,
+          o.vetting_status as charterer_vetting_status,
+          o.databridge_company_id,
+          o.tax_id_vat,
+          o.country_code,
+          o.fiscal_address,
+          o.contact_email,
+          o.kyc_level,
+          o.kyc_status,
+          o.kyc_valid_until
+        FROM cargo_inquiries ci
+        LEFT JOIN owner_vessel_positions p ON ci.position_id = p.id
+        LEFT JOIN organizations o ON ci.charterer_org_id = o.id
+        WHERE COALESCE(ci.source_type, 'DIRECT_SHIPPER') = 'DIRECT_SHIPPER'
+          AND COALESCE(ci.target_channel, 'BOTH') IN ('BROKERS_ONLY', 'BOTH')
+          AND ci.status = 'PENDING'
+        ORDER BY ci.created_at DESC;
+      `)
+        : (isSuperAdmin && !hasExplicitOrg)
         ? await pool.query(`
         SELECT 
           ci.id,
@@ -527,10 +596,20 @@ export default async (request: Request, context: Context) => {
         const brokerName = row.broker_display_name || snapshot.brokerName || snapshot.broker_name || (brokerFixtureId ? 'Mesa Bróker Verificada' : null);
         const isBrokerRfq = sourceType === 'BROKER_RFQ' || Boolean(brokerFixtureId);
 
-        // Si es BROKERS_ONLY y no es BROKER_RFQ, no debe mostrarse al Armador
-        if (targetChannel === 'BROKERS_ONLY' && !isBrokerRfq) {
-          return null;
+        // Aislamiento estricto de canales:
+        if (isBrokerViewer) {
+          // DIRECT_OWNERS NUNCA debe aparecer en Mesa Bróker
+          if (targetChannel === 'DIRECT_OWNERS') {
+            return null;
+          }
+        } else {
+          // Si es BROKERS_ONLY y no es BROKER_RFQ, no debe mostrarse al Armador
+          if (targetChannel === 'BROKERS_ONLY' && !isBrokerRfq) {
+            return null;
+          }
         }
+
+        const isPro = Number(row.kyc_level ?? 0) >= 2 || snapshot.planTier === 'pro' || snapshot.shipperPlanTier === 'pro';
 
         const effectiveStatus = (row.status === 'QUOTED_TO_BROKER' || snapshot.ownerDecision?.decision === 'QUOTED_TO_BROKER')
           ? 'QUOTED_TO_BROKER'
@@ -546,6 +625,12 @@ export default async (request: Request, context: Context) => {
 
         return {
           id: row.id,
+          charterer_cargo_id: row.id,
+          chartererCargoId: row.id,
+          cargo_source: 'charterer_portal',
+          cargoSource: 'charterer_portal',
+          shipper_plan_tier: isPro ? 'pro' : 'basic',
+          shipperPlanTier: isPro ? 'pro' : 'basic',
           positionId: row.position_id,
           ownerOrgId: row.owner_org_id,
           chartererOrgId: row.charterer_org_id,

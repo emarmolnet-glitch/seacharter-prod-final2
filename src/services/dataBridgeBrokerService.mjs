@@ -2403,6 +2403,28 @@ export async function getBrokerFixtureRecaps(options = {}) {
   return localList;
 }
 
+/**
+ * Fetches open direct shipper market cargoes available for brokers (BROKERS_ONLY and BOTH channels).
+ * Strict channel isolation: DIRECT_OWNERS cargoes are excluded.
+ */
+export async function fetchBrokerMarketCargoes() {
+  try {
+    const res = await fetch(`/api/v1/owner/inquiries?viewer=broker&channel=broker&_ts=${Date.now()}`, {
+      headers: { Accept: 'application/json', 'x-role': 'BROKER' },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.inquiries)) {
+        return data.inquiries;
+      }
+    }
+    return [];
+  } catch (err) {
+    console.warn('[BrokerService] Notice fetching broker market cargoes:', err);
+    return [];
+  }
+}
+
 export default {
   extractOrigin,
   resolveDataBridgeOrigin,
@@ -2455,4 +2477,5 @@ export default {
   saveLocalBrokerRecap,
   saveBrokerFixtureRecap,
   getBrokerFixtureRecaps,
+  fetchBrokerMarketCargoes,
 };
