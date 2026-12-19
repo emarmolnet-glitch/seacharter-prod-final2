@@ -351,6 +351,14 @@ export default async (request: Request, context: Context) => {
       const hasExplicitOrg = Boolean(queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg));
       const effectiveOrgId = resolveEffectiveOrgId(request, session);
 
+      await pool.query(`
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS target_channel text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS source_type text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_fixture_id text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_user_id text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_display_name text;
+      `).catch(() => {});
+
       const inqRes = (isSuperAdmin && !hasExplicitOrg)
         ? await pool.query(`
         SELECT 
@@ -384,6 +392,11 @@ export default async (request: Request, context: Context) => {
           ci.mandate_proof_name,
           ci.mandate_proof_mime,
           ci.mandate_proof_size,
+          ci.target_channel,
+          ci.source_type,
+          ci.broker_fixture_id,
+          ci.broker_user_id,
+          ci.broker_display_name,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
@@ -437,6 +450,11 @@ export default async (request: Request, context: Context) => {
           ci.mandate_proof_name,
           ci.mandate_proof_mime,
           ci.mandate_proof_size,
+          ci.target_channel,
+          ci.source_type,
+          ci.broker_fixture_id,
+          ci.broker_user_id,
+          ci.broker_display_name,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
@@ -502,18 +520,42 @@ export default async (request: Request, context: Context) => {
         const mandateProofMime = row.mandate_proof_mime || null;
         const mandateProofSize = row.mandate_proof_size !== null && row.mandate_proof_size !== undefined ? Number(row.mandate_proof_size) : null;
 
+        const targetChannel = row.target_channel || snapshot.targetChannel || snapshot.target_channel || 'BOTH';
+        const sourceType = row.source_type || snapshot.sourceType || snapshot.source_type || 'DIRECT_SHIPPER';
+        const brokerFixtureId = row.broker_fixture_id || snapshot.brokerFixtureId || snapshot.broker_fixture_id || null;
+        const brokerUserId = row.broker_user_id || snapshot.brokerUserId || snapshot.broker_user_id || null;
+        const brokerName = row.broker_display_name || snapshot.brokerName || snapshot.broker_name || (brokerFixtureId ? 'Mesa Bróker Verificada' : null);
+        const isBrokerRfq = sourceType === 'BROKER_RFQ' || Boolean(brokerFixtureId);
+
+        // Si es BROKERS_ONLY y no es BROKER_RFQ, no debe mostrarse al Armador
+        if (targetChannel === 'BROKERS_ONLY' && !isBrokerRfq) {
+          return null;
+        }
+
+        const effectiveStatus = (row.status === 'QUOTED_TO_BROKER' || snapshot.ownerDecision?.decision === 'QUOTED_TO_BROKER')
+          ? 'QUOTED_TO_BROKER'
+          : row.status;
+
+        const effectiveChartererName = isBrokerRfq
+          ? 'Cargador Verificado · Doble Ciego'
+          : (row.charterer_name || 'Fletador Internacional');
+
+        const effectiveContactEmail = isBrokerRfq ? null : (row.contact_email || null);
+        const effectiveTaxIdVat = isBrokerRfq ? null : (row.tax_id_vat || null);
+        const effectiveFiscalAddress = isBrokerRfq ? null : (row.fiscal_address || null);
+
         return {
           id: row.id,
           positionId: row.position_id,
           ownerOrgId: row.owner_org_id,
           chartererOrgId: row.charterer_org_id,
-          chartererName: row.charterer_name || 'Fletador Internacional',
+          chartererName: effectiveChartererName,
           chartererVettingStatus: row.charterer_vetting_status || 'VERIFIED',
           databridgeCompanyId: row.databridge_company_id || null,
-          taxIdVat: row.tax_id_vat || null,
+          taxIdVat: effectiveTaxIdVat,
           countryCode: row.country_code || null,
-          fiscalAddress: row.fiscal_address || null,
-          contactEmail: row.contact_email || null,
+          fiscalAddress: effectiveFiscalAddress,
+          contactEmail: effectiveContactEmail,
           kycLevel: row.kyc_level !== null && row.kyc_level !== undefined ? Number(row.kyc_level) : 0,
           kycStatus: row.kyc_status || 'UNVERIFIED',
           kycValidUntil: row.kyc_valid_until ? String(row.kyc_valid_until).slice(0, 10) : null,
@@ -531,6 +573,12 @@ export default async (request: Request, context: Context) => {
           isActiveCargo,
           shipperRole,
           verificationStatus,
+          targetChannel,
+          sourceType: isBrokerRfq ? 'BROKER_RFQ' : 'DIRECT_SHIPPER',
+          brokerFixtureId,
+          brokerUserId,
+          brokerName,
+          isBrokerRfq,
           hasMandateProof,
           mandateProofName,
           mandateProofMime,
@@ -538,11 +586,16 @@ export default async (request: Request, context: Context) => {
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
+          target_channel: targetChannel,
+          source_type: isBrokerRfq ? 'BROKER_RFQ' : 'DIRECT_SHIPPER',
+          broker_fixture_id: brokerFixtureId,
+          broker_user_id: brokerUserId,
+          broker_name: brokerName,
           mandate_proof_name: mandateProofName,
           mandate_proof_mime: mandateProofMime,
           mandate_proof_size: mandateProofSize,
           vettingSnapshot: snapshot,
-          status: row.status, // 'PENDING' | 'QUOTED' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
+          status: effectiveStatus, // 'PENDING' | 'QUOTED' | 'QUOTED_TO_BROKER' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
           chartererResponseStatus: row.charterer_response_status || row.status,
           counterOfferRate: row.counter_offer_rate !== null && row.counter_offer_rate !== undefined ? Number(row.counter_offer_rate) : null,
           counterOfferNotes: row.counter_offer_notes || null,
@@ -567,7 +620,7 @@ export default async (request: Request, context: Context) => {
             draftMeters,
           }
         };
-      }));
+      })).then((list) => list.filter(Boolean));
 
       // Sincronización de Historial de Recaps para Armador (Zero-Leak)
       let portalRecaps: any[] = [];
@@ -668,6 +721,187 @@ export default async (request: Request, context: Context) => {
 
       const action = String(body.action || body.commercial_action || '').trim().toLowerCase();
       const decision = String(body.decision || body.status || '').trim().toUpperCase();
+
+      // Action: link_broker_rfq -> Clona datos técnicos e inserta nueva fila independiente para este armador
+      if (action === 'link_broker_rfq') {
+        const brokerFixId = body.brokerFixtureId || body.broker_fixture_id;
+        const brokerUserId = body.brokerUserId || body.broker_user_id || session.userId || null;
+        const brokerDisplayName = body.brokerName || body.broker_name || body.brokerDisplayName || body.broker_display_name || 'Mesa Bróker Verificada';
+        const targetPosId = body.position_id || body.positionId || existing.position_id;
+        const targetOwnerOrgId = body.owner_org_id || body.ownerOrgId || existing.owner_org_id;
+
+        // 1. Evitar duplicados si ya existe una fila con ese mismo broker_fixture_id
+        if (brokerFixId) {
+          const dupRes = await pool.query(`
+            SELECT * FROM cargo_inquiries 
+            WHERE broker_fixture_id::text = $1 OR vetting_snapshot_json->>'brokerFixtureId' = $1
+            LIMIT 1;
+          `, [String(brokerFixId)]);
+          if (dupRes.rows.length > 0) {
+            return Response.json({
+              success: true,
+              message: t('Solicitud vinculada a Mesa Bróker ya existente.'),
+              inquiry: dupRes.rows[0],
+            }, {
+              headers: {
+                'Access-Control-Allow-Origin': '*',
+                'Cache-Control': 'no-store',
+              }
+            });
+          }
+        }
+
+        // 2. Clonar snapshot y datos técnicos
+        let currentSnapshot = existing.vetting_snapshot_json || {};
+        if (typeof currentSnapshot !== 'object') currentSnapshot = {};
+        const clonedSnapshot = {
+          ...currentSnapshot,
+          sourceType: 'BROKER_RFQ',
+          source_type: 'BROKER_RFQ',
+          brokerFixtureId: brokerFixId,
+          broker_fixture_id: brokerFixId,
+          brokerUserId,
+          broker_user_id: brokerUserId,
+          brokerName: brokerDisplayName,
+          broker_name: brokerDisplayName,
+          brokerDisplayName,
+          broker_display_name: brokerDisplayName,
+          clonedFromInquiryId: existing.id,
+          linkedAt: new Date().toISOString(),
+        };
+
+        const targetCh = existing.target_channel || currentSnapshot.targetChannel || 'BROKERS_ONLY';
+
+        const insertRes = await pool.query(`
+          INSERT INTO cargo_inquiries (
+            position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
+            pol_name, pod_name, laycan_start, laycan_end,
+            load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
+            mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
+            vetting_snapshot_json, status, target_channel, source_type,
+            broker_fixture_id, broker_user_id, broker_display_name
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, $8, $9,
+            $10, $11, $12, $13, $14,
+            $15, $16, $17, $18,
+            $19::jsonb, 'PENDING', $20, 'BROKER_RFQ',
+            $21, $22, $23
+          ) RETURNING *;
+        `, [
+          targetPosId,
+          targetOwnerOrgId,
+          existing.charterer_org_id,
+          existing.cargo_product,
+          existing.cargo_qty_mt,
+          existing.pol_name,
+          existing.pod_name,
+          existing.laycan_start,
+          existing.laycan_end,
+          existing.load_rate_mt_day,
+          existing.discharge_rate_mt_day,
+          existing.load_laytime_terms,
+          existing.discharge_laytime_terms,
+          existing.freight_terms,
+          existing.mandate_proof_data,
+          existing.mandate_proof_mime,
+          existing.mandate_proof_name,
+          existing.mandate_proof_size,
+          JSON.stringify(clonedSnapshot),
+          targetCh,
+          brokerFixId,
+          brokerUserId,
+          brokerDisplayName
+        ]);
+
+        return Response.json({
+          success: true,
+          message: t('Solicitud vinculada a Mesa Bróker creada exitosamente.'),
+          inquiry: insertRes.rows[0],
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          }
+        });
+      }
+
+      // Action: quote_to_broker / decision: QUOTED_TO_BROKER
+      if (action === 'quote_to_broker' || decision === 'QUOTED_TO_BROKER') {
+        const rawQuote = body.quote_freight_usd ?? body.quoteFreightUsd ?? body.quoted_freight_rate ?? body.quotedFreightRate ?? body.freight_rate ?? body.freightRate ?? body.rate ?? body.owner_quoted_rate_usd;
+        const quoteFreightUsd = rawQuote !== undefined && rawQuote !== null && !isNaN(Number(rawQuote)) ? Number(rawQuote) : null;
+        const brokerFixId = body.brokerFixtureId || body.broker_fixture_id || existing.broker_fixture_id || existing.vetting_snapshot_json?.brokerFixtureId;
+        const notes = body.owner_quote_notes || body.owner_quoted_notes || body.notes || 'Cotización formal enviada exclusivamente al Bróker (Doble Ciego)';
+        const vesselName = body.linked_vessel_name || body.vessel_name || body.vesselName || body.selected_vessel_name || null;
+        const vesselImo = body.linked_vessel_imo || body.vessel_imo || body.vesselImo || body.selected_imo || null;
+
+        let currentSnapshot = existing.vetting_snapshot_json || {};
+        if (typeof currentSnapshot !== 'object') currentSnapshot = {};
+        currentSnapshot = {
+          ...currentSnapshot,
+          ownerDecision: {
+            decision: 'QUOTED_TO_BROKER',
+            decidedAt: new Date().toISOString(),
+            decidedByUserId: session.userId,
+            decidedByEmail: session.email,
+            notes,
+            quoteFreightUsd,
+            brokerFixtureId: brokerFixId,
+            selectedPositionId: body.selected_position_id || body.selectedPositionId || existing.position_id,
+            selectedImo: vesselImo || undefined,
+            vesselName: vesselName || undefined,
+          }
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET 
+            status = 'QUOTED',
+            vetting_snapshot_json = $1::jsonb
+          WHERE id = $2
+          RETURNING *;
+        `, [JSON.stringify(currentSnapshot), inquiryId]);
+
+        let brokerFixtureUpdated = false;
+        if (brokerFixId) {
+          try {
+            const bfRes = await pool.query(`
+              UPDATE broker_fixtures
+              SET 
+                owner_quoted_rate_usd = $1,
+                owner_quote_notes = $2,
+                owner_quoted_at = NOW(),
+                owner_confirmed_at = NOW(),
+                linked_vessel_name = COALESCE($3, linked_vessel_name),
+                linked_vessel_imo = COALESCE($4, linked_vessel_imo),
+                vessel_name = COALESCE($3, vessel_name),
+                vessel_imo = COALESCE($4, vessel_imo),
+                blind_status = 'owner_quoted'
+              WHERE id::text = $5::text OR owner_inquiry_id::text = $6::text;
+            `, [quoteFreightUsd, notes, vesselName, vesselImo, String(brokerFixId), String(inquiryId)]);
+            if (bfRes.rowCount && bfRes.rowCount > 0) {
+              brokerFixtureUpdated = true;
+            }
+          } catch (bfErr: any) {
+            console.warn('[owner-inquiries] Note updating broker_fixtures in pool:', bfErr?.message || bfErr);
+          }
+        }
+
+        return Response.json({
+          success: true,
+          message: t('Cotización enviada exclusivamente al Bróker (Doble Ciego).'),
+          inquiry: {
+            ...updateRes.rows[0],
+            status: 'QUOTED_TO_BROKER',
+          },
+          brokerFixtureUpdated,
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          }
+        });
+      }
 
       // 1. Action: unlock_contact
       if (action === 'unlock_contact' || decision === 'UNLOCK_CONTACT') {

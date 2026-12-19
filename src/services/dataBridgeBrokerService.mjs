@@ -323,6 +323,19 @@ export async function createBrokerFixture(fixtureData = {}) {
   if (fixtureData.status) payload.status = fixtureData.status;
   if (fixtureData.is_blind_offer !== undefined) payload.is_blind_offer = Boolean(fixtureData.is_blind_offer);
   if (fixtureData.blind_status !== undefined) payload.blind_status = fixtureData.blind_status;
+  if (fixtureData.owner_confirmation_status !== undefined) payload.owner_confirmation_status = fixtureData.owner_confirmation_status;
+  if (fixtureData.owner_quoted_freight !== undefined) payload.owner_quoted_freight = fixtureData.owner_quoted_freight;
+  if (fixtureData.owner_quoted_vessel !== undefined) payload.owner_quoted_vessel = fixtureData.owner_quoted_vessel;
+  if (fixtureData.owner_quoted_notes !== undefined) payload.owner_quoted_notes = fixtureData.owner_quoted_notes;
+  if (fixtureData.owner_quoted_rate_usd !== undefined) payload.owner_quoted_rate_usd = Number(fixtureData.owner_quoted_rate_usd);
+  if (fixtureData.owner_quote_notes !== undefined) payload.owner_quote_notes = fixtureData.owner_quote_notes;
+  if (fixtureData.owner_quoted_at !== undefined) payload.owner_quoted_at = fixtureData.owner_quoted_at;
+  if (fixtureData.owner_confirmed_at !== undefined) payload.owner_confirmed_at = fixtureData.owner_confirmed_at;
+  if (fixtureData.owner_inquiry_id !== undefined) payload.owner_inquiry_id = fixtureData.owner_inquiry_id;
+  if (fixtureData.linked_vessel_name !== undefined) payload.linked_vessel_name = fixtureData.linked_vessel_name;
+  if (fixtureData.linked_vessel_imo !== undefined) payload.linked_vessel_imo = fixtureData.linked_vessel_imo;
+  if (fixtureData.broker_display_name !== undefined) payload.broker_display_name = fixtureData.broker_display_name;
+  if (fixtureData.sourceType !== undefined) payload.sourceType = fixtureData.sourceType;
   if (fixtureData.shipper_plan_tier !== undefined) payload.shipper_plan_tier = fixtureData.shipper_plan_tier;
   if (fixtureData.cargo_source !== undefined) payload.cargo_source = fixtureData.cargo_source;
   if (fixtureData.offer_expires_at) payload.offer_expires_at = fixtureData.offer_expires_at;
@@ -385,6 +398,19 @@ export async function updateBrokerFixture(updateData = {}) {
   if (updateData.status) payload.status = updateData.status;
   if (updateData.action) payload.action = updateData.action;
   if (updateData.blind_status) payload.blind_status = updateData.blind_status;
+  if (updateData.owner_confirmation_status !== undefined) payload.owner_confirmation_status = updateData.owner_confirmation_status;
+  if (updateData.owner_quoted_freight !== undefined) payload.owner_quoted_freight = updateData.owner_quoted_freight;
+  if (updateData.owner_quoted_vessel !== undefined) payload.owner_quoted_vessel = updateData.owner_quoted_vessel;
+  if (updateData.owner_quoted_notes !== undefined) payload.owner_quoted_notes = updateData.owner_quoted_notes;
+  if (updateData.owner_quoted_rate_usd !== undefined) payload.owner_quoted_rate_usd = Number(updateData.owner_quoted_rate_usd);
+  if (updateData.owner_quote_notes !== undefined) payload.owner_quote_notes = updateData.owner_quote_notes;
+  if (updateData.owner_quoted_at !== undefined) payload.owner_quoted_at = updateData.owner_quoted_at;
+  if (updateData.owner_confirmed_at !== undefined) payload.owner_confirmed_at = updateData.owner_confirmed_at;
+  if (updateData.owner_inquiry_id !== undefined) payload.owner_inquiry_id = updateData.owner_inquiry_id;
+  if (updateData.linked_vessel_name !== undefined) payload.linked_vessel_name = updateData.linked_vessel_name;
+  if (updateData.linked_vessel_imo !== undefined) payload.linked_vessel_imo = updateData.linked_vessel_imo;
+  if (updateData.broker_display_name !== undefined) payload.broker_display_name = updateData.broker_display_name;
+  if (updateData.sourceType !== undefined) payload.sourceType = updateData.sourceType;
   if (updateData.owner_name !== undefined) payload.owner_name = updateData.owner_name;
   if (updateData.vessel_imo !== undefined) payload.vessel_imo = updateData.vessel_imo;
   if (updateData.is_tbn !== undefined) payload.is_tbn = Boolean(updateData.is_tbn);
@@ -465,9 +491,11 @@ export async function createLinkedBlindOffer(payload = {}) {
   const commPct = payload.commission_pct != null && !isNaN(Number(payload.commission_pct)) ? Number(payload.commission_pct) : 1.25;
   const qty = Number(payload.quantity_mt) || 0;
   const commEstimated = payload.commission_estimated_usd ?? payload.estimated_comm_usd ?? (qty > 0 && rateNum > 0 ? (qty * rateNum * (commPct / 100)) : null);
+  const brokerDisplayName = payload.broker_display_name || payload.brokerDisplayName || payload.broker_name || payload.brokerName || undefined;
 
   const fixtureData = {
     ...payload,
+    broker_display_name: brokerDisplayName,
     is_blind_offer: true,
     blind_status: payload.blind_status || 'sent_blind',
     status: payload.status || 'FIRM_OFFER',

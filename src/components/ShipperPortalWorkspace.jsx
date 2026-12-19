@@ -640,6 +640,7 @@ export default function ShipperPortalWorkspace() {
     discharge_rate_mt_day: '2000',
     discharge_laytime_terms: 'SHINC',
     freight_terms: 'FIOST',
+    targetChannel: 'BOTH',
     isActiveCargo: false,
     shipperRole: 'PRINCIPAL', // 'PRINCIPAL' | 'BROKER_MANDATE'
     mandateProofFile: null,
@@ -1137,6 +1138,8 @@ export default function ShipperPortalWorkspace() {
           discharge_rate_mt_day: dischRate,
           discharge_laytime_terms: newCargoForm.discharge_laytime_terms,
           freight_terms: newCargoForm.freight_terms,
+          target_channel: newCargoForm.targetChannel || 'BOTH',
+          targetChannel: newCargoForm.targetChannel || 'BOTH',
           is_active_cargo: true,
           shipper_role: newCargoForm.shipperRole,
           verification_status: verificationStatus,
@@ -1164,6 +1167,7 @@ export default function ShipperPortalWorkspace() {
           discharge_rate_mt_day: '2000',
           discharge_laytime_terms: 'SHINC',
           freight_terms: 'FIOST',
+          targetChannel: 'BOTH',
           isActiveCargo: false,
           shipperRole: 'PRINCIPAL',
           mandateProofFile: null,
@@ -4428,6 +4432,30 @@ Departamento de Fletamentos
                     <option key={term} value={term}>{term}</option>
                   ))}
                 </select>
+              </div>
+
+              {/* Canal de Distribución / Destinatarios */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  {tPortal('Canal de Distribución / Destinatarios *', lang)}
+                </label>
+                <select
+                  data-allow-charterer-60="true"
+                  value={newCargoForm.targetChannel}
+                  onChange={(e) => setNewCargoForm({ ...newCargoForm, targetChannel: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold"
+                >
+                  <option value="BOTH">{tPortal('Mercado Completo: Armadores y Brókers', lang)}</option>
+                  <option value="DIRECT_OWNERS">{tPortal('Solo Armadores Directos', lang)}</option>
+                  <option value="BROKERS_ONLY">{tPortal('Solo Brókers Verificados', lang)}</option>
+                </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  {newCargoForm.targetChannel === 'BROKERS_ONLY'
+                    ? tPortal('Tu carga se publicará para brókers verificados y permanecerá oculta para armadores directos (hasta que un bróker emita una solicitud).', lang)
+                    : newCargoForm.targetChannel === 'DIRECT_OWNERS'
+                    ? tPortal('Tu carga será remitida directamente a la bolsa de armadores directos.', lang)
+                    : tPortal('Visibilidad en la bolsa de armadores directos y en la mesa de brókers verificados.', lang)}
+                </p>
               </div>
 
               {/* Notas Técnicas / Observaciones Operativas */}

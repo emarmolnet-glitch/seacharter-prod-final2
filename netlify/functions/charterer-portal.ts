@@ -510,6 +510,9 @@ export default async (request: Request, _context: Context) => {
         LEFT JOIN owner_vessel_positions ovp ON ci.position_id = ovp.id
         LEFT JOIN vessels_master vm ON ovp.imo_number::text = vm.imo_number::text
         WHERE ci.charterer_org_id = $1
+          AND (ci.source_type IS NULL OR ci.source_type <> 'BROKER_RFQ')
+          AND (ci.status IS NULL OR ci.status <> 'QUOTED_TO_BROKER')
+          AND (ci.vetting_snapshot_json->>'sourceType' IS NULL OR ci.vetting_snapshot_json->>'sourceType' <> 'BROKER_RFQ')
         ORDER BY ci.created_at DESC;
       `, [targetChartererOrgId]);
 
@@ -618,6 +621,8 @@ export default async (request: Request, _context: Context) => {
           counterOfferRate: row.counter_offer_rate !== null && row.counter_offer_rate !== undefined ? Number(row.counter_offer_rate) : null,
           counterOfferNotes: row.counter_offer_notes || null,
           counterOfferAt: row.counter_offer_at || null,
+          targetChannel: snapshot.targetChannel || snapshot.target_channel || 'BOTH',
+          target_channel: snapshot.targetChannel || snapshot.target_channel || 'BOTH',
           acceptedByChartererAt: row.accepted_by_charterer_at || null,
           contactUnlockedAt: isContactUnlocked ? (row.contact_unlocked_at || null) : null,
           contactUnlockedBy: isContactUnlocked ? (row.contact_unlocked_by || null) : null,
@@ -1010,6 +1015,11 @@ export default async (request: Request, _context: Context) => {
       const rawRole = String(body.shipper_role || body.shipperRole || 'PRINCIPAL').trim().toUpperCase();
       const shipperRole = rawRole === 'BROKER_MANDATE' ? 'BROKER_MANDATE' : 'PRINCIPAL';
 
+      const rawTargetChannel = String(body.target_channel || body.targetChannel || 'BOTH').trim().toUpperCase();
+      const targetChannel = ['DIRECT_OWNERS', 'BROKERS_ONLY', 'BOTH'].includes(rawTargetChannel)
+        ? rawTargetChannel
+        : 'BOTH';
+
       // Mandate proof file validation
       const rawProofData = body.mandate_proof_data || body.mandateProofData;
       let parsedProofData: string | null = null;
@@ -1073,6 +1083,8 @@ export default async (request: Request, _context: Context) => {
         shipper_role: shipperRole,
         verification_status: verificationStatus,
         mandate_proof_name: parsedProofName,
+        targetChannel,
+        target_channel: targetChannel,
         compatibilityWarning,
         compatibility_warning: compatibilityWarning,
       };
@@ -1083,13 +1095,13 @@ export default async (request: Request, _context: Context) => {
           pol_name, pod_name, laycan_start, laycan_end,
           load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
           mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
-          vetting_snapshot_json, status
+          vetting_snapshot_json, status, target_channel
         ) VALUES (
           $1, $2, $3, $4, $5,
           $6, $7, $8, $9,
           $10, $11, $12, $13, $14,
           $15, $16, $17, $18,
-          $19::jsonb, 'PENDING'
+          $19::jsonb, 'PENDING', $20
         ) RETURNING *;
       `, [
         positionId,
@@ -1110,7 +1122,8 @@ export default async (request: Request, _context: Context) => {
         parsedProofMime,
         parsedProofName,
         parsedProofSize,
-        JSON.stringify(vettingSnapshot)
+        JSON.stringify(vettingSnapshot),
+        targetChannel
       ]);
 
       const inserted = inqInsert.rows[0];
@@ -1146,6 +1159,8 @@ export default async (request: Request, _context: Context) => {
           mandate_proof_name: inserted.mandate_proof_name || parsedProofName || null,
           mandate_proof_mime: inserted.mandate_proof_mime || parsedProofMime || null,
           mandate_proof_size: inserted.mandate_proof_size ? Number(inserted.mandate_proof_size) : (parsedProofSize || null),
+          targetChannel,
+          target_channel: targetChannel,
           status: inserted.status,
           createdAt: inserted.created_at,
           ownerResponse: null,

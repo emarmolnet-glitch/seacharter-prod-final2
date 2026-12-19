@@ -338,8 +338,11 @@ const CORRIDORS = [
 export function isFixtureOwnerConfirmed(f) {
   if (!f) return false;
   if (f.owner_confirmed === true || f.owner_confirmed === 'true' || f.owner_confirmed === 1) return true;
-  if (f.owner_confirmation_at) return true;
-  if (f.status === 'FIXED') return true;
+  if (f.owner_confirmation_status === 'OWNER_QUOTED' || f.owner_confirmation_status === 'CONFIRMED') return true;
+  if (f.owner_confirmation_at || f.owner_confirmed_at || f.owner_quoted_at) return true;
+  if (f.blind_status === 'owner_quoted') return true;
+  if (Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight)) return true;
+  if (f.status === 'FIXED' || f.status === 'QUOTED_TO_BROKER') return true;
   if (typeof f.notes === 'string' && (f.notes.includes('[OWNER_CONFIRMED') || f.notes.includes('[ARMADOR_CONFIRMADO'))) return true;
   return false;
 }
@@ -4488,6 +4491,39 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
+  // Disparar envío formal de Oferta Ciega al Portal Cargador
+  const handleSendBlindOfferToCharterer = async (fixture) => {
+    if (!fixture || !fixture.id) return;
+    setIsLoadingFixtures(true);
+    try {
+      const validityHours = Number(fixture.validity_hours) || 24;
+      const expiryDateIso = new Date(Date.now() + validityHours * 60 * 60 * 1000).toISOString();
+
+      const res = await updateBrokerFixture({
+        id: fixture.id,
+        broker_user_id: brokerUserId,
+        blind_status: 'sent_blind',
+        status: 'FIRM_OFFER',
+        offer_expires_at: expiryDateIso,
+      });
+
+      showNotice(`Oferta Ciega #${fixture.id} enviada al Portal Cargador con éxito (blind_status: sent_blind)`);
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === fixture.id
+            ? { ...item, blind_status: 'sent_blind', status: 'FIRM_OFFER', offer_expires_at: expiryDateIso }
+            : item
+        )
+      );
+      await loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending blind offer to charterer:', err);
+      showNotice(err.message || 'Error al enviar oferta ciega', 'error');
+    } finally {
+      setIsLoadingFixtures(false);
+    }
+  };
+
   // Submit Linked Blind Offer to Charterer Portal
   const handleSubmitLinkedBlindOffer = async (e) => {
     e.preventDefault();
@@ -4505,9 +4541,11 @@ export default function BrokerDeskWorkspace() {
       const isTbn = Boolean(linkedBlindFormData.isTbn);
       const vesselName = isTbn ? 'TBN' : (linkedBlindFormData.vesselName || 'TBN');
       const vesselImo = isTbn ? null : (linkedBlindFormData.vesselImo || null);
+      const brokerName = brokerProfile?.broker_name || brokerProfile?.company_name || 'Mesa Bróker Verificada';
 
       const payload = {
         broker_user_id: brokerUserId,
+        broker_display_name: brokerName,
         cargo_inquiry_id: c?.id || null,
         cargo_route_id: c?.cargo_route_id || c?.route_id || null,
         counterparty_name: c?.shipper_plan_tier === 'pro'
@@ -4530,17 +4568,40 @@ export default function BrokerDeskWorkspace() {
         company_id: linkedBlindFormData.ownerCompanyId || null,
         is_tbn: isTbn,
         is_blind_offer: true,
-        blind_status: 'sent_blind',
-        status: 'FIRM_OFFER',
+        blind_status: 'awaiting_owner_quote',
+        owner_confirmation_status: 'PENDING_OWNER_QUOTE',
+        sourceType: 'BROKER_RFQ',
+        status: 'INDICATION',
         shipper_plan_tier: c?.shipper_plan_tier || 'pro',
         cargo_source: 'charterer_portal',
-        notes: linkedBlindFormData.notes || `Oferta Ciega vinculada a ${linkedBlindFormData.ownerName}`,
+        notes: linkedBlindFormData.notes || `Consulta RFQ vinculada a ${linkedBlindFormData.ownerName} (Doble Ciego)`,
       };
 
       const res = await createLinkedBlindOffer(payload);
       const createdFixture = res?.fixture || { ...payload, id: `FX-${Date.now().toString().slice(-4)}` };
 
-      showNotice(`Oferta Ciega #${createdFixture.id} enviada al Portal Cargador con éxito (blind_status: sent_blind)`);
+      // Registrar la solicitud vinculada en el Portal Armador (solo si DataBridge no creó ya la fila)
+      if (c?.id && !createdFixture?.owner_inquiry_id) {
+        try {
+          await fetch(`/api/v1/owner/inquiries/${c.id}/action`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'link_broker_rfq',
+              sourceType: 'BROKER_RFQ',
+              brokerFixtureId: createdFixture.id,
+              brokerUserId,
+              brokerName,
+              owner_org_id: linkedBlindFormData.ownerCompanyId || null,
+              vessel_imo: vesselImo || null,
+            }),
+          });
+        } catch (linkErr) {
+          console.warn('[BrokerDesk] Error linking inquiry to broker RFQ:', linkErr);
+        }
+      }
+
+      showNotice(`Consulta de cotización #${createdFixture.id} enviada al Armador con éxito (blind_status: awaiting_owner_quote)`);
       setLinkedBlindModalOpen(false);
 
       setFixtures((prev) => {
@@ -4551,7 +4612,7 @@ export default function BrokerDeskWorkspace() {
       loadFixturesData();
     } catch (err) {
       console.error('[BrokerDesk] Error sending linked blind offer:', err);
-      showNotice(err.message || 'Error al enviar oferta ciega', 'error');
+      showNotice(err.message || 'Error al enviar consulta al armador', 'error');
     } finally {
       setIsLoadingFixtures(false);
     }
@@ -8139,6 +8200,11 @@ export default function BrokerDeskWorkspace() {
                         (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
                       const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
 
+                      const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
+                        f.owner_confirmation_status === 'OWNER_QUOTED' ||
+                        f.status === 'QUOTED_TO_BROKER' ||
+                        Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
+
                       const isShipperPro = f.shipper_plan_tier === 'pro';
                       const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
                       const shipperBadgeStyle = isShipperPro
@@ -8192,6 +8258,18 @@ export default function BrokerDeskWorkspace() {
 
                           {/* Columna 2: Contraparte (estado doble ciego) */}
                           <td className="py-2.5 px-3 align-top min-w-[200px]">
+                            {hasOwnerQuoted && ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
+                                <i className="fa-solid fa-circle-check text-emerald-600 text-[8px]"></i>
+                                <span>🟢 Armador Cotizó · ${f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd}/MT</span>
+                              </span>
+                            )}
+                            {f.blind_status === 'awaiting_owner_quote' && !hasOwnerQuoted && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
+                                <i className="fa-solid fa-clock text-amber-600 text-[8px]"></i>
+                                <span>⏳ Esperando Cotización Armador</span>
+                              </span>
+                            )}
                             {isAcceptedByCharterer && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
                                 <i className="fa-solid fa-circle-check text-emerald-600 text-[8px] animate-pulse"></i>
@@ -8353,6 +8431,13 @@ export default function BrokerDeskWorkspace() {
               f.blind_status === 'broker_identified_unlocked' ||
               (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
             const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
+            const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
+              f.owner_confirmation_status === 'OWNER_QUOTED' ||
+              f.status === 'QUOTED_TO_BROKER' ||
+              Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
+            const ownerQuotedRate = f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd;
+            const ownerQuotedVessel = f.linked_vessel_name || f.owner_quoted_vessel || f.vessel_name || 'TBN';
+            const ownerQuotedNotes = f.owner_quote_notes || f.owner_quoted_notes || '';
 
             const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
             const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
@@ -8435,6 +8520,44 @@ export default function BrokerDeskWorkspace() {
                           <span>Revisar Oferta / Buque</span>
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {/* Banner: Consulta enviada al Armador / Cotización del Armador */}
+                  {['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs text-amber-900 uppercase">
+                          <i className="fa-solid fa-clock text-amber-600"></i>
+                          <span>Consulta Enviada al Armador</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">
+                          {hasOwnerQuoted ? 'Cotización Recibida' : 'Pendiente Cotización'}
+                        </span>
+                      </div>
+                      {hasOwnerQuoted ? (
+                        <div className="p-2 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 font-bold text-xs space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <i className="fa-solid fa-circle-check text-emerald-600"></i>
+                            <span>🟢 Armador Cotizó · ${ownerQuotedRate}/MT · M/V {ownerQuotedVessel}</span>
+                          </div>
+                          {ownerQuotedNotes && (
+                            <p className="text-[10px] text-slate-600 italic pl-5">{ownerQuotedNotes}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-amber-800 leading-tight">
+                          El armador ha recibido esta solicitud bajo doble ciego. Puedes esperar su respuesta o disparar la oferta ciega hacia el cargador.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSendBlindOfferToCharterer(f)}
+                        className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <i className="fa-solid fa-paper-plane text-xs"></i>
+                        <span>Enviar Oferta Ciega al Cargador</span>
+                      </button>
                     </div>
                   )}
 
@@ -8523,6 +8646,12 @@ export default function BrokerDeskWorkspace() {
                           M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
                         </span>
                       </div>
+                      {hasOwnerQuoted && (
+                        <div className="p-1.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-900 font-bold text-[11px] flex items-center gap-1">
+                          <i className="fa-solid fa-circle-check text-emerald-600 text-[10px]"></i>
+                          <span>🟢 Armador Cotizó · ${ownerQuotedRate}/MT · M/V {ownerQuotedVessel}</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Botón Acción Rápida: Confirmar Armador */}
