@@ -45,6 +45,14 @@ async function requestWorkflow(method, url, body = null, options = {}) {
     throw err;
   }
 
+  if (data?.workflow && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new CustomEvent('seacharter:recap-workflow-updated', { detail: data.workflow }));
+    } catch (e) {
+      console.warn('[recapWorkflowService] Notice dispatching recap-workflow-updated event:', e);
+    }
+  }
+
   return data;
 }
 

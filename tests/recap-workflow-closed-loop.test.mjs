@@ -263,3 +263,47 @@ test('12. recapWorkflowService.mjs exports all 10 client operations consuming /a
     assert.match(recapWorkflowServiceSource, new RegExp(`export\\s+(?:async\\s+)?function\\s+${fn}\\b`));
   }
 });
+
+test('13. recap-workflow.ts extracts both flat and nested payload objects with extractPayloadObject', () => {
+  // Transpile recap-workflow.ts to test helper or verify source matches
+  assert.match(recapWorkflowFuncSource, /function extractPayloadObject/);
+  assert.match(recapWorkflowFuncSource, /extractPayloadObject\(body,\s*\[['"]charterer_details['"]/);
+  assert.match(recapWorkflowFuncSource, /extractPayloadObject\(body,\s*\[['"]broker_draft['"]/);
+  assert.match(recapWorkflowFuncSource, /extractPayloadObject\(body,\s*\[['"]owner_proposal['"]/);
+  assert.match(recapWorkflowFuncSource, /extractPayloadObject\(body,\s*\[['"]final_recap['"]/);
+});
+
+test('14. charterer_accept_recap treats accepted: false as revision request and never accepts recap accidentally', () => {
+  assert.match(
+    recapWorkflowFuncSource,
+    /isRevisionRequest\s*=\s*body\.request_revision\s*===\s*true\s*\|\|\s*body\.accepted\s*===\s*false\s*\|\|\s*body\.action_type\s*===\s*['"]revision['"]/
+  );
+});
+
+test('15. recap-workflow.ts GET matches (fixture_id OR inquiry_id) and broker_send_to_owner supports automatic upsert', () => {
+  assert.match(
+    recapWorkflowFuncSource,
+    /fixture_id::text\s*=\s*\$\$\{idx\}::text\s+OR\s+inquiry_id\s*=\s*\$\$\{idx\s*\+\s*1\}::uuid/
+  );
+  assert.match(
+    recapWorkflowFuncSource,
+    /INSERT INTO fixture_recaps\s*\(\s*fixture_id,\s*inquiry_id,\s*channel_mode,\s*workflow_stage/
+  );
+});
+
+test('16. dispatch_email auto-resolves email address from workflow and supports target_role without failing with 400', () => {
+  assert.match(
+    recapWorkflowFuncSource,
+    /body\.recipient_role\s*\|\|\s*body\.target_role\s*\|\|\s*['"]CHARTERER['"]/
+  );
+  assert.match(recapWorkflowFuncSource, /extractEmailFromText/);
+  assert.match(recapWorkflowFuncSource, /sentViaServer:\s*false/);
+  assert.match(recapWorkflowFuncSource, /Sin email registrado; abriendo borrador de correo vacío/);
+});
+
+test('17. Structured recap_text is generated with vessel, route, rates and terms, and custom CP text is preserved on final issue', () => {
+  assert.match(recapWorkflowFuncSource, /function buildStructuredRecapText/);
+  assert.match(recapWorkflowFuncSource, /FINAL FIXTURE RECAP \(CLEAN \/ FIXED\)/);
+  assert.match(recapWorkflowFuncSource, /DIGITAL SEAL & CONFIRMATION/);
+  assert.match(recapWorkflowFuncSource, /current\.cp_document_text/);
+});

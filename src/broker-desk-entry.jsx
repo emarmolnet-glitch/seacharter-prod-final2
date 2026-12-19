@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import BrokerDeskWorkspace from './components/BrokerDeskWorkspace.jsx';
 import './utils/maritimeTranslateGuard.mjs';
+import './services/recapEditorBridge.js';
 
 let brokerDeskRoot = null;
 

@@ -49,6 +49,10 @@ export default async (request: Request, context: Context) => {
           subscriptionStatus: auth.session.subscriptionStatus,
           trialEndsAt: auth.session.trialEndsAt,
           vettingStatus: auth.session.vettingStatus,
+          taxIdVat: auth.session.taxIdVat || null,
+          fiscalAddress: auth.session.fiscalAddress || null,
+          contactEmail: auth.session.contactEmail || null,
+          countryCode: auth.session.countryCode || null,
         }
       }, {
         headers: { 'Access-Control-Allow-Origin': '*' }

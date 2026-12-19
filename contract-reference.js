@@ -1,6 +1,13 @@
 (function initializeContractReference(globalObject) {
     'use strict';
 
+    if (globalObject && globalObject.__seacharterContractRefInitialized) {
+        return;
+    }
+    if (globalObject) {
+        globalObject.__seacharterContractRefInitialized = true;
+    }
+
     const SESSION_KEY = 'active_contract_ref';
     const SHARED_STORAGE_KEY = 'active_core_pro_session';
     const BROADCAST_CHANNEL_NAME = 'core_bridge_sync';
@@ -326,9 +333,12 @@
         } catch (_error) {}
     }
 
+    let isBroadcastingShared = false;
+
     function writeSharedActiveSession(reference) {
         const normalized = normalizeReference(reference);
         if (!normalized) return;
+        if (isBroadcastingShared) return;
 
         let existingSharedRef = '';
         try {
@@ -340,20 +350,24 @@
         } catch (_error) {}
 
         if (existingSharedRef !== normalized) {
-            const payload = { reference: normalized, timestamp: Date.now() };
+            isBroadcastingShared = true;
             try {
-                globalObject.localStorage?.setItem(SHARED_STORAGE_KEY, JSON.stringify(payload));
-            } catch (_error) {}
-            try {
-                if (typeof globalObject.BroadcastChannel === 'function') {
-                    const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                    channel.postMessage({ type: 'active_core_pro_session', ...payload });
-                    channel.close?.();
-                }
-            } catch (_error) {}
+                const payload = { reference: normalized, timestamp: Date.now() };
+                try {
+                    globalObject.localStorage?.setItem(SHARED_STORAGE_KEY, JSON.stringify(payload));
+                } catch (_error) {}
+                try {
+                    if (typeof globalObject.BroadcastChannel === 'function') {
+                        const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                        channel.postMessage({ type: 'active_core_pro_session', ...payload });
+                        channel.close?.();
+                    }
+                } catch (_error) {}
+                broadcastCoreSessionActive(normalized);
+            } finally {
+                isBroadcastingShared = false;
+            }
         }
-
-        broadcastCoreSessionActive(normalized);
     }
 
     function clearSharedActiveSession() {
@@ -379,8 +393,11 @@
         return '';
     }
 
+    let isUpdatingUrl = false;
+
     function writeUrlReference(reference) {
         if (!globalObject.location || !globalObject.history?.replaceState) return;
+        if (isUpdatingUrl) return;
         const normalized = normalizeReference(reference);
         if (!normalized) return;
 
@@ -397,12 +414,17 @@
             return;
         }
 
-        url.searchParams.set('ref', normalized);
-        url.searchParams.delete('contract_ref');
-        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
-        const currentUrl = `${globalObject.location.pathname || ''}${globalObject.location.search || ''}${globalObject.location.hash || ''}`;
-        if (currentUrl !== nextUrl) {
-            globalObject.history.replaceState(globalObject.history.state, '', nextUrl);
+        isUpdatingUrl = true;
+        try {
+            url.searchParams.set('ref', normalized);
+            url.searchParams.delete('contract_ref');
+            const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+            const currentUrl = `${globalObject.location.pathname || ''}${globalObject.location.search || ''}${globalObject.location.hash || ''}`;
+            if (currentUrl !== nextUrl) {
+                globalObject.history.replaceState(globalObject.history.state, '', nextUrl);
+            }
+        } finally {
+            isUpdatingUrl = false;
         }
     }
 

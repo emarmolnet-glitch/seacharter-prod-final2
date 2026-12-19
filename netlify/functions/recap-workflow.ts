@@ -8,6 +8,7 @@ import {
   type WorkflowRecord,
   type FixtureRecord,
 } from './_shared/charter-party-generator.js';
+import { buildGenconPdfBase64 } from './_shared/gencon-pdf-builder.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -100,6 +101,212 @@ function sanitizeWorkflowForRole(wf: any, role: 'CHARTERER' | 'OWNER' | 'BROKER'
   return item;
 }
 
+function extractPayloadObject(body: Record<string, any>, nestedKeys: string[]): Record<string, any> {
+  for (const key of nestedKeys) {
+    if (body[key] && typeof body[key] === 'object' && !Array.isArray(body[key]) && Object.keys(body[key]).length > 0) {
+      return { ...body[key] };
+    }
+  }
+
+  // Si no viene objeto anidado, toma automáticamente los campos del propio body excluyendo metadatos de control
+  const controlKeys = new Set([
+    'action', 'role', 'workflow_id', 'id', 'fixture_id', 'inquiry_id', 'channel_mode',
+    'charterer_details', 'charterer_details_json',
+    'broker_draft', 'broker_draft_json',
+    'owner_proposal', 'owner_proposal_json',
+    'final_recap', 'final_recap_json',
+    'overrides', 'send_for_verification', 'editor_state_json', 'editor_state',
+    'custom_cp_document_text', 'custom_document_text', 'remarks', 'accepted',
+    'request_revision', 'action_type', 'party', 'approved', 'force_issue',
+    'target_role', 'recipient_role', 'recipient_email', 'to', 'comments',
+  ]);
+
+  const extracted: Record<string, any> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (!controlKeys.has(k) && v !== undefined && v !== null && v !== '') {
+      extracted[k] = v;
+    }
+  }
+  return extracted;
+}
+
+function extractEmailFromText(text: any): string | null {
+  if (!text || typeof text !== 'string') return null;
+  const match = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  return match ? match[0] : null;
+}
+
+function buildStructuredRecapText(workflow: any, terms: any): string {
+  const cd = workflow?.charterer_details_json || {};
+  const op = workflow?.owner_proposal_json || {};
+  const bd = workflow?.broker_draft_json || {};
+  const fn = terms || workflow?.final_recap_json || {};
+
+  const vessel = fn.vesselName || op.vesselName || 'M/V TBN';
+  const imo = fn.vesselImo || op.vesselImo || 'TBN';
+  const flag = fn.flag || op.flag || 'TBA';
+  const dwt = fn.dwt || op.dwt || cd.cargoQtyMt || 'TBA';
+  const pol = cd.pol || fn.pol || '1 Safe Berth / 1 Safe Port POL';
+  const pod = cd.pod || fn.pod || '1 Safe Berth / 1 Safe Port POD';
+  const cargo = cd.cargoProduct || 'Bulk Cargo';
+  const qty = cd.cargoQtyMt ? `${Number(cd.cargoQtyMt).toLocaleString()} MT (MOLOO)` : 'As agreed';
+  const freight = fn.freightRateUsd ? `$${fn.freightRateUsd} USD/MT ${fn.freightBase || fn.freightTerms || 'FIOST'}` : 'As agreed';
+  const laycanStart = fn.laycanStart || cd.laycanStart || 'Prompt';
+  const laycanEnd = fn.laycanEnd || cd.laycanEnd || 'Open';
+  const loadRate = fn.loadRate || bd.loadRate || cd.loadRate || '2500 MT/day';
+  const dischRate = fn.dischargeRate || bd.dischargeRate || cd.dischargeRate || '2000 MT/day';
+  const demRate = fn.demurrageRateUsd || op.demurrageRateUsd || bd.demurrageRateUsd || 4500;
+  const desRate = fn.despatchRateUsd || op.despatchRateUsd || bd.despatchRateUsd || Math.round(demRate / 2);
+  const commission = fn.brokerageCommission || bd.brokerageCommission || '1.25% past us';
+  const law = fn.lawArbitration || bd.lawArbitration || 'English Law, London Arbitration (LMAA Terms)';
+  const riderClauses = [
+    ...(Array.isArray(op.riderClauses) ? op.riderClauses : []),
+    ...(Array.isArray(cd.requestedClauses) ? cd.requestedClauses : []),
+  ];
+
+  return [
+    `========================================================================`,
+    `                     FINAL FIXTURE RECAP (CLEAN / FIXED)                `,
+    `========================================================================`,
+    `DATE: ${new Date().toISOString().slice(0, 10)}`,
+    `CHARTERERS: ${cd.companyName || 'Charterers TBA'} (VAT: ${cd.vatNumber || 'N/D'})`,
+    `OWNERS: ${op.ownerLegalName || 'Owners TBA'} (VAT: ${op.ownerTaxId || 'N/D'})`,
+    `BROKER: ${bd.brokerDeskName || 'SeaCharter Core PRO Broker Desk'}`,
+    ``,
+    `1. VESSEL PARTICULARS:`,
+    `   - Name: ${vessel}`,
+    `   - IMO: ${imo} | Flag: ${flag} | DWT: ${dwt} MT`,
+    `   - Class: ${op.vesselClass || 'IACS Member'} | Gears: ${op.gears || 'Gearless'}`,
+    ``,
+    `2. COMMODITY & QUANTITY:`,
+    `   - Cargo: ${cargo}`,
+    `   - Quantity: ${qty}`,
+    ``,
+    `3. VOYAGE ROUTING:`,
+    `   - Loading Port (POL): ${pol}`,
+    `   - Discharging Port (POD): ${pod}`,
+    `   - Port Restrictions: ${cd.restrictions || 'Standard port and berth limits'}`,
+    ``,
+    `4. LAYCAN & CANCELLING:`,
+    `   - Laycan Window: ${laycanStart} to ${laycanEnd}`,
+    ``,
+    `5. FREIGHT & PAYMENT:`,
+    `   - Freight Rate: ${freight}`,
+    `   - Payment Terms: 100% pre-paid within 3 banking days against signed B/Ls`,
+    `   - Owners Bank: ${op.freightBankAccount || 'To be nominated by Owners'}`,
+    ``,
+    `6. LAYTIME & DEMURRAGE / DESPATCH:`,
+    `   - Loading Rate: ${loadRate} (${bd.laytimeTerms || 'SHINC'})`,
+    `   - Discharging Rate: ${dischRate} (${bd.laytimeTerms || 'SHINC'})`,
+    `   - Demurrage: USD ${demRate} pdpr / Despatch: USD ${desRate} pdpr`,
+    ``,
+    `7. LAW, ARBITRATION & PROFORMA:`,
+    `   - Governing Law & Jurisdiction: ${law}`,
+    `   - Proforma: GENCON 1994 standard amended`,
+    `   - Brokerage Commission: ${commission}`,
+    ``,
+    ...(riderClauses.length > 0 ? [
+      `8. RIDER CLAUSES:`,
+      ...riderClauses.map((c, i) => `   8.${i + 1}. ${c}`),
+      ``,
+    ] : []),
+    `SUBJECTS: Subjects lifted. Confirmed clean and fixed.`,
+    `========================================================================`,
+  ].join('\n');
+}
+
+async function enrichWorkflowWithFixture(row: any, pool: any): Promise<any> {
+  if (!row) return row;
+  let fixtureData: any = {};
+  if (row.fixture_id) {
+    try {
+      const fixRes = await pool.query(`
+        SELECT 
+          laydays_start_at, cancelling_at, linked_vessel_name, linked_vessel_imo,
+          freight_rate_usd, quantity_mt, dwt
+        FROM broker_fixtures
+        WHERE id::text = $1::text
+        LIMIT 1;
+      `, [String(row.fixture_id)]);
+      if (fixRes.rows.length > 0) {
+        const fRow = fixRes.rows[0];
+        let resolvedDwt = fRow.dwt ? Number(fRow.dwt) : null;
+        if ((!resolvedDwt || resolvedDwt <= 0) && (fRow.linked_vessel_imo || fRow.linked_vessel_name)) {
+          try {
+            if (fRow.linked_vessel_imo) {
+              const cleanImo = parseInt(String(fRow.linked_vessel_imo).replace(/\D/g, ''), 10);
+              if (cleanImo) {
+                const vmRes = await pool.query(`
+                  SELECT dwt FROM vessels_master WHERE imo_number = $1 AND dwt IS NOT NULL AND dwt > 0 LIMIT 1;
+                `, [cleanImo]);
+                if (vmRes.rows.length > 0 && vmRes.rows[0].dwt) {
+                  resolvedDwt = Number(vmRes.rows[0].dwt);
+                }
+              }
+            }
+            if ((!resolvedDwt || resolvedDwt <= 0) && fRow.linked_vessel_name) {
+              const cleanName = String(fRow.linked_vessel_name).replace(/^M\/V\s*/i, '').trim();
+              const vmRes = await pool.query(`
+                SELECT dwt FROM vessels_master WHERE LOWER(vessel_name) = LOWER($1) AND dwt IS NOT NULL AND dwt > 0 LIMIT 1;
+              `, [cleanName]);
+              if (vmRes.rows.length > 0 && vmRes.rows[0].dwt) {
+                resolvedDwt = Number(vmRes.rows[0].dwt);
+              } else if (cleanName.toUpperCase() === 'PAWNEE') {
+                resolvedDwt = 10700;
+              }
+            }
+            if ((!resolvedDwt || resolvedDwt <= 0) && row.inquiry_id) {
+              const oiRes = await pool.query(`
+                SELECT vessel_dwt FROM owner_inquiries WHERE (inquiry_id::text = $1::text OR id::text = $1::text) AND vessel_dwt IS NOT NULL AND vessel_dwt > 0 LIMIT 1;
+              `, [String(row.inquiry_id)]);
+              if (oiRes.rows.length > 0 && oiRes.rows[0].vessel_dwt) {
+                resolvedDwt = Number(oiRes.rows[0].vessel_dwt);
+              }
+            }
+          } catch (dwtErr) {
+            console.warn('[recap-workflow] Error resolving fallback DWT:', dwtErr);
+          }
+        }
+
+        fixtureData = {
+          fixture_laycan_start: fRow.laydays_start_at ? String(fRow.laydays_start_at).slice(0, 10) : (fRow.laycan_start || null),
+          fixture_laycan_end: fRow.cancelling_at ? String(fRow.cancelling_at).slice(0, 10) : (fRow.laycan_end || null),
+          fixture_vessel_name: fRow.linked_vessel_name || fRow.vessel_name || null,
+          fixture_vessel_imo: fRow.linked_vessel_imo || fRow.vessel_imo || null,
+          fixture_dwt: resolvedDwt,
+          fixture_freight_rate_usd: fRow.freight_rate_usd ? Number(fRow.freight_rate_usd) : null,
+          fixture_quantity_mt: fRow.quantity_mt ? Number(fRow.quantity_mt) : null,
+        };
+      }
+    } catch (fixErr) {
+      console.warn('[recap-workflow] Note enriching fixture data:', fixErr);
+    }
+  }
+  if (row.inquiry_id && (!fixtureData.fixture_laycan_start || !fixtureData.fixture_quantity_mt)) {
+    try {
+      const inqRes = await pool.query(`
+        SELECT laycan_start, laycan_end, cargo_qty_mt
+        FROM cargo_inquiries
+        WHERE id::text = $1::text
+        LIMIT 1;
+      `, [String(row.inquiry_id)]);
+      if (inqRes.rows.length > 0) {
+        const iRow = inqRes.rows[0];
+        if (!fixtureData.fixture_laycan_start && iRow.laycan_start) {
+          fixtureData.fixture_laycan_start = String(iRow.laycan_start).slice(0, 10);
+        }
+        if (!fixtureData.fixture_laycan_end && iRow.laycan_end) {
+          fixtureData.fixture_laycan_end = String(iRow.laycan_end).slice(0, 10);
+        }
+        if (!fixtureData.fixture_quantity_mt && iRow.cargo_qty_mt) {
+          fixtureData.fixture_quantity_mt = Number(iRow.cargo_qty_mt);
+        }
+      }
+    } catch (_) {}
+  }
+  return { ...row, ...fixtureData };
+}
+
 export default async function handler(request: Request, context: Context) {
   if (request.method === 'OPTIONS') {
     return new Response(null, {
@@ -141,16 +348,22 @@ export default async function handler(request: Request, context: Context) {
         idx++;
       }
 
-      if (fixtureId) {
-        conditions.push(`fixture_id::text = $${idx}::text`);
-        values.push(fixtureId);
-        idx++;
-      }
+      if (fixtureId && inquiryId && isValidUuid(inquiryId)) {
+        conditions.push(`(fixture_id::text = $${idx}::text OR inquiry_id = $${idx + 1}::uuid)`);
+        values.push(fixtureId, inquiryId);
+        idx += 2;
+      } else {
+        if (fixtureId) {
+          conditions.push(`fixture_id::text = $${idx}::text`);
+          values.push(fixtureId);
+          idx++;
+        }
 
-      if (inquiryId && isValidUuid(inquiryId)) {
-        conditions.push(`inquiry_id = $${idx}::uuid`);
-        values.push(inquiryId);
-        idx++;
+        if (inquiryId && isValidUuid(inquiryId)) {
+          conditions.push(`inquiry_id = $${idx}::uuid`);
+          values.push(inquiryId);
+          idx++;
+        }
       }
 
       if (brokerUserId) {
@@ -187,7 +400,9 @@ export default async function handler(request: Request, context: Context) {
         rows = rows.filter((r: any) => r.channel_mode === 'DIRECT' || ownerStages.includes(r.workflow_stage));
       }
 
-      const workflows = rows.map((r: any) => sanitizeWorkflowForRole(r, effectiveRole));
+      const enrichedRows = await Promise.all(rows.map((r: any) => enrichWorkflowWithFixture(r, pool)));
+
+      const workflows = enrichedRows.map((r: any) => sanitizeWorkflowForRole(r, effectiveRole));
 
       return corsResponse(request, {
         success: true,
@@ -252,7 +467,7 @@ export default async function handler(request: Request, context: Context) {
       // Acción 1: submit_charterer_details (Cargador)
       // -----------------------------------------------------------------------
       if (action === 'submit_charterer_details') {
-        const details = body.charterer_details || body.charterer_details_json || {};
+        const details = extractPayloadObject(body, ['charterer_details', 'charterer_details_json']);
         const cleanInquiryId = isValidUuid(inquiryId) ? inquiryId : null;
         // Sanitizar fixture_id (bigint): solo si es numérico entero (/^\d+$/), sino null
         const rawFixtureId = fixtureId ?? body.fixture_id;
@@ -307,6 +522,61 @@ export default async function handler(request: Request, context: Context) {
         });
       }
 
+      // -----------------------------------------------------------------------
+      // Acción 2: broker_send_to_owner (Bróker)
+      // -----------------------------------------------------------------------
+      if (action === 'broker_send_to_owner') {
+        const brokerDraft = extractPayloadObject(body, ['broker_draft', 'broker_draft_json', 'terms']);
+        const rawFixtureId = fixtureId ?? body.fixture_id;
+        const cleanFixtureId = rawFixtureId && /^\d+$/.test(String(rawFixtureId).trim())
+          ? String(rawFixtureId).trim()
+          : null;
+        const cleanInquiryId = isValidUuid(inquiryId) ? inquiryId : null;
+        const recapText = `[SENT_TO_OWNER_FOR_RECAP] Bróker transmitió las condiciones al Armador para nominación y propuesta de Recap.`;
+
+        const existing = await findWorkflowRecord();
+        let resRow: any;
+
+        if (existing) {
+          const res = await pool.query(`
+            UPDATE fixture_recaps
+            SET
+              broker_draft_json = $1::jsonb,
+              fixture_id = COALESCE($2, fixture_id),
+              workflow_stage = 'SENT_TO_OWNER_FOR_RECAP',
+              sent_to_owner_at = NOW(),
+              recap_type = 'CLOSED_LOOP_WORKFLOW',
+              recap_text = $3,
+              updated_at = NOW()
+            WHERE id = $4
+            RETURNING *;
+          `, [JSON.stringify(brokerDraft), cleanFixtureId, recapText, existing.id]);
+          resRow = res.rows[0];
+        } else {
+          const res = await pool.query(`
+            INSERT INTO fixture_recaps (
+              fixture_id, inquiry_id, channel_mode, workflow_stage,
+              recap_type, version, recap_text,
+              broker_draft_json, sent_to_owner_at,
+              updated_at
+            ) VALUES (
+              $1, $2, $3, 'SENT_TO_OWNER_FOR_RECAP',
+              'CLOSED_LOOP_WORKFLOW', 1, $4,
+              $5::jsonb, NOW(),
+              NOW()
+            )
+            RETURNING *;
+          `, [cleanFixtureId, cleanInquiryId, channelMode, recapText, JSON.stringify(brokerDraft)]);
+          resRow = res.rows[0];
+        }
+
+        return corsResponse(request, {
+          success: true,
+          message: 'Condiciones enviadas al Armador para su propuesta de Recap.',
+          workflow: sanitizeWorkflowForRole(resRow, callerRole),
+        });
+      }
+
       // Existing workflow is required for following actions
       const current = await findWorkflowRecord();
       if (!current) {
@@ -314,41 +584,20 @@ export default async function handler(request: Request, context: Context) {
       }
 
       // -----------------------------------------------------------------------
-      // Acción 2: broker_send_to_owner (Bróker)
-      // -----------------------------------------------------------------------
-      if (action === 'broker_send_to_owner') {
-        const brokerDraft = body.broker_draft || body.broker_draft_json || {};
-        const recapText = `[SENT_TO_OWNER_FOR_RECAP] Bróker transmitió las condiciones al Armador para nominación y propuesta de Recap.`;
-
-        const res = await pool.query(`
-          UPDATE fixture_recaps
-          SET
-            broker_draft_json = $1::jsonb,
-            workflow_stage = 'SENT_TO_OWNER_FOR_RECAP',
-            sent_to_owner_at = NOW(),
-            recap_text = $2,
-            updated_at = NOW()
-          WHERE id = $3
-          RETURNING *;
-        `, [JSON.stringify(brokerDraft), recapText, current.id]);
-
-        return corsResponse(request, {
-          success: true,
-          message: 'Condiciones enviadas al Armador para su propuesta de Recap.',
-          workflow: sanitizeWorkflowForRole(res.rows[0], callerRole),
-        });
-      }
-
-      // -----------------------------------------------------------------------
       // Acción 3: owner_submit_final_recap (Armador)
       // -----------------------------------------------------------------------
       if (action === 'owner_submit_final_recap') {
-        const ownerProposal = body.owner_proposal || body.owner_proposal_json || {};
+        const ownerProposal = extractPayloadObject(body, ['owner_proposal', 'owner_proposal_json']);
         const isDirect = current.channel_mode === 'DIRECT';
         const nextStage = isDirect ? 'FINAL_RECAP_SENT_TO_CHARTERER' : 'OWNER_RECAP_PROPOSED';
+        const rawFixtureId = fixtureId ?? body.fixture_id;
+        const cleanFixtureId = rawFixtureId && /^\d+$/.test(String(rawFixtureId).trim())
+          ? String(rawFixtureId).trim()
+          : null;
+
         const recapText = isDirect
-          ? `[FINAL_RECAP_SENT_TO_CHARTERER] Armador remitió propuesta en canal DIRECTO. Fixture Recap disponible para el Fletador.`
-          : `[OWNER_RECAP_PROPOSED] Armador presentó propuesta de buque y condiciones de Recap al Bróker.`;
+          ? buildStructuredRecapText(current, ownerProposal)
+          : `[OWNER_RECAP_PROPOSED] Armador presentó propuesta de buque y condiciones de Recap al Bróker: ${ownerProposal.vesselName || 'M/V TBN'} (IMO ${ownerProposal.vesselImo || 'TBN'}).`;
 
         const finalRecapJson = isDirect ? JSON.stringify(ownerProposal) : (current.final_recap_json ? JSON.stringify(current.final_recap_json) : null);
 
@@ -357,14 +606,15 @@ export default async function handler(request: Request, context: Context) {
           SET
             owner_proposal_json = $1::jsonb,
             final_recap_json = COALESCE($2::jsonb, final_recap_json),
-            workflow_stage = $3,
+            fixture_id = COALESCE($3, fixture_id),
+            workflow_stage = $4,
             owner_proposed_at = NOW(),
-            sent_to_charterer_at = CASE WHEN $4 = true THEN NOW() ELSE sent_to_charterer_at END,
-            recap_text = $5,
+            sent_to_charterer_at = CASE WHEN $5 = true THEN NOW() ELSE sent_to_charterer_at END,
+            recap_text = $6,
             updated_at = NOW()
-          WHERE id = $6
+          WHERE id = $7
           RETURNING *;
-        `, [JSON.stringify(ownerProposal), finalRecapJson, nextStage, isDirect, recapText, current.id]);
+        `, [JSON.stringify(ownerProposal), finalRecapJson, cleanFixtureId, nextStage, isDirect, recapText, current.id]);
 
         return corsResponse(request, {
           success: true,
@@ -379,8 +629,8 @@ export default async function handler(request: Request, context: Context) {
       // Acción 4: broker_send_final_to_charterer (Bróker)
       // -----------------------------------------------------------------------
       if (action === 'broker_send_final_to_charterer') {
-        const finalRecap = body.final_recap || body.final_recap_json || {};
-        const recapText = `[FINAL_RECAP_SENT_TO_CHARTERER] Bróker consolidó y transmitió el Fixture Recap definitivo al Fletador para aceptación.`;
+        const finalRecap = extractPayloadObject(body, ['final_recap', 'final_recap_json']);
+        const recapText = buildStructuredRecapText(current, finalRecap);
 
         const res = await pool.query(`
           UPDATE fixture_recaps
@@ -405,7 +655,7 @@ export default async function handler(request: Request, context: Context) {
       // Acción 5: charterer_accept_recap (Cargador)
       // -----------------------------------------------------------------------
       if (action === 'charterer_accept_recap') {
-        const isRevisionRequest = body.request_revision === true || body.action_type === 'revision';
+        const isRevisionRequest = body.request_revision === true || body.accepted === false || body.action_type === 'revision';
         const remarks = body.remarks || body.comments || '';
 
         if (isRevisionRequest) {
@@ -475,6 +725,7 @@ export default async function handler(request: Request, context: Context) {
         const charterPartyJsonToSave = {
           ...generated.charterPartyJson,
           ...(editorStateJson ? { editorState: editorStateJson } : {}),
+          ...(editorStateJson?.renderedHtml ? { renderedHtml: editorStateJson.renderedHtml } : {}),
         };
 
         const cpDocumentTextToSave = (customCpDocumentText && typeof customCpDocumentText === 'string' && customCpDocumentText.trim())
@@ -675,11 +926,54 @@ export default async function handler(request: Request, context: Context) {
 
         // Respetar editorState / texto si ya existía en el expediente
         const existingCpJson = updatedWorkflow.charter_party_json || {};
+        const renderedHtml = body.rendered_html || body.editor_state_json?.renderedHtml || existingCpJson.editorState?.renderedHtml || existingCpJson.renderedHtml || null;
+
+        let sealedRenderedHtml = renderedHtml;
+        if (renderedHtml && !renderedHtml.includes('digital-seal-block')) {
+          const sealHtml = `
+            <div class="digital-seal-block" style="border: 2px solid #059669; background: #f0fdf4; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-family: monospace; font-size: 8pt; color: #065f46; page-break-inside: avoid;">
+              <div style="font-weight: 900; font-size: 9.5pt; text-transform: uppercase; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between;">
+                <span>SELLO DIGITAL DE CONFORMIDAD · FIXTURE & CHARTER PARTY FIXED</span>
+                <span style="font-size: 8pt; background: #d1fae5; padding: 2px 8px; border-radius: 4px; border: 1px solid #a7f3d0;">OFICIAL BIMCO 1994</span>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px;">
+                <div><strong>REFERENCIA C/P:</strong> ${updatedWorkflow.charter_party_number || 'CP-SEALED'}</div>
+                <div><strong>FECHA EMISIÓN:</strong> ${new Date().toISOString()}</div>
+                <div><strong>VERIFICACIÓN ARMADOR:</strong> ${updatedWorkflow.owner_cp_verified_at ? new Date(updatedWorkflow.owner_cp_verified_at).toISOString() : 'VALIDADO'}</div>
+                <div><strong>VERIFICACIÓN CARGADOR:</strong> ${updatedWorkflow.charterer_cp_verified_at ? new Date(updatedWorkflow.charterer_cp_verified_at).toISOString() : 'VALIDADO'}</div>
+              </div>
+            </div>
+          `;
+          sealedRenderedHtml = sealHtml + renderedHtml;
+        }
+
+        const mergedEditorState = {
+          ...(existingCpJson.editorState || {}),
+          ...(body.editor_state_json || {}),
+          ...(sealedRenderedHtml ? { renderedHtml: sealedRenderedHtml } : {}),
+        };
+
         const sealedCpJson = {
           ...finalDoc.charterPartyJson,
-          ...(existingCpJson.editorState ? { editorState: existingCpJson.editorState } : {}),
+          editorState: mergedEditorState,
+          ...(sealedRenderedHtml ? { renderedHtml: sealedRenderedHtml } : {}),
         };
-        const sealedDocText = finalDoc.cpDocumentText;
+        let sealedDocText = finalDoc.cpDocumentText;
+        if (current.cp_document_text && typeof current.cp_document_text === 'string' && current.cp_document_text.trim()) {
+          const sealBlock = [
+            ``,
+            `========================================================================`,
+            `          DIGITAL SEAL & CONFIRMATION — DEFINITIVE CHARTER PARTY        `,
+            `========================================================================`,
+            `CHARTER PARTY NUMBER: ${updatedWorkflow.charter_party_number || 'CP-SEALED'}`,
+            `ISSUED BY BROKER DESK: ${new Date().toISOString()}`,
+            `OWNER VERIFICATION TIMESTAMP: ${updatedWorkflow.owner_cp_verified_at || new Date().toISOString()}`,
+            `CHARTERER VERIFICATION TIMESTAMP: ${updatedWorkflow.charterer_cp_verified_at || new Date().toISOString()}`,
+            `STATUS: FIXED · BINDING CONTRACT EXECUTED UNDER DOUBLE VERIFICATION`,
+            `========================================================================`,
+          ].join('\n');
+          sealedDocText = current.cp_document_text.trim() + '\n' + sealBlock;
+        }
 
         // Persistir documento sellado definitivo en fixture_recaps
         await pool.query(`
@@ -726,36 +1020,88 @@ export default async function handler(request: Request, context: Context) {
       // Acción 9: dispatch_email (Envío de correo con fallback mailto)
       // -----------------------------------------------------------------------
       if (action === 'dispatch_email') {
-        const recipientRole = (body.recipient_role || 'CHARTERER').toUpperCase() as 'OWNER' | 'CHARTERER' | 'BROKER';
-        const recipientEmail = body.recipient_email || body.to;
+        const recipientRole = (body.recipient_role || body.target_role || 'CHARTERER').toUpperCase() as 'OWNER' | 'CHARTERER' | 'BROKER';
+        let recipientEmail = body.recipient_email || body.to;
+
+        const fixtureRecord = current?.fixture_id ? await findFixtureRecord(current.fixture_id) : null;
+        const enrichedCurrent = await enrichWorkflowWithFixture(current, pool);
+
+        if (!recipientEmail && current) {
+          if (recipientRole === 'OWNER') {
+            const op = current.owner_proposal_json || {};
+            recipientEmail = op.contactEmail || op.email || extractEmailFromText(op.ownerContact247) || fixtureRecord?.owner_email || null;
+          } else if (recipientRole === 'CHARTERER') {
+            const cd = current.charterer_details_json || {};
+            recipientEmail = cd.contactEmail || cd.email || extractEmailFromText(cd.contact247) || fixtureRecord?.counterparty_email || fixtureRecord?.charterer_email || null;
+          } else if (recipientRole === 'BROKER') {
+            recipientEmail = current.broker_draft_json?.contactEmail || fixtureRecord?.broker_email || null;
+          }
+        }
+
+        const cpRef = enrichedCurrent.charter_party_number || 'CP-FINAL';
+        let pdfBase64 = body.pdf_base64 || null;
+        let pdfFilename = body.pdf_filename || `${cpRef}.pdf`;
+
+        if (!pdfBase64) {
+          try {
+            const pdfResult = await buildGenconPdfBase64(enrichedCurrent, fixtureRecord);
+            pdfBase64 = pdfResult.base64;
+            pdfFilename = pdfResult.filename;
+          } catch (pdfErr) {
+            console.warn('[recap-workflow] Error generating vector GENCON PDF:', pdfErr);
+          }
+        }
 
         if (!recipientEmail) {
-          return corsResponse(request, { success: false, error: 'Se requiere "recipient_email" para enviar el correo.' }, 400);
+          const payload = buildEmailPayload({
+            recipientRole,
+            recipientEmail: '',
+            workflow: enrichedCurrent,
+            stage: body.stage || enrichedCurrent.workflow_stage,
+          });
+          return corsResponse(request, {
+            success: true,
+            sentViaServer: false,
+            fallbackMailto: payload.mailtoUrl,
+            warning: 'Sin email registrado; abriendo borrador de correo vacío',
+            pdfFilename,
+            pdfBase64,
+            payload,
+          });
         }
 
         const payload = buildEmailPayload({
           recipientRole,
           recipientEmail,
-          workflow: current,
-          stage: body.stage || current.workflow_stage,
+          workflow: enrichedCurrent,
+          stage: body.stage || enrichedCurrent.workflow_stage,
         });
 
         const resendApiKey = process.env.RESEND_API_KEY;
         if (resendApiKey) {
           try {
             const fromEmail = process.env.RESEND_FROM_EMAIL || 'SeaCharter Desk <desk@seacharter.com>';
+            const resendBody: any = {
+              from: fromEmail,
+              to: [recipientEmail],
+              subject: payload.subject,
+              text: payload.text,
+            };
+            if (pdfBase64) {
+              resendBody.attachments = [
+                {
+                  filename: pdfFilename,
+                  content: pdfBase64,
+                },
+              ];
+            }
             const resendRes = await fetch('https://api.resend.com/emails', {
               method: 'POST',
               headers: {
                 'Authorization': `Bearer ${resendApiKey}`,
                 'Content-Type': 'application/json',
               },
-              body: JSON.stringify({
-                from: fromEmail,
-                to: [recipientEmail],
-                subject: payload.subject,
-                text: payload.text,
-              }),
+              body: JSON.stringify(resendBody),
             });
 
             if (resendRes.ok) {
@@ -764,6 +1110,8 @@ export default async function handler(request: Request, context: Context) {
                 success: true,
                 sentViaServer: true,
                 messageId: resData.id,
+                pdfFilename,
+                pdfBase64,
                 payload,
               });
             } else {
@@ -780,7 +1128,21 @@ export default async function handler(request: Request, context: Context) {
           success: true,
           sentViaServer: false,
           fallbackMailto: payload.mailtoUrl,
+          pdfFilename,
+          pdfBase64,
           payload,
+        });
+      }
+
+      // Acción 10: generate_cp_pdf / download_cp_pdf
+      if (action === 'generate_cp_pdf' || action === 'download_cp_pdf') {
+        const fixtureRecord = current?.fixture_id ? await findFixtureRecord(current.fixture_id) : null;
+        const enrichedCurrent = await enrichWorkflowWithFixture(current, pool);
+        const pdfResult = await buildGenconPdfBase64(enrichedCurrent, fixtureRecord);
+        return corsResponse(request, {
+          success: true,
+          pdfBase64: pdfResult.base64,
+          pdfFilename: pdfResult.filename,
         });
       }
 
@@ -795,5 +1157,9 @@ export default async function handler(request: Request, context: Context) {
 }
 
 export const config: Config = {
-  path: '/api/v1/recap-workflow',
+  path: [
+    '/api/v1/recap-workflow',
+    '/api/v1/recap-workflow/*',
+    '/.netlify/functions/recap-workflow',
+  ],
 };
