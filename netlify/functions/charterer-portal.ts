@@ -500,6 +500,8 @@ export default async (request: Request, _context: Context) => {
           ci.mandate_proof_mime,
           ci.mandate_proof_size,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
+          ci.target_channel,
+          ci.source_type,
           o.name as owner_name,
           ovp.dwt_range_label,
           ovp.public_zone_label,
@@ -621,8 +623,8 @@ export default async (request: Request, _context: Context) => {
           counterOfferRate: row.counter_offer_rate !== null && row.counter_offer_rate !== undefined ? Number(row.counter_offer_rate) : null,
           counterOfferNotes: row.counter_offer_notes || null,
           counterOfferAt: row.counter_offer_at || null,
-          targetChannel: snapshot.targetChannel || snapshot.target_channel || 'BOTH',
-          target_channel: snapshot.targetChannel || snapshot.target_channel || 'BOTH',
+          targetChannel: snapshot.targetChannel || row.target_channel || snapshot.target_channel || 'BOTH',
+          target_channel: snapshot.target_channel || row.target_channel || snapshot.targetChannel || 'BOTH',
           acceptedByChartererAt: row.accepted_by_charterer_at || null,
           contactUnlockedAt: isContactUnlocked ? (row.contact_unlocked_at || null) : null,
           contactUnlockedBy: isContactUnlocked ? (row.contact_unlocked_by || null) : null,
@@ -1089,19 +1091,21 @@ export default async (request: Request, _context: Context) => {
         compatibility_warning: compatibilityWarning,
       };
 
+      await pool.query('ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS source_type text;').catch(() => {});
+
       const inqInsert = await pool.query(`
         INSERT INTO cargo_inquiries (
           position_id, owner_org_id, charterer_org_id, cargo_product, cargo_qty_mt,
           pol_name, pod_name, laycan_start, laycan_end,
           load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
           mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
-          vetting_snapshot_json, status, target_channel
+          vetting_snapshot_json, status, source_type, target_channel
         ) VALUES (
           $1, $2, $3, $4, $5,
           $6, $7, $8, $9,
           $10, $11, $12, $13, $14,
           $15, $16, $17, $18,
-          $19::jsonb, 'PENDING', $20
+          $19::jsonb, 'PENDING', 'DIRECT_SHIPPER', $20
         ) RETURNING *;
       `, [
         positionId,
@@ -1127,6 +1131,33 @@ export default async (request: Request, _context: Context) => {
       ]);
 
       const inserted = inqInsert.rows[0];
+
+      // Sincronizar publicación BROKERS_ONLY y BOTH hacia open_cargoes para Mesa Bróker
+      if (targetChannel === 'BROKERS_ONLY' || targetChannel === 'BOTH') {
+        try {
+          const isProTier = chartOrg.subscription_status === 'pro' || chartOrg.org_type === 'CHARTERER_PRO';
+          await pool.query(`
+            INSERT INTO open_cargoes (
+              pol_name, pod_name, tonnage, status, cargo_source, target_channel,
+              company_name, charterer_name, kyc_status, shipper_plan_tier, created_at
+            ) VALUES (
+              $1, $2, $3, 'OPEN', 'charterer_portal', $4,
+              $5, $6, $7, $8, NOW()
+            );
+          `, [
+            polName,
+            podName,
+            cargoQtyMt,
+            targetChannel,
+            chartOrg.name,
+            chartOrg.name,
+            kycStatus,
+            isProTier ? 'pro' : 'basic'
+          ]);
+        } catch (openCargoErr: any) {
+          console.warn('[charterer-portal] Note syncing to open_cargoes:', openCargoErr?.message || openCargoErr);
+        }
+      }
       const hasMandateProof = Boolean(inserted.mandate_proof_data || inserted.mandate_proof_name || parsedProofData || parsedProofName);
 
       return Response.json({

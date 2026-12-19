@@ -2998,19 +2998,33 @@ Departamento de Fletamentos
                                     {lang === 'en' ? 'You declined this offer. You can post a new requirement anytime.' : 'Descartaste esta oferta. Puedes publicar un nuevo requerimiento en cualquier momento.'}
                                   </span>
                                 </div>
-                              ) : isPending ? (
-                                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center gap-2">
-                                  <span className="text-base">⏳</span>
-                                  <div>
-                                    <span className="font-bold block text-[11px]">
-                                      {tPortal('Activa en la bolsa de armadores', lang)}
-                                    </span>
-                                    <span className="text-[10px] text-amber-700">
-                                      {tPortal('Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.', lang)}
-                                    </span>
+                              ) : isPending ? (() => {
+                                const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vetting_snapshot_json?.targetChannel || 'BOTH';
+                                const pendingTitle = targetCh === 'BROKERS_ONLY'
+                                  ? tPortal('Activa en la mesa de brókers verificados', lang)
+                                  : targetCh === 'BOTH'
+                                  ? tPortal('Activa en bolsa de armadores y mesa de brókers', lang)
+                                  : tPortal('Activa en la bolsa de armadores', lang);
+                                const pendingSubtext = targetCh === 'BROKERS_ONLY'
+                                  ? tPortal('Tu requerimiento está disponible para brókers marítimos verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
+                                  : targetCh === 'BOTH'
+                                  ? tPortal('Tu requerimiento está disponible para armadores y brókers verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
+                                  : tPortal('Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.', lang);
+
+                                return (
+                                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center gap-2">
+                                    <span className="text-base">⏳</span>
+                                    <div>
+                                      <span className="font-bold block text-[11px]">
+                                        {pendingTitle}
+                                      </span>
+                                      <span className="text-[10px] text-amber-700">
+                                        {pendingSubtext}
+                                      </span>
+                                    </div>
                                   </div>
-                                </div>
-                              ) : (
+                                );
+                              })() : (
                                 <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-800">
                                   <span className="font-bold block text-[11px]">
                                     {tPortal('✕ Solicitud declinada por el armador', lang)}
