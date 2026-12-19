@@ -15,7 +15,7 @@ import {
   markAllOwnerInquiriesSeen,
   formatRelativeTime
 } from '../utils/ownerInquiryAlerts.mjs';
-import { getLocalBrokerRecaps, filterRecapForRole } from '../services/dataBridgeBrokerService.mjs';
+import { getLocalBrokerRecaps, filterRecapForRole, updateBrokerFixture } from '../services/dataBridgeBrokerService.mjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -2030,7 +2030,7 @@ export function OwnerPortalWorkspace() {
   const handleInquiryDecision = async (inquiryId, decision, quoteData = {}) => {
     try {
       const inqObj = inquiries.find((i) => i.id === inquiryId);
-      if (decision === 'QUOTED' && inqObj?.vettingSnapshot?.sanctionsStatus === 'BLOCKED') {
+      if ((decision === 'QUOTED' || decision === 'QUOTED_TO_BROKER') && inqObj?.vettingSnapshot?.sanctionsStatus === 'BLOCKED') {
         maritimeAlert('Acción bloqueada: No está permitido cotizar a una entidad sujeta a sanciones internacionales.');
         return;
       }
@@ -2048,11 +2048,17 @@ export function OwnerPortalWorkspace() {
         body: JSON.stringify({
           decision,
           quote_freight_usd: quoteData.freightUsd != null ? quoteData.freightUsd : null,
-          notes: quoteData.notes || (decision === 'QUOTED' ? 'Cotizado vía SeaCharter TCE Estimator' : 'Rechazado por armador'),
+          notes: quoteData.notes || (decision === 'QUOTED_TO_BROKER' ? 'Cotizado exclusivamente a Mesa Bróker (Doble Ciego)' : (decision === 'QUOTED' ? 'Cotizado vía SeaCharter TCE Estimator' : 'Rechazado por armador')),
           selected_position_id: chosenPosId || undefined,
           position_id: chosenPosId || undefined,
           selected_imo: chosenImo || undefined,
           imo_number: chosenImo || undefined,
+          vessel_name: quoteData.vesselName || undefined,
+          linked_vessel_name: quoteData.vesselName || undefined,
+          linked_vessel_imo: chosenImo || undefined,
+          owner_quoted_rate_usd: quoteData.owner_quoted_rate_usd ?? quoteData.freightUsd ?? undefined,
+          owner_quote_notes: quoteData.owner_quote_notes ?? quoteData.notes ?? undefined,
+          broker_fixture_id: quoteData.brokerFixtureId || inqObj?.brokerFixtureId || inqObj?.broker_fixture_id || undefined,
         }),
       });
       if (res?.inquiry) {
@@ -3210,6 +3216,64 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     const clausesText = Array.isArray(est.clauses) && est.clauses.length > 0 ? ` Cláusulas: ${est.clauses.slice(0, 3).join('; ')}` : '';
     const chosenPosId = est.selectedPositionId || selectedVesselPositions[est.inquiryId];
     const chosenVessel = fleet.find((v) => String(v.positionId || v.id) === String(chosenPosId)) || fleet.find((v) => String(v.imoNumber || v.imo) === String(est.selectedImo));
+    const targetInq = est.inquiry || inquiries.find((i) => i.id === est.inquiryId);
+    const isBrokerRfq = targetInq?.sourceType === 'BROKER_RFQ' || Boolean(targetInq?.brokerFixtureId) || Boolean(est.brokerFixtureId);
+    const linkedFixtureId = targetInq?.brokerFixtureId || targetInq?.broker_fixture_id || est.brokerFixtureId;
+
+    if (isBrokerRfq && linkedFixtureId) {
+      const nowIso = new Date().toISOString();
+      const numericRate = est.freightUsdMt != null ? Number(est.freightUsdMt) : 0;
+      const nominatedVesselName = chosenVessel?.vesselName || (est.selectedImo ? `M/V IMO ${est.selectedImo}` : 'TBN');
+      const nominatedVesselImo = chosenVessel?.imoNumber || est.selectedImo || null;
+      const quoteNotes = `Cotización formal enviada al Bróker: ${freightText} (${tceText}).${clausesText}`;
+
+      try {
+        await updateBrokerFixture({
+          id: linkedFixtureId,
+          // Columnas exactas de Neon
+          owner_quoted_rate_usd: numericRate,
+          owner_quote_notes: quoteNotes,
+          owner_quoted_at: nowIso,
+          owner_confirmed_at: nowIso,
+          linked_vessel_name: nominatedVesselName,
+          linked_vessel_imo: nominatedVesselImo,
+          owner_inquiry_id: est.inquiryId,
+          blind_status: 'owner_quoted',
+          // Alias de compatibilidad
+          freight_rate_usd: numericRate,
+          vessel_name: nominatedVesselName,
+          vessel_imo: nominatedVesselImo,
+          is_tbn: !chosenVessel && !est.selectedImo,
+          owner_confirmed: true,
+          owner_confirmation_status: 'OWNER_QUOTED',
+          owner_quoted_freight: numericRate,
+          owner_quoted_vessel: nominatedVesselName,
+          owner_quoted_notes: quoteNotes,
+          notes: quoteNotes,
+        });
+      } catch (bfErr) {
+        console.warn('[OwnerPortal] Notice updating broker fixture:', bfErr);
+      }
+
+      await handleInquiryDecision(est.inquiryId, 'QUOTED_TO_BROKER', {
+        freightUsd: numericRate,
+        owner_quoted_rate_usd: numericRate,
+        owner_quote_notes: quoteNotes,
+        notes: quoteNotes,
+        selectedPositionId: chosenPosId,
+        selectedImo: nominatedVesselImo,
+        vesselName: nominatedVesselName,
+        brokerFixtureId: linkedFixtureId,
+      });
+
+      maritimeAlert(lang === 'en'
+        ? 'Quotation sent exclusively to the Broker Desk (Double Blind protected).'
+        : 'Cotización enviada exclusivamente a la Mesa Bróker con éxito (Doble Ciego protegido).');
+      setActiveEstimationModal(null);
+      await loadPortalData();
+      return;
+    }
+
     await handleInquiryDecision(est.inquiryId, 'QUOTED', {
       freightUsd: est.freightUsdMt != null ? est.freightUsdMt : 0,
       notes: `Cotización formal calculada con Cerebro.ia (DataBridge): ${freightText} (${tceText}).${clausesText}`,
@@ -3276,6 +3340,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
   // Filtered inquiries with blocked shippers isolation
   const displayedInquiries = inquiries.filter((inq) => {
+    const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vettingSnapshot?.target_channel || 'BOTH';
+    const isBrokerRfq = inq.sourceType === 'BROKER_RFQ' || Boolean(inq.brokerFixtureId);
+    if (targetCh === 'BROKERS_ONLY' && !isBrokerRfq) {
+      return false;
+    }
+
     const isBlocked = isChartererBlocked(inq);
     if (inquiryFilter === 'BLOCKED') {
       return isBlocked;
@@ -3300,6 +3370,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       BLOCKED: 0,
     };
     (inquiries || []).forEach((inq) => {
+      const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vettingSnapshot?.target_channel || 'BOTH';
+      const isBrokerRfq = inq.sourceType === 'BROKER_RFQ' || Boolean(inq.brokerFixtureId);
+      if (targetCh === 'BROKERS_ONLY' && !isBrokerRfq) {
+        return;
+      }
+
       const isBlocked = isChartererBlocked(inq);
       if (isBlocked) {
         counts.BLOCKED += 1;
@@ -3309,7 +3385,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       const st = inq.status;
       const cr = inq.chartererResponseStatus || inq.charterer_response_status;
       if (st === 'PENDING' || cr === 'PENDING') counts.PENDING += 1;
-      if (st === 'QUOTED' || cr === 'QUOTED') counts.QUOTED += 1;
+      if (st === 'QUOTED' || cr === 'QUOTED' || st === 'QUOTED_TO_BROKER') counts.QUOTED += 1;
       if (st === 'ACCEPTED_PENDING_OWNER' || cr === 'ACCEPTED_PENDING_OWNER') counts.ACCEPTED_PENDING_OWNER += 1;
       if (st === 'COUNTER_OFFER' || cr === 'COUNTER_OFFER') counts.COUNTER_OFFER += 1;
       if (st === 'CONTACT_UNLOCKED' || cr === 'CONTACT_UNLOCKED') counts.CONTACT_UNLOCKED += 1;
@@ -4796,8 +4872,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     />
                                   )}
                                   <div>
-                                    <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                                      <span>{inq.chartererName}</span>
+                                    <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
+                                      <span>{inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? 'Cargador Verificado · Doble Ciego' : inq.chartererName}</span>
+                                      {(inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId) && (
+                                        <span className="text-[9px] px-1.5 py-0.2 rounded font-black bg-indigo-100 text-indigo-900 border border-indigo-200">
+                                          Solicitud de Bróker · Doble Ciego
+                                        </span>
+                                      )}
                                       {isBlocked && (
                                         <span className="text-[9px] px-1 py-0.2 rounded font-bold bg-rose-100 text-rose-800">
                                           🚫 {tPortal('Bloqueado', lang)}
@@ -4959,8 +5040,15 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             <span>{tPortal('Volver a la lista', lang)}</span>
                           </button>
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h3 className="text-base font-black text-slate-900 truncate">{inq.chartererName}</h3>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="text-base font-black text-slate-900 truncate">
+                                {inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? 'Cargador Verificado · Doble Ciego' : inq.chartererName}
+                              </h3>
+                              {(inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId) && (
+                                <span className="text-[10px] px-2 py-0.5 rounded font-black bg-indigo-100 text-indigo-900 border border-indigo-200 shrink-0">
+                                  Solicitud de Bróker · Doble Ciego
+                                </span>
+                              )}
                               {unreadIds?.has(inq.id) && (
                                 <span
                                   data-solid-action="true"
@@ -6789,7 +6877,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   style={{ backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' }}
                   className="px-5 py-2 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer flex-1 sm:flex-initial disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span>✅ Confirmar y Cotizar (QUOTED)</span>
+                  <span>
+                    {(activeEstimationModal.inquiry?.sourceType === 'BROKER_RFQ' || Boolean(activeEstimationModal.inquiry?.brokerFixtureId) || Boolean(activeEstimationModal.brokerFixtureId))
+                      ? '📤 Enviar Cotización al Bróker'
+                      : '✅ Confirmar y Cotizar (QUOTED)'}
+                  </span>
                 </button>
               </div>
             </div>

@@ -66,9 +66,14 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_mime text;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_name text;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_proof_size integer;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS target_channel text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS source_type text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_fixture_id text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_user_id text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_display_name text;
 
       ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
-      ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
+      ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'QUOTED_TO_BROKER'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
     `);
 
     // 1. Check or insert Admin Org
