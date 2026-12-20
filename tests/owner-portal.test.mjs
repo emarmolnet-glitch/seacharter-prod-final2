@@ -389,3 +389,118 @@ test('16. Circuito Cerrado shows "Pendiente de cotización" when inq.status is P
   assert.match(workspaceSource, /calculationError/);
   assert.doesNotMatch(workspaceSource, /maritimeAlert\(['"]Error en cálculo con Cerebro\.ia/);
 });
+
+test('17. Endurecimiento evaluateInquiryVerification, semáforo de 4 estados y guard de abortController en handleCalculateWithCerebro', () => {
+  const evalCode = esbuild.transformSync(workspaceSource, { loader: 'jsx', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  const fn = new Function('module', 'exports', 'require', evalCode);
+  try {
+    fn(mod, mod.exports, require);
+  } catch (_) {}
+  const { evaluateInquiryVerification } = mod.exports;
+  assert.equal(typeof evaluateInquiryVerification, 'function');
+
+  // 1. Empresa que intenta suplantar verificación escribiendo "Verificado" en su nombre con kycLevel 0
+  const spoofAttempt = {
+    id: 'inq-spoof',
+    chartererName: 'Empresa Verificado SL',
+    charterer_name: 'Empresa Verificado SL',
+    kycLevel: 0,
+    chartererVettingStatus: 'UNVERIFIED',
+    vettingStatus: 'UNVERIFIED',
+    vettingSnapshot: { kycLevel: 0, vettingStatus: 'UNVERIFIED' }
+  };
+  const evalSpoof = evaluateInquiryVerification(spoofAttempt);
+  assert.equal(evalSpoof.isNativeVerifiedShipper, false, 'Escribir "Verificado" en chartererName ya NO debe engañar a evaluateInquiryVerification');
+  assert.equal(evalSpoof.mandateVerificationState, 'UNVERIFIED');
+
+  // 2. Comprobar los 4 estados del semáforo resueltos desde servidor:
+  // Estado 1: PLATFORM_VERIFIED_SHIPPER
+  const state1 = evaluateInquiryVerification({
+    id: 'inq-1',
+    mandateVerificationState: 'PLATFORM_VERIFIED_SHIPPER',
+    brokerLicenseVerified: true,
+    isBrokerRfq: true,
+  });
+  assert.equal(state1.mandateVerificationState, 'PLATFORM_VERIFIED_SHIPPER');
+  assert.equal(state1.isNativeVerifiedShipper, true);
+
+  // Estado 2: BROKER_MANDATE_CUSTODIED con hash SHA-256 corto
+  const state2 = evaluateInquiryVerification({
+    id: 'inq-2',
+    mandateVerificationState: 'BROKER_MANDATE_CUSTODIED',
+    brokerLicenseVerified: true,
+    mandateDocSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    mandateDocSha256Short: 'e3b0c44298fc',
+    isBrokerRfq: true,
+  });
+  assert.equal(state2.mandateVerificationState, 'BROKER_MANDATE_CUSTODIED');
+  assert.equal(state2.hasApprovedMandate, true);
+  assert.equal(state2.isVerifiedProof, true);
+  assert.equal(state2.mandateDocSha256Short, 'e3b0c44298fc');
+
+  // Estado 3: BROKER_LICENSED_NO_DOC (bróker con licencia pero sin doc adjunto)
+  const state3 = evaluateInquiryVerification({
+    id: 'inq-3',
+    mandateVerificationState: 'BROKER_LICENSED_NO_DOC',
+    brokerLicenseVerified: true,
+    isBrokerRfq: true,
+  });
+  assert.equal(state3.mandateVerificationState, 'BROKER_LICENSED_NO_DOC');
+  assert.equal(state3.hasApprovedMandate, false);
+  assert.equal(state3.brokerLicenseVerified, true);
+
+  // Estado 4: UNVERIFIED
+  const state4 = evaluateInquiryVerification({
+    id: 'inq-4',
+    mandateVerificationState: 'UNVERIFIED',
+    brokerLicenseVerified: false,
+    isBrokerRfq: true,
+  });
+  assert.equal(state4.mandateVerificationState, 'UNVERIFIED');
+  assert.equal(state4.isNativeVerifiedShipper, false);
+  assert.equal(state4.hasApprovedMandate, false);
+
+  // Estado con documento pero SIN licencia verificada de bróker debe dar UNVERIFIED
+  const unverifiedWithDoc = evaluateInquiryVerification({
+    id: 'inq-unlicensed-doc',
+    isBrokerRfq: true,
+    brokerLicenseVerified: false,
+    mandateDocSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+  });
+  assert.equal(unverifiedWithDoc.mandateVerificationState, 'UNVERIFIED', 'Sin licencia verificada de bróker NO debe otorgar BROKER_MANDATE_CUSTODIED');
+
+  // 3. Renderizado del semáforo de 4 estados en OwnerPortalWorkspace.jsx
+  assert.match(workspaceSource, /✓ Bróker con Licencia SeaCharter · Carga de Cargador Verificado en Plataforma \(Doble Ciego\)/);
+  assert.match(workspaceSource, /✓ Bróker con Licencia Verificado · Mandato Custodiado en Bóveda Zero-Leak/);
+  assert.match(workspaceSource, /Bróker con Licencia Verificado · Orden en Sondeo \(Sin mandato adjunto\)/);
+  assert.match(workspaceSource, /ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker/);
+
+  // 4. Guard if (abortController.signal.aborted) return; antes de setActiveEstimationModal
+  assert.match(
+    workspaceSource,
+    /if\s*\(\s*abortController\.signal\.aborted\s*\)\s*return;[\s\n]*setActiveEstimationModal\(estimation\);/,
+    'Debe existir un guard if (abortController.signal.aborted) return; justo antes de setActiveEstimationModal'
+  );
+
+  // 5. Verificación de lógica estricta y enlace por privateOrderId en owner-inquiries.ts
+  const ownerInquiriesSource = readFileSync(new URL('../netlify/functions/owner-inquiries.ts', import.meta.url), 'utf8');
+  assert.match(
+    ownerInquiriesSource,
+    /else if\s*\(\s*isBrokerRfq\s*&&\s*brokerLicenseVerified\s*&&\s*mandateDocSha256\s*\)\s*\{[\s\n]*mandateVerificationState\s*=\s*['"]BROKER_MANDATE_CUSTODIED['"];/,
+    'owner-inquiries.ts debe exigir isBrokerRfq && brokerLicenseVerified && mandateDocSha256 para emitir BROKER_MANDATE_CUSTODIED'
+  );
+  assert.match(
+    ownerInquiriesSource,
+    /SELECT mandate_type, mandate_doc_sha256, mandate_status, mandate_doc_name, mandate_doc_mime, mandate_doc_size FROM broker_private_orders WHERE id::text = \$1 AND broker_user_id::text = \$2/,
+    'link_broker_rfq debe consultar broker_private_orders por privateOrderId + brokerUserId cuando no viene base64'
+  );
+
+  // 6. BrokerDeskWorkspace propaga privateOrderId en handleSendLinkedBlindOffer
+  const brokerDeskSource = readFileSync(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  assert.match(
+    brokerDeskSource,
+    /privateOrderId:\s*c\?\.isPrivateOrder \? c\.id : undefined/,
+    'BrokerDeskWorkspace debe enviar privateOrderId: c?.isPrivateOrder ? c.id : undefined en handleSendLinkedBlindOffer'
+  );
+});

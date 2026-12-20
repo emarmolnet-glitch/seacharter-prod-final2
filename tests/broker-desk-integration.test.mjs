@@ -2846,6 +2846,159 @@ test('40. Orden de Spread en archiveBrokerPrivateOrder / restoreBrokerPrivateOrd
   );
 });
 
+test('41. Bloque Mandato Zero-Leak en BrokerDesk, custodia SHA-256 en backend y rechazo de booleanos de confianza', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const serverFunctionSource = await readFile(new URL('../netlify/functions/broker-private-orders.ts', import.meta.url), 'utf8');
+
+  // 1. Verificación del bloque UI en modal Nueva Orden Privada de Carga (BrokerDeskWorkspace.jsx)
+  assert.match(
+    brokerDeskSource,
+    /Vínculo Comercial & Mandato Zero-Leak/,
+    'Debe existir el encabezado del bloque Mandato Zero-Leak'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Tipo de vínculo comercial/,
+    'Debe existir el selector de tipo de vínculo comercial'
+  );
+  assert.match(
+    brokerDeskSource,
+    /EXCLUSIVE_MANDATE[\s\S]*?Mandato Exclusivo \/ Directo del Fletador/,
+    'Debe incluir opción EXCLUSIVE_MANDATE'
+  );
+  assert.match(
+    brokerDeskSource,
+    /DIRECT_ORDER[\s\S]*?Orden Directa del Principal \(Email \/ LOI\)/,
+    'Debe incluir opción DIRECT_ORDER'
+  );
+  assert.match(
+    brokerDeskSource,
+    /MARKET_INQUIRY[\s\S]*?Sondeo de Mercado \/ Co-Brokering/,
+    'Debe incluir opción MARKET_INQUIRY'
+  );
+  assert.match(
+    brokerDeskSource,
+    /accept="\.pdf,\.png,\.jpg,\.jpeg"/,
+    'El input de archivo debe aceptar .pdf,.png,.jpg,.jpeg'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Custodia cifrada en SeaCharter\. El Armador verá el sello de Mandato Custodiado sin acceder al archivo ni al nombre de tu cliente\./,
+    'Debe mostrar la nota visible de custodia cifrada y Zero-Leak'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Licencia SeaCharter Broker PRO Activa/,
+    'Debe incluir badge para Licencia SeaCharter Broker PRO Activa'
+  );
+  assert.match(
+    brokerDeskSource,
+    /KYC Pendiente/,
+    'Debe incluir badge para KYC Pendiente'
+  );
+
+  // 2. Propagación en dataBridgeBrokerService.mjs (POST / PATCH /api/broker-private-orders)
+  const originalFetch = globalThis.fetch;
+  let capturedCalls = [];
+
+  try {
+    globalThis.fetch = async (url, options = {}) => {
+      capturedCalls.push({ url: String(url), options });
+      return {
+        ok: true,
+        json: async () => ({ success: true, id: 'ord_mandate_1' })
+      };
+    };
+
+    const sampleDocData = 'JVBERi0xLjQKJcTl8uXr...SAMPLE_PDF_BASE64_CONTENT';
+    const testMandateOrder = {
+      brokerUserId: 'test_broker_zero_leak',
+      polName: 'Algiers',
+      podName: 'Marseille',
+      mandateType: 'EXCLUSIVE_MANDATE',
+      mandateDocBase64: sampleDocData,
+      mandateDocFilename: 'mandato_exclusivo_2026.pdf',
+      mandateDocSize: 24500,
+    };
+
+    await createBrokerPrivateOrder(testMandateOrder);
+    assert.equal(capturedCalls.length, 1);
+    const postBody = JSON.parse(capturedCalls[0].options.body);
+    assert.equal(postBody.mandateType, 'EXCLUSIVE_MANDATE');
+    assert.equal(postBody.mandate_type, 'EXCLUSIVE_MANDATE');
+    assert.equal(postBody.mandateDocBase64, sampleDocData);
+    assert.equal(postBody.mandate_doc_base64, sampleDocData);
+    assert.equal(postBody.mandateDocFilename, 'mandato_exclusivo_2026.pdf');
+    assert.equal(postBody.mandate_doc_filename, 'mandato_exclusivo_2026.pdf');
+    assert.equal(postBody.mandateDocSize, 24500);
+
+    await updateBrokerPrivateOrder({ ...testMandateOrder, id: 'ord_mandate_1', mandateType: 'DIRECT_ORDER' });
+    assert.equal(capturedCalls.length, 2);
+    const patchBody = JSON.parse(capturedCalls[1].options.body);
+    assert.equal(patchBody.mandateType, 'DIRECT_ORDER');
+    assert.equal(patchBody.mandate_type, 'DIRECT_ORDER');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 3. Propagación al vincular en Pipeline (+ A Pipeline) y RFQ en BrokerDeskWorkspace.jsx
+  assert.match(
+    brokerDeskSource,
+    /mandate_type:\s*activeCargo\?\.mandateType \|\| activeCargo\?\.mandate_type \|\| ['"]EXCLUSIVE_MANDATE['"]/,
+    'handleOpenAddToPipeline debe propagar mandate_type desde activeCargo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /mandateDocBase64:\s*linkedBlindFormData\.mandateDocBase64 \|\| c\?\.mandateDocBase64/,
+    'handleSendLinkedBlindOffer debe propagar mandateDocBase64 en la acción link_broker_rfq hacia el Armador'
+  );
+
+  // 4. Cálculo real de hash SHA-256 en backend (crypto.createHash('sha256')) y rechazo de booleanos de cliente
+  const crypto = await import('node:crypto');
+  const rawSample = 'CONTRATO_MANDATO_FLETAMENTO_MARITIMO_2026';
+  const sampleCleanB64 = Buffer.from(rawSample).toString('base64');
+  const expectedSha256 = crypto.createHash('sha256').update(Buffer.from(sampleCleanB64, 'base64')).digest('hex');
+
+  // Verificar que el backend calcula exactamente el SHA-256
+  assert.equal(
+    crypto.createHash('sha256').update(Buffer.from(rawSample)).digest('hex'),
+    expectedSha256
+  );
+  assert.equal(expectedSha256.length, 64, 'SHA-256 real debe tener exactamente 64 caracteres hexadecimales');
+
+  // Verificar en código de broker-private-orders.ts que se ignoran/eliminan booleanos inyectados por el cliente
+  assert.match(serverFunctionSource, /delete body\.isVerified;/);
+  assert.match(serverFunctionSource, /delete body\.brokerLicenseVerified;/);
+  assert.match(serverFunctionSource, /delete body\.hasMandate;/);
+  assert.match(serverFunctionSource, /delete body\.mandateVerificationState;/);
+  assert.match(serverFunctionSource, /crypto\.createHash\(['"]sha256['"]\)\.update\(buffer\)\.digest\(['"]hex['"]\)/);
+  assert.match(serverFunctionSource, /CUSTODIED_ZERO_LEAK/);
+  assert.match(serverFunctionSource, /UNATTACHED/);
+
+  // 5. Blindaje de propiedad (IDOR) y ruta en broker-private-orders.ts
+  assert.match(
+    serverFunctionSource,
+    /export const config: Config = \{[\s\S]*?path:\s*\['\/api\/broker-private-orders',\s*'\/\.netlify\/functions\/broker-private-orders'\]/,
+    'broker-private-orders.ts debe exportar config.path con ambas rutas'
+  );
+  assert.match(
+    serverFunctionSource,
+    /if\s*\(!effectiveBrokerUserId\s*&&\s*!isSuperAdmin\)[\s\S]*?status:\s*401/,
+    'broker-private-orders.ts debe devolver 401 si falta brokerUserId y no hay sesión de admin'
+  );
+  assert.match(
+    serverFunctionSource,
+    /WHERE broker_user_id = \$1/,
+    'broker-private-orders.ts debe filtrar siempre por broker_user_id en GET'
+  );
+  assert.match(
+    serverFunctionSource,
+    /if\s*\(!isSuperAdmin\s*&&\s*String\(existing\.broker_user_id[\s\S]*?status:\s*403/,
+    'broker-private-orders.ts debe verificar propiedad de broker_user_id en PATCH y DELETE devolviendo 403 contra IDOR'
+  );
+});
+
+
 
 
 

@@ -1,4 +1,5 @@
 import type { Config, Context } from '@netlify/functions';
+import crypto from 'node:crypto';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
@@ -364,6 +365,9 @@ export default async (request: Request, context: Context) => {
         ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_fixture_id text;
         ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_user_id text;
         ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_display_name text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_type text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_doc_sha256 text;
+        ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_status text;
       `).catch(() => {});
 
       const inqRes = isBrokerViewer
@@ -404,6 +408,9 @@ export default async (request: Request, context: Context) => {
           ci.broker_fixture_id,
           ci.broker_user_id,
           ci.broker_display_name,
+          ci.mandate_type,
+          ci.mandate_doc_sha256,
+          ci.mandate_status,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
@@ -466,6 +473,9 @@ export default async (request: Request, context: Context) => {
           ci.broker_fixture_id,
           ci.broker_user_id,
           ci.broker_display_name,
+          ci.mandate_type,
+          ci.mandate_doc_sha256,
+          ci.mandate_status,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
@@ -524,6 +534,9 @@ export default async (request: Request, context: Context) => {
           ci.broker_fixture_id,
           ci.broker_user_id,
           ci.broker_display_name,
+          ci.mandate_type,
+          ci.mandate_doc_sha256,
+          ci.mandate_status,
           (ci.mandate_proof_data IS NOT NULL AND ci.mandate_proof_data <> '') AS has_mandate_proof,
           p.imo_number,
           p.open_port,
@@ -609,6 +622,80 @@ export default async (request: Request, context: Context) => {
           }
         }
 
+        // 100% Server-side resolution: broker license from organizations table
+        let brokerLicenseVerified = false;
+        let brokerLicenseMeta = {
+          countryCode: null as string | null,
+          vettingStatus: 'UNVERIFIED',
+          subscriptionStatus: 'NONE',
+        };
+
+        if (brokerUserId) {
+          try {
+            const bRes = await pool.query(`
+              SELECT o.id, o.name, o.org_type, o.subscription_status, o.vetting_status, o.country_code
+              FROM organizations o
+              LEFT JOIN users u ON u.organization_id = o.id
+              WHERE u.id::text = $1 OR o.id::text = $1 OR LOWER(u.email) = LOWER($1)
+              LIMIT 1;
+            `, [String(brokerUserId)]);
+            if (bRes.rows.length > 0) {
+              const bOrg = bRes.rows[0];
+              const subStat = String(bOrg.subscription_status || '').toUpperCase();
+              const vetStat = String(bOrg.vetting_status || '').toUpperCase();
+              brokerLicenseVerified = (subStat === 'ACTIVE' || bOrg.org_type === 'ADMIN') && vetStat === 'VERIFIED';
+              brokerLicenseMeta = {
+                countryCode: bOrg.country_code || null,
+                vettingStatus: vetStat || 'PENDING',
+                subscriptionStatus: subStat || 'TRIAL',
+              };
+            }
+          } catch (bErr) {
+            console.warn('[owner-inquiries] Error resolving broker organization:', bErr);
+          }
+        }
+
+        // Resolving SHA-256 custody:
+        let mandateDocSha256: string | null = row.mandate_doc_sha256 || snapshot.mandateDocSha256 || snapshot.mandate_doc_sha256 || null;
+        if (!mandateDocSha256 && row.mandate_proof_data) {
+          try {
+            const clean = String(row.mandate_proof_data).replace(/^data:[^;]+;base64,/, '').trim();
+            if (clean) {
+              mandateDocSha256 = crypto.createHash('sha256').update(Buffer.from(clean, 'base64')).digest('hex');
+            }
+          } catch (_) {}
+        }
+        if (!mandateDocSha256 && brokerFixtureId) {
+          try {
+            const bpoRes = await pool.query('SELECT mandate_doc_sha256 FROM broker_private_orders WHERE id::text = $1 LIMIT 1;', [String(brokerFixtureId)]);
+            if (bpoRes.rows[0]?.mandate_doc_sha256) {
+              mandateDocSha256 = bpoRes.rows[0].mandate_doc_sha256;
+            }
+          } catch (_) {}
+        }
+
+        const mandateDocSha256Short = mandateDocSha256 ? String(mandateDocSha256).slice(0, 12) : null;
+
+        // Mandate Verification State (100% computed on server):
+        // 1. 'PLATFORM_VERIFIED_SHIPPER': carga nacida de un Cargador verificado en SeaCharter canalizada por bróker.
+        // 2. 'BROKER_MANDATE_CUSTODIED': orden privada de bróker con documento custodiado en Bóveda Zero-Leak (mandate_doc_sha256 presente).
+        // 3. 'BROKER_LICENSED_NO_DOC': orden privada de bróker con licencia verificada pero sin documento adjunto (sondeo).
+        // 4. 'UNVERIFIED': emisor sin licencia/KYC verificado y sin mandato.
+        let mandateVerificationState: 'PLATFORM_VERIFIED_SHIPPER' | 'BROKER_MANDATE_CUSTODIED' | 'BROKER_LICENSED_NO_DOC' | 'UNVERIFIED' = 'UNVERIFIED';
+
+        const isPlatformVerifiedShipper = Boolean(row.charterer_org_id) &&
+          (row.charterer_vetting_status === 'VERIFIED' || Number(row.kyc_level ?? 0) >= 1);
+
+        if (isPlatformVerifiedShipper) {
+          mandateVerificationState = 'PLATFORM_VERIFIED_SHIPPER';
+        } else if (isBrokerRfq && brokerLicenseVerified && mandateDocSha256) {
+          mandateVerificationState = 'BROKER_MANDATE_CUSTODIED';
+        } else if (isBrokerRfq && brokerLicenseVerified) {
+          mandateVerificationState = 'BROKER_LICENSED_NO_DOC';
+        } else {
+          mandateVerificationState = 'UNVERIFIED';
+        }
+
         const isPro = Number(row.kyc_level ?? 0) >= 2 || snapshot.planTier === 'pro' || snapshot.shipperPlanTier === 'pro';
 
         const effectiveStatus = (row.status === 'QUOTED_TO_BROKER' || snapshot.ownerDecision?.decision === 'QUOTED_TO_BROKER')
@@ -676,7 +763,18 @@ export default async (request: Request, context: Context) => {
           broker_fixture_id: brokerFixtureId,
           broker_user_id: brokerUserId,
           broker_name: brokerName,
-          mandate_proof_name: mandateProofName,
+          brokerLicenseVerified,
+          broker_license_verified: brokerLicenseVerified,
+          brokerLicenseMeta,
+          broker_license_meta: brokerLicenseMeta,
+          mandateVerificationState,
+          mandate_verification_state: mandateVerificationState,
+          mandateDocSha256Short,
+          mandate_doc_sha256_short: mandateDocSha256Short,
+          mandateType: row.mandate_type || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
+          mandate_type: row.mandate_type || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
+          mandateStatus: row.mandate_status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
+          mandate_status: row.mandate_status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
           mandate_proof_mime: mandateProofMime,
           mandate_proof_size: mandateProofSize,
           vettingSnapshot: snapshot,
@@ -836,6 +934,60 @@ export default async (request: Request, context: Context) => {
           }
         }
 
+        // Mandate document processing & SHA-256 custody calculation
+        const rawMandateBase64 = String(body.mandateDocBase64 || body.mandate_doc_base64 || body.mandateProofData || body.mandate_proof_data || '').trim();
+        const mandateFilename = String(body.mandateDocFilename || body.mandate_doc_filename || body.mandateProofName || body.mandate_proof_name || existing.mandate_proof_name || 'mandate.pdf').trim();
+        let mandateType = String(body.mandateType || body.mandate_type || existing.mandate_type || 'EXCLUSIVE_MANDATE').trim().toUpperCase();
+
+        let mandateDocSha256: string | null = existing.mandate_doc_sha256 || null;
+        let mandateStatus = existing.mandate_status || (existing.mandate_doc_sha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED');
+        let mandateProofData: string | null = existing.mandate_proof_data || null;
+        let mandateProofName: string | null = existing.mandate_proof_name || null;
+        let mandateProofMime: string | null = existing.mandate_proof_mime || 'application/pdf';
+        let mandateProofSize: number | null = existing.mandate_proof_size != null ? Number(existing.mandate_proof_size) : null;
+
+        const privateOrderId = body.privateOrderId || body.private_order_id;
+        if (!rawMandateBase64 && privateOrderId) {
+          try {
+            const bpoRes = await pool.query(
+              `SELECT mandate_type, mandate_doc_sha256, mandate_status, mandate_doc_name, mandate_doc_mime, mandate_doc_size FROM broker_private_orders WHERE id::text = $1 AND broker_user_id::text = $2 LIMIT 1;`,
+              [String(privateOrderId), String(brokerUserId)]
+            );
+            if (bpoRes.rows.length > 0) {
+              const bpo = bpoRes.rows[0];
+              if (bpo.mandate_doc_sha256) {
+                mandateDocSha256 = bpo.mandate_doc_sha256;
+                mandateStatus = bpo.mandate_status || 'CUSTODIED_ZERO_LEAK';
+                if (bpo.mandate_type) mandateType = bpo.mandate_type;
+                if (bpo.mandate_doc_name) mandateProofName = bpo.mandate_doc_name;
+                if (bpo.mandate_doc_mime) mandateProofMime = bpo.mandate_doc_mime;
+                if (bpo.mandate_doc_size != null) mandateProofSize = Number(bpo.mandate_doc_size);
+              }
+            }
+          } catch (bpoErr) {
+            console.warn('[owner-inquiries] Error resolving private order mandate proof:', bpoErr);
+          }
+        }
+
+        if (rawMandateBase64) {
+          const isAllowedName = /\.(pdf|png|jpe?g)$/i.test(mandateFilename);
+          const isAllowedMime = /^data:(application\/pdf|image\/(png|jpe?g));base64,/i.test(rawMandateBase64);
+          if (isAllowedName || isAllowedMime || !mandateFilename) {
+            const cleanBase64 = rawMandateBase64.replace(/^data:[^;]+;base64,/, '').trim();
+            const buf = Buffer.from(cleanBase64, 'base64');
+            if (buf.length <= 5 * 1024 * 1024) {
+              mandateDocSha256 = crypto.createHash('sha256').update(buf).digest('hex');
+              mandateStatus = 'CUSTODIED_ZERO_LEAK';
+              mandateProofData = rawMandateBase64;
+              mandateProofName = mandateFilename || `mandato_${mandateDocSha256.slice(0, 8)}.pdf`;
+              mandateProofSize = buf.length;
+              if (/\.png$/i.test(mandateFilename)) mandateProofMime = 'image/png';
+              else if (/\.jpe?g$/i.test(mandateFilename)) mandateProofMime = 'image/jpeg';
+              else mandateProofMime = 'application/pdf';
+            }
+          }
+        }
+
         // 2. Clonar snapshot y datos técnicos
         let currentSnapshot = existing.vetting_snapshot_json || {};
         if (typeof currentSnapshot !== 'object') currentSnapshot = {};
@@ -851,6 +1003,9 @@ export default async (request: Request, context: Context) => {
           broker_name: brokerDisplayName,
           brokerDisplayName,
           broker_display_name: brokerDisplayName,
+          mandateType,
+          mandateDocSha256,
+          mandateStatus,
           clonedFromInquiryId: existing.id,
           linkedAt: new Date().toISOString(),
         };
@@ -864,14 +1019,16 @@ export default async (request: Request, context: Context) => {
             load_rate_mt_day, discharge_rate_mt_day, load_laytime_terms, discharge_laytime_terms, freight_terms,
             mandate_proof_data, mandate_proof_mime, mandate_proof_name, mandate_proof_size,
             vetting_snapshot_json, status, target_channel, source_type,
-            broker_fixture_id, broker_user_id, broker_display_name
+            broker_fixture_id, broker_user_id, broker_display_name,
+            mandate_type, mandate_doc_sha256, mandate_status
           ) VALUES (
             $1, $2, $3, $4, $5,
             $6, $7, $8, $9,
             $10, $11, $12, $13, $14,
             $15, $16, $17, $18,
             $19::jsonb, 'PENDING', $20, 'BROKER_RFQ',
-            $21, $22, $23
+            $21, $22, $23,
+            $24, $25, $26
           ) RETURNING *;
         `, [
           targetPosId,
@@ -888,15 +1045,18 @@ export default async (request: Request, context: Context) => {
           existing.load_laytime_terms,
           existing.discharge_laytime_terms,
           existing.freight_terms,
-          existing.mandate_proof_data,
-          existing.mandate_proof_mime,
-          existing.mandate_proof_name,
-          existing.mandate_proof_size,
+          mandateProofData,
+          mandateProofMime,
+          mandateProofName,
+          mandateProofSize,
           JSON.stringify(clonedSnapshot),
           targetCh,
           brokerFixId,
           brokerUserId,
-          brokerDisplayName
+          brokerDisplayName,
+          mandateType,
+          mandateDocSha256,
+          mandateStatus
         ]);
 
         return Response.json({

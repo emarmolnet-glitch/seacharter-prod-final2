@@ -98,8 +98,23 @@ export const parseDomNumber = (idOrEl) => {
 // Evaluación de verificación de cargador y mandato para consultas de armador
 export function evaluateInquiryVerification(inq) {
   if (!inq) {
-    return { isNativeVerifiedShipper: false, isBrokerChanneled: false, hasApprovedMandate: false, isVerifiedProof: false };
+    return {
+      isNativeVerifiedShipper: false,
+      isBrokerChanneled: false,
+      hasApprovedMandate: false,
+      isVerifiedProof: false,
+      mandateVerificationState: 'UNVERIFIED',
+      brokerLicenseVerified: false,
+      mandateDocSha256Short: null,
+    };
   }
+
+  // 1. Prioridad absoluta a los valores calculados 100% en backend (servidor)
+  const serverState = inq.mandateVerificationState || inq.mandate_verification_state || null;
+  const serverBrokerLicenseVerified = inq.brokerLicenseVerified ?? inq.broker_license_verified ?? null;
+  const mandateDocSha256 = inq.mandateDocSha256 || inq.mandate_doc_sha256 || inq.mandate_doc_sha256_short || null;
+  const mandateDocSha256Short = inq.mandateDocSha256Short || inq.mandate_doc_sha256_short || (mandateDocSha256 ? String(mandateDocSha256).slice(0, 12) : null);
+
   const vetting = inq.vettingSnapshot || {};
   const kycLvl = Number(inq.kycLevel ?? inq.kyc_level ?? vetting.kycLevel ?? vetting.kyc_level ?? 0);
   const vettingStat = String(
@@ -114,13 +129,15 @@ export function evaluateInquiryVerification(inq) {
   const snapshotStr = (typeof vetting === 'object' ? JSON.stringify(vetting) : '').toLowerCase();
   const chartererNameStr = String(inq.chartererName || inq.charterer_name || '').toLowerCase();
 
+  // Endurecimiento: se eliminan las comprobaciones vulnerables por texto libre:
+  // chartererNameStr.includes('verificado') y snapshotStr.includes('auditado')
+  // para que nadie pueda suplantar verificación escribiendo "Verificado" en su empresa o razón social.
   const isNativeVerifiedShipper =
+    serverState === 'PLATFORM_VERIFIED_SHIPPER' ||
     kycLvl >= 1 ||
     vettingStat === 'VERIFIED' ||
     Boolean(vetting.isVerifiedEntity || vetting.is_verified_entity) ||
-    snapshotStr.includes('cargador verificado') ||
-    snapshotStr.includes('auditado') ||
-    chartererNameStr.includes('verificado');
+    snapshotStr.includes('cargador verificado');
 
   const isBrokerChanneled = Boolean(
     inq.isBrokerRfq ||
@@ -134,6 +151,8 @@ export function evaluateInquiryVerification(inq) {
   );
 
   const hasApprovedMandate = Boolean(
+    serverState === 'BROKER_MANDATE_CUSTODIED' ||
+    Boolean(mandateDocSha256) ||
     inq.verificationStatus === 'PROOF_ATTACHED' ||
     inq.verification_status === 'PROOF_ATTACHED' ||
     inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' ||
@@ -144,11 +163,35 @@ export function evaluateInquiryVerification(inq) {
 
   const isVerifiedProof = hasApprovedMandate;
 
+  // Resolución del estado semáforo (4 valores)
+  let mandateVerificationState = serverState;
+  if (!mandateVerificationState) {
+    if (isNativeVerifiedShipper && (!isBrokerChanneled || isNativeVerifiedShipper)) {
+      mandateVerificationState = 'PLATFORM_VERIFIED_SHIPPER';
+    } else if (isBrokerChanneled && serverBrokerLicenseVerified && hasApprovedMandate) {
+      mandateVerificationState = 'BROKER_MANDATE_CUSTODIED';
+    } else if (isBrokerChanneled && serverBrokerLicenseVerified) {
+      mandateVerificationState = 'BROKER_LICENSED_NO_DOC';
+    } else {
+      mandateVerificationState = 'UNVERIFIED';
+    }
+  }
+
+  const brokerLicenseVerified = Boolean(
+    serverBrokerLicenseVerified ||
+    (serverState === 'BROKER_MANDATE_CUSTODIED' && serverBrokerLicenseVerified !== false) ||
+    (serverState === 'BROKER_LICENSED_NO_DOC') ||
+    (serverState === 'PLATFORM_VERIFIED_SHIPPER' && Boolean(serverBrokerLicenseVerified))
+  );
+
   return {
     isNativeVerifiedShipper,
     isBrokerChanneled,
     hasApprovedMandate,
-    isVerifiedProof
+    isVerifiedProof,
+    mandateVerificationState,
+    brokerLicenseVerified,
+    mandateDocSha256Short,
   };
 }
 
@@ -3527,6 +3570,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       };
 
       setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
+      if (abortController.signal.aborted) return;
       setActiveEstimationModal(estimation);
     };
 
@@ -6149,32 +6193,76 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </h4>
                               </div>
 
-                              {/* Alarma si no tiene verificación o banner informativo para cargador verificado */}
-                              {isBrokerChanneled && isNativeVerifiedShipper ? (
-                                <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl text-blue-900 text-xs font-bold flex items-center gap-2">
-                                  <span className="text-base shrink-0">ℹ️</span>
-                                  <span className="leading-snug">
-                                    {tPortal('Carga de Cargador Verificado en SeaCharter · Canalizada por Bróker (Doble Ciego)', lang)}
-                                  </span>
-                                </div>
-                              ) : isVerifiedProof ? (
-                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
-                                  <span className="text-emerald-600 font-bold">✓</span>
-                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
-                                </div>
-                              ) : isNativeVerifiedShipper ? (
-                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
-                                  <span className="text-emerald-600 font-bold">✓</span>
-                                  <span>{tPortal('Carga de Cargador Verificado en SeaCharter ·', lang)} {tPortal(roleLabel, lang)}</span>
-                                </div>
-                              ) : (
-                                <div className="p-3 bg-rose-50/90 border border-rose-300 rounded-xl text-rose-900 text-xs font-bold flex items-center gap-2">
-                                  <span className="text-base shrink-0">🚨</span>
-                                  <span className="leading-snug">
-                                    {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
-                                  </span>
-                                </div>
-                              )}
+                              {/* Semáforo de 4 estados de verificación */}
+                              {(() => {
+                                const vState = verificationEval.mandateVerificationState;
+                                const shortSha = inq.mandateDocSha256Short || verificationEval.mandateDocSha256Short;
+
+                                if (vState === 'PLATFORM_VERIFIED_SHIPPER' || (isBrokerChanneled && isNativeVerifiedShipper)) {
+                                  return (
+                                    <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl text-blue-900 text-xs font-bold flex items-center gap-2">
+                                      <span className="text-base shrink-0">ℹ️</span>
+                                      <span className="leading-snug">
+                                        {verificationEval.brokerLicenseVerified
+                                          ? tPortal('✓ Bróker con Licencia SeaCharter · Carga de Cargador Verificado en Plataforma (Doble Ciego)', lang)
+                                          : tPortal('Carga de Cargador Verificado en SeaCharter · Canalizada por Bróker (Doble Ciego)', lang)}
+                                      </span>
+                                    </div>
+                                  );
+                                }
+
+                                if (vState === 'BROKER_MANDATE_CUSTODIED') {
+                                  return (
+                                    <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center justify-between gap-2 flex-wrap">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-emerald-600 font-bold text-sm">✓</span>
+                                        <span>{tPortal('✓ Bróker con Licencia Verificado · Mandato Custodiado en Bóveda Zero-Leak', lang)}</span>
+                                      </div>
+                                      {shortSha && (
+                                        <span className="font-mono text-[10px] bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
+                                          SHA-256: {shortSha}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                }
+
+                                if (!isBrokerChanneled && isVerifiedProof) {
+                                  return (
+                                    <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                      <span className="text-emerald-600 font-bold">✓</span>
+                                      <span>{tPortal('Carga Activa Verificada · Principal Directo', lang)}</span>
+                                    </div>
+                                  );
+                                }
+
+                                if (vState === 'BROKER_LICENSED_NO_DOC') {
+                                  return (
+                                    <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 text-xs font-bold flex items-center gap-2">
+                                      <span className="text-amber-600 text-sm">⚖️</span>
+                                      <span>{tPortal('Bróker con Licencia Verificado · Orden en Sondeo (Sin mandato adjunto)', lang)}</span>
+                                    </div>
+                                  );
+                                }
+
+                                if (isNativeVerifiedShipper) {
+                                  return (
+                                    <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                      <span className="text-emerald-600 font-bold">✓</span>
+                                      <span>{tPortal('Carga de Cargador Verificado en SeaCharter ·', lang)} {tPortal(roleLabel, lang)}</span>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div className="p-3 bg-rose-50/90 border border-rose-300 rounded-xl text-rose-900 text-xs font-bold flex items-center gap-2">
+                                    <span className="text-base shrink-0">🚨</span>
+                                    <span className="leading-snug">
+                                      {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
 
                               {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
                               <OwnerChartererTrustBadge inquiry={inq} />
