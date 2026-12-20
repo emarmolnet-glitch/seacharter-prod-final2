@@ -353,6 +353,633 @@ CONTACT          : ${contactDisplay}
 PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 }
 
+export function buildPdaRequestTemplateText(data = {}) {
+  const lang = (data.lang || 'EN').toUpperCase();
+  const isEs = lang === 'ES';
+  const port = (data.portName || data.port || 'PORT').trim();
+  const opRaw = String(data.operation || 'LOADING').trim().toUpperCase();
+  const isLoad = opRaw === 'LOADING' || opRaw === 'LOAD' || opRaw === 'CARGA';
+  const operation = isEs ? (isLoad ? 'CARGA' : 'DESCARGA') : (isLoad ? 'LOADING' : 'DISCHARGING');
+
+  const qty = Number(data.quantityMt) || 0;
+  const qtyStr = qty > 0 ? `${qty.toLocaleString('en-US')} MT` : 'TBN MT';
+  const cargo = (data.cargoType || (isEs ? 'Granel Seco' : 'Dry Bulk')).trim();
+  const vessel = (data.vesselName || 'M/V TBN').trim();
+  const imo = data.vesselImo ? String(data.vesselImo).trim() : '';
+  const vesselDisplay = imo ? `${vessel} (IMO: ${imo})` : vessel;
+  const agent = (data.agentName || (isEs ? 'Equipo de Consignación' : 'Port Agency Team')).trim();
+
+  const rate = Number(data.rateMtDay) || 0;
+  const rateStr = rate > 0
+    ? `${rate.toLocaleString('en-US')} ${isEs ? 'MT/día' : 'MT/day'}`
+    : (isEs ? 'CQD / Ritmo habitual' : 'Customary Quick Despatch (CQD)');
+
+  const estDays = data.estimatedPortDays != null && data.estimatedPortDays !== ''
+    ? data.estimatedPortDays
+    : (qty > 0 && rate > 0 ? +(qty / rate).toFixed(1) : (isEs ? '2-3 días' : '2-3 days'));
+
+  const laycan = (data.laycan || (isEs ? 'Pronto / Prompt' : 'Prompt / PPT')).trim();
+  const currency = (data.currency || 'USD').toUpperCase();
+
+  const dwt = data.vesselDwt ? `${Number(data.vesselDwt).toLocaleString('en-US')} MT` : 'TBN';
+  const gt = data.vesselGt ? String(data.vesselGt) : 'TBN';
+  const nrt = data.vesselNrt ? String(data.vesselNrt) : 'TBN';
+  const loa = data.vesselLoa ? `${data.vesselLoa} m` : 'TBN';
+  const beam = data.vesselBeam ? `${data.vesselBeam} m` : '';
+  const draft = data.vesselDraft ? `${data.vesselDraft} m` : 'TBN';
+
+  if (isEs) {
+    return [
+      `ASUNTO: Solicitud de PDA - ${port} - ${qtyStr} ${cargo} - ${vesselDisplay}`,
+      ``,
+      `Estimado equipo de ${agent}:`,
+      ``,
+      `Agradeceremos nos faciliten su Proforma de Gastos Portuarios (PDA) e información operativa para la siguiente escala prevista:`,
+      ``,
+      `--- DATOS DE LA ESCALA ---`,
+      `• Puerto de Escala: ${port}`,
+      `• Operación: ${operation} (${qtyStr} ${cargo})`,
+      `• Ritmo Previsto: ${rateStr}`,
+      `• Estancia Estimada en Puerto: ${estDays} días`,
+      `• Laycan / ETA Estimada: ${laycan}`,
+      `• Moneda Solicitada: ${currency}`,
+      ``,
+      `--- DATOS TÉCNICOS ESTIMADOS DEL BUQUE (TBN) ---`,
+      `• Buque: ${vesselDisplay}`,
+      `• DWT / Calado Máx.: ${dwt} / ${draft}`,
+      `• GT / NRT: ${gt} / ${nrt}`,
+      `• Eslora (LOA): ${loa}${beam ? ` · Manga (Beam): ${beam}` : ''}`,
+      ``,
+      `--- DESGLOSE REQUERIDO DE COSTES (PDA) ---`,
+      `Agradecemos desglose detallado de las siguientes partidas:`,
+      `1. Pilotage (Practicaje de entrada, salida y enmiendas)`,
+      `2. Towage (Remolque portuario y asistencia de remolcadores)`,
+      `3. Mooring / Unmooring (Amarre y desamarre)`,
+      `4. Port & Harbour Dues (Tasas portuarias T0, T1, T2, T3 o tasas de tonelaje)`,
+      `5. Lighthouse / Channel Dues (Señalización marítima y tarifas de canal)`,
+      `6. Agency Fee (Honorarios oficiales de agencia consignataria)`,
+      `7. ISPS & Customs / Clearance Charges (Seguridad portuaria, aduana y despacho)`,
+      `8. Tasas MARPOL y sanitarias obligatorias`,
+      ``,
+      `Asimismo, rogamos confirmen:`,
+      `- Calado máximo admisible, eslora y manga autorizadas en muelle y canal.`,
+      `- Horarios ordinarios de estiba, turnos y recargos por horas extraordinarias.`,
+      `- Tiempo de espera medio o congestión actual en rada/muelle.`,
+      ``,
+      `Quedamos a la espera de su proforma.`,
+      ``,
+      `Atentamente,`,
+      `SeaCharter Broker Desk`
+    ].join('\n');
+  }
+
+  return [
+    `SUBJECT: PDA Request - ${port} - ${qtyStr} ${cargo} - ${vesselDisplay}`,
+    ``,
+    `Dear ${agent},`,
+    ``,
+    `Good day.`,
+    ``,
+    `Please provide your official Proforma Disbursement Account (PDA) and operational port advice for the following prospective call:`,
+    ``,
+    `--- CALL PARTICULARS ---`,
+    `• Port of Call: ${port}`,
+    `• Operation: ${operation} (${qtyStr} ${cargo})`,
+    `• Expected Loading/Discharge Rate: ${rateStr}`,
+    `• Estimated Laytime / Port Stay: ${estDays} days`,
+    `• Laycan / Estimated ETA: ${laycan}`,
+    `• Requested Currency: ${currency}`,
+    ``,
+    `--- VESSEL PARTICULARS (APPROX / TBN) ---`,
+    `• Vessel Name: ${vesselDisplay}`,
+    `• DWT / Max Draft: ${dwt} / ${draft}`,
+    `• GT / NRT: ${gt} / ${nrt}`,
+    `• LOA: ${loa}${beam ? ` · Beam: ${beam}` : ''}`,
+    ``,
+    `--- REQUIRED COST BREAKDOWN (PDA) ---`,
+    `Please provide an itemized breakdown covering the following items:`,
+    `1. Pilotage (Inward, outward and shifting)`,
+    `2. Towage (Tugboat assistance and standby)`,
+    `3. Mooring and Unmooring services`,
+    `4. Port / Harbour Dues & Tonnage Taxes`,
+    `5. Lighthouse & Channel / Fairway Dues`,
+    `6. Agency Fee (Standard Agency Fee)`,
+    `7. ISPS, Security, Customs & Clearance Charges`,
+    `8. Mandatory Port Waste/Garbage (MARPOL) and sanitary dues`,
+    ``,
+    `Additionally, please advise:`,
+    `- Current draft / LOA / beam restrictions at berth and approach channel.`,
+    `- Normal working hours, shifts, and overtime tariffs.`,
+    `- Expected port lineup, lineup waiting time, or congestion at anchorage.`,
+    ``,
+    `Thank you in advance for your prompt assistance.`,
+    ``,
+    `Best regards,`,
+    `SeaCharter Broker Desk`
+  ].join('\n');
+}
+
+export function resolveVesselHydratedSpecs(query = {}, sessionCache = null) {
+  const result = {
+    name: query.name || query.vessel_name || query.vesselName || '',
+    imo: String(query.imo || query.vessel_imo || query.vesselImo || query.imo_number || '').replace(/\D/g, ''),
+    dwt: query.dwt || query.vessel_dwt || query.vesselDwt || query.deadweight || '',
+    gt: query.gt || query.gross_tonnage || query.vessel_gt || query.vesselGt || '',
+    nrt: query.nrt || query.net_tonnage || query.vessel_nrt || query.vesselNrt || '',
+    loa: query.loa || query.loa_m || query.loaM || query.length_overall || query.lengthOverall || query.loa_meters || query.vessel_loa || query.vesselLoa || query.dimension_loa || '',
+    beam: query.beam || query.beam_m || query.beamM || query.breadth || query.breadth_extreme || query.breadthExtreme || query.beam_meters || query.vessel_beam || query.vesselBeam || query.dimension_beam || query.manga || '',
+    draft: query.draft || query.draft_meters || query.vessel_draft || query.vesselDraft || query.max_draft || query.draft_m || query.draftM || '',
+  };
+
+  const cleanImo = result.imo;
+  const cleanName = String(result.name || '').trim().toUpperCase();
+
+  const pullFromRecord = (rec) => {
+    if (!rec) return;
+    if (!result.name && (rec.vessel_name || rec.vesselName || rec.name)) {
+      result.name = rec.vessel_name || rec.vesselName || rec.name;
+    }
+    if (!result.imo && (rec.imo || rec.imo_number || rec.vessel_imo || rec.vesselImo)) {
+      result.imo = String(rec.imo || rec.imo_number || rec.vessel_imo || rec.vesselImo).replace(/\D/g, '');
+    }
+    if (!result.dwt && (rec.dwt || rec.vessel_dwt || rec.vesselDwt || rec.deadweight)) {
+      result.dwt = rec.dwt || rec.vessel_dwt || rec.vesselDwt || rec.deadweight;
+    }
+    if (!result.gt && (rec.gt || rec.gross_tonnage || rec.vessel_gt || rec.vesselGt)) {
+      result.gt = rec.gt || rec.gross_tonnage || rec.vessel_gt || rec.vesselGt;
+    }
+    if (!result.nrt && (rec.nrt || rec.net_tonnage || rec.vessel_nrt || rec.vesselNrt)) {
+      result.nrt = rec.nrt || rec.net_tonnage || rec.vessel_nrt || rec.vesselNrt;
+    }
+    if (!result.loa) {
+      result.loa = rec.loa || rec.loa_m || rec.loaM || rec.length_overall || rec.lengthOverall || rec.loa_meters || rec.vessel_loa || rec.vesselLoa || rec.dimension_loa || '';
+    }
+    if (!result.beam) {
+      result.beam = rec.beam || rec.beam_m || rec.beamM || rec.breadth || rec.breadth_extreme || rec.breadthExtreme || rec.beam_meters || rec.vessel_beam || rec.vesselBeam || rec.dimension_beam || rec.manga || '';
+    }
+    if (!result.draft) {
+      result.draft = rec.draft || rec.draft_meters || rec.vessel_draft || rec.vesselDraft || rec.max_draft || rec.draft_m || rec.draftM || '';
+    }
+  };
+
+  const matchesRecord = (rec) => {
+    if (!rec) return false;
+    const rImo = String(rec.imo || rec.imo_number || rec.vessel_imo || rec.vesselImo || '').replace(/\D/g, '');
+    if (cleanImo && rImo && cleanImo === rImo) return true;
+    const rName = String(rec.vessel_name || rec.vesselName || rec.name || '').trim().toUpperCase();
+    if (cleanName && rName && (cleanName === rName || cleanName.includes(rName) || rName.includes(cleanName))) {
+      return true;
+    }
+    return false;
+  };
+
+  // 1. Session Cache si se pasa
+  if (sessionCache instanceof Map && cleanImo) {
+    pullFromRecord(sessionCache.get(cleanImo));
+  }
+
+  // 2. Estado de la Calculadora (window.State / SeaCharterStore / DOM)
+  if (typeof window !== 'undefined') {
+    const s = window.State || {};
+    const scStore = typeof window.SeaCharterStore?.getState === 'function' ? window.SeaCharterStore.getState() : {};
+    const calcVesselName = String(s.vessel || scStore.vessel || '').trim().toUpperCase();
+    const calcVesselImo = String(s.imo || scStore.imo || '').replace(/\D/g, '');
+
+    const isCalcMatch =
+      (cleanImo && calcVesselImo && cleanImo === calcVesselImo) ||
+      (cleanName && calcVesselName && (cleanName === calcVesselName || cleanName.includes(calcVesselName) || calcVesselName.includes(cleanName))) ||
+      (!cleanImo && (!cleanName || cleanName === 'M/V TBN' || cleanName === 'TBN'));
+
+    if (isCalcMatch) {
+      pullFromRecord({
+        vessel_name: s.vessel || scStore.vessel,
+        imo: s.imo || scStore.imo,
+        dwt: s.dwt || scStore.dwt,
+        gt: s.gt || scStore.gt,
+        nrt: s.nrt || scStore.nrt,
+        loa: s.loa || scStore.loa || s.vesselLoa,
+        beam: s.beam || scStore.beam || s.vesselBeam,
+        draft: s.draft || scStore.draft || s.vesselDraft,
+      });
+
+      if (typeof document !== 'undefined') {
+        const domVal = (id) => {
+          const el = document.getElementById(id);
+          return el ? String(el.value != null ? el.value : (el.innerText || '')).trim() : '';
+        };
+
+        if (!result.name) result.name = domVal('nombre-buque-calculadora') || domVal('vessel-name') || domVal('vessel-search');
+        if (!result.imo) result.imo = domVal('vessel-identity-imo').replace(/\D/g, '');
+        if (!result.dwt) result.dwt = domVal('vessel-identity-dwt') || domVal('vessel-dwt');
+        if (!result.gt) result.gt = domVal('vessel-identity-gt') || domVal('vessel-gt');
+        if (!result.nrt) result.nrt = domVal('vessel-identity-nrt');
+        if (!result.loa) result.loa = domVal('vessel-identity-loa') || domVal('vessel-loa');
+        if (!result.beam) result.beam = domVal('vessel-identity-beam') || domVal('vessel-beam');
+        if (!result.draft) result.draft = domVal('vessel-draft') || domVal('vessel-identity-draft');
+      }
+    }
+
+    // 3. In-memory pools en window
+    const pools = [
+      ...(Array.isArray(window.vesselsMaster) ? window.vesselsMaster : []),
+      ...(Array.isArray(window.aisVesselsCache) ? window.aisVesselsCache : []),
+      ...(window.vesselCache instanceof Map ? Array.from(window.vesselCache.values()) : []),
+      ...(Array.isArray(window.vesselCache) ? window.vesselCache : [])
+    ];
+    for (const rec of pools) {
+      if (matchesRecord(rec)) {
+        pullFromRecord(rec);
+        break;
+      }
+    }
+
+    // 4. LocalStorage de sesión
+    try {
+      if (window.localStorage) {
+        const rawLocalCache = window.localStorage.getItem('seacharter_vessel_cache') || window.localStorage.getItem('seacharter_ais_cache');
+        if (rawLocalCache) {
+          const parsed = JSON.parse(rawLocalCache);
+          const list = Array.isArray(parsed) ? parsed : Object.values(parsed);
+          for (const rec of list) {
+            if (matchesRecord(rec)) {
+              pullFromRecord(rec);
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Fallbacks calculados si faltan GT o NRT
+  if (result.dwt && !result.gt) {
+    result.gt = Math.round(Number(result.dwt) * 0.6);
+  }
+  if (result.gt && !result.nrt) {
+    result.nrt = Math.round(Number(result.gt) * 0.6);
+  }
+
+  return result;
+}
+
+export const FIXTURE_PDAS_STORAGE_PREFIX = 'seacharter_broker_fixture_pdas_';
+
+export function getFixturePdasStorageKey(userId) {
+  return `${FIXTURE_PDAS_STORAGE_PREFIX}${userId || 'anonymous'}`;
+}
+
+export function loadAllFixturePdas(userId) {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(getFixturePdasStorageKey(userId));
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.warn('[BrokerDesk] Error reading fixture PDAs from localStorage:', err);
+    return {};
+  }
+}
+
+export function saveAllFixturePdas(userId, data) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(getFixturePdasStorageKey(userId), JSON.stringify(data));
+  } catch (err) {
+    console.warn('[BrokerDesk] Error saving fixture PDAs to localStorage:', err);
+  }
+}
+
+export function getPdasForFixture(fixtureId, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixtureData = all[String(fixtureId)] || all[Number(fixtureId)] || {};
+  return {
+    pdas: Array.isArray(fixtureData.pdas) ? fixtureData.pdas : [],
+    overrides: fixtureData.overrides || {
+      pol: null,
+      pod: null,
+      previousAlgoPdaTotal: null,
+      polAlgoUsd: null,
+      podAlgoUsd: null,
+    }
+  };
+}
+
+export function saveFixturePda(fixtureId, pdaData, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const existingPdas = Array.isArray(fixtureData.pdas) ? fixtureData.pdas : [];
+
+  const pdaId = pdaData.id || `pda_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const leg = (pdaData.leg || 'ORIGIN').toUpperCase();
+  const agentKey = pdaData.agentKey || `${leg}_${String(pdaData.agentName || 'agent').toLowerCase().replace(/\s+/g, '_')}`;
+
+  const newPda = {
+    id: pdaId,
+    fixtureId: String(fixtureId),
+    leg,
+    agentKey,
+    agentName: pdaData.agentName || 'Agente Consignatario',
+    agentEmail: pdaData.agentEmail || '',
+    amount: Number(pdaData.amount) || 0,
+    currency: (pdaData.currency || 'USD').toUpperCase(),
+    source: (pdaData.source || 'EMAIL').toUpperCase(),
+    fileName: pdaData.fileName || '',
+    fileMime: pdaData.fileMime || '',
+    fileSize: Number(pdaData.fileSize) || 0,
+    fileData: pdaData.fileData || '',
+    receivedAt: pdaData.receivedAt || new Date().toISOString(),
+    notes: pdaData.notes || '',
+    appliedToCalc: Boolean(pdaData.appliedToCalc),
+  };
+
+  const index = existingPdas.findIndex((p) => p.id === pdaId);
+  let updatedPdas;
+  if (index >= 0) {
+    updatedPdas = [...existingPdas];
+    updatedPdas[index] = newPda;
+  } else {
+    updatedPdas = [newPda, ...existingPdas];
+  }
+
+  all[fixKey] = {
+    ...fixtureData,
+    pdas: updatedPdas,
+  };
+  saveAllFixturePdas(userId, all);
+  return { fixtureData: all[fixKey], savedPda: newPda };
+}
+
+export function deleteFixturePda(fixtureId, pdaId, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const existingPdas = Array.isArray(fixtureData.pdas) ? fixtureData.pdas : [];
+
+  const target = existingPdas.find((p) => p.id === pdaId);
+  const updatedPdas = existingPdas.filter((p) => p.id !== pdaId);
+
+  let updatedOverrides = { ...(fixtureData.overrides || {}) };
+  if (target && target.appliedToCalc) {
+    const legKey = target.leg === 'ORIGIN' ? 'pol' : 'pod';
+    updatedOverrides[legKey] = null;
+  }
+
+  all[fixKey] = {
+    ...fixtureData,
+    pdas: updatedPdas,
+    overrides: updatedOverrides,
+  };
+  saveAllFixturePdas(userId, all);
+
+  if (target && target.appliedToCalc) {
+    const remainingApplied = updatedPdas.find((p) => p.appliedToCalc);
+    if (!remainingApplied) {
+      updateCalculatorPdaBadgeInDom('✨ Auto', 'AUTO');
+    } else {
+      updateCalculatorPdaBadgeInDom(`PDA Agente · ${remainingApplied.fileName || remainingApplied.agentName}`, 'PDA_AGENT');
+    }
+  }
+
+  return all[fixKey];
+}
+
+export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const pdas = Array.isArray(fixtureData.pdas) ? fixtureData.pdas : [];
+
+  const legKey = pda.leg === 'ORIGIN' ? 'pol' : 'pod';
+
+  const s = (typeof window !== 'undefined' && window.State) ? window.State : {};
+  const currentPolDom = typeof document !== 'undefined' ? parseFloat(document.getElementById('pda-pol')?.value) : 0;
+  const currentPodDom = typeof document !== 'undefined' ? parseFloat(document.getElementById('pda-pod')?.value) : 0;
+
+  const currentPol = Number.isFinite(currentPolDom) && currentPolDom > 0 ? currentPolDom : (Number(s.pdaPol) || 0);
+  const currentPod = Number.isFinite(currentPodDom) && currentPodDom > 0 ? currentPodDom : (Number(s.pdaPod) || 0);
+
+  const prevPolAlgo = fixtureData.overrides?.polAlgoUsd ?? s.previousAlgoPdaPol ?? currentPol;
+  const prevPodAlgo = fixtureData.overrides?.podAlgoUsd ?? s.previousAlgoPdaPod ?? currentPod;
+  const prevTotalAlgo = fixtureData.overrides?.previousAlgoPdaTotal ?? (prevPolAlgo + prevPodAlgo);
+
+  if (s) {
+    if (s.previousAlgoPdaPol == null) s.previousAlgoPdaPol = prevPolAlgo;
+    if (s.previousAlgoPdaPod == null) s.previousAlgoPdaPod = prevPodAlgo;
+    if (s.previousAlgoPdaTotal == null) s.previousAlgoPdaTotal = prevTotalAlgo;
+  }
+
+  const amt = Number(pda.amount) || 0;
+
+  const updatedPdas = pdas.map((item) => {
+    if (item.id === pda.id) {
+      return { ...item, appliedToCalc: true };
+    }
+    if (item.leg === pda.leg) {
+      return { ...item, appliedToCalc: false };
+    }
+    return item;
+  });
+
+  const updatedOverrides = {
+    ...fixtureData.overrides,
+    previousAlgoPdaTotal: prevTotalAlgo,
+    polAlgoUsd: prevPolAlgo,
+    podAlgoUsd: prevPodAlgo,
+    [legKey]: {
+      appliedPdaId: pda.id,
+      amountUsd: amt,
+      source: 'PDA_AGENT',
+      sourceLabel: `PDA Agente · ${pda.fileName || pda.agentName || 'Cotización'}`,
+      fileName: pda.fileName || '',
+      agentName: pda.agentName || '',
+    }
+  };
+
+  all[fixKey] = {
+    pdas: updatedPdas,
+    overrides: updatedOverrides,
+  };
+  saveAllFixturePdas(userId, all);
+
+  if (typeof document !== 'undefined') {
+    const targetInput = document.getElementById(legKey === 'pol' ? 'pda-pol' : 'pda-pod');
+    if (targetInput) {
+      targetInput.value = amt;
+      try {
+        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (_) {}
+    }
+  }
+
+  if (s) {
+    if (legKey === 'pol') s.pdaPol = amt;
+    if (legKey === 'pod') s.pdaPod = amt;
+    const finalPol = Number(s.pdaPol || 0);
+    const finalPod = Number(s.pdaPod || 0);
+    const newTotal = finalPol + finalPod;
+    s.costPda = newTotal;
+
+    if (typeof document !== 'undefined') {
+      const resCostPda = document.getElementById('res-cost-pda');
+      if (resCostPda) {
+        resCostPda.innerText = `$${Math.round(newTotal).toLocaleString('en-US')}`;
+      }
+    }
+
+    if (typeof window.getPortPdaBreakdown === 'function') {
+      window.getPortPdaBreakdown('pol', finalPol);
+      window.getPortPdaBreakdown('pod', finalPod);
+    }
+    if (typeof window.runEngine === 'function') {
+      window.runEngine();
+    }
+  }
+
+  const badgeLabel = `PDA Agente · ${pda.fileName || pda.agentName || 'Cotización'}`;
+  updateCalculatorPdaBadgeInDom(badgeLabel, 'PDA_AGENT');
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('calculator:state-updated'));
+      window.dispatchEvent(new CustomEvent('voyage-params:updated'));
+    } catch (_) {}
+  }
+
+  return all[fixKey];
+}
+
+export function revertFixturePdaToEstimation(fixtureId, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const pdas = Array.isArray(fixtureData.pdas) ? fixtureData.pdas : [];
+
+  const s = (typeof window !== 'undefined' && window.State) ? window.State : {};
+  const polAlgo = fixtureData.overrides?.polAlgoUsd ?? s.previousAlgoPdaPol ?? 0;
+  const podAlgo = fixtureData.overrides?.podAlgoUsd ?? s.previousAlgoPdaPod ?? 0;
+  const totalAlgo = fixtureData.overrides?.previousAlgoPdaTotal ?? (polAlgo + podAlgo);
+
+  const updatedPdas = pdas.map((item) => ({ ...item, appliedToCalc: false }));
+  const updatedOverrides = {
+    previousAlgoPdaTotal: totalAlgo,
+    polAlgoUsd: polAlgo,
+    podAlgoUsd: podAlgo,
+    pol: null,
+    pod: null,
+  };
+
+  all[fixKey] = {
+    pdas: updatedPdas,
+    overrides: updatedOverrides,
+  };
+  saveAllFixturePdas(userId, all);
+
+  if (typeof document !== 'undefined') {
+    const polEl = document.getElementById('pda-pol');
+    const podEl = document.getElementById('pda-pod');
+    if (polEl && polAlgo > 0) {
+      polEl.value = polAlgo;
+      try {
+        polEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (_) {}
+    }
+    if (podEl && podAlgo > 0) {
+      podEl.value = podAlgo;
+      try {
+        podEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } catch (_) {}
+    }
+  }
+
+  if (s) {
+    if (polAlgo > 0) s.pdaPol = polAlgo;
+    if (podAlgo > 0) s.pdaPod = podAlgo;
+    const finalPol = Number(s.pdaPol || 0);
+    const finalPod = Number(s.pdaPod || 0);
+    const newTotal = finalPol + finalPod;
+    s.costPda = newTotal;
+
+    if (typeof document !== 'undefined') {
+      const resCostPda = document.getElementById('res-cost-pda');
+      if (resCostPda) {
+        resCostPda.innerText = `$${Math.round(newTotal).toLocaleString('en-US')}`;
+      }
+    }
+
+    if (typeof window.getPortPdaBreakdown === 'function') {
+      window.getPortPdaBreakdown('pol', finalPol);
+      window.getPortPdaBreakdown('pod', finalPod);
+    }
+    if (typeof window.runEngine === 'function') {
+      window.runEngine();
+    }
+  }
+
+  updateCalculatorPdaBadgeInDom('✨ Auto', 'AUTO');
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('calculator:state-updated'));
+      window.dispatchEvent(new CustomEvent('voyage-params:updated'));
+    } catch (_) {}
+  }
+
+  return all[fixKey];
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+export function updateCalculatorPdaBadgeInDom(label, mode = 'AUTO') {
+  if (typeof document === 'undefined') return;
+  const container = document.getElementById('label-pda-cost-basis');
+  if (!container) return;
+
+  const existingBtn = container.querySelector('button');
+  if (mode === 'PDA_AGENT') {
+    if (existingBtn) {
+      existingBtn.className = 'inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded shadow-xs transition cursor-pointer';
+      existingBtn.title = 'PDA de Agente aplicada a la Calculadora. Clic para editar';
+      existingBtn.innerHTML = `<i class="fa-solid fa-file-invoice-dollar text-emerald-600"></i> ${escapeHtml(label)}`;
+    }
+  } else if (mode === 'MANUAL') {
+    if (existingBtn) {
+      existingBtn.className = 'inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded shadow-xs transition cursor-pointer';
+      existingBtn.title = 'PDA modificada manualmente. Clic para editar';
+      existingBtn.innerHTML = `<i class="fa-solid fa-pen text-amber-600"></i> Manual`;
+    }
+  } else {
+    if (existingBtn) {
+      existingBtn.className = 'inline-flex items-center gap-0.5 text-[10px] font-extrabold text-sky-600 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-1.5 py-0.5 rounded shadow-sm transition cursor-pointer';
+      existingBtn.title = 'Calculado algorítmicamente a partir de GT y LOA. Clic para editar costes';
+      existingBtn.innerHTML = '✨ Auto';
+    }
+  }
+}
+
+function getFileIcon(filename = '') {
+  const ext = filename.split('.').pop()?.toLowerCase();
+  if (ext === 'pdf') return 'fa-solid fa-file-pdf text-rose-600';
+  if (['xlsx', 'xls', 'csv'].includes(ext)) return 'fa-solid fa-file-excel text-emerald-600';
+  if (['png', 'jpg', 'jpeg'].includes(ext)) return 'fa-solid fa-file-image text-indigo-600';
+  return 'fa-solid fa-file text-slate-500';
+}
+
+function formatFileSize(bytes = 0) {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export {
   normalizePortText,
   KNOWN_PORT_MAP,
@@ -890,6 +1517,7 @@ export default function BrokerDeskWorkspace() {
   const liveKpis = useMemo(() => computeKpisFromFixtures(fixtures, archivedFixtureIds), [fixtures, archivedFixtureIds]);
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
+  const pdaVesselHydrationCache = useRef(new Map());
 
   // Auto-colapso suave del menú lateral al abrir Mesa Bróker en desktop (window.innerWidth >= 1024)
   useEffect(() => {
@@ -1149,6 +1777,144 @@ export default function BrokerDeskWorkspace() {
       setDrawerNotes(drawerFixture.notes || '');
     }
   }, [drawerFixture?.id]);
+
+  // Bóveda de PDAs en el Drawer
+  const [drawerPdasList, setDrawerPdasList] = useState([]);
+  const [drawerPdaOverrides, setDrawerPdaOverrides] = useState({});
+  const [activePdaLeg, setActivePdaLeg] = useState('ORIGIN'); // 'ORIGIN' | 'DESTINATION'
+  const [isAddingPda, setIsAddingPda] = useState(false);
+  const [pdaFormAgentName, setPdaFormAgentName] = useState('');
+  const [pdaFormAgentEmail, setPdaFormAgentEmail] = useState('');
+  const [pdaFormAmount, setPdaFormAmount] = useState('');
+  const [pdaFormCurrency, setPdaFormCurrency] = useState('USD');
+  const [pdaFormSource, setPdaFormSource] = useState('EMAIL');
+  const [pdaFormNotes, setPdaFormNotes] = useState('');
+  const [pdaFormFile, setPdaFormFile] = useState(null);
+  const [pdaFileError, setPdaFileError] = useState('');
+
+  // Carga y sincronización de PDAs para el fixture activo en el Drawer
+  useEffect(() => {
+    if (drawerFixture?.id) {
+      const data = getPdasForFixture(drawerFixture.id, brokerUserId);
+      setDrawerPdasList(data.pdas || []);
+      setDrawerPdaOverrides(data.overrides || {});
+      setIsAddingPda(false);
+      setPdaFileError('');
+      setPdaFormAgentName('');
+      setPdaFormAgentEmail('');
+      setPdaFormAmount('');
+      setPdaFormNotes('');
+      setPdaFormFile(null);
+    } else {
+      setDrawerPdasList([]);
+      setDrawerPdaOverrides({});
+    }
+  }, [drawerFixture?.id, brokerUserId]);
+
+  // Mejora no destructiva de window.openPdaManualEditModal para trazabilidad y separación POL/POD
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const originalOpenPda = window.openPdaManualEditModal;
+
+    window.openPdaManualEditModal = function enhancedOpenPdaManualEditModal() {
+      const s = window.State || {};
+      const currentPol = parseFloat(document.getElementById('pda-pol')?.value) || s.pdaPol || 0;
+      const currentPod = parseFloat(document.getElementById('pda-pod')?.value) || s.pdaPod || 0;
+      const currentTotal = currentPol + currentPod;
+
+      if (s.previousAlgoPdaPol == null) s.previousAlgoPdaPol = currentPol;
+      if (s.previousAlgoPdaPod == null) s.previousAlgoPdaPod = currentPod;
+      if (s.previousAlgoPdaTotal == null) s.previousAlgoPdaTotal = currentTotal;
+
+      const portPolName = document.getElementById('port-pol')?.value || 'POL (Carga)';
+      const portPodName = document.getElementById('port-pod')?.value || 'POD (Descarga)';
+
+      const promptMessage =
+        `Estimación Algorítmica de Gastos Portuarios (PDA) basada en GT y LOA.\n\n` +
+        `POL (${portPolName}): $${Math.round(currentPol).toLocaleString('en-US')}\n` +
+        `POD (${portPodName}): $${Math.round(currentPod).toLocaleString('en-US')}\n` +
+        `Total PDAs Actual: $${Math.round(currentTotal).toLocaleString('en-US')}\n\n` +
+        `Opciones:\n` +
+        `• Introduce el nuevo montante total de PDAs ($) para prorratear.\n` +
+        `• O introduce "POL, POD" (ej: "12000, 15000") para separar el override por tramo.\n` +
+        `• O escribe "auto" para Revertir a estimación algorítmica ($${Math.round(s.previousAlgoPdaTotal || currentTotal).toLocaleString('en-US')}).`;
+
+      const promptVal = prompt(promptMessage, Math.round(currentTotal));
+      if (promptVal === null) return;
+      const trimmed = promptVal.trim().toLowerCase();
+
+      if (trimmed === 'auto' || trimmed === 'revert' || trimmed === 'revertir') {
+        const polAlgo = s.previousAlgoPdaPol || currentPol;
+        const podAlgo = s.previousAlgoPdaPod || currentPod;
+        const pdaPolEl = document.getElementById('pda-pol');
+        const pdaPodEl = document.getElementById('pda-pod');
+        if (pdaPolEl) pdaPolEl.value = polAlgo;
+        if (pdaPodEl) pdaPodEl.value = podAlgo;
+        s.pdaPol = polAlgo;
+        s.pdaPod = podAlgo;
+        s.costPda = polAlgo + podAlgo;
+        updateCalculatorPdaBadgeInDom('✨ Auto', 'AUTO');
+        if (typeof window.getPortPdaBreakdown === 'function') {
+          window.getPortPdaBreakdown('pol', polAlgo);
+          window.getPortPdaBreakdown('pod', podAlgo);
+        }
+        if (typeof window.runEngine === 'function') window.runEngine();
+        if (typeof window.showToast === 'function') {
+          window.showToast(`✨ Revertido a estimación algorítmica ($${Math.round(s.costPda).toLocaleString('en-US')})`);
+        }
+        try {
+          window.dispatchEvent(new CustomEvent('calculator:state-updated'));
+        } catch (_) {}
+        return;
+      }
+
+      if (trimmed !== '') {
+        let newPol = currentPol;
+        let newPod = currentPod;
+
+        if (trimmed.includes(',')) {
+          const parts = trimmed.split(',').map((p) => parseFloat(p.replace(/[^\d.-]/g, '')));
+          if (!isNaN(parts[0]) && parts[0] >= 0) newPol = Math.round(parts[0]);
+          if (!isNaN(parts[1]) && parts[1] >= 0) newPod = Math.round(parts[1]);
+        } else {
+          const newTotal = parseFloat(trimmed.replace(/[^\d.-]/g, ''));
+          if (!isNaN(newTotal) && newTotal >= 0) {
+            const polRatio = currentTotal > 0 ? (currentPol / currentTotal) : 0.45;
+            newPol = Math.round(newTotal * polRatio);
+            newPod = Math.round(newTotal - newPol);
+          } else {
+            return;
+          }
+        }
+
+        const pdaPolEl = document.getElementById('pda-pol');
+        const pdaPodEl = document.getElementById('pda-pod');
+        if (pdaPolEl) pdaPolEl.value = newPol;
+        if (pdaPodEl) pdaPodEl.value = newPod;
+        s.pdaPol = newPol;
+        s.pdaPod = newPod;
+        s.costPda = newPol + newPod;
+
+        updateCalculatorPdaBadgeInDom('Manual', 'MANUAL');
+
+        if (typeof window.getPortPdaBreakdown === 'function') {
+          window.getPortPdaBreakdown('pol', newPol);
+          window.getPortPdaBreakdown('pod', newPod);
+        }
+        if (typeof window.runEngine === 'function') window.runEngine();
+        if (typeof window.showToast === 'function') {
+          window.showToast(`✨ Costes de puerto actualizados manualmente a $${Math.round(s.costPda).toLocaleString('en-US')}`);
+        }
+        try {
+          window.dispatchEvent(new CustomEvent('calculator:state-updated'));
+        } catch (_) {}
+      }
+    };
+
+    return () => {
+      window.openPdaManualEditModal = originalOpenPda;
+    };
+  }, []);
 
   // Sincronizar workflow del circuito cerrado para el fixture activo en el Drawer
   const fetchWorkflowForDrawerFixture = useCallback(async (fixture) => {
@@ -1556,6 +2322,9 @@ export default function BrokerDeskWorkspace() {
     matchMeta: null,
   });
   const [matchingActiveSubTab, setMatchingActiveSubTab] = useState('shipowners');
+  const isLoadAgentSubTab = matchingActiveSubTab === 'loadAgents' || matchingActiveSubTab === 'load_agents';
+  const isDischargeAgentSubTab = matchingActiveSubTab === 'dischargeAgents' || matchingActiveSubTab === 'discharge_agents';
+  const isAgentSubTab = isLoadAgentSubTab || isDischargeAgentSubTab;
   const [isLoadingMatching, setIsLoadingMatching] = useState(false);
   const [selectedMatchingParties, setSelectedMatchingParties] = useState([]);
   const [selectedVesselByOwner, setSelectedVesselByOwner] = useState({});
@@ -1628,6 +2397,35 @@ export default function BrokerDeskWorkspace() {
 
   const [editFixtureModalOpen, setEditFixtureModalOpen] = useState(false);
   const [editingFixture, setEditingFixture] = useState(null);
+
+  // State: Modal Solicitud de PDA (Costes Portuarios)
+  const [pdaRequestModalOpen, setPdaRequestModalOpen] = useState(false);
+  const [pdaRequestData, setPdaRequestData] = useState({
+    portName: '',
+    operation: 'LOADING',
+    cargoType: '',
+    quantityMt: 5000,
+    rateMtDay: 2500,
+    estimatedPortDays: 2.5,
+    laycan: '',
+    vesselName: 'M/V TBN',
+    vesselImo: '',
+    vesselGt: '',
+    vesselNrt: '',
+    vesselDwt: '',
+    vesselLoa: '',
+    vesselBeam: '',
+    vesselDraft: '',
+    selectedVesselRef: 'MANUAL',
+    agentName: '',
+    agentEmail: '',
+    bccEmails: [],
+    currency: 'USD',
+    lang: 'EN',
+    isMultiBcc: false,
+  });
+  const [pdaRequestText, setPdaRequestText] = useState('');
+  const [pdaCopyFeedback, setPdaCopyFeedback] = useState('');
 
   const [circularModalOpen, setCircularModalOpen] = useState(false);
   const [circularData, setCircularData] = useState({
@@ -4298,14 +5096,21 @@ export default function BrokerDeskWorkspace() {
         }
       }
 
-      // Petición HTTP real hacia cerebro-ia en DataBridge para garantizar status 200 OK en Network
+      // Petición HTTP real hacia cerebro-ia: priorizar endpoint relativo local /.netlify/functions/cerebro-ia para evitar errores CORS cross-origin en previews y dominios
       const remoteDataBridgeOrigin = (typeof window !== 'undefined' && (window.DATA_BRIDGE_API_URL || window.SeaCharterDataBridgeAIEndpoint))
         || (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_DATA_BRIDGE_API_URL || import.meta.env.DATA_BRIDGE_API_URL))
         || 'https://calm-shortbread-55bcfc.netlify.app';
 
-      const directDataBridgeUrl = String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '').endsWith('cerebro-ia')
-        ? String(remoteDataBridgeOrigin).trim()
-        : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`;
+      const isCrossDomainEnv = typeof window !== 'undefined' && window.location && window.location.hostname && (
+        window.location.hostname.includes('netlify.app') ||
+        window.location.hostname.includes('localhost') ||
+        window.location.hostname.includes('127.0.0.1')
+      );
+      const directDataBridgeUrl = isCrossDomainEnv
+        ? '/.netlify/functions/cerebro-ia'
+        : (String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '').endsWith('cerebro-ia')
+            ? String(remoteDataBridgeOrigin).trim()
+            : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`);
 
       let promptMsg = `Transportar ${qty || 5000} MT de ${cargoProd || 'Carga'} de ${polClean || pol} a ${podClean || pod}`;
       if (resolvedLoadRate || resolvedDischargeRate) {
@@ -4338,11 +5143,16 @@ export default function BrokerDeskWorkspace() {
       }).catch(() => null);
 
       if (!cerebroRes || !cerebroRes.ok) {
-        cerebroRes = await fetch('/.netlify/functions/cerebro-ia', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify(requestPayload)
-        }).catch(() => null);
+        const fallbackUrl = String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '').endsWith('cerebro-ia')
+          ? String(remoteDataBridgeOrigin).trim()
+          : `${String(remoteDataBridgeOrigin).trim().replace(/\/+$/, '')}/.netlify/functions/cerebro-ia`;
+        if (fallbackUrl !== directDataBridgeUrl) {
+          cerebroRes = await fetch(fallbackUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify(requestPayload)
+          }).catch(() => null);
+        }
       }
 
       if (cerebroRes && cerebroRes.ok) {
@@ -6235,6 +7045,424 @@ export default function BrokerDeskWorkspace() {
       const to = encodeURIComponent(circularData.recipientEmail || '');
       window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
     }
+  };
+
+  // Opciones de buques de referencia para auto-relleno en Solicitud de PDA
+  const referenceVesselOptions = useMemo(() => {
+    const list = [];
+    const seenKeys = new Set();
+
+    const addVessel = (v, sourceLabel) => {
+      if (!v) return;
+      const specs = resolveVesselHydratedSpecs(v, pdaVesselHydrationCache.current);
+      const name = specs.name || (v.vessel_name || v.vesselName || v.name || '').trim();
+      const imo = specs.imo || String(v.imo || v.vessel_imo || v.vesselImo || v.imo_number || '').trim();
+      if (!name && !imo) return;
+
+      const key = `${name.toUpperCase()}_${imo}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+
+      list.push({
+        id: key,
+        name: name || `IMO ${imo}`,
+        imo,
+        dwt: specs.dwt,
+        gt: specs.gt,
+        nrt: specs.nrt,
+        loa: specs.loa,
+        beam: specs.beam,
+        draft: specs.draft,
+        sourceLabel,
+      });
+    };
+
+    // 1. Buques nominados/vinculados en fixtures y workflows
+    (fixtures || []).forEach((f) => {
+      const wf = pipelineWorkflowsMap?.[f.id];
+      const ow = wf?.owner_proposal_json || {};
+      if (ow.vesselName || ow.vesselImo) {
+        addVessel(
+          {
+            vessel_name: ow.vesselName,
+            imo: ow.vesselImo,
+            dwt: ow.dwt || ow.vesselDwt || f.quantity_mt,
+            gt: ow.gt || ow.vesselGt,
+            nrt: ow.nrt || ow.vesselNrt,
+            loa: ow.loa || ow.loa_m || ow.length_overall || ow.loa_meters || ow.vesselLoa,
+            beam: ow.beam || ow.beam_m || ow.breadth || ow.breadth_extreme || ow.beam_meters || ow.vesselBeam,
+            draft: ow.draft || ow.draft_meters || ow.vesselDraft,
+          },
+          `Expediente #${f.id} (Nominado)`
+        );
+      }
+      if (f.vessel_name || f.linked_vessel_name || f.vessel_imo || f.linked_vessel_imo) {
+        addVessel(
+          {
+            vessel_name: f.linked_vessel_name || f.vessel_name,
+            imo: f.linked_vessel_imo || f.vessel_imo,
+            dwt: f.vessel_dwt || f.dwt || f.quantity_mt,
+            gt: f.vessel_gt || f.gt,
+            nrt: f.vessel_nrt || f.nrt,
+            loa: f.vessel_loa || f.loa || f.loa_m || f.length_overall,
+            beam: f.vessel_beam || f.beam || f.beam_m || f.breadth || f.breadth_extreme,
+            draft: f.vessel_draft || f.draft || f.draft_meters,
+          },
+          `Expediente #${f.id}`
+        );
+      }
+    });
+
+    // 2. Barcos disponibles en matchingResults.shipowners / selectedVesselByOwner
+    (matchingResults?.shipowners || []).forEach((owner, idx) => {
+      const ownerKey = owner.company_name || owner.id || `owner_${idx}`;
+      const selectedV = selectedVesselByOwner?.[ownerKey];
+      if (selectedV) {
+        addVessel(selectedV, `${owner.company_name || 'Armador'} (Seleccionado)`);
+      }
+      if (owner.ais_nearest_vessel) {
+        addVessel(owner.ais_nearest_vessel, `${owner.company_name || 'Armador'} (AIS)`);
+      }
+      (owner.selectable_vessels || owner.sample_vessels || []).forEach((v) => {
+        addVessel(v, owner.company_name || 'Armador');
+      });
+    });
+
+    // 3. Flota / Posiciones cargadas en el workspace (openPositions)
+    (openPositions || []).forEach((pos) => {
+      addVessel(pos, 'Barco Open / Posición');
+    });
+
+    // 4. Buque activo en Calculadora / State
+    const s = (typeof window !== 'undefined' && window.State) ? window.State : {};
+    if (s.vessel || s.dwt) {
+      addVessel(
+        {
+          vessel_name: s.vessel,
+          dwt: s.dwt,
+          gt: s.gt,
+          nrt: s.nrt,
+          loa: s.loa || s.vesselLoa,
+          beam: s.beam || s.vesselBeam,
+          draft: s.draft || s.vesselDraft,
+        },
+        'Calculadora Activa'
+      );
+    }
+
+    return list;
+  }, [fixtures, pipelineWorkflowsMap, matchingResults?.shipowners, selectedVesselByOwner, openPositions]);
+
+  const handleSelectReferenceVesselForPda = async (vesselId) => {
+    if (!vesselId || vesselId === 'MANUAL') {
+      handleUpdatePdaRequestField('selectedVesselRef', 'MANUAL');
+      return;
+    }
+    const found = referenceVesselOptions.find((v) => v.id === vesselId);
+    if (!found) return;
+
+    const specs = resolveVesselHydratedSpecs(found, pdaVesselHydrationCache.current);
+    const cleanImo = specs.imo;
+
+    const next = {
+      ...pdaRequestData,
+      selectedVesselRef: vesselId,
+      vesselName: specs.name || found.name || pdaRequestData.vesselName || 'M/V TBN',
+      vesselImo: specs.imo || found.imo || pdaRequestData.vesselImo || '',
+      vesselDwt: specs.dwt || pdaRequestData.vesselDwt || '',
+      vesselGt: specs.gt || pdaRequestData.vesselGt || '',
+      vesselNrt: specs.nrt || pdaRequestData.vesselNrt || '',
+      vesselLoa: specs.loa || pdaRequestData.vesselLoa || '',
+      vesselBeam: specs.beam || pdaRequestData.vesselBeam || '',
+      vesselDraft: specs.draft || pdaRequestData.vesselDraft || '',
+    };
+
+    setPdaRequestData(next);
+    setPdaRequestText(buildPdaRequestTemplateText(next));
+
+    // Si aún faltan LOA o BEAM y tenemos un IMO válido de 7 dígitos, hacer consulta ligera en background sin bloquear
+    if ((!specs.loa || !specs.beam) && cleanImo && cleanImo.length === 7) {
+      try {
+        const cleanOrigin = resolveDataBridgeOrigin();
+        const headers = buildDataBridgeHeaders(brokerUserId);
+        const res = await fetch(`${cleanOrigin}/api/ais-vessels?imo=${cleanImo}`, { headers }).catch(() => null);
+        if (res && res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          const vData = payload?.vessel || payload?.data;
+          if (vData) {
+            pdaVesselHydrationCache.current?.set(cleanImo, vData);
+            const resolvedLoa = vData.loa || vData.loa_m || vData.length_overall || vData.loa_meters || '';
+            const resolvedBeam = vData.beam || vData.beam_m || vData.breadth || vData.breadth_extreme || vData.beam_meters || '';
+            const resolvedDraft = vData.draft || vData.draft_meters || '';
+            const resolvedGt = vData.gt || vData.gross_tonnage || '';
+
+            setPdaRequestData((current) => {
+              if (current.selectedVesselRef !== vesselId) return current;
+              const asyncNext = {
+                ...current,
+                vesselLoa: current.vesselLoa || resolvedLoa,
+                vesselBeam: current.vesselBeam || resolvedBeam,
+                vesselDraft: current.vesselDraft || resolvedDraft,
+                vesselGt: current.vesselGt || resolvedGt,
+              };
+              setPdaRequestText(buildPdaRequestTemplateText(asyncNext));
+              return asyncNext;
+            });
+          }
+        }
+      } catch (bgErr) {
+        console.warn('[BrokerDesk] Consulta ligera de buque en segundo plano:', bgErr.message);
+      }
+    }
+  };
+
+  // Handlers: Solicitud de PDA (Costes Portuarios) para Agentes Consignatarios
+  const handleOpenPdaRequestModal = (party = {}, isMulti = false) => {
+    const candidate = resolveCandidateCargoData();
+    const isDest = isDischargeAgentSubTab;
+    const port = isDest
+      ? (party.port_name || candidate.pod || selectedCargo?.dischargePort || selectedCargo?.pod || 'POD')
+      : (party.port_name || candidate.pol || selectedCargo?.loadPort || selectedCargo?.pol || 'POL');
+    const operation = isDest ? 'DISCHARGING' : 'LOADING';
+    const cargo = candidate.cargo || selectedCargo?.cargo_type || selectedCargo?.cargoType || 'Dry Bulk';
+    const qty = candidate.qty || selectedCargo?.quantity_mt || selectedCargo?.quantity || 5000;
+    const rate = isDest
+      ? (candidate.dischargeRate || selectedCargo?.discharge_rate_mt_day || 2000)
+      : (candidate.loadRate || selectedCargo?.load_rate_mt_day || 2500);
+    const estDays = (Number(qty) > 0 && Number(rate) > 0)
+      ? +(Number(qty) / Number(rate)).toFixed(1)
+      : 2.5;
+
+    let laycan = 'Prompt / PPT';
+    if (selectedCargo?.laycan_start || selectedCargo?.laydays_start_at) {
+      const start = String(selectedCargo.laycan_start || selectedCargo.laydays_start_at).slice(0, 10);
+      const end = (selectedCargo.laycan_end || selectedCargo.cancelling_at)
+        ? String(selectedCargo.laycan_end || selectedCargo.cancelling_at).slice(0, 10)
+        : '';
+      laycan = end ? `${start} - ${end}` : start;
+    } else if (candidate.laycan) {
+      laycan = candidate.laycan;
+    }
+
+    // Hidratar especificaciones del buque inicial buscando en el objeto, calculadora o caché
+    const initialSpecs = resolveVesselHydratedSpecs({
+      name: party.vessel_name || party.vesselName || candidate.vessel,
+      imo: party.vessel_imo || party.vesselImo || party.imo,
+      dwt: party.dwt || candidate.dwt,
+      loa: party.loa || party.loa_m || candidate.loa,
+      beam: party.beam || party.beam_m || candidate.beam,
+      draft: party.draft || party.draft_meters || candidate.draft,
+    }, pdaVesselHydrationCache.current);
+
+    // Auto-match reference vessel if available in referenceVesselOptions
+    const matchedRef = referenceVesselOptions.find(
+      (opt) => (initialSpecs.imo && opt.imo === initialSpecs.imo) ||
+        (initialSpecs.name && initialSpecs.name !== 'M/V TBN' && opt.name.toUpperCase() === initialSpecs.name.toUpperCase())
+    );
+
+    const vName = matchedRef?.name || initialSpecs.name || 'M/V TBN';
+    const vImo = matchedRef?.imo || initialSpecs.imo || '';
+    const vDwt = matchedRef?.dwt || initialSpecs.dwt || '';
+    const vGt = matchedRef?.gt || initialSpecs.gt || (vDwt ? Math.round(Number(vDwt) * 0.6) : '');
+    const vNrt = matchedRef?.nrt || initialSpecs.nrt || (vGt ? Math.round(Number(vGt) * 0.6) : '');
+    const vLoa = matchedRef?.loa != null && matchedRef?.loa !== '' ? matchedRef.loa : initialSpecs.loa;
+    const vBeam = matchedRef?.beam != null && matchedRef?.beam !== '' ? matchedRef.beam : initialSpecs.beam;
+    const vDraft = matchedRef?.draft != null && matchedRef?.draft !== '' ? matchedRef.draft : initialSpecs.draft;
+    const selectedRef = matchedRef?.id || (vImo || vName !== 'M/V TBN' ? `MANUAL_${vName}` : 'MANUAL');
+
+    const agentCompany = party.company_name || party.custom_name || party.counterparty_name || 'Port Agency';
+    const agentEmail = party.counterparty_email || party.contact_email || party.effective_email || party.resolved_email || party.email || '';
+
+    let bccEmails = [];
+    if (isMulti) {
+      bccEmails = selectedMatchingParties
+        .map((p) => p.counterparty_email || p.contact_email || p.effective_email || p.resolved_email || p.email)
+        .filter(Boolean);
+    } else if (agentEmail) {
+      bccEmails = [agentEmail];
+    }
+
+    const initial = {
+      portName: port,
+      operation,
+      cargoType: cargo,
+      quantityMt: qty,
+      rateMtDay: rate,
+      estimatedPortDays: estDays,
+      laycan,
+      vesselName: vName,
+      vesselImo: vImo,
+      vesselGt: vGt,
+      vesselNrt: vNrt,
+      vesselDwt: vDwt,
+      vesselLoa: vLoa,
+      vesselBeam: vBeam,
+      vesselDraft: vDraft,
+      selectedVesselRef: selectedRef,
+      agentName: isMulti ? 'Port Agents' : agentCompany,
+      agentEmail: isMulti ? (bccEmails[0] || '') : agentEmail,
+      bccEmails,
+      currency: 'USD',
+      lang: 'EN',
+      isMultiBcc: isMulti,
+    };
+
+    setPdaRequestData(initial);
+    setPdaRequestText(buildPdaRequestTemplateText(initial));
+    setPdaCopyFeedback('');
+    setPdaRequestModalOpen(true);
+  };
+
+  const handleOpenMultiPdaRequest = () => {
+    if (selectedMatchingParties.length === 0) return;
+    handleOpenPdaRequestModal(selectedMatchingParties[0] || {}, true);
+  };
+
+  const handleUpdatePdaRequestField = (field, value) => {
+    setPdaRequestData((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === 'quantityMt' || field === 'rateMtDay') {
+        const q = Number(field === 'quantityMt' ? value : next.quantityMt);
+        const r = Number(field === 'rateMtDay' ? value : next.rateMtDay);
+        if (q > 0 && r > 0) {
+          next.estimatedPortDays = +(q / r).toFixed(1);
+        }
+      }
+      setPdaRequestText(buildPdaRequestTemplateText(next));
+      return next;
+    });
+  };
+
+  const handleCopyPdaRequest = async () => {
+    try {
+      await navigator.clipboard.writeText(pdaRequestText);
+      setPdaCopyFeedback('¡Solicitud de PDA copiada al portapapeles!');
+      setTimeout(() => setPdaCopyFeedback(''), 3000);
+      showNotice('Solicitud de PDA copiada al portapapeles');
+    } catch (_) {
+      setPdaCopyFeedback('No se pudo copiar automáticamente');
+    }
+  };
+
+  const handleCopyPdaRequestWhatsApp = async () => {
+    try {
+      await navigator.clipboard.writeText(pdaRequestText);
+      setPdaCopyFeedback('¡Copiado para WhatsApp!');
+      setTimeout(() => setPdaCopyFeedback(''), 3000);
+      showNotice('Solicitud de PDA copiada para WhatsApp');
+    } catch (_) {
+      setPdaCopyFeedback('No se pudo copiar para WhatsApp');
+    }
+  };
+
+  const handleSendPdaRequestEmail = () => {
+    const to = (pdaRequestData.agentEmail || '').trim();
+    const port = pdaRequestData.portName || 'Port';
+    const qty = pdaRequestData.quantityMt ? `${Number(pdaRequestData.quantityMt).toLocaleString()} MT` : '';
+    const cargo = pdaRequestData.cargoType || 'Cargo';
+    const vessel = pdaRequestData.vesselName || 'TBN';
+    const subject = `PDA Request - ${port}${qty ? ` - ${qty}` : ''} ${cargo} - ${vessel}`;
+    let bccParam = '';
+    if (pdaRequestData.isMultiBcc && pdaRequestData.bccEmails?.length > 1) {
+      bccParam = `&bcc=${encodeURIComponent(pdaRequestData.bccEmails.join(','))}`;
+    }
+    const mailto = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}${bccParam}&body=${encodeURIComponent(pdaRequestText)}`;
+    window.location.href = mailto;
+  };
+
+  // Handlers para Bóveda de PDAs en el Drawer
+  const handleFileChangeForPda = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPdaFileError('');
+    const maxBytes = 5 * 1024 * 1024; // 5 MB
+    if (file.size > maxBytes) {
+      setPdaFileError('El archivo excede el tamaño máximo permitido de 5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      setPdaFormFile({
+        name: file.name,
+        mime: file.type || 'application/octet-stream',
+        size: file.size,
+        data: evt.target.result,
+      });
+    };
+    reader.onerror = () => {
+      setPdaFileError('Error al leer el archivo seleccionado.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSavePdaFromDrawer = () => {
+    if (!drawerFixture?.id) return;
+    if (!pdaFormAgentName.trim()) {
+      showNotice('Indica el nombre del agente consignatario', 'error');
+      return;
+    }
+    const amountNum = parseFloat(String(pdaFormAmount).replace(/[^0-9.]/g, ''));
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      showNotice('Introduce un importe válido para la cotización de PDA', 'error');
+      return;
+    }
+
+    const saved = saveFixturePda(
+      drawerFixture.id,
+      {
+        leg: activePdaLeg,
+        agentName: pdaFormAgentName.trim(),
+        agentEmail: pdaFormAgentEmail.trim(),
+        amount: amountNum,
+        currency: pdaFormCurrency,
+        source: pdaFormSource,
+        fileName: pdaFormFile?.name || '',
+        fileMime: pdaFormFile?.mime || '',
+        fileSize: pdaFormFile?.size || 0,
+        fileData: pdaFormFile?.data || '',
+        notes: pdaFormNotes.trim(),
+        appliedToCalc: false,
+      },
+      brokerUserId
+    );
+
+    setDrawerPdasList(saved.fixtureData.pdas || []);
+    setDrawerPdaOverrides(saved.fixtureData.overrides || {});
+    setIsAddingPda(false);
+    setPdaFormAgentName('');
+    setPdaFormAgentEmail('');
+    setPdaFormAmount('');
+    setPdaFormNotes('');
+    setPdaFormFile(null);
+    setPdaFileError('');
+    showNotice(`PDA de ${pdaFormAgentName} ($${amountNum.toLocaleString()} ${pdaFormCurrency}) guardada en el expediente`, 'success');
+  };
+
+  const handleDeletePdaFromDrawer = (pdaId) => {
+    if (!drawerFixture?.id) return;
+    const updated = deleteFixturePda(drawerFixture.id, pdaId, brokerUserId);
+    setDrawerPdasList(updated.pdas || []);
+    setDrawerPdaOverrides(updated.overrides || {});
+    showNotice('Cotización de PDA eliminada del expediente');
+  };
+
+  const handleApplyPdaFromDrawer = (pda) => {
+    if (!drawerFixture?.id) return;
+    const updated = applyFixturePdaToCalculator(drawerFixture.id, pda, brokerUserId);
+    setDrawerPdasList(updated.pdas || []);
+    setDrawerPdaOverrides(updated.overrides || {});
+    showNotice(
+      `PDA de ${pda.agentName} ($${Number(pda.amount).toLocaleString()} ${pda.currency}) aplicada a la Calculadora (${pda.leg === 'ORIGIN' ? 'POL' : 'POD'})`,
+      'success'
+    );
+  };
+
+  const handleRevertPdaFromDrawer = () => {
+    if (!drawerFixture?.id) return;
+    const updated = revertFixturePdaToEstimation(drawerFixture.id, brokerUserId);
+    setDrawerPdasList(updated.pdas || []);
+    setDrawerPdaOverrides(updated.overrides || {});
+    showNotice('Costes de puerto revertidos a la estimación algorítmica original', 'success');
   };
 
   // Toggle favorite on a matching card (Optimistic + Upsert in DataBridge sin sobrescribir email)
@@ -8433,11 +9661,11 @@ export default function BrokerDeskWorkspace() {
                 <span className="text-slate-400">·</span>
                 <button
                   type="button"
-                  onClick={handleOpenMultiCircular}
+                  onClick={isAgentSubTab ? handleOpenMultiPdaRequest : handleOpenMultiCircular}
                   className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[10px] transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
                 >
-                  <i className="fa-solid fa-bullhorn text-[9px]"></i>
-                  <span>Generar Circular (BCC)</span>
+                  <i className={`fa-solid ${isAgentSubTab ? 'fa-file-invoice-dollar' : 'fa-bullhorn'} text-[9px]`}></i>
+                  <span>{isAgentSubTab ? 'Solicitar PDA (BCC)' : 'Generar Circular (BCC)'}</span>
                 </button>
               </div>
               <button
@@ -8899,161 +10127,177 @@ export default function BrokerDeskWorkspace() {
                           );
                         })()}
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const activeOrder = selectedCargo || brokerOrders[0] || {};
-                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                            const aisV = item.ais_nearest_vessel;
-                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
-                            );
+                        {!isAgentSubTab && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const activeOrder = selectedCargo || brokerOrders[0] || {};
+                              const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                              const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                              const aisV = item.ais_nearest_vessel;
+                              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                              const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                              const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                              );
 
-                            const selectedV = (
-                              selectedVesselByOwner[ownerKey] &&
-                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                              ...aisV,
-                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              imo: aisV.imo || aisV.imo_number || '',
-                              dwt: aisV.dwt || 0,
-                              has_ais: true,
-                            } : (rawSampleVessels[0] || null)));
+                              const selectedV = (
+                                selectedVesselByOwner[ownerKey] &&
+                                selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                              ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                ...aisV,
+                                name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                imo: aisV.imo || aisV.imo_number || '',
+                                dwt: aisV.dwt || 0,
+                                has_ais: true,
+                              } : (rawSampleVessels[0] || null)));
 
-                            const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
-                            const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
-                            const vDwt = selectedV ? (selectedV.dwt || selectedV.vessel_dwt || selectedV.vesselDwt || 0) : 0;
+                              const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
+                              const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
+                              const vDwt = selectedV ? (selectedV.dwt || selectedV.vessel_dwt || selectedV.vesselDwt || 0) : 0;
 
-                            const matchesAis = Boolean(selectedV && item.ais_nearest_vessel && isSameVessel(selectedV, item.ais_nearest_vessel));
-                            const aisSource = matchesAis ? item.ais_nearest_vessel : null;
+                              const matchesAis = Boolean(selectedV && item.ais_nearest_vessel && isSameVessel(selectedV, item.ais_nearest_vessel));
+                              const aisSource = matchesAis ? item.ais_nearest_vessel : null;
 
-                            const ownDist = selectedV?.distance_nm ?? selectedV?.distanceNm ?? selectedV?.ballast_distance_nm;
-                            const aisDist = aisSource?.distance_nm ?? aisSource?.distanceNm ?? aisSource?.distance;
-                            const effectiveDist = (ownDist != null && !isNaN(Number(ownDist)) && Number(ownDist) > 0)
-                              ? Number(ownDist)
-                              : ((aisDist != null && !isNaN(Number(aisDist)) && Number(aisDist) > 0) ? Number(aisDist) : 0);
+                              const ownDist = selectedV?.distance_nm ?? selectedV?.distanceNm ?? selectedV?.ballast_distance_nm;
+                              const aisDist = aisSource?.distance_nm ?? aisSource?.distanceNm ?? aisSource?.distance;
+                              const effectiveDist = (ownDist != null && !isNaN(Number(ownDist)) && Number(ownDist) > 0)
+                                ? Number(ownDist)
+                                : ((aisDist != null && !isNaN(Number(aisDist)) && Number(aisDist) > 0) ? Number(aisDist) : 0);
 
-                            const ownSpeed = selectedV?.speed_knots ?? selectedV?.ballast_speed;
-                            const aisSpeed = Number(aisSource?.speed_knots);
-                            const effectiveSpeed = (ownSpeed != null && Number(ownSpeed) > 0)
-                              ? Number(ownSpeed)
-                              : ((aisSpeed > 5) ? aisSpeed : 11.5);
+                              const ownSpeed = selectedV?.speed_knots ?? selectedV?.ballast_speed;
+                              const aisSpeed = Number(aisSource?.speed_knots);
+                              const effectiveSpeed = (ownSpeed != null && Number(ownSpeed) > 0)
+                                ? Number(ownSpeed)
+                                : ((aisSpeed > 5) ? aisSpeed : 11.5);
 
-                            const effectiveLat = selectedV?.lat ?? selectedV?.latitude ?? aisSource?.lat ?? aisSource?.latitude;
-                            const effectiveLng = selectedV?.lon ?? selectedV?.lng ?? selectedV?.longitude ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude;
+                              const effectiveLat = selectedV?.lat ?? selectedV?.latitude ?? aisSource?.lat ?? aisSource?.latitude;
+                              const effectiveLng = selectedV?.lon ?? selectedV?.lng ?? selectedV?.longitude ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude;
 
-                            handleSimularViaje({
-                              ...activeOrder,
-                              counterparty: item.company_name,
-                              vessel_name: vName,
-                              imo: vImo,
-                              dwt: vDwt,
-                              ballast_distance_nm: effectiveDist > 0 ? effectiveDist : 0,
-                              ...(effectiveDist > 0 ? {
-                                ballast_speed_knots: effectiveSpeed,
-                                ballast_vessel_label: vName,
-                                ballast_port_name: selectedV?.open_port || selectedV?.openPort || '',
-                                ballast_lat: effectiveLat != null ? Number(effectiveLat) : undefined,
-                                ballast_lng: effectiveLng != null ? Number(effectiveLng) : undefined,
-                              } : {
-                                ballast_port_name: '',
-                                ballast_vessel_label: vName,
-                              })
-                            });
-                          }}
-                          className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
-                          title="Precargar puertos y tonelaje en el Estimador con el buque seleccionado"
-                        >
-                          <i className="fa-solid fa-calculator text-slate-500"></i>
-                          <span>Simular Viaje</span>
-                        </button>
+                              handleSimularViaje({
+                                ...activeOrder,
+                                counterparty: item.company_name,
+                                vessel_name: vName,
+                                imo: vImo,
+                                dwt: vDwt,
+                                ballast_distance_nm: effectiveDist > 0 ? effectiveDist : 0,
+                                ...(effectiveDist > 0 ? {
+                                  ballast_speed_knots: effectiveSpeed,
+                                  ballast_vessel_label: vName,
+                                  ballast_port_name: selectedV?.open_port || selectedV?.openPort || '',
+                                  ballast_lat: effectiveLat != null ? Number(effectiveLat) : undefined,
+                                  ballast_lng: effectiveLng != null ? Number(effectiveLng) : undefined,
+                                } : {
+                                  ballast_port_name: '',
+                                  ballast_vessel_label: vName,
+                                })
+                              });
+                            }}
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                            title="Precargar puertos y tonelaje en el Estimador con el buque seleccionado"
+                          >
+                            <i className="fa-solid fa-calculator text-slate-500"></i>
+                            <span>Simular Viaje</span>
+                          </button>
+                        )}
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                            const aisV = item.ais_nearest_vessel;
-                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
-                            );
-                            const selectedV = (
-                              selectedVesselByOwner[ownerKey] &&
-                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                              ...aisV,
-                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              imo: aisV.imo || aisV.imo_number || '',
-                              dwt: aisV.dwt || 0,
-                              has_ais: true,
-                            } : (rawSampleVessels[0] || null)));
+                        {isAgentSubTab ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPdaRequestModal(item)}
+                            className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                            title="Solicitar proforma de costes portuarios (PDA) a este agente consignatario"
+                          >
+                            <i className="fa-solid fa-file-invoice-dollar text-teal-700 text-xs"></i>
+                            <span>Solicitar PDA</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                              const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                              const aisV = item.ais_nearest_vessel;
+                              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                              const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                              const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                              );
+                              const selectedV = (
+                                selectedVesselByOwner[ownerKey] &&
+                                selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                              ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                ...aisV,
+                                name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                imo: aisV.imo || aisV.imo_number || '',
+                                dwt: aisV.dwt || 0,
+                                has_ais: true,
+                              } : (rawSampleVessels[0] || null)));
 
-                            handleOpenCircular({
-                              ...item,
-                              vessel_name: selectedV?.name || selectedV?.vessel_name,
-                              vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
-                              dwt: selectedV?.dwt,
-                            });
-                          }}
-                          className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
-                          title="Generar circular marítima para copiar o enviar"
-                        >
-                          <i className="fa-solid fa-bullhorn text-teal-600"></i>
-                          <span>Generar Circular</span>
-                        </button>
+                              handleOpenCircular({
+                                ...item,
+                                vessel_name: selectedV?.name || selectedV?.vessel_name,
+                                vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                                dwt: selectedV?.dwt,
+                              });
+                            }}
+                            className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                            title="Generar circular marítima para copiar o enviar"
+                          >
+                            <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                            <span>Generar Circular</span>
+                          </button>
+                        )}
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                            const aisV = item.ais_nearest_vessel;
-                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
-                            );
-                            const selectedV = (
-                              selectedVesselByOwner[ownerKey] &&
-                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                              ...aisV,
-                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                              imo: aisV.imo || aisV.imo_number || '',
-                              dwt: aisV.dwt || 0,
-                              has_ais: true,
-                            } : (rawSampleVessels[0] || null)));
+                        {!isAgentSubTab && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                              const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                              const aisV = item.ais_nearest_vessel;
+                              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                              const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                              const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                              );
+                              const selectedV = (
+                                selectedVesselByOwner[ownerKey] &&
+                                selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                              ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                ...aisV,
+                                name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                imo: aisV.imo || aisV.imo_number || '',
+                                dwt: aisV.dwt || 0,
+                                has_ais: true,
+                              } : (rawSampleVessels[0] || null)));
 
-                            handleOpenAddToPipeline({
-                              ...item,
-                              vessel_name: selectedV?.name || selectedV?.vessel_name,
-                              vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
-                              dwt: selectedV?.dwt,
-                            });
-                          }}
-                          className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
-                          title="Añadir a Pipeline de Fixtures"
-                        >
-                          <i className="fa-solid fa-plus"></i>
-                          <span>A Pipeline</span>
-                        </button>
+                              handleOpenAddToPipeline({
+                                ...item,
+                                vessel_name: selectedV?.name || selectedV?.vessel_name,
+                                vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                                dwt: selectedV?.dwt,
+                              });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
+                            title="Añadir a Pipeline de Fixtures"
+                          >
+                            <i className="fa-solid fa-plus"></i>
+                            <span>A Pipeline</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -9964,6 +11208,361 @@ export default function BrokerDeskWorkspace() {
                       placeholder="Escribe notas de negociación privadas, acuerdos telefónicos, subjects..."
                       className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
+                  </div>
+
+                  {/* TARJETA COMPACTA: COSTES PORTUARIOS / PDAS (ORIGEN & DESTINO) */}
+                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-md bg-sky-700 text-white flex items-center justify-center text-xs font-bold">
+                          <i className="fa-solid fa-file-invoice-dollar"></i>
+                        </div>
+                        <div>
+                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                            <span>Costes Portuarios / PDAs (Origen & Destino)</span>
+                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-slate-100 text-slate-700">
+                              {drawerPdasList.length}
+                            </span>
+                          </h4>
+                          <p className="text-[10px] text-slate-500 font-medium">
+                            Bóveda de cotizaciones por agente y conexión directa a la Calculadora
+                          </p>
+                        </div>
+                      </div>
+
+                      {(drawerPdaOverrides?.pol || drawerPdaOverrides?.pod) && (
+                        <button
+                          type="button"
+                          onClick={handleRevertPdaFromDrawer}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          title="Revertir la Calculadora a la estimación algorítmica sin borrar los PDFs del expediente"
+                        >
+                          <i className="fa-solid fa-rotate-left text-amber-600 text-[9px]"></i>
+                          <span>Revertir a estimación</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Selector de Tramo: Origen (POL) vs Destino (POD) */}
+                    <div className="flex border-b border-slate-200 bg-slate-50/50 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setActivePdaLeg('ORIGIN')}
+                        className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                          activePdaLeg === 'ORIGIN'
+                            ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <i className="fa-solid fa-anchor text-[10px] text-sky-600"></i>
+                        <span>Origen · POL ({f.load_port || 'POL'})</span>
+                        <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
+                          {drawerPdasList.filter((p) => p.leg === 'ORIGIN').length}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActivePdaLeg('DESTINATION')}
+                        className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                          activePdaLeg === 'DESTINATION'
+                            ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <i className="fa-solid fa-anchor text-[10px] text-teal-600"></i>
+                        <span>Destino · POD ({f.discharge_port || 'POD'})</span>
+                        <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
+                          {drawerPdasList.filter((p) => p.leg === 'DESTINATION').length}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Cabecera del Tramo Activo & Botón Añadir */}
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-slate-700">
+                          {activePdaLeg === 'ORIGIN' ? 'Tramo de Carga (POL)' : 'Tramo de Descarga (POD)'}:
+                        </span>
+                        {(() => {
+                          const legKey = activePdaLeg === 'ORIGIN' ? 'pol' : 'pod';
+                          const override = drawerPdaOverrides?.[legKey];
+                          if (override && override.appliedPdaId) {
+                            return (
+                              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                Override: ${Number(override.amountUsd).toLocaleString()} ({override.sourceLabel || 'PDA Agente'})
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                              Estimación algorítmica activa
+                            </span>
+                          );
+                        })()}
+                      </div>
+
+                      {!isAddingPda && (
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingPda(true)}
+                          className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                        >
+                          <i className="fa-solid fa-plus text-[9px]"></i>
+                          <span>Añadir PDA</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Formulario Añadir PDA */}
+                    {isAddingPda && (
+                      <div className="p-3 bg-sky-50/50 rounded-xl border border-sky-200 space-y-2.5 text-xs animate-in fade-in">
+                        <div className="flex items-center justify-between border-b border-sky-200 pb-1.5">
+                          <span className="font-bold text-sky-900 text-[11px] flex items-center gap-1">
+                            <i className="fa-solid fa-file-circle-plus text-sky-600"></i>
+                            Nueva Cotización PDA ({activePdaLeg === 'ORIGIN' ? 'Origen / POL' : 'Destino / POD'})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAddingPda(false);
+                              setPdaFileError('');
+                            }}
+                            className="text-[10px] text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre del Agente *</label>
+                            <input
+                              type="text"
+                              value={pdaFormAgentName}
+                              onChange={(e) => setPdaFormAgentName(e.target.value)}
+                              placeholder="Ej: Marmedsa Valencia Agency"
+                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email del Agente</label>
+                            <input
+                              type="email"
+                              value={pdaFormAgentEmail}
+                              onChange={(e) => setPdaFormAgentEmail(e.target.value)}
+                              placeholder="agency@example.com"
+                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Importe Total PDA *</label>
+                            <input
+                              type="number"
+                              value={pdaFormAmount}
+                              onChange={(e) => setPdaFormAmount(e.target.value)}
+                              placeholder="Ej: 14500"
+                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Moneda</label>
+                              <select
+                                value={pdaFormCurrency}
+                                onChange={(e) => setPdaFormCurrency(e.target.value)}
+                                className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                              >
+                                <option value="USD">USD ($)</option>
+                                <option value="EUR">EUR (€)</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Canal</label>
+                              <select
+                                value={pdaFormSource}
+                                onChange={(e) => setPdaFormSource(e.target.value)}
+                                className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                              >
+                                <option value="EMAIL">Email</option>
+                                <option value="PORTAL">Portal</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Adjuntar Archivo */}
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                            Archivo Adjunto (PDF, Excel, Imagen · Máx. 5 MB)
+                          </label>
+                          <input
+                            type="file"
+                            accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg"
+                            onChange={handleFileChangeForPda}
+                            className="w-full bg-white border border-slate-300 rounded-md p-1 text-[11px] text-slate-700 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-sky-100 file:text-sky-800 cursor-pointer"
+                          />
+                          {pdaFormFile && (
+                            <div className="mt-1 text-[10px] text-emerald-700 font-medium flex items-center gap-1">
+                              <i className="fa-solid fa-circle-check"></i>
+                              <span>{pdaFormFile.name} ({formatFileSize(pdaFormFile.size)})</span>
+                            </div>
+                          )}
+                          {pdaFileError && (
+                            <div className="mt-1 text-[10px] text-rose-600 font-bold">
+                              {pdaFileError}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Notas */}
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Notas / Desglose de Gastos</label>
+                          <textarea
+                            rows={2}
+                            value={pdaFormNotes}
+                            onChange={(e) => setPdaFormNotes(e.target.value)}
+                            placeholder="Desglose: Prácticos, remolques, amarre, agency fee, recargo nocturno..."
+                            className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAddingPda(false);
+                              setPdaFileError('');
+                            }}
+                            className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-bold text-[11px] hover:bg-slate-100 transition cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSavePdaFromDrawer}
+                            className="px-3 py-1 rounded-md bg-sky-700 hover:bg-sky-800 text-white font-bold text-[11px] transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          >
+                            <i className="fa-solid fa-floppy-disk text-[10px]"></i>
+                            <span>Guardar PDA</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Lista de PDAs Guardadas para este Tramo */}
+                    <div className="space-y-2">
+                      {(() => {
+                        const legPdas = drawerPdasList.filter((p) => p.leg === activePdaLeg);
+                        if (legPdas.length === 0) {
+                          return (
+                            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center text-slate-500 text-[11px]">
+                              No hay cotizaciones de PDA archivadas para este tramo.
+                            </div>
+                          );
+                        }
+
+                        return legPdas.map((pda) => {
+                          const isApplied = Boolean(pda.appliedToCalc);
+                          return (
+                            <div
+                              key={pda.id}
+                              className={`p-2.5 rounded-lg border text-xs transition space-y-1.5 ${
+                                isApplied
+                                  ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
+                                  : 'bg-white border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-black text-slate-900 text-xs">
+                                    {pda.agentName}
+                                  </span>
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                    {pda.source}
+                                  </span>
+                                  {pda.agentEmail && (
+                                    <span className="text-[10px] text-slate-500 font-mono">
+                                      {pda.agentEmail}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-black text-xs text-sky-900 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
+                                    ${Number(pda.amount).toLocaleString()} {pda.currency}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePdaFromDrawer(pda.id)}
+                                    className="text-slate-400 hover:text-rose-600 transition p-0.5 cursor-pointer"
+                                    title="Eliminar cotización"
+                                  >
+                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Archivo y Notas */}
+                              <div className="flex items-center justify-between text-[11px] text-slate-600 gap-2 flex-wrap">
+                                {pda.fileName ? (
+                                  <a
+                                    href={pda.fileData || '#'}
+                                    download={pda.fileName}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-bold text-sky-700 hover:text-sky-900 underline flex items-center gap-1"
+                                    title="Descargar o previsualizar archivo adjunto"
+                                  >
+                                    <i className={getFileIcon(pda.fileName)}></i>
+                                    <span>{pda.fileName}</span>
+                                    <span className="text-[10px] text-slate-400">
+                                      ({formatFileSize(pda.fileSize)})
+                                    </span>
+                                  </a>
+                                ) : (
+                                  <span className="text-slate-400 italic">Sin archivo adjunto</span>
+                                )}
+
+                                <span className="text-[10px] text-slate-400">
+                                  {pda.receivedAt ? String(pda.receivedAt).slice(0, 10) : ''}
+                                </span>
+                              </div>
+
+                              {pda.notes && (
+                                <p className="text-[10px] text-slate-600 bg-slate-50/80 p-1.5 rounded border border-slate-200">
+                                  {pda.notes}
+                                </p>
+                              )}
+
+                              {/* Botón de Aplicar / Estado */}
+                              <div className="pt-1 flex items-center justify-end">
+                                {isApplied ? (
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                    <i className="fa-solid fa-check text-[9px]"></i>
+                                    <span>Aplicado a Calculadora</span>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyPdaFromDrawer(pda)}
+                                    className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-sky-700 hover:bg-sky-800 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                    title="Inyectar este importe en la Calculadora de viaje"
+                                  >
+                                    <i className="fa-solid fa-calculator text-[9px]"></i>
+                                    <span>Aplicar a Calculadora</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
                   </div>
                     </div>
 
@@ -12570,6 +14169,368 @@ export default function BrokerDeskWorkspace() {
                   <span>{circularData.isMultiBcc ? 'Abrir en Correo (mailto: BCC)' : 'Abrir en Correo (mailto:)'}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: SOLICITUD DE PDA (COSTES PORTUARIOS)
+          ========================================================================= */}
+      {pdaRequestModalOpen && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPdaRequestModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden animate-in fade-in duration-150"
+          >
+            {/* Cabecera Clara Coherente con SeaCharter */}
+            <div className="px-5 py-3 border-b border-slate-200 bg-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center text-sm font-black shadow-2xs">
+                  <i className="fa-solid fa-file-invoice-dollar"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900 tracking-wide flex items-center gap-2">
+                    <span>Solicitud de PDA (Costes Portuarios)</span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                      {pdaRequestData.portName || 'PUERTO'} · {pdaRequestData.operation}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    Petición formal de proforma de gastos y restricciones operativas al agente consignatario
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPdaRequestModalOpen(false)}
+                className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition flex items-center justify-center text-sm font-bold cursor-pointer"
+                title="Cerrar ventana"
+              >
+                <i className="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+
+            {/* Cuerpo con Scroll */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3 text-xs">
+              {/* Barra de Idioma y Moneda */}
+              <div className="flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-200 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-700 text-[11px]">Idioma Plantilla:</span>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePdaRequestField('lang', 'EN')}
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        pdaRequestData.lang === 'EN'
+                          ? 'bg-sky-700 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      English (Standard)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePdaRequestField('lang', 'ES')}
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        pdaRequestData.lang === 'ES'
+                          ? 'bg-sky-700 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Español
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-700 text-[11px]">Moneda Solicitada:</span>
+                  <select
+                    value={pdaRequestData.currency}
+                    onChange={(e) => handleUpdatePdaRequestField('currency', e.target.value)}
+                    className="bg-white border border-slate-300 rounded-md px-2 py-0.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+                  >
+                    <option value="USD">USD ($)</option>
+                    <option value="EUR">EUR (€)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* 1. Parámetros de Escala y Operación */}
+              <div className="p-2.5 bg-slate-50/70 rounded-xl border border-slate-200 space-y-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                  1. Parámetros de la Escala y Operación
+                </span>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Puerto de Escala</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.portName}
+                      onChange={(e) => handleUpdatePdaRequestField('portName', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Operación</label>
+                    <select
+                      value={pdaRequestData.operation}
+                      onChange={(e) => handleUpdatePdaRequestField('operation', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-sky-500 focus:outline-none cursor-pointer"
+                    >
+                      <option value="LOADING">LOADING (Carga)</option>
+                      <option value="DISCHARGING">DISCHARGING (Descarga)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Mercancía</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.cargoType}
+                      onChange={(e) => handleUpdatePdaRequestField('cargoType', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Cantidad (MT)</label>
+                    <input
+                      type="number"
+                      value={pdaRequestData.quantityMt}
+                      onChange={(e) => handleUpdatePdaRequestField('quantityMt', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono font-bold focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Ritmo Previsto (MT/d)</label>
+                    <input
+                      type="number"
+                      value={pdaRequestData.rateMtDay}
+                      onChange={(e) => handleUpdatePdaRequestField('rateMtDay', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Estancia Est. (días)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={pdaRequestData.estimatedPortDays}
+                      onChange={(e) => handleUpdatePdaRequestField('estimatedPortDays', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Laycan / ETA Estimada</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.laycan}
+                      onChange={(e) => handleUpdatePdaRequestField('laycan', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email del Agente</label>
+                    <input
+                      type="email"
+                      value={pdaRequestData.agentEmail}
+                      onChange={(e) => handleUpdatePdaRequestField('agentEmail', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Particulars del Buque con Selector de Referencia */}
+              <div className="p-2.5 bg-slate-50/70 rounded-xl border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between flex-wrap gap-1">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                    2. Particulars del Buque (Opcional, para PDA exacta)
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Auto-rellena dimensiones eligiendo un buque vinculado
+                  </span>
+                </div>
+
+                {/* Selector de Buque de Referencia */}
+                <div>
+                  <label className="block text-[10px] font-bold text-sky-900 mb-0.5 flex items-center gap-1">
+                    <i className="fa-solid fa-ship text-sky-600"></i>
+                    <span>Buque de referencia:</span>
+                  </label>
+                  <select
+                    value={pdaRequestData.selectedVesselRef || 'MANUAL'}
+                    onChange={(e) => handleSelectReferenceVesselForPda(e.target.value)}
+                    className="w-full bg-white border border-sky-300 rounded-md px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer shadow-2xs"
+                  >
+                    <option value="MANUAL">TBN / Introducir a mano</option>
+                    {referenceVesselOptions.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}{v.imo ? ` (IMO ${v.imo})` : ''}{v.dwt ? ` · ${Number(v.dwt).toLocaleString()} DWT` : ''}{v.loa ? ` · LOA ${v.loa}m` : ''} — {v.sourceLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Cuadrícula densa de particulars */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-0.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre / TBN</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselName}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselName', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-bold focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">IMO</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselImo || ''}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselImo', e.target.value)}
+                      placeholder="Ej: 9452012"
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">GT</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselGt}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselGt', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">NRT</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselNrt}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselNrt', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">DWT</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselDwt}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselDwt', e.target.value)}
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">LOA (m)</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselLoa || ''}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselLoa', e.target.value)}
+                      placeholder="Ej: 118"
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">BEAM (m)</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselBeam || ''}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselBeam', e.target.value)}
+                      placeholder="Ej: 16.5"
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Draft (m)</label>
+                    <input
+                      type="text"
+                      value={pdaRequestData.vesselDraft || ''}
+                      onChange={(e) => handleUpdatePdaRequestField('vesselDraft', e.target.value)}
+                      placeholder="Ej: 7.2"
+                      className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-xs text-slate-800 font-mono focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Vista previa editable de la Solicitud */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                    <i className="fa-solid fa-pen-to-square text-sky-600"></i>
+                    <span>Cuerpo del Mensaje (100% Editable)</span>
+                  </span>
+                  {pdaCopyFeedback && (
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded animate-in fade-in">
+                      {pdaCopyFeedback}
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  rows={5}
+                  value={pdaRequestText}
+                  onChange={(e) => setPdaRequestText(e.target.value)}
+                  className="w-full min-h-[120px] max-h-[180px] bg-slate-950 text-teal-300 font-mono text-xs rounded-lg p-2.5 border border-slate-700 focus:ring-1 focus:ring-sky-500 focus:outline-none leading-relaxed resize-y"
+                />
+              </div>
+            </div>
+
+            {/* Pie de Acciones Fijo */}
+            <div className="shrink-0 bg-slate-50 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPdaRequestModalOpen(false)}
+                className="mr-auto px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+              >
+                Cerrar
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyPdaRequest}
+                className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <i className="fa-solid fa-copy text-teal-200"></i>
+                <span>Copiar Solicitud PDA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyPdaRequestWhatsApp}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <i className="fa-brands fa-whatsapp text-white"></i>
+                <span>Copiar para WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSendPdaRequestEmail}
+                className="px-3.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <i className="fa-solid fa-envelope text-white"></i>
+                <span>Enviar por Email (mailto / Outlook)</span>
+              </button>
             </div>
           </div>
         </div>
