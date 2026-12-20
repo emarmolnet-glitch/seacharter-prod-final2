@@ -36,6 +36,7 @@ const inquiriesHandler = loadTs('./netlify/functions/owner-inquiries.ts').defaul
 const authHandler = loadTs('./netlify/functions/owner-auth.ts').default;
 
 const workspaceSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+const trustBadgeSource = readFileSync(new URL('../src/components/OwnerChartererTrustBadge.jsx', import.meta.url), 'utf8');
 const entrySource = readFileSync(new URL('../src/owner-portal-entry.jsx', import.meta.url), 'utf8');
 const indexHtmlSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -303,4 +304,88 @@ test('12. index.html configures view-owner section, navigation tab button, and s
   assert.match(indexHtmlSource, /tab-btn-owner/);
   assert.match(indexHtmlSource, /src="\.\/src\/owner-portal-entry\.jsx"/);
   assert.match(indexHtmlSource, /switchTab\(['"]OWNER['"]\)/);
+});
+
+// ---------------------------------------------------------------------------
+// 5. Verification, Trust Polarities & Workflow Status Safety Tests
+// ---------------------------------------------------------------------------
+test('13. evaluateInquiryVerification detects verified broker-channeled inquiries and suppresses false unverified alarms', () => {
+  // Extract evaluateInquiryVerification from workspaceSource
+  const evalCode = esbuild.transformSync(workspaceSource, { loader: 'jsx', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  const fn = new Function('module', 'exports', 'require', evalCode);
+  try {
+    fn(mod, mod.exports, require);
+  } catch (_) {}
+  const { evaluateInquiryVerification } = mod.exports;
+  assert.equal(typeof evaluateInquiryVerification, 'function');
+
+  // Broker double-blind inquiry with Level 2 verified charterer
+  const brokerVerifiedInq = {
+    id: 'inq-broker-verified',
+    chartererName: 'Cargador Verificado · Doble Ciego',
+    isBrokerRfq: true,
+    kycLevel: 2,
+    chartererVettingStatus: 'VERIFIED',
+    vettingSnapshot: {
+      kycLevel: 2,
+      vettingStatus: 'VERIFIED',
+      chartererName: 'Glencore Agriculture B.V.'
+    }
+  };
+  const res1 = evaluateInquiryVerification(brokerVerifiedInq);
+  assert.equal(res1.isNativeVerifiedShipper, true);
+  assert.equal(res1.isBrokerChanneled, true);
+
+  // External private order without verification or mandate
+  const unverifiedInq = {
+    id: 'inq-unverified',
+    chartererName: 'Trader Fantasma Ltd',
+    isBrokerRfq: false,
+    kycLevel: 0,
+    chartererVettingStatus: 'UNVERIFIED',
+    verificationStatus: 'UNVERIFIED',
+    vettingSnapshot: {}
+  };
+  const res2 = evaluateInquiryVerification(unverifiedInq);
+  assert.equal(res2.isNativeVerifiedShipper, false);
+  assert.equal(res2.isBrokerChanneled, false);
+  assert.equal(res2.isVerifiedProof, false);
+
+  // Direct inquiry with attached mandate proof
+  const mandateInq = {
+    id: 'inq-mandate',
+    chartererName: 'Broker Directo',
+    verificationStatus: 'PROOF_ATTACHED',
+    hasMandateProof: true
+  };
+  const res3 = evaluateInquiryVerification(mandateInq);
+  assert.equal(res3.hasApprovedMandate, true);
+  assert.equal(res3.isVerifiedProof, true);
+});
+
+test('14. OwnerPortalWorkspace.jsx shows neutral blue banner for verified broker-channeled cargo and reserves red alarm for unverified postings', () => {
+  assert.match(workspaceSource, /Carga de Cargador Verificado en SeaCharter · Canalizada por Bróker \(Doble Ciego\)/);
+  assert.match(workspaceSource, /isBrokerChanneled && isNativeVerifiedShipper/);
+  assert.match(workspaceSource, /ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker/);
+});
+
+test('15. OwnerChartererTrustBadge.jsx aligns Trust Index (94/100, 100=Optimal) and Risk Index (0=Optimal, 100=Blocked)', () => {
+  assert.match(trustBadgeSource, /isTrustScore/);
+  assert.match(trustBadgeSource, /Índice de Confianza:/);
+  assert.match(trustBadgeSource, /\(100 = Óptimo, 0 = Riesgo Alto\)/);
+  assert.match(trustBadgeSource, /Índice de Riesgo:/);
+  assert.match(trustBadgeSource, /\(0 = Óptimo, 100 = Bloqueo\)/);
+});
+
+test('16. Circuito Cerrado shows "Pendiente de cotización" when inq.status is PENDING and Cerebro calculation handles 10s timeout gracefully', () => {
+  // Circuito Cerrado pending state
+  assert.match(workspaceSource, /inq\.status === 'PENDING' && !currentWorkflow/);
+  assert.match(workspaceSource, /Pendiente de cotización del Armador/);
+
+  // Cerebro.ia 10s timeout and non-blocking notification
+  assert.match(workspaceSource, /TIMEOUT_10S/);
+  assert.match(workspaceSource, /10000/);
+  assert.match(workspaceSource, /calculationError/);
+  assert.doesNotMatch(workspaceSource, /maritimeAlert\(['"]Error en cálculo con Cerebro\.ia/);
 });

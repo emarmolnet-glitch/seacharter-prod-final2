@@ -95,6 +95,63 @@ export const parseDomNumber = (idOrEl) => {
   return parseFormattedNumber(raw);
 };
 
+// Evaluación de verificación de cargador y mandato para consultas de armador
+export function evaluateInquiryVerification(inq) {
+  if (!inq) {
+    return { isNativeVerifiedShipper: false, isBrokerChanneled: false, hasApprovedMandate: false, isVerifiedProof: false };
+  }
+  const vetting = inq.vettingSnapshot || {};
+  const kycLvl = Number(inq.kycLevel ?? inq.kyc_level ?? vetting.kycLevel ?? vetting.kyc_level ?? 0);
+  const vettingStat = String(
+    inq.chartererVettingStatus ||
+    inq.vettingStatus ||
+    inq.vetting_status ||
+    vetting.vettingStatus ||
+    vetting.vetting_status ||
+    ''
+  ).toUpperCase();
+
+  const snapshotStr = (typeof vetting === 'object' ? JSON.stringify(vetting) : '').toLowerCase();
+  const chartererNameStr = String(inq.chartererName || inq.charterer_name || '').toLowerCase();
+
+  const isNativeVerifiedShipper =
+    kycLvl >= 1 ||
+    vettingStat === 'VERIFIED' ||
+    Boolean(vetting.isVerifiedEntity || vetting.is_verified_entity) ||
+    snapshotStr.includes('cargador verificado') ||
+    snapshotStr.includes('auditado') ||
+    chartererNameStr.includes('verificado');
+
+  const isBrokerChanneled = Boolean(
+    inq.isBrokerRfq ||
+    inq.is_broker_rfq ||
+    inq.brokerFixtureId ||
+    inq.broker_fixture_id ||
+    inq.sourceType === 'BROKER_RFQ' ||
+    inq.source_type === 'BROKER_RFQ' ||
+    inq.channel_mode === 'BROKER_DOUBLE_BLIND' ||
+    chartererNameStr.includes('doble ciego')
+  );
+
+  const hasApprovedMandate = Boolean(
+    inq.verificationStatus === 'PROOF_ATTACHED' ||
+    inq.verification_status === 'PROOF_ATTACHED' ||
+    inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' ||
+    inq.verification_status === 'VERIFIED_PENDING_REVIEW' ||
+    inq.hasMandateProof ||
+    inq.has_mandate_proof
+  );
+
+  const isVerifiedProof = hasApprovedMandate;
+
+  return {
+    isNativeVerifiedShipper,
+    isBrokerChanneled,
+    hasApprovedMandate,
+    isVerifiedProof
+  };
+}
+
 // High-fidelity Protected PDF Viewer without iframe/object plugin blocking
 export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
   const [pageImages, setPageImages] = useState([]);
@@ -2916,7 +2973,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     setCalculationError('');
     setErrorMsg('');
 
-    try {
+    const abortController = new AbortController();
+    let timeoutTimer = null;
+
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutTimer = setTimeout(() => {
+        try { abortController.abort(); } catch (_) {}
+        reject(new Error('TIMEOUT_10S'));
+      }, 10000);
+    });
+
+    const calculationTask = async () => {
       const vessel = getEffectiveVesselForInquiry(inq, fleet, selectedVesselPositions);
       applyVesselToTechnicalState(vessel, inq);
       const vetting = inq.vettingSnapshot || {};
@@ -3100,7 +3167,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       let cerebroData = null;
       let proxyErrorMessage = '';
 
-      // 1. Primario: llamada al proxy local /.netlify/functions/cerebro-ia (mismo origen, 0 errores CORS)
+      // 1. Primario: llamada al proxy local /.netlify/functions/cerebro-ia (mismo origen, 0 errores CORS con timeout)
       try {
         const proxyRes = await fetch('/.netlify/functions/cerebro-ia', {
           method: 'POST',
@@ -3109,6 +3176,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             'Accept': 'application/json',
           },
           body: JSON.stringify(requestPayload),
+          signal: abortController.signal,
         });
 
         const rawText = await proxyRes.text().catch(() => '');
@@ -3130,13 +3198,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           throw new Error(`Proxy cerebro-ia HTTP ${proxyRes.status}: ${proxyErrorMessage}`);
         }
       } catch (proxyErr) {
+        if (abortController.signal.aborted) {
+          throw proxyErr;
+        }
         proxyErrorMessage = proxyErr?.message || 'Proxy local cerebro-ia no disponible';
         console.warn(`[OwnerPortal] Proxy local no disponible (${proxyErrorMessage}). Se continuará con el cálculo técnico local sin disparar llamadas CORS.`);
       }
 
       // Si el proxy de Cerebro.ia no devolvió datos, se informa con un aviso suave sin bloquear la operativa
       if (!cerebroData) {
-        const fallbackNotice = 'Nota: Cerebro.ia no respondió, pero el viaje fue calculado con el motor técnico de precisión local. Puedes revisarlo en "Ver en Calculadora (Modo Técnico)".';
+        const fallbackNotice = tPortal('Nota: Cerebro.ia no respondió, pero el viaje fue calculado con el motor técnico de precisión local. Puedes revisarlo en "Ver en Calculadora (Modo Técnico)".', lang);
         setCalculationError(fallbackNotice);
       }
 
@@ -3152,7 +3223,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
       // 4. Calculate real nautical distances and sea days
       if (typeof window !== 'undefined') {
-        if (typeof window.calculateVoyageRouteService === 'function') {
+        if (typeof window.calculateVoyageRouteService === 'function' && !abortController.signal.aborted) {
           try {
             const routeResult = await window.calculateVoyageRouteService({
               portBallast: ballastClean,
@@ -3457,13 +3528,24 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
       setInquiryEstimations((prev) => ({ ...prev, [inq.id]: estimation }));
       setActiveEstimationModal(estimation);
+    };
+
+    try {
+      await Promise.race([calculationTask(), timeoutPromise]);
     } catch (err) {
-      console.error('[OwnerPortal] Error calculando con Cerebro.ia:', err);
-      const msg = err.message || 'Error al conectar con Cerebro.ia / DataBridge';
-      setCalculationError(msg);
-      setErrorMsg(msg);
-      maritimeAlert('Error en cálculo con Cerebro.ia: ' + msg);
+      console.warn('[OwnerPortal] Aviso en cálculo con Cerebro.ia:', err);
+      const isTimeout = err?.message === 'TIMEOUT_10S' || err?.name === 'AbortError' || abortController.signal.aborted;
+      const notice = isTimeout
+        ? (lang === 'en'
+            ? 'Voyage calculation timed out (10s). You can enter your quote manually or verify port names.'
+            : 'El cálculo con Cerebro.ia ha superado el tiempo de espera (10s). Puedes cotizar manualmente o verificar los puertos.')
+        : (lang === 'en'
+            ? `Aviso de cálculo: ${err?.message || 'Servicio de cálculo no disponible'}. Los controles de cotización manual permanecen activos.`
+            : `Aviso de cálculo: ${err?.message || 'Servicio de cálculo no disponible'}. Los controles de cotización manual permanecen activos.`);
+      setCalculationError(notice);
+      // Nunca bloqueamos los controles de cotización ni disparamos maritimeAlert modal
     } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
       setCalculatingInquiryId(null);
     }
   };
@@ -5108,7 +5190,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
                           const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
                           const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
-                          const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
+                          const verificationEval = evaluateInquiryVerification(inq);
+                          const isVerifiedProof = verificationEval.isVerifiedProof;
+                          const isNativeVerifiedShipper = verificationEval.isNativeVerifiedShipper;
+                          const isBrokerChanneled = verificationEval.isBrokerChanneled;
                           const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
                           const isBlocked = isChartererBlocked(inq);
                           const hasUnread = unreadIds?.has(inq.id);
@@ -5168,7 +5253,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       }`}>
                                         {kycLabel}
                                       </span>
-                                      {isVerifiedProof ? (
+                                      {isBrokerChanneled && isNativeVerifiedShipper ? (
+                                        <span className="text-[10px] text-blue-700 font-bold" title={tPortal('Carga de Cargador Verificado · Canalizada por Bróker', lang)}>
+                                          ✓ {tPortal('Verificado · Doble Ciego', lang)}
+                                        </span>
+                                      ) : (isVerifiedProof || isNativeVerifiedShipper) ? (
                                         <span className="text-[10px] text-emerald-600 font-bold" title={tPortal('Carga Activa Verificada', lang)}>
                                           ✓ {tPortal(roleLabel, lang)}
                                         </span>
@@ -5290,7 +5379,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
                 const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
                 const isRejected = inq.status === 'REJECTED' || inq.chartererResponseStatus === 'REJECTED';
-                const isVerifiedProof = inq.verificationStatus === 'PROOF_ATTACHED' || inq.verification_status === 'PROOF_ATTACHED' || inq.verificationStatus === 'VERIFIED_PENDING_REVIEW' || inq.verification_status === 'VERIFIED_PENDING_REVIEW';
+                const verificationEval = evaluateInquiryVerification(inq);
+                const isVerifiedProof = verificationEval.isVerifiedProof;
+                const isNativeVerifiedShipper = verificationEval.isNativeVerifiedShipper;
+                const isBrokerChanneled = verificationEval.isBrokerChanneled;
                 const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
                 const isBlocked = isChartererBlocked(inq);
 
@@ -6007,23 +6099,35 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     {/* ESTADO INTERMEDIO O EN ESPERA CUANDO NO HAY ACCIÓN DIRECTA */}
                                     {!isNominationRequired && !isCpSentVerification && !isCpFinalIssued && (
                                       (!currentWorkflow || stage === 'PENDING' || stage === 'CHARTERER_DETAILS_SUBMITTED') ? (
-                                        <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
-                                          <div className="flex items-center gap-1.5 font-bold">
-                                            <i className="fa-solid fa-clock text-blue-600"></i>
-                                            <span>Cotización en Tramitación</span>
+                                        (inq.status === 'PENDING' && !currentWorkflow) ? (
+                                          <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                                            <div className="flex items-center gap-1.5 font-bold">
+                                              <i className="fa-solid fa-hourglass-start text-amber-600"></i>
+                                              <span>{tPortal('Pendiente de cotización del Armador', lang)}</span>
+                                            </div>
+                                            <p className="text-[11px] text-amber-800 leading-relaxed">
+                                              {tPortal('Solicitud recibida. Remite tu cotización o propuesta comercial para activar la tramitación del Fixture Recap con el Bróker.', lang)}
+                                            </p>
                                           </div>
-                                          <p className="text-[11px] text-blue-800 leading-relaxed">
-                                            ⏳ Cotización remitida al Bróker. Esperando que el Bróker envíe el borrador de Fixture Recap para proceder con la nominación formal del buque.
-                                          </p>
-                                        </div>
+                                        ) : (
+                                          <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
+                                            <div className="flex items-center gap-1.5 font-bold">
+                                              <i className="fa-solid fa-clock text-blue-600"></i>
+                                              <span>{tPortal('Cotización en Tramitación', lang)}</span>
+                                            </div>
+                                            <p className="text-[11px] text-blue-800 leading-relaxed">
+                                              {tPortal('⏳ Cotización remitida al Bróker. Esperando que el Bróker envíe el borrador de Fixture Recap para proceder con la nominación formal del buque.', lang)}
+                                            </p>
+                                          </div>
+                                        )
                                       ) : (
                                         <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
                                           <div className="flex items-center gap-1.5 font-bold">
                                             <i className="fa-solid fa-circle-check text-purple-600"></i>
-                                            <span>Nominación y Propuesta Transmitidas</span>
+                                            <span>{tPortal('Nominación y Propuesta Transmitidas', lang)}</span>
                                           </div>
                                           <p className="text-[11px] text-purple-800 leading-relaxed">
-                                            ✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.
+                                            {tPortal('✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)}
                                           </p>
                                         </div>
                                       )
@@ -6045,20 +6149,30 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </h4>
                               </div>
 
-                              {/* Alarma si no tiene verificación */}
-                              {!isVerifiedProof && (
+                              {/* Alarma si no tiene verificación o banner informativo para cargador verificado */}
+                              {isBrokerChanneled && isNativeVerifiedShipper ? (
+                                <div className="p-3 bg-blue-50/90 border border-blue-200 rounded-xl text-blue-900 text-xs font-bold flex items-center gap-2">
+                                  <span className="text-base shrink-0">ℹ️</span>
+                                  <span className="leading-snug">
+                                    {tPortal('Carga de Cargador Verificado en SeaCharter · Canalizada por Bróker (Doble Ciego)', lang)}
+                                  </span>
+                                </div>
+                              ) : isVerifiedProof ? (
+                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                  <span className="text-emerald-600 font-bold">✓</span>
+                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
+                                </div>
+                              ) : isNativeVerifiedShipper ? (
+                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                  <span className="text-emerald-600 font-bold">✓</span>
+                                  <span>{tPortal('Carga de Cargador Verificado en SeaCharter ·', lang)} {tPortal(roleLabel, lang)}</span>
+                                </div>
+                              ) : (
                                 <div className="p-3 bg-rose-50/90 border border-rose-300 rounded-xl text-rose-900 text-xs font-bold flex items-center gap-2">
                                   <span className="text-base shrink-0">🚨</span>
                                   <span className="leading-snug">
                                     {tPortal('ALARMA: PUBLICACIÓN SIN VERIFICAR — Sin prueba de Principal ni mandato de Broker. Riesgo de tanteo de precio.', lang)}
                                   </span>
-                                </div>
-                              )}
-
-                              {isVerifiedProof && (
-                                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-xs font-bold flex items-center gap-2">
-                                  <span className="text-emerald-600 font-bold">✓</span>
-                                  <span>{tPortal('Carga Activa Verificada ·', lang)} {tPortal(roleLabel, lang)}</span>
                                 </div>
                               )}
 
@@ -6159,6 +6273,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       </>
                                     )}
                                   </button>
+                                )}
+
+                                {calculationError && (
+                                  <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
+                                    <span className="shrink-0 text-sm">⚠️</span>
+                                    <span className="leading-snug">{calculationError}</span>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -7220,6 +7341,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </>
                     )}
                   </button>
+                  {calculationError && (
+                    <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
+                      <span className="shrink-0 text-sm">⚠️</span>
+                      <span className="leading-snug">{calculationError}</span>
+                    </div>
+                  )}
                 </>
               )}
             </div>

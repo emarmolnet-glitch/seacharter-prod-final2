@@ -34,36 +34,46 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
     ? Number(vetting.riskScore)
     : null;
 
-  let riskScoreDisplay = tPortal('Pendiente', lang);
+  const rawTrustScore = (vetting.trustScore !== undefined && vetting.trustScore !== null)
+    ? Number(vetting.trustScore)
+    : (vetting.confidenceScore !== undefined && vetting.confidenceScore !== null)
+      ? Number(vetting.confidenceScore)
+      : null;
+
+  const isTrustScore = rawTrustScore !== null || (rawRiskScore !== null && !isDataBridgeSource && rawRiskScore > 50);
+  const effectiveScore = rawTrustScore !== null ? rawTrustScore : rawRiskScore;
+
+  let scoreDisplay = tPortal('Pendiente', lang);
   let riskColorClasses = 'bg-slate-100 text-slate-700 border-slate-200';
-  let riskLabel = tPortal('Evaluación Pendiente', lang);
+  let scoreLabel = tPortal('Evaluación Pendiente', lang);
+  let metricTitle = isTrustScore ? tPortal('Índice de Confianza:', lang) : tPortal('Índice de Riesgo:', lang);
+  let scaleLegend = isTrustScore ? tPortal('(100 = Óptimo, 0 = Riesgo Alto)', lang) : tPortal('(0 = Óptimo, 100 = Bloqueo)', lang);
 
-  if (rawRiskScore !== null) {
-    riskScoreDisplay = `${rawRiskScore} / 100`;
-    const isDataBridgePolarity = isDataBridgeSource || rawRiskScore <= 50;
+  if (effectiveScore !== null) {
+    scoreDisplay = `${effectiveScore} / 100`;
 
-    if (isDataBridgePolarity) {
-      if (sanctionsStatus === 'BLOCKED' || rawRiskScore >= 60) {
+    if (isTrustScore) {
+      if (sanctionsStatus === 'BLOCKED' || effectiveScore < 60) {
         riskColorClasses = 'bg-rose-50 text-rose-700 border-rose-200 font-bold';
-        riskLabel = tPortal('Riesgo Alto / Bloqueo', lang);
-      } else if (rawRiskScore >= 26) {
+        scoreLabel = tPortal('Riesgo Alto / Confianza Baja', lang);
+      } else if (effectiveScore < 85) {
         riskColorClasses = 'bg-amber-50 text-amber-700 border-amber-200 font-bold';
-        riskLabel = tPortal('Riesgo Moderado', lang);
+        scoreLabel = tPortal('Confianza Moderada', lang);
       } else {
         riskColorClasses = 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold';
-        riskLabel = tPortal('Riesgo Mínimo (Óptimo)', lang);
+        scoreLabel = tPortal('Confianza Alta (Óptimo)', lang);
       }
     } else {
-      // Legacy score
-      if (rawRiskScore < 70) {
+      // DataBridge risk polarity (0 = Óptimo, 100 = Bloqueo)
+      if (sanctionsStatus === 'BLOCKED' || effectiveScore >= 60) {
         riskColorClasses = 'bg-rose-50 text-rose-700 border-rose-200 font-bold';
-        riskLabel = tPortal('Riesgo Alto', lang);
-      } else if (rawRiskScore < 85) {
+        scoreLabel = tPortal('Riesgo Alto / Bloqueo', lang);
+      } else if (effectiveScore >= 26) {
         riskColorClasses = 'bg-amber-50 text-amber-700 border-amber-200 font-bold';
-        riskLabel = tPortal('Riesgo Moderado', lang);
+        scoreLabel = tPortal('Riesgo Moderado', lang);
       } else {
         riskColorClasses = 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold';
-        riskLabel = tPortal('Riesgo Mínimo', lang);
+        scoreLabel = tPortal('Riesgo Mínimo (Óptimo)', lang);
       }
     }
   }
@@ -113,8 +123,8 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
           {badgeConfig.text}
         </span>
         <span className={`px-2 py-0.5 rounded text-[10px] border ${riskColorClasses}`}>
-          {rawRiskScore !== null
-            ? `Riesgo ${rawRiskScore}/100`
+          {effectiveScore !== null
+            ? `${isTrustScore ? tPortal('Confianza', lang) : tPortal('Riesgo', lang)} ${effectiveScore}/100`
             : tPortal('Riesgo: Pendiente', 'es')}
         </span>
       </div>
@@ -129,8 +139,8 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
         </span>
 
         <div className="flex items-center gap-1.5">
-          <span className={`px-2.5 py-1 rounded-lg text-[11px] border font-mono ${riskColorClasses}`}>
-            {tPortal('Índice de Riesgo:', lang)} <strong>{riskScoreDisplay}</strong>
+          <span className={`px-2.5 py-1 rounded-lg text-[11px] border font-mono ${riskColorClasses}`} title={scoreLabel}>
+            {metricTitle} <strong>{scoreDisplay}</strong>
           </span>
         </div>
       </div>
@@ -145,8 +155,8 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
 
         <div className="flex items-center gap-2">
           <span>{tPortal('Vigencia:', lang)} <strong className="text-slate-700">{inquiry.kycValidUntil || vetting.validUntil || '—'}</strong></span>
-          {rawRiskScore !== null && (
-            <span className="text-[10px] text-slate-400 font-medium">{tPortal('(0 = Óptimo, 100 = Bloqueo)', lang)}</span>
+          {effectiveScore !== null && (
+            <span className="text-[10px] text-slate-400 font-medium">{scaleLegend}</span>
           )}
         </div>
       </div>
