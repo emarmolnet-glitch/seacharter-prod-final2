@@ -3376,6 +3376,557 @@ test('42. Auto-selección de Carga Activa, Ranking por DWT Óptimo + Distancia A
   );
 });
 
+test('49. Modal Solicitud de PDA para Agentes, Bóveda de PDAs en Expediente y Conexión Trazable con la Calculadora', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // =========================================================================
+  // 1. BOTÓN Y MODAL DEDICADO "SOLICITUD DE PDA" EN AGENTES ORIGEN Y DESTINO
+  // =========================================================================
+  // Detección de sub-pestañas de agentes (loadAgents / dischargeAgents y snake_case)
+  assert.match(
+    brokerDeskSource,
+    /isLoadAgentSubTab\s*=\s*matchingActiveSubTab\s*===\s*['"]loadAgents['"]\s*\|\|\s*matchingActiveSubTab\s*===\s*['"]load_agents['"]/,
+    'Debe reconocer sub-pestaña de Agentes Origen en camelCase y snake_case'
+  );
+  assert.match(
+    brokerDeskSource,
+    /isDischargeAgentSubTab\s*=\s*matchingActiveSubTab\s*===\s*['"]dischargeAgents['"]\s*\|\|\s*matchingActiveSubTab\s*===\s*['"]discharge_agents['"]/,
+    'Debe reconocer sub-pestaña de Agentes Destino en camelCase y snake_case'
+  );
+
+  // En agentes muestra botón "Solicitar PDA" con icono fa-file-invoice-dollar
+  assert.match(
+    brokerDeskSource,
+    /isAgentSubTab\s*\?[\s\S]*?fa-file-invoice-dollar[\s\S]*?Solicitar PDA[\s\S]*?:[\s\S]*?fa-bullhorn[\s\S]*?Generar Circular/,
+    'En Agentes Origen/Destino debe renderizar el botón Solicitar PDA y en Armadores mantener Generar Circular'
+  );
+
+  // Barra de selección múltiple (BCC) adaptada para agentes
+  assert.match(
+    brokerDeskSource,
+    /isAgentSubTab\s*\?[\s\S]*?handleOpenMultiPdaRequest[\s\S]*?:[\s\S]*?handleOpenMultiCircular/,
+    'La barra BCC debe abrir Solicitud de PDA cuando la sub-pestaña activa sea de agentes'
+  );
+
+  // Título y modal dedicado "Solicitud de PDA (Costes Portuarios)"
+  assert.match(
+    brokerDeskSource,
+    /Solicitud de PDA \(Costes Portuarios\)/,
+    'Debe incluir modal dedicado con título Solicitud de PDA (Costes Portuarios)'
+  );
+
+  // Botones de acción del modal PDA
+  assert.match(brokerDeskSource, /Copiar Solicitud PDA/, 'Debe incluir botón Copiar Solicitud PDA');
+  assert.match(brokerDeskSource, /Enviar por Email \(mailto \/ Outlook\)/, 'Debe incluir botón Enviar por Email');
+  assert.match(brokerDeskSource, /Copiar para WhatsApp/, 'Debe incluir botón Copiar para WhatsApp');
+
+  // =========================================================================
+  // 2. PLANTILLA LIMPIA DE PDA (SIN COMISIÓN BROKER, SIN OFERTA CIEGA, SIN PROPOSE SUITABLE TONNAGE)
+  //    Y CON PILOTAGE, TOWAGE, AGENCY FEE Y MOORING
+  // =========================================================================
+  const pdaFnMatch = brokerDeskSource.match(/export function buildPdaRequestTemplateText[\s\S]*?^}/m);
+  assert.ok(pdaFnMatch, 'Debe exportar la función buildPdaRequestTemplateText');
+
+  const fnCode = pdaFnMatch[0].replace('export function', 'function');
+  const fnConstructor = new Function(fnCode + '\nreturn buildPdaRequestTemplateText;');
+  const buildPdaRequestTemplateText = fnConstructor();
+
+  const testCallData = {
+    portName: 'Valencia',
+    operation: 'LOADING',
+    cargoType: 'Cement in bulk',
+    quantityMt: 8500,
+    rateMtDay: 2500,
+    estimatedPortDays: 3.4,
+    laycan: '10-15 Jan 2026',
+    vesselName: 'M/V ALICANTE PRO',
+    vesselDwt: 9200,
+    vesselGt: 5500,
+    vesselNrt: 3300,
+    vesselLoa: 118,
+    vesselDraft: 7.2,
+    agentName: 'Marmedsa Valencia Team',
+    agentEmail: 'agency.valencia@marmedsa.com',
+    currency: 'USD',
+    lang: 'EN',
+  };
+
+  const templateEn = buildPdaRequestTemplateText(testCallData);
+
+  // Verificaciones negativas: NUNCA debe contener comisión, oferta ciega ni propose suitable tonnage
+  assert.doesNotMatch(templateEn, /COMISI[OÓ]N\s*BROKER/i, 'La plantilla PDA no debe contener COMISIÓN BROKER');
+  assert.doesNotMatch(templateEn, /BROKERAGE\s*COMMISSION/i, 'La plantilla PDA no debe contener BROKERAGE COMMISSION');
+  assert.doesNotMatch(templateEn, /Oferta\s*Ciega/i, 'La plantilla PDA no debe contener Oferta Ciega');
+  assert.doesNotMatch(templateEn, /BLIND\s*OFFER/i, 'La plantilla PDA no debe contener BLIND OFFER');
+  assert.doesNotMatch(templateEn, /PROPOSE\s*SUITABLE\s*TONNAGE/i, 'La plantilla PDA no debe contener PROPOSE SUITABLE TONNAGE');
+  assert.doesNotMatch(templateEn, /PLEASE\s*PROPOSE/i, 'La plantilla PDA no debe contener PLEASE PROPOSE');
+
+  // Verificaciones positivas: DEBE contener el desglose marítimo estándar
+  assert.match(templateEn, /Pilotage/i, 'La plantilla PDA debe incluir Pilotage');
+  assert.match(templateEn, /Towage/i, 'La plantilla PDA debe incluir Towage');
+  assert.match(templateEn, /Agency\s*Fee/i, 'La plantilla PDA debe incluir Agency Fee');
+  assert.match(templateEn, /Mooring/i, 'La plantilla PDA debe incluir Mooring');
+  assert.match(templateEn, /Port\s*\/\s*Harbour\s*Dues/i, 'La plantilla PDA debe incluir Port / Harbour Dues');
+  assert.match(templateEn, /Lighthouse/i, 'La plantilla PDA debe incluir Lighthouse / Channel Dues');
+  assert.match(templateEn, /ISPS/i, 'La plantilla PDA debe incluir ISPS & Customs / Clearance');
+
+  // Verificación de plantilla en español
+  const templateEs = buildPdaRequestTemplateText({ ...testCallData, lang: 'ES' });
+  assert.doesNotMatch(templateEs, /COMISI[OÓ]N\s*BROKER/i);
+  assert.doesNotMatch(templateEs, /Oferta\s*Ciega/i);
+  assert.doesNotMatch(templateEs, /PROPOSE\s*SUITABLE/i);
+  assert.match(templateEs, /Pilotage/i);
+  assert.match(templateEs, /Towage/i);
+  assert.match(templateEs, /Agency\s*Fee/i);
+  assert.match(templateEs, /Mooring/i);
+
+  // =========================================================================
+  // 3. BÓVEDA DE PDAs EN DRAWER (PIPELINE FIXTURES) + CONEXIÓN A CALCULADORA
+  // =========================================================================
+  // Tarjeta compacta de Costes Portuarios / PDAs (Origen & Destino)
+  assert.match(
+    brokerDeskSource,
+    /Costes Portuarios \/ PDAs \(Origen & Destino\)/,
+    'El Drawer debe incluir la tarjeta Costes Portuarios / PDAs (Origen & Destino)'
+  );
+
+  // Dos tramos: Origen · POL y Destino · POD
+  assert.match(brokerDeskSource, /Origen · POL/, 'Debe permitir seleccionar el tramo Origen · POL');
+  assert.match(brokerDeskSource, /Destino · POD/, 'Debe permitir seleccionar el tramo Destino · POD');
+
+  // Formatos admitidos de archivo y límite 5 MB
+  assert.match(
+    brokerDeskSource,
+    /accept=["']\.pdf,\.xlsx,\.xls,\.csv,\.png,\.jpg,\.jpeg["']/,
+    'El selector de archivo debe aceptar .pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg'
+  );
+  assert.match(
+    brokerDeskSource,
+    /5\s*\*\s*1024\s*\*\s*1024/,
+    'Debe validar el límite máximo de 5 MB por archivo adjunto'
+  );
+
+  // Clave de almacenamiento aislada por usuario
+  assert.match(
+    brokerDeskSource,
+    /seacharter_broker_fixture_pdas_/,
+    'Debe almacenar las PDAs con el prefijo aislado por usuario seacharter_broker_fixture_pdas_'
+  );
+
+  // Botones de acción "Aplicar a Calculadora" y "Revertir a estimación"
+  assert.match(brokerDeskSource, /Aplicar a Calculadora/, 'Debe incluir botón Aplicar a Calculadora');
+  assert.match(brokerDeskSource, /Revertir a estimación/, 'Debe incluir botón Revertir a estimación');
+
+  // Badges de procedencia en la Calculadora: PDA Agente · [Nombre PDF] o Manual
+  assert.match(
+    brokerDeskSource,
+    /PDA Agente ·/,
+    'Debe formatear el badge de procedencia como PDA Agente · [Nombre]'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Manual/,
+    'Debe formatear el badge de procedencia como Manual al editar a mano'
+  );
+
+  // =========================================================================
+  // 4. PRUEBA FUNCIONAL DE ALMACENAMIENTO Y SOBRESCRITURA REVERSIBLE
+  // =========================================================================
+  const helpersMatch = brokerDeskSource.match(/export const FIXTURE_PDAS_STORAGE_PREFIX[\s\S]*?export function updateCalculatorPdaBadgeInDom[\s\S]*?^}/m);
+  assert.ok(helpersMatch, 'Debe exportar los helpers de persistencia de PDAs');
+
+  const helpersCode = helpersMatch[0].replace(/export /g, '');
+  const mockStorage = {};
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => mockStorage[k] || null,
+      setItem: (k, v) => { mockStorage[k] = v; },
+      removeItem: (k) => { delete mockStorage[k]; },
+    },
+    State: { pdaPol: 15000, pdaPod: 18000, costPda: 33000 },
+    dispatchEvent: () => {},
+  };
+  globalThis.document = {
+    getElementById: () => null,
+  };
+
+  try {
+    const helpersFn = new Function(helpersCode + '\nreturn { saveFixturePda, getPdasForFixture, deleteFixturePda, applyFixturePdaToCalculator, revertFixturePdaToEstimation, getFixturePdasStorageKey };');
+    const pdaVault = helpersFn();
+
+    const testUserId = 'broker_suite_user_77';
+    const testFixId = 'fixture_suite_999';
+
+    // 1. Guardar múltiples PDAs por tramo
+    const pdaOrigin1 = pdaVault.saveFixturePda(testFixId, {
+      leg: 'ORIGIN',
+      agentName: 'Marmedsa Sagunto',
+      agentEmail: 'ops.sagunto@marmedsa.com',
+      amount: 13200,
+      currency: 'USD',
+      source: 'EMAIL',
+      fileName: 'pda_sagunto_proforma.pdf',
+      fileMime: 'application/pdf',
+      fileSize: 120500,
+    }, testUserId);
+
+    const pdaOrigin2 = pdaVault.saveFixturePda(testFixId, {
+      leg: 'ORIGIN',
+      agentName: 'Transcoma Sagunto',
+      agentEmail: 'sagunto@transcoma.es',
+      amount: 12800,
+      currency: 'USD',
+      source: 'PORTAL',
+      fileName: 'transcoma_quote.xlsx',
+      fileMime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileSize: 45000,
+    }, testUserId);
+
+    const pdaDest = pdaVault.saveFixturePda(testFixId, {
+      leg: 'DESTINATION',
+      agentName: 'Algeria Maritime Agency',
+      agentEmail: 'agency@algerports.dz',
+      amount: 14500,
+      currency: 'USD',
+      source: 'EMAIL',
+      fileName: 'pda_algiers_call.pdf',
+      fileMime: 'application/pdf',
+      fileSize: 89000,
+    }, testUserId);
+
+    const stored = pdaVault.getPdasForFixture(testFixId, testUserId);
+    assert.equal(stored.pdas.length, 3, 'Deben haberse guardado 3 cotizaciones de PDA en el expediente');
+
+    const originPdas = stored.pdas.filter((p) => p.leg === 'ORIGIN');
+    assert.equal(originPdas.length, 2, 'El tramo ORIGIN debe tener 2 cotizaciones');
+
+    // 2. Aplicar a Calculadora (tramo ORIGIN con pdaOrigin2: $12,800)
+    const afterApply = pdaVault.applyFixturePdaToCalculator(testFixId, pdaOrigin2.savedPda, testUserId);
+    assert.equal(afterApply.overrides.pol.amountUsd, 12800, 'El override de POL debe registrar $12,800');
+    assert.equal(afterApply.overrides.pol.sourceLabel, 'PDA Agente · transcoma_quote.xlsx');
+    assert.equal(globalThis.window.State.pdaPol, 12800, 'State.pdaPol debe actualizarse a $12,800');
+    assert.equal(globalThis.window.State.previousAlgoPdaPol, 15000, 'Debe respaldar el cálculo algorítmico previo de POL ($15,000)');
+
+    // 3. Revertir a estimación algorítmica
+    const afterRevert = pdaVault.revertFixturePdaToEstimation(testFixId, testUserId);
+    assert.equal(afterRevert.overrides.pol, null, 'El override de POL debe haberse limpiado');
+    assert.equal(globalThis.window.State.pdaPol, 15000, 'State.pdaPol debe haberse restaurado a $15,000');
+
+    // Los PDFs y cotizaciones continúan archivados intactos
+    const afterRevertStored = pdaVault.getPdasForFixture(testFixId, testUserId);
+    assert.equal(afterRevertStored.pdas.length, 3, 'Las 3 PDAs archivadas deben permanecer intactas tras revertir');
+
+    // 4. Eliminar una cotización
+    const afterDelete = pdaVault.deleteFixturePda(testFixId, pdaOrigin1.savedPda.id, testUserId);
+    assert.equal(afterDelete.pdas.length, 2, 'Tras eliminar pdaOrigin1 deben quedar 2 PDAs en el expediente');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+});
+
+test('50. Pulido Modal Solicitud de PDA: Cabecera Clara, Altura Compacta sin Recortes y Selector de Buque de Referencia con Auto-relleno', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // =========================================================================
+  // 1. CABECERA CLARA Y COHERENTE CON SEACHARTER
+  // =========================================================================
+  assert.match(
+    brokerDeskSource,
+    /px-5 py-3 border-b border-slate-200 bg-white flex items-center justify-between shrink-0/,
+    'La cabecera del modal PDA debe ser clara con fondo blanco bg-white y borde slate-200'
+  );
+  assert.match(
+    brokerDeskSource,
+    /bg-indigo-50 border border-indigo-200 text-indigo-700[\s\S]*?fa-file-invoice-dollar/,
+    'El icono de la cabecera debe ser fa-file-invoice-dollar en tono índigo'
+  );
+  assert.match(
+    brokerDeskSource,
+    /text-slate-400 hover:text-slate-700 hover:bg-slate-100[\s\S]*?fa-xmark/,
+    'El botón de cierre debe ser claro con fa-xmark en tonos pizarra'
+  );
+
+  // =========================================================================
+  // 2. LAYOUT COMPACTO Y PIE FIJO SIN RECORTES (0 RECORTES)
+  // =========================================================================
+  assert.match(
+    brokerDeskSource,
+    /max-h-\[88vh\] flex flex-col overflow-hidden/,
+    'El contenedor del modal debe limitar la altura a max-h-[88vh] con flex-col overflow-hidden'
+  );
+  assert.match(
+    brokerDeskSource,
+    /flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3/,
+    'El cuerpo del modal debe ser flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3'
+  );
+  assert.match(
+    brokerDeskSource,
+    /grid grid-cols-2 md:grid-cols-4 gap-2/,
+    'Las cuadrículas del formulario deben ser densas (grid-cols-2 md:grid-cols-4 gap-2)'
+  );
+  assert.match(
+    brokerDeskSource,
+    /min-h-\[120px\] max-h-\[180px\]/,
+    'El textarea de previsualización debe estar acotado entre min-h-[120px] y max-h-[180px]'
+  );
+  assert.match(
+    brokerDeskSource,
+    /shrink-0 bg-slate-50 border-t border-slate-200 px-4 py-2\.5 flex flex-wrap items-center justify-end gap-2/,
+    'El pie del modal debe ser fijo con shrink-0 bg-slate-50 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2'
+  );
+
+  // =========================================================================
+  // 3. SELECTOR DE BUQUE DE REFERENCIA Y AUTO-RELLENO
+  // =========================================================================
+  assert.match(
+    brokerDeskSource,
+    /Buque de referencia:/,
+    'Debe incluir la etiqueta de Buque de referencia en la sección 2'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<option value="MANUAL">TBN \/ Introducir a mano<\/option>/,
+    'Debe incluir la opción manual TBN / Introducir a mano'
+  );
+  assert.match(
+    brokerDeskSource,
+    /referenceVesselOptions\.map\(/,
+    'El selector debe iterar referenceVesselOptions'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSelectReferenceVesselForPda/,
+    'Debe manejar el cambio de buque con handleSelectReferenceVesselForPda'
+  );
+
+  // Cuadrícula densa con los 8 campos técnicos editables (incluyendo BEAM)
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselName/, 'Campo Nombre / TBN');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselImo/, 'Campo IMO');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselGt/, 'Campo GT');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselNrt/, 'Campo NRT');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselDwt/, 'Campo DWT');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselLoa/, 'Campo LOA');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselBeam/, 'Campo BEAM');
+  assert.match(brokerDeskSource, /BEAM \(m\)/, 'Etiqueta BEAM (m) en formulario');
+  assert.match(brokerDeskSource, /pdaRequestData\.vesselDraft/, 'Campo Draft');
+
+  // Mapeo exhaustivo de alias para LOA y BEAM
+  assert.match(brokerDeskSource, /loa_m[\s\S]*?length_overall/, 'Mapeo de alias de LOA (loa_m, length_overall)');
+  assert.match(brokerDeskSource, /beam_m[\s\S]*?breadth/, 'Mapeo de alias de BEAM (beam_m, breadth)');
+
+  // =========================================================================
+  // 4. VERIFICACIÓN DE AUTO-RELLENO Y ACTUALIZACIÓN INMEDIATA DEL TEXTO PDA
+  // =========================================================================
+  const pdaFnMatch = brokerDeskSource.match(/export function buildPdaRequestTemplateText[\s\S]*?^}/m);
+  const fnCode = pdaFnMatch[0].replace('export function', 'function');
+  const fnConstructor = new Function(fnCode + '\nreturn buildPdaRequestTemplateText;');
+  const buildPdaRequestTemplateText = fnConstructor();
+
+  // Simular selección de buque de referencia con auto-relleno incluyendo BEAM
+  const sampleVessel = {
+    name: 'M/V MEDITERRANEAN CARRIER',
+    imo: '9512345',
+    dwt: 14200,
+    gt: Math.round(14200 * 0.6), // 8520 GT
+    nrt: Math.round(8520 * 0.6),  // 5112 NRT
+    loa: 139.5,
+    beam: 19.5,
+    draft: 8.4,
+  };
+
+  const pdaDataFilled = {
+    portName: 'Sagunto',
+    operation: 'LOADING',
+    cargoType: 'Steel coils',
+    quantityMt: 12000,
+    rateMtDay: 3000,
+    estimatedPortDays: 4.0,
+    laycan: '15-20 Jan 2026',
+    vesselName: sampleVessel.name,
+    vesselImo: sampleVessel.imo,
+    vesselGt: sampleVessel.gt,
+    vesselNrt: sampleVessel.nrt,
+    vesselDwt: sampleVessel.dwt,
+    vesselLoa: sampleVessel.loa,
+    vesselBeam: sampleVessel.beam,
+    vesselDraft: sampleVessel.draft,
+    agentName: 'Transcoma Sagunto',
+    currency: 'EUR',
+    lang: 'EN',
+  };
+
+  const generatedText = buildPdaRequestTemplateText(pdaDataFilled);
+
+  // Comprobar propagación inmediata de los datos técnicos al texto
+  assert.ok(generatedText.includes('M/V MEDITERRANEAN CARRIER (IMO: 9512345)'), 'El buque e IMO deben propagarse al texto');
+  assert.ok(generatedText.includes('14,200 MT / 8.4 m'), 'DWT y Draft deben propagarse al texto');
+  assert.ok(generatedText.includes('8520 / 5112'), 'GT y NRT deben propagarse al texto');
+  assert.ok(generatedText.includes('LOA: 139.5 m'), 'LOA debe propagarse al texto');
+  assert.ok(generatedText.includes('Beam: 19.5 m'), 'BEAM debe propagarse al texto');
+
+  // En español
+  const generatedTextEs = buildPdaRequestTemplateText({ ...pdaDataFilled, lang: 'ES' });
+  assert.ok(generatedTextEs.includes('Eslora (LOA): 139.5 m · Manga (Beam): 19.5 m'), 'Eslora y Manga deben propagarse al texto en español');
+});
+
+test('51. Hidratación de LOA/BEAM/DRAFT desde Calculadora/Caché en Modal PDA y ruta relativa cerebro-ia', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // =========================================================================
+  // 1. PRIORIZACIÓN DE RUTA RELATIVA /.netlify/functions/cerebro-ia (SIN CORS)
+  // =========================================================================
+  assert.match(
+    brokerDeskSource,
+    /isCrossDomainEnv\s*\?\s*['"]\/\.netlify\/functions\/cerebro-ia['"]/,
+    'Debe priorizar ruta relativa /.netlify/functions/cerebro-ia en dominios netlify/localhost'
+  );
+  assert.match(
+    brokerDeskSource,
+    /directDataBridgeUrl[\s\S]*?cerebro-ia[\s\S]*?fetch\(directDataBridgeUrl/,
+    'Debe disparar fetch hacia directDataBridgeUrl'
+  );
+
+  // =========================================================================
+  // 2. FUNCIÓN resolveVesselHydratedSpecs EXPORTADA Y APLICADA
+  // =========================================================================
+  assert.match(
+    brokerDeskSource,
+    /export function resolveVesselHydratedSpecs/,
+    'Debe exportar la función resolveVesselHydratedSpecs'
+  );
+  assert.match(
+    brokerDeskSource,
+    /resolveVesselHydratedSpecs\([\s\S]*?party[\s\S]*?candidate/,
+    'handleOpenPdaRequestModal debe hidratar con resolveVesselHydratedSpecs'
+  );
+  assert.match(
+    brokerDeskSource,
+    /resolveVesselHydratedSpecs\(found/,
+    'handleSelectReferenceVesselForPda debe hidratar con resolveVesselHydratedSpecs'
+  );
+
+  // =========================================================================
+  // 3. PRUEBA FUNCIONAL: HIDRATACIÓN DE LONGVIK (IMO 9548299) DESDE CALCULADORA
+  // =========================================================================
+  const match = brokerDeskSource.match(/export function resolveVesselHydratedSpecs[\s\S]*?^}/m);
+  assert.ok(match, 'Debe extraer resolveVesselHydratedSpecs');
+
+  const fnConstructor = new Function(match[0].replace('export function', 'function') + '\nreturn resolveVesselHydratedSpecs;');
+  const resolveVesselHydratedSpecs = fnConstructor();
+
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+
+  globalThis.window = {
+    State: {
+      vessel: 'LONGVIK',
+      imo: '9548299',
+      loa: 87.4,
+      beam: 14.0,
+      draft: 5.2,
+      gt: 2100,
+      dwt: 3500,
+    },
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    }
+  };
+
+  globalThis.document = {
+    getElementById: (id) => {
+      if (id === 'vessel-identity-loa') return { value: '87.4' };
+      if (id === 'vessel-identity-beam') return { value: '14' };
+      if (id === 'vessel-draft') return { value: '5.2' };
+      if (id === 'vessel-identity-gt') return { value: '2100' };
+      if (id === 'vessel-identity-dwt') return { value: '3500' };
+      if (id === 'vessel-identity-imo') return { value: '9548299' };
+      return null;
+    }
+  };
+
+  try {
+    // Buque incompleto (como el proveniente del matching o lista externa, con solo nombre e IMO)
+    const incompleteVessel = {
+      name: 'LONGVIK',
+      imo: '9548299',
+      dwt: 3500,
+      loa: '',
+      beam: '',
+    };
+
+    const hydrated = resolveVesselHydratedSpecs(incompleteVessel);
+
+    assert.equal(hydrated.name, 'LONGVIK', 'Nombre debe ser LONGVIK');
+    assert.equal(hydrated.imo, '9548299', 'IMO debe ser 9548299');
+    assert.equal(hydrated.loa, 87.4, 'LOA debe hidratarse desde la Calculadora (87.4 m)');
+    assert.equal(hydrated.beam, 14.0, 'BEAM debe hidratarse desde la Calculadora (14.0 m)');
+    assert.equal(hydrated.draft, 5.2, 'Draft debe hidratarse desde la Calculadora (5.2 m)');
+    assert.equal(hydrated.gt, 2100, 'GT debe hidratarse desde la Calculadora (2100 GT)');
+
+    // 4. Verificación de hidratación desde localStorage cuando el buque no está en State
+    const sessionVessels = [
+      {
+        vessel_name: 'NORTHERN STAR',
+        imo: '9876543',
+        loa_m: 112.5,
+        beam_m: 17.2,
+        draft_meters: 6.8,
+        gross_tonnage: 4200,
+        dwt: 6500,
+      }
+    ];
+
+    globalThis.window.localStorage.getItem = (k) => {
+      if (k === 'seacharter_vessel_cache') return JSON.stringify(sessionVessels);
+      return null;
+    };
+
+    const localHydrated = resolveVesselHydratedSpecs({
+      name: 'NORTHERN STAR',
+      imo: '9876543',
+    });
+
+    assert.equal(localHydrated.loa, 112.5, 'LOA debe resolverse desde localStorage (112.5 m)');
+    assert.equal(localHydrated.beam, 17.2, 'BEAM debe resolverse desde localStorage (17.2 m)');
+    assert.equal(localHydrated.draft, 6.8, 'Draft debe resolverse desde localStorage (6.8 m)');
+    assert.equal(localHydrated.gt, 4200, 'GT debe resolverse desde localStorage');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+});
+
+test('52. Ocultación condicional de Simular Viaje y + A Pipeline en tarjetas de Agentes Origen y Destino', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Simular Viaje condicionado a !isAgentSubTab
+  assert.match(
+    brokerDeskSource,
+    /!isAgentSubTab\s*&&\s*\([\s\S]*?<button[\s\S]*?Simular Viaje/,
+    'El botón Simular Viaje en las tarjetas de matching debe estar condicionado a !isAgentSubTab'
+  );
+
+  // 2. A Pipeline condicionado a !isAgentSubTab
+  assert.match(
+    brokerDeskSource,
+    /!isAgentSubTab\s*&&\s*\([\s\S]*?<button[\s\S]*?A Pipeline/,
+    'El botón A Pipeline en las tarjetas de matching debe estar condicionado a !isAgentSubTab'
+  );
+
+  // 3. En isAgentSubTab, Solicitar PDA se renderiza como acción destacada
+  assert.match(
+    brokerDeskSource,
+    /isAgentSubTab\s*\?[\s\S]*?<button[\s\S]*?Solicitar PDA[\s\S]*?:[\s\S]*?Generar Circular/,
+    'En subpestañas de agentes se renderiza Solicitar PDA como acción destacada'
+  );
+});
+
 
 
 
