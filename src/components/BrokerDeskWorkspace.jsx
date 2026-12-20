@@ -663,6 +663,89 @@ export function getPdasForFixture(fixtureId, userId) {
   };
 }
 
+export function parsePdaAmount(raw) {
+  if (raw == null) return 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, raw) : 0;
+  let str = String(raw).trim();
+  if (!str) return 0;
+  str = str.replace(/[^\d.,\-+]/g, '');
+  if (!str) return 0;
+
+  const hasDot = str.includes('.');
+  const hasComma = str.includes(',');
+
+  if (hasDot && hasComma) {
+    const lastDot = str.lastIndexOf('.');
+    const lastComma = str.lastIndexOf(',');
+    if (lastDot < lastComma) {
+      str = str.replace(/\./g, '').replace(',', '.');
+    } else {
+      str = str.replace(/,/g, '');
+    }
+  } else if (hasDot && !hasComma) {
+    if (/\.\d{3}$/.test(str)) {
+      str = str.replace(/\./g, '');
+    }
+  } else if (hasComma && !hasDot) {
+    if (/,\d{3}$/.test(str)) {
+      str = str.replace(/,/g, '');
+    } else {
+      str = str.replace(',', '.');
+    }
+  }
+
+  const val = parseFloat(str);
+  return Number.isFinite(val) ? Math.max(0, val) : 0;
+}
+
+export function updateFixturePdaStatus(fixtureId, leg, status, meta = {}, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const tracking = fixtureData.tracking || fixtureData.status || {};
+
+  const updatedTracking = {
+    ...tracking,
+    [leg]: {
+      status,
+      updatedAt: new Date().toISOString(),
+      agentName: meta.agentName || tracking[leg]?.agentName || '',
+      date: meta.date || new Date().toISOString(),
+      ...meta,
+    }
+  };
+
+  all[fixKey] = {
+    ...fixtureData,
+    tracking: updatedTracking,
+    status: {
+      ...(fixtureData.status || {}),
+      [leg]: status,
+    }
+  };
+  saveAllFixturePdas(userId, all);
+  return all[fixKey];
+}
+
+export function getFixturePdaStatus(fixtureId, leg, userId) {
+  const all = loadAllFixturePdas(userId);
+  const fixKey = String(fixtureId);
+  const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
+  const legKey = leg === 'ORIGIN' ? 'pol' : 'pod';
+
+  if (fixtureData.overrides?.[legKey]?.appliedPdaId || fixtureData.pdas?.some((p) => p.leg === leg && p.appliedToCalc)) {
+    return 'APPLIED';
+  }
+  if (fixtureData.pdas?.some((p) => p.leg === leg)) {
+    return 'RECEIVED';
+  }
+  const explicitStatus = fixtureData.tracking?.[leg]?.status || fixtureData.status?.[leg];
+  if (explicitStatus === 'REQUESTED') {
+    return 'REQUESTED';
+  }
+  return 'PENDING';
+}
+
 export function saveFixturePda(fixtureId, pdaData, userId) {
   const all = loadAllFixturePdas(userId);
   const fixKey = String(fixtureId);
@@ -680,7 +763,7 @@ export function saveFixturePda(fixtureId, pdaData, userId) {
     agentKey,
     agentName: pdaData.agentName || 'Agente Consignatario',
     agentEmail: pdaData.agentEmail || '',
-    amount: Number(pdaData.amount) || 0,
+    amount: parsePdaAmount(pdaData.amount),
     currency: (pdaData.currency || 'USD').toUpperCase(),
     source: (pdaData.source || 'EMAIL').toUpperCase(),
     fileName: pdaData.fileName || '',
@@ -704,6 +787,18 @@ export function saveFixturePda(fixtureId, pdaData, userId) {
   all[fixKey] = {
     ...fixtureData,
     pdas: updatedPdas,
+    status: {
+      ...(fixtureData.status || {}),
+      [leg]: newPda.appliedToCalc ? 'APPLIED' : (fixtureData.status?.[leg] === 'APPLIED' ? 'APPLIED' : 'RECEIVED'),
+    },
+    tracking: {
+      ...(fixtureData.tracking || {}),
+      [leg]: {
+        status: newPda.appliedToCalc ? 'APPLIED' : (fixtureData.status?.[leg] === 'APPLIED' ? 'APPLIED' : 'RECEIVED'),
+        agentName: newPda.agentName,
+        date: new Date().toISOString(),
+      }
+    }
   };
   saveAllFixturePdas(userId, all);
   return { fixtureData: all[fixKey], savedPda: newPda };
@@ -768,7 +863,7 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
     if (s.previousAlgoPdaTotal == null) s.previousAlgoPdaTotal = prevTotalAlgo;
   }
 
-  const amt = Number(pda.amount) || 0;
+  const amt = parsePdaAmount(pda.amount);
 
   const updatedPdas = pdas.map((item) => {
     if (item.id === pda.id) {
@@ -785,6 +880,8 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
     previousAlgoPdaTotal: prevTotalAlgo,
     polAlgoUsd: prevPolAlgo,
     podAlgoUsd: prevPodAlgo,
+    pdaPolManualOverride: legKey === 'pol' ? true : Boolean(fixtureData.overrides?.pdaPolManualOverride),
+    pdaPodManualOverride: legKey === 'pod' ? true : Boolean(fixtureData.overrides?.pdaPodManualOverride),
     [legKey]: {
       appliedPdaId: pda.id,
       amountUsd: amt,
@@ -798,6 +895,18 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
   all[fixKey] = {
     pdas: updatedPdas,
     overrides: updatedOverrides,
+    status: {
+      ...(fixtureData.status || {}),
+      [pda.leg]: 'APPLIED',
+    },
+    tracking: {
+      ...(fixtureData.tracking || {}),
+      [pda.leg]: {
+        status: 'APPLIED',
+        agentName: pda.agentName || '',
+        date: new Date().toISOString(),
+      }
+    }
   };
   saveAllFixturePdas(userId, all);
 
@@ -805,6 +914,8 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
     const targetInput = document.getElementById(legKey === 'pol' ? 'pda-pol' : 'pda-pod');
     if (targetInput) {
       targetInput.value = amt;
+      targetInput.dataset.manualOverride = 'true';
+      targetInput.dataset.pdaManualOverride = 'true';
       try {
         targetInput.dispatchEvent(new Event('input', { bubbles: true }));
         targetInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -813,8 +924,16 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
   }
 
   if (s) {
-    if (legKey === 'pol') s.pdaPol = amt;
-    if (legKey === 'pod') s.pdaPod = amt;
+    if (legKey === 'pol') {
+      s.pdaPolManualOverride = true;
+      s.pdaPolOverrideValue = amt;
+      s.pdaPol = amt;
+    }
+    if (legKey === 'pod') {
+      s.pdaPodManualOverride = true;
+      s.pdaPodOverrideValue = amt;
+      s.pdaPod = amt;
+    }
     const finalPol = Number(s.pdaPol || 0);
     const finalPod = Number(s.pdaPod || 0);
     const newTotal = finalPol + finalPod;
@@ -833,6 +952,24 @@ export function applyFixturePdaToCalculator(fixtureId, pda, userId) {
     }
     if (typeof window.runEngine === 'function') {
       window.runEngine();
+    }
+
+    // Post-runEngine reconciliation para garantizar cuadre exacto al dólar
+    const reconciledPol = s.pdaPolManualOverride && s.pdaPolOverrideValue != null ? s.pdaPolOverrideValue : Number(s.pdaPol || 0);
+    const reconciledPod = s.pdaPodManualOverride && s.pdaPodOverrideValue != null ? s.pdaPodOverrideValue : Number(s.pdaPod || 0);
+    s.pdaPol = reconciledPol;
+    s.pdaPod = reconciledPod;
+    s.costPda = reconciledPol + reconciledPod;
+
+    if (typeof document !== 'undefined') {
+      const polEl = document.getElementById('pda-pol');
+      const podEl = document.getElementById('pda-pod');
+      if (polEl && s.pdaPolManualOverride && s.pdaPolOverrideValue != null) polEl.value = s.pdaPolOverrideValue;
+      if (podEl && s.pdaPodManualOverride && s.pdaPodOverrideValue != null) podEl.value = s.pdaPodOverrideValue;
+      const resCostPda = document.getElementById('res-cost-pda');
+      if (resCostPda) {
+        resCostPda.innerText = `$${Math.round(s.costPda).toLocaleString('en-US')}`;
+      }
     }
   }
 
@@ -865,34 +1002,68 @@ export function revertFixturePdaToEstimation(fixtureId, userId) {
     previousAlgoPdaTotal: totalAlgo,
     polAlgoUsd: polAlgo,
     podAlgoUsd: podAlgo,
+    pdaPolManualOverride: false,
+    pdaPodManualOverride: false,
     pol: null,
     pod: null,
   };
 
+  const hasOriginPdas = updatedPdas.some((p) => p.leg === 'ORIGIN');
+  const hasDestPdas = updatedPdas.some((p) => p.leg === 'DESTINATION');
+
   all[fixKey] = {
     pdas: updatedPdas,
     overrides: updatedOverrides,
+    status: {
+      ...(fixtureData.status || {}),
+      ORIGIN: hasOriginPdas ? 'RECEIVED' : (fixtureData.status?.ORIGIN === 'REQUESTED' ? 'REQUESTED' : 'PENDING'),
+      DESTINATION: hasDestPdas ? 'RECEIVED' : (fixtureData.status?.DESTINATION === 'REQUESTED' ? 'REQUESTED' : 'PENDING'),
+    },
+    tracking: {
+      ...(fixtureData.tracking || {}),
+      ORIGIN: {
+        ...(fixtureData.tracking?.ORIGIN || {}),
+        status: hasOriginPdas ? 'RECEIVED' : (fixtureData.tracking?.ORIGIN?.status === 'REQUESTED' ? 'REQUESTED' : 'PENDING'),
+      },
+      DESTINATION: {
+        ...(fixtureData.tracking?.DESTINATION || {}),
+        status: hasDestPdas ? 'RECEIVED' : (fixtureData.tracking?.DESTINATION?.status === 'REQUESTED' ? 'REQUESTED' : 'PENDING'),
+      }
+    }
   };
   saveAllFixturePdas(userId, all);
 
   if (typeof document !== 'undefined') {
     const polEl = document.getElementById('pda-pol');
     const podEl = document.getElementById('pda-pod');
-    if (polEl && polAlgo > 0) {
-      polEl.value = polAlgo;
-      try {
-        polEl.dispatchEvent(new Event('input', { bubbles: true }));
-      } catch (_) {}
+    if (polEl) {
+      polEl.dataset.manualOverride = 'false';
+      delete polEl.dataset.pdaManualOverride;
+      if (polAlgo > 0) {
+        polEl.value = polAlgo;
+        try {
+          polEl.dispatchEvent(new Event('input', { bubbles: true }));
+        } catch (_) {}
+      }
     }
-    if (podEl && podAlgo > 0) {
-      podEl.value = podAlgo;
-      try {
-        podEl.dispatchEvent(new Event('input', { bubbles: true }));
-      } catch (_) {}
+    if (podEl) {
+      podEl.dataset.manualOverride = 'false';
+      delete podEl.dataset.pdaManualOverride;
+      if (podAlgo > 0) {
+        podEl.value = podAlgo;
+        try {
+          podEl.dispatchEvent(new Event('input', { bubbles: true }));
+        } catch (_) {}
+      }
     }
   }
 
   if (s) {
+    s.pdaPolManualOverride = false;
+    s.pdaPodManualOverride = false;
+    delete s.pdaPolOverrideValue;
+    delete s.pdaPodOverrideValue;
+
     if (polAlgo > 0) s.pdaPol = polAlgo;
     if (podAlgo > 0) s.pdaPod = podAlgo;
     const finalPol = Number(s.pdaPol || 0);
@@ -913,6 +1084,17 @@ export function revertFixturePdaToEstimation(fixtureId, userId) {
     }
     if (typeof window.runEngine === 'function') {
       window.runEngine();
+    }
+
+    // Post-runEngine reconciliation
+    const postPol = Number(s.pdaPol || 0);
+    const postPod = Number(s.pdaPod || 0);
+    s.costPda = postPol + postPod;
+    if (typeof document !== 'undefined') {
+      const resCostPda = document.getElementById('res-cost-pda');
+      if (resCostPda) {
+        resCostPda.innerText = `$${Math.round(s.costPda).toLocaleString('en-US')}`;
+      }
     }
   }
 
@@ -1848,8 +2030,20 @@ export default function BrokerDeskWorkspace() {
         const podAlgo = s.previousAlgoPdaPod || currentPod;
         const pdaPolEl = document.getElementById('pda-pol');
         const pdaPodEl = document.getElementById('pda-pod');
-        if (pdaPolEl) pdaPolEl.value = polAlgo;
-        if (pdaPodEl) pdaPodEl.value = podAlgo;
+        if (pdaPolEl) {
+          pdaPolEl.value = polAlgo;
+          pdaPolEl.dataset.manualOverride = 'false';
+          delete pdaPolEl.dataset.pdaManualOverride;
+        }
+        if (pdaPodEl) {
+          pdaPodEl.value = podAlgo;
+          pdaPodEl.dataset.manualOverride = 'false';
+          delete pdaPodEl.dataset.pdaManualOverride;
+        }
+        s.pdaPolManualOverride = false;
+        s.pdaPodManualOverride = false;
+        delete s.pdaPolOverrideValue;
+        delete s.pdaPodOverrideValue;
         s.pdaPol = polAlgo;
         s.pdaPod = podAlgo;
         s.costPda = polAlgo + podAlgo;
@@ -1859,6 +2053,14 @@ export default function BrokerDeskWorkspace() {
           window.getPortPdaBreakdown('pod', podAlgo);
         }
         if (typeof window.runEngine === 'function') window.runEngine();
+
+        // Reconciliación exacta tras runEngine
+        s.costPda = Number(s.pdaPol || 0) + Number(s.pdaPod || 0);
+        const resCostPda = document.getElementById('res-cost-pda');
+        if (resCostPda) {
+          resCostPda.innerText = `$${Math.round(s.costPda).toLocaleString('en-US')}`;
+        }
+
         if (typeof window.showToast === 'function') {
           window.showToast(`✨ Revertido a estimación algorítmica ($${Math.round(s.costPda).toLocaleString('en-US')})`);
         }
@@ -1873,11 +2075,11 @@ export default function BrokerDeskWorkspace() {
         let newPod = currentPod;
 
         if (trimmed.includes(',')) {
-          const parts = trimmed.split(',').map((p) => parseFloat(p.replace(/[^\d.-]/g, '')));
+          const parts = trimmed.split(',').map((p) => parsePdaAmount(p));
           if (!isNaN(parts[0]) && parts[0] >= 0) newPol = Math.round(parts[0]);
           if (!isNaN(parts[1]) && parts[1] >= 0) newPod = Math.round(parts[1]);
         } else {
-          const newTotal = parseFloat(trimmed.replace(/[^\d.-]/g, ''));
+          const newTotal = parsePdaAmount(trimmed);
           if (!isNaN(newTotal) && newTotal >= 0) {
             const polRatio = currentTotal > 0 ? (currentPol / currentTotal) : 0.45;
             newPol = Math.round(newTotal * polRatio);
@@ -1889,8 +2091,20 @@ export default function BrokerDeskWorkspace() {
 
         const pdaPolEl = document.getElementById('pda-pol');
         const pdaPodEl = document.getElementById('pda-pod');
-        if (pdaPolEl) pdaPolEl.value = newPol;
-        if (pdaPodEl) pdaPodEl.value = newPod;
+        if (pdaPolEl) {
+          pdaPolEl.value = newPol;
+          pdaPolEl.dataset.manualOverride = 'true';
+          pdaPolEl.dataset.pdaManualOverride = 'true';
+        }
+        if (pdaPodEl) {
+          pdaPodEl.value = newPod;
+          pdaPodEl.dataset.manualOverride = 'true';
+          pdaPodEl.dataset.pdaManualOverride = 'true';
+        }
+        s.pdaPolManualOverride = true;
+        s.pdaPolOverrideValue = newPol;
+        s.pdaPodManualOverride = true;
+        s.pdaPodOverrideValue = newPod;
         s.pdaPol = newPol;
         s.pdaPod = newPod;
         s.costPda = newPol + newPod;
@@ -1902,6 +2116,22 @@ export default function BrokerDeskWorkspace() {
           window.getPortPdaBreakdown('pod', newPod);
         }
         if (typeof window.runEngine === 'function') window.runEngine();
+
+        // Reconciliación exacta tras runEngine para cuadre al dólar
+        if (s.pdaPolManualOverride && s.pdaPolOverrideValue != null) {
+          s.pdaPol = s.pdaPolOverrideValue;
+          if (pdaPolEl) pdaPolEl.value = s.pdaPolOverrideValue;
+        }
+        if (s.pdaPodManualOverride && s.pdaPodOverrideValue != null) {
+          s.pdaPod = s.pdaPodOverrideValue;
+          if (pdaPodEl) pdaPodEl.value = s.pdaPodOverrideValue;
+        }
+        s.costPda = Number(s.pdaPol || 0) + Number(s.pdaPod || 0);
+        const resCostPda = document.getElementById('res-cost-pda');
+        if (resCostPda) {
+          resCostPda.innerText = `$${Math.round(s.costPda).toLocaleString('en-US')}`;
+        }
+
         if (typeof window.showToast === 'function') {
           window.showToast(`✨ Costes de puerto actualizados manualmente a $${Math.round(s.costPda).toLocaleString('en-US')}`);
         }
@@ -1914,6 +2144,69 @@ export default function BrokerDeskWorkspace() {
     return () => {
       window.openPdaManualEditModal = originalOpenPda;
     };
+  }, []);
+
+  // Hook global de runEngine y neutralización de duplicado de remolcadores sobre PDAs
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    window.SeaCharterVoyageCostEngine = window.SeaCharterVoyageCostEngine || {};
+    if (!window.SeaCharterVoyageCostEngine.inferTugCostByDwt) {
+      window.SeaCharterVoyageCostEngine.inferTugCostByDwt = (dwt, manualRate) => {
+        const rate = Number(manualRate) || 0;
+        return {
+          tugs_por_maniobra: rate > 0 ? 1 : 0,
+          tarifa_base_ud: rate,
+          tarifa_efectiva_ud: rate,
+          total_usos_remolcador: rate > 0 ? 4 : 0,
+          coste_total_tugs: rate * 4,
+          inferred: false,
+        };
+      };
+    }
+
+    const originalRunEngine = window.runEngine;
+    if (typeof originalRunEngine === 'function' && !originalRunEngine._pdaHooked) {
+      const hookedRunEngine = function (...args) {
+        const s = window.State || {};
+        const polInput = typeof document !== 'undefined' ? document.getElementById('pda-pol') : null;
+        const podInput = typeof document !== 'undefined' ? document.getElementById('pda-pod') : null;
+
+        if (s.pdaPolManualOverride && s.pdaPolOverrideValue != null && polInput) {
+          polInput.value = s.pdaPolOverrideValue;
+        }
+        if (s.pdaPodManualOverride && s.pdaPodOverrideValue != null && podInput) {
+          podInput.value = s.pdaPodOverrideValue;
+        }
+
+        const res = originalRunEngine.apply(this, args);
+
+        if (s.pdaPolManualOverride && s.pdaPolOverrideValue != null) {
+          s.pdaPol = s.pdaPolOverrideValue;
+          if (polInput) polInput.value = s.pdaPolOverrideValue;
+        }
+        if (s.pdaPodManualOverride && s.pdaPodOverrideValue != null) {
+          s.pdaPod = s.pdaPodOverrideValue;
+          if (podInput) podInput.value = s.pdaPodOverrideValue;
+        }
+
+        const polVal = polInput ? (parseFloat(polInput.value) || 0) : Number(s.pdaPol || 0);
+        const podVal = podInput ? (parseFloat(podInput.value) || 0) : Number(s.pdaPod || 0);
+        const exactTotal = polVal + podVal;
+        s.pdaPol = polVal;
+        s.pdaPod = podVal;
+        s.costPda = exactTotal;
+
+        const resCostPda = typeof document !== 'undefined' ? document.getElementById('res-cost-pda') : null;
+        if (resCostPda) {
+          resCostPda.innerText = `$${Math.round(exactTotal).toLocaleString('en-US')}`;
+        }
+
+        return res;
+      };
+      hookedRunEngine._pdaHooked = true;
+      window.runEngine = hookedRunEngine;
+    }
   }, []);
 
   // Sincronizar workflow del circuito cerrado para el fixture activo en el Drawer
@@ -2624,7 +2917,39 @@ export default function BrokerDeskWorkspace() {
         limit: 40,
       };
 
-      const res = await fetchBrokerMatch(params);
+      // Desacople de Armadores vs Agentes:
+      // Agentes usan siempre los códigos ISO de POL/POD derivados de la carga activa o filtros explícitos.
+      // Armadores solo se filtran por país si el usuario lo tecleó manualmente en FILTROS DE MERCADO.
+      const isManualCountryFilter = Boolean((loadCountry || dischargeCountry || overrideFilters.isManualCountryFilter) && (overrideFilters.loadCountry !== '' || overrideFilters.dischargeCountry !== ''));
+
+      let res;
+      if (!isManualCountryFilter && (effectiveLoadCountry || effectiveDischargeCountry)) {
+        const [ownersRes, agentsRes] = await Promise.all([
+          fetchBrokerMatch({
+            ...params,
+            loadCountry: undefined,
+            dischargeCountry: undefined,
+            polCountry: undefined,
+            podCountry: undefined,
+          }),
+          fetchBrokerMatch(params),
+        ]);
+
+        res = {
+          success: Boolean(ownersRes?.success || agentsRes?.success),
+          shipowners: Array.isArray(ownersRes?.shipowners) ? ownersRes.shipowners : [],
+          loadAgents: Array.isArray(agentsRes?.loadAgents) ? agentsRes.loadAgents : [],
+          dischargeAgents: Array.isArray(agentsRes?.dischargeAgents) ? agentsRes.dischargeAgents : [],
+          counts: {
+            shipowners: ownersRes?.shipowners?.length || ownersRes?.counts?.shipowners || 0,
+            loadAgents: agentsRes?.loadAgents?.length || agentsRes?.counts?.loadAgents || 0,
+            dischargeAgents: agentsRes?.dischargeAgents?.length || agentsRes?.counts?.dischargeAgents || 0,
+          },
+          matchMeta: ownersRes?.matchMeta || agentsRes?.matchMeta || null,
+        };
+      } else {
+        res = await fetchBrokerMatch(params);
+      }
       if (res?.success) {
         let shipowners = Array.isArray(res.shipowners) ? res.shipowners : [];
         if (effectiveCargoQtyMt && Number(effectiveCargoQtyMt) > 0) {
@@ -2702,12 +3027,10 @@ export default function BrokerDeskWorkspace() {
           }
         } catch (_) {}
 
-        // Re-disparar el matching al hidratar las órdenes privadas desde Neon
+        // Re-disparar el matching al hidratar las órdenes privadas desde Neon sin sobreescribir inputs manuales
         if (normalizedOrders.length > 0 && !selectedCargoRef.current) {
           const firstOrder = normalizedOrders[0];
           setSelectedCargo(firstOrder);
-          if (firstOrder.polCountry) setLoadCountry(firstOrder.polCountry);
-          if (firstOrder.podCountry) setDischargeCountry(firstOrder.podCountry);
           if (firstOrder.corridor) setCorridor(firstOrder.corridor);
           triggerBrokerMatch({
             polCountry: firstOrder.polCountry || '',
@@ -3064,8 +3387,6 @@ export default function BrokerDeskWorkspace() {
       const fCargoProduct = fallbackOrder?.cargoProduct || '';
       const fCargoQtyMt = fallbackOrder?.cargoQtyMt ?? null;
 
-      if (fPolCountry) setLoadCountry(fPolCountry); else setLoadCountry('');
-      if (fPodCountry) setDischargeCountry(fPodCountry); else setDischargeCountry('');
       setCorridor(fCorridor);
 
       triggerBrokerMatch({
@@ -3087,12 +3408,10 @@ export default function BrokerDeskWorkspace() {
     const polName = cargo.polName || cargo.load_port || cargo.loadPort || '';
     const podName = cargo.podName || cargo.discharge_port || cargo.dischargePort || '';
 
-    // Derive ISO-2 country codes using resolvePortCountryIso
+    // Derive ISO-2 country codes using resolvePortCountryIso sin sobreescribir filtros manuales de usuario
     const lCountry = resolvePortCountryIso(cargo.polCountry || cargo.loadCountry || polName);
     const dCountry = resolvePortCountryIso(cargo.podCountry || cargo.dischargeCountry || podName);
 
-    if (lCountry) setLoadCountry(lCountry);
-    if (dCountry) setDischargeCountry(dCountry);
     if (cargo.corridor) setCorridor(cargo.corridor);
 
     const cargoProd = cargo.cargoProduct || cargo.cargoType || cargo.cargo_type || '';
@@ -3332,10 +3651,8 @@ export default function BrokerDeskWorkspace() {
       setPodSuggestions([]);
       setBrokerOrderModalOpen(false);
 
-      // Selección automática como selectedCargo, actualización de filtros y triggerBrokerMatch
+      // Selección automática como selectedCargo y triggerBrokerMatch (sin sobreescribir inputs manuales)
       setSelectedCargo(saved);
-      if (polCountry) setLoadCountry(polCountry);
-      if (podCountry) setDischargeCountry(podCountry);
       if (corridorVal) setCorridor(corridorVal);
 
       const resolvedPol = resolvePortCoordinates(saved.polName);
@@ -7333,12 +7650,25 @@ export default function BrokerDeskWorkspace() {
     });
   };
 
+  const handleMarkPdaRequested = () => {
+    const fixId = drawerFixture?.id || selectedCargo?.fixture_id || selectedCargo?.id;
+    const leg = (pdaRequestData.operation === 'DISCHARGING' || isDischargeAgentSubTab) ? 'DESTINATION' : 'ORIGIN';
+    const agentName = pdaRequestData.agentName || 'Port Agent';
+    if (fixId) {
+      updateFixturePdaStatus(fixId, leg, 'REQUESTED', {
+        agentName,
+        date: new Date().toISOString(),
+      }, brokerUserId);
+    }
+  };
+
   const handleCopyPdaRequest = async () => {
     try {
       await navigator.clipboard.writeText(pdaRequestText);
+      handleMarkPdaRequested();
       setPdaCopyFeedback('¡Solicitud de PDA copiada al portapapeles!');
       setTimeout(() => setPdaCopyFeedback(''), 3000);
-      showNotice('Solicitud de PDA copiada al portapapeles');
+      showNotice('Solicitud de PDA copiada al portapapeles y tramo marcado como Solicitada');
     } catch (_) {
       setPdaCopyFeedback('No se pudo copiar automáticamente');
     }
@@ -7347,15 +7677,17 @@ export default function BrokerDeskWorkspace() {
   const handleCopyPdaRequestWhatsApp = async () => {
     try {
       await navigator.clipboard.writeText(pdaRequestText);
+      handleMarkPdaRequested();
       setPdaCopyFeedback('¡Copiado para WhatsApp!');
       setTimeout(() => setPdaCopyFeedback(''), 3000);
-      showNotice('Solicitud de PDA copiada para WhatsApp');
+      showNotice('Solicitud de PDA copiada para WhatsApp y tramo marcado como Solicitada');
     } catch (_) {
       setPdaCopyFeedback('No se pudo copiar para WhatsApp');
     }
   };
 
   const handleSendPdaRequestEmail = () => {
+    handleMarkPdaRequested();
     const to = (pdaRequestData.agentEmail || '').trim();
     const port = pdaRequestData.portName || 'Port';
     const qty = pdaRequestData.quantityMt ? `${Number(pdaRequestData.quantityMt).toLocaleString()} MT` : '';
@@ -7401,7 +7733,7 @@ export default function BrokerDeskWorkspace() {
       showNotice('Indica el nombre del agente consignatario', 'error');
       return;
     }
-    const amountNum = parseFloat(String(pdaFormAmount).replace(/[^0-9.]/g, ''));
+    const amountNum = parsePdaAmount(pdaFormAmount);
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
       showNotice('Introduce un importe válido para la cotización de PDA', 'error');
       return;
@@ -7435,7 +7767,7 @@ export default function BrokerDeskWorkspace() {
     setPdaFormNotes('');
     setPdaFormFile(null);
     setPdaFileError('');
-    showNotice(`PDA de ${pdaFormAgentName} ($${amountNum.toLocaleString()} ${pdaFormCurrency}) guardada en el expediente`, 'success');
+    showNotice(`PDA de ${pdaFormAgentName} ($${amountNum.toLocaleString('en-US')} ${pdaFormCurrency}) guardada en el expediente`, 'success');
   };
 
   const handleDeletePdaFromDrawer = (pdaId) => {
@@ -7452,7 +7784,7 @@ export default function BrokerDeskWorkspace() {
     setDrawerPdasList(updated.pdas || []);
     setDrawerPdaOverrides(updated.overrides || {});
     showNotice(
-      `PDA de ${pda.agentName} ($${Number(pda.amount).toLocaleString()} ${pda.currency}) aplicada a la Calculadora (${pda.leg === 'ORIGIN' ? 'POL' : 'POD'})`,
+      `PDA de ${pda.agentName} ($${parsePdaAmount(pda.amount).toLocaleString('en-US')} ${pda.currency}) aplicada a la Calculadora (${pda.leg === 'ORIGIN' ? 'POL' : 'POD'})`,
       'success'
     );
   };
@@ -10390,6 +10722,44 @@ export default function BrokerDeskWorkspace() {
                 })}
               </div>
 
+              {/* Aviso en barra superior de Pipeline sobre PDAs pendientes */}
+              {(() => {
+                const activeAlertFixtures = fixtures.filter((fx) => {
+                  if (isFixtureArchived(fx)) return false;
+                  const polSt = getFixturePdaStatus(fx.id, 'ORIGIN', brokerUserId);
+                  const podSt = getFixturePdaStatus(fx.id, 'DESTINATION', brokerUserId);
+                  return polSt === 'REQUESTED' || podSt === 'REQUESTED' || polSt === 'RECEIVED' || podSt === 'RECEIVED';
+                });
+                if (activeAlertFixtures.length === 0) return null;
+                const requestedCount = activeAlertFixtures.filter((fx) => {
+                  const polSt = getFixturePdaStatus(fx.id, 'ORIGIN', brokerUserId);
+                  const podSt = getFixturePdaStatus(fx.id, 'DESTINATION', brokerUserId);
+                  return polSt === 'REQUESTED' || podSt === 'REQUESTED';
+                }).length;
+                const receivedCount = activeAlertFixtures.filter((fx) => {
+                  const polSt = getFixturePdaStatus(fx.id, 'ORIGIN', brokerUserId);
+                  const podSt = getFixturePdaStatus(fx.id, 'DESTINATION', brokerUserId);
+                  return polSt === 'RECEIVED' || podSt === 'RECEIVED';
+                }).length;
+
+                return (
+                  <div className="mx-3 my-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center justify-between gap-2 shadow-2xs animate-in fade-in">
+                    <div className="flex items-center gap-2">
+                      <i className="fa-solid fa-bell text-amber-600 animate-bounce"></i>
+                      <span>
+                        Avisos de PDA en Pipeline: {activeAlertFixtures.length} expediente(s) con cotizaciones{' '}
+                        {requestedCount > 0 ? `${requestedCount} solicitada(s) pendiente(s) de recibir` : ''}
+                        {requestedCount > 0 && receivedCount > 0 ? ' y ' : ''}
+                        {receivedCount > 0 ? `${receivedCount} recibida(s) pendiente(s) de aplicar a la Calculadora` : ''}.
+                      </span>
+                    </div>
+                    <span className="text-[10px] uppercase tracking-wider font-mono font-black text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                      PDA Alert
+                    </span>
+                  </div>
+                );
+              })()}
+
               {/* Tabla Limpia: 1 fila = 1 fixture */}
               <div className="flex-1 min-h-0 overflow-auto">
                 {isLoadingFixtures ? (
@@ -10505,6 +10875,39 @@ export default function BrokerDeskWorkspace() {
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                                 Flete: ${rate} {f.rate_basis || 'USD/MT'}
+                              </div>
+                              {/* Badges de Seguimiento PDA POL / POD */}
+                              <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                {(() => {
+                                  const polStatus = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId);
+                                  const podStatus = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId);
+                                  const getBadgeConfig = (status, label) => {
+                                    if (status === 'REQUESTED') {
+                                      return { style: 'bg-amber-100 text-amber-800 border-amber-300', text: 'Solicitada', icon: 'fa-paper-plane' };
+                                    }
+                                    if (status === 'RECEIVED') {
+                                      return { style: 'bg-sky-100 text-sky-800 border-sky-300', text: 'Recibida', icon: 'fa-file-invoice-dollar' };
+                                    }
+                                    if (status === 'APPLIED') {
+                                      return { style: 'bg-emerald-100 text-emerald-800 border-emerald-300', text: 'Aplicada', icon: 'fa-circle-check' };
+                                    }
+                                    return { style: 'bg-slate-100 text-slate-500 border-slate-200', text: 'Pendiente', icon: 'fa-clock' };
+                                  };
+                                  const polCfg = getBadgeConfig(polStatus, 'POL');
+                                  const podCfg = getBadgeConfig(podStatus, 'POD');
+                                  return (
+                                    <>
+                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border ${polCfg.style}`} title={`PDA POL: ${polCfg.text}`}>
+                                        <i className={`fa-solid ${polCfg.icon} text-[7px]`}></i>
+                                        <span>POL: {polCfg.text}</span>
+                                      </span>
+                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border ${podCfg.style}`} title={`PDA POD: ${podCfg.text}`}>
+                                        <i className={`fa-solid ${podCfg.icon} text-[7px]`}></i>
+                                        <span>POD: {podCfg.text}</span>
+                                      </span>
+                                    </>
+                                  );
+                                })()}
                               </div>
                             </td>
 
@@ -11279,18 +11682,38 @@ export default function BrokerDeskWorkspace() {
                     </div>
 
                     {/* Cabecera del Tramo Activo & Botón Añadir */}
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-center justify-between text-xs flex-wrap gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-700">
                           {activePdaLeg === 'ORIGIN' ? 'Tramo de Carga (POL)' : 'Tramo de Descarga (POD)'}:
                         </span>
+                        {(() => {
+                          const legStatus = getFixturePdaStatus(f.id, activePdaLeg, brokerUserId);
+                          let badgeStyle = 'bg-slate-100 text-slate-600 border-slate-200';
+                          let badgeText = 'Pendiente';
+                          if (legStatus === 'REQUESTED') {
+                            badgeStyle = 'bg-amber-100 text-amber-800 border-amber-300';
+                            badgeText = 'Solicitada';
+                          } else if (legStatus === 'RECEIVED') {
+                            badgeStyle = 'bg-sky-100 text-sky-800 border-sky-300';
+                            badgeText = 'Recibida';
+                          } else if (legStatus === 'APPLIED') {
+                            badgeStyle = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                            badgeText = 'Aplicada';
+                          }
+                          return (
+                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${badgeStyle}`}>
+                              {badgeText}
+                            </span>
+                          );
+                        })()}
                         {(() => {
                           const legKey = activePdaLeg === 'ORIGIN' ? 'pol' : 'pod';
                           const override = drawerPdaOverrides?.[legKey];
                           if (override && override.appliedPdaId) {
                             return (
                               <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                Override: ${Number(override.amountUsd).toLocaleString()} ({override.sourceLabel || 'PDA Agente'})
+                                Override: ${parsePdaAmount(override.amountUsd).toLocaleString('en-US')} ({override.sourceLabel || 'PDA Agente'})
                               </span>
                             );
                           }
@@ -11302,16 +11725,57 @@ export default function BrokerDeskWorkspace() {
                         })()}
                       </div>
 
-                      {!isAddingPda && (
-                        <button
-                          type="button"
-                          onClick={() => setIsAddingPda(true)}
-                          className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                        >
-                          <i className="fa-solid fa-plus text-[9px]"></i>
-                          <span>Añadir PDA</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {(() => {
+                          const legStatus = getFixturePdaStatus(f.id, activePdaLeg, brokerUserId);
+                          if (legStatus === 'PENDING') {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateFixturePdaStatus(f.id, activePdaLeg, 'REQUESTED', { agentName: 'Agente Portuario', date: new Date().toISOString() }, brokerUserId);
+                                  setDrawerPdasList((prev) => [...prev]);
+                                  showNotice(`Tramo ${activePdaLeg === 'ORIGIN' ? 'POL' : 'POD'} marcado como SOLICITADA`, 'success');
+                                }}
+                                className="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                                title="Marcar manualmente como Solicitada a agentes"
+                              >
+                                <i className="fa-solid fa-paper-plane text-[9px] text-amber-600"></i>
+                                <span>Marcar Solicitada</span>
+                              </button>
+                            );
+                          }
+                          if (legStatus === 'REQUESTED') {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateFixturePdaStatus(f.id, activePdaLeg, 'PENDING', {}, brokerUserId);
+                                  setDrawerPdasList((prev) => [...prev]);
+                                  showNotice(`Tramo ${activePdaLeg === 'ORIGIN' ? 'POL' : 'POD'} marcado como PENDIENTE`, 'success');
+                                }}
+                                className="px-2 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                                title="Revertir a Pendiente"
+                              >
+                                <i className="fa-solid fa-rotate-left text-[9px]"></i>
+                                <span>Marcar Pendiente</span>
+                              </button>
+                            );
+                          }
+                          return null;
+                        })()}
+
+                        {!isAddingPda && (
+                          <button
+                            type="button"
+                            onClick={() => setIsAddingPda(true)}
+                            className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <i className="fa-solid fa-plus text-[9px]"></i>
+                            <span>Añadir PDA</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {/* Formulario Añadir PDA */}

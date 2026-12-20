@@ -3927,6 +3927,239 @@ test('52. Ocultación condicional de Simular Viaje y + A Pipeline en tarjetas de
   );
 });
 
+test('53. parsePdaAmount, Persistencia de Override POL/POD en Calculadora y Cuadre Exacto POL + POD === totalPDAs', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // Extraer helpers de persistencia y parsing
+  const helpersMatch = brokerDeskSource.match(/export const FIXTURE_PDAS_STORAGE_PREFIX[\s\S]*?export function updateCalculatorPdaBadgeInDom[\s\S]*?^}/m);
+  assert.ok(helpersMatch, 'Debe exportar los helpers de persistencia y parsing de PDAs');
+
+  const helpersCode = helpersMatch[0].replace(/export /g, '');
+  const helpersFn = new Function(
+    helpersCode +
+    '\nreturn { parsePdaAmount, saveFixturePda, getPdasForFixture, applyFixturePdaToCalculator, revertFixturePdaToEstimation, updateFixturePdaStatus, getFixturePdaStatus };'
+  );
+  const pdaVault = helpersFn();
+
+  // 1. Verificación quirúrgica de parsePdaAmount
+  assert.equal(pdaVault.parsePdaAmount('12.588'), 12588, '"12.588" debe parsearse como 12588 (punto seguido de 3 dígitos es separador de miles)');
+  assert.equal(pdaVault.parsePdaAmount('12.588,50'), 12588.5, '"12.588,50" debe parsearse como 12588.5');
+  assert.equal(pdaVault.parsePdaAmount('12,588.50'), 12588.5, '"12,588.50" debe parsearse como 12588.5');
+  assert.equal(pdaVault.parsePdaAmount('8950'), 8950, '"8950" debe parsearse como 8950');
+  assert.equal(pdaVault.parsePdaAmount('$ 18.250,00'), 18250, '"$ 18.250,00" debe parsearse como 18250');
+  assert.equal(pdaVault.parsePdaAmount(20100), 20100, '20100 numérico debe retornar 20100');
+  assert.equal(pdaVault.parsePdaAmount(null), 0, 'null debe retornar 0');
+
+  // 2. Persistencia de overrides por tramo y cuadre exacto POL + POD === totalPDAs
+  const mockStorage = {};
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+
+  const mockDomElements = {
+    'pda-pol': { value: '18250', dataset: {} },
+    'pda-pod': { value: '20100', dataset: {} },
+    'res-cost-pda': { innerText: '$38,350' },
+  };
+
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => mockStorage[k] || null,
+      setItem: (k, v) => { mockStorage[k] = v; },
+      removeItem: (k) => { delete mockStorage[k]; },
+    },
+    State: { pdaPol: 15000, pdaPod: 18000, costPda: 33000 },
+    dispatchEvent: () => {},
+    runEngine: () => {
+      // Simular runEngine sin alterar overrides
+      const pol = Number(globalThis.window.State.pdaPol || 0);
+      const pod = Number(globalThis.window.State.pdaPod || 0);
+      globalThis.window.State.costPda = pol + pod;
+    },
+  };
+  globalThis.document = {
+    getElementById: (id) => mockDomElements[id] || null,
+  };
+
+  try {
+    const testUserId = 'test_broker_cuadre_user';
+    const testFixId = 'fix_cuadre_777';
+
+    // Guardar PDAs
+    const polPda = pdaVault.saveFixturePda(testFixId, {
+      leg: 'ORIGIN',
+      agentName: 'Marmedsa Sagunto',
+      amount: '18.250',
+      currency: 'USD',
+    }, testUserId);
+
+    const podPda = pdaVault.saveFixturePda(testFixId, {
+      leg: 'DESTINATION',
+      agentName: 'Algerian Port Agency',
+      amount: '20.100',
+      currency: 'USD',
+    }, testUserId);
+
+    // Aplicar POL
+    const afterPol = pdaVault.applyFixturePdaToCalculator(testFixId, polPda.savedPda, testUserId);
+    assert.equal(afterPol.overrides.pdaPolManualOverride, true, 'Debe registrar pdaPolManualOverride = true');
+    assert.equal(globalThis.window.State.pdaPolManualOverride, true, 'State.pdaPolManualOverride debe ser true');
+    assert.equal(globalThis.window.State.pdaPol, 18250, 'State.pdaPol debe ser exactamente 18250');
+
+    // Aplicar POD
+    const afterPod = pdaVault.applyFixturePdaToCalculator(testFixId, podPda.savedPda, testUserId);
+    assert.equal(afterPod.overrides.pdaPodManualOverride, true, 'Debe registrar pdaPodManualOverride = true');
+    assert.equal(globalThis.window.State.pdaPodManualOverride, true, 'State.pdaPodManualOverride debe ser true');
+    assert.equal(globalThis.window.State.pdaPod, 20100, 'State.pdaPod debe ser exactamente 20100');
+
+    // Cuadre exacto al dólar
+    const totalPdas = globalThis.window.State.pdaPol + globalThis.window.State.pdaPod;
+    assert.equal(totalPdas, 38350, 'POL (18,250) + POD (20,100) debe sumar exactamente $38,350');
+    assert.equal(globalThis.window.State.costPda, 38350, 'State.costPda debe ser exactamente $38,350');
+    assert.equal(mockDomElements['res-cost-pda'].innerText, '$38,350', 'res-cost-pda en el DOM debe mostrar $38,350');
+
+    // Revertir a estimación
+    const afterRevert = pdaVault.revertFixturePdaToEstimation(testFixId, testUserId);
+    assert.equal(afterRevert.overrides.pdaPolManualOverride, false, 'Tras revertir, pdaPolManualOverride debe ser false');
+    assert.equal(afterRevert.overrides.pdaPodManualOverride, false, 'Tras revertir, pdaPodManualOverride debe ser false');
+    assert.equal(globalThis.window.State.pdaPolManualOverride, false, 'State.pdaPolManualOverride debe ser false');
+    assert.equal(globalThis.window.State.pdaPodManualOverride, false, 'State.pdaPodManualOverride debe ser false');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+});
+
+test('54. Ciclo de Vida y Alertas de Estado PDA en Pipeline y Drawer (PENDING -> REQUESTED -> RECEIVED -> APPLIED)', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Verificación de helpers de estado
+  const helpersMatch = brokerDeskSource.match(/export const FIXTURE_PDAS_STORAGE_PREFIX[\s\S]*?export function updateCalculatorPdaBadgeInDom[\s\S]*?^}/m);
+  const helpersCode = helpersMatch[0].replace(/export /g, '');
+  const helpersFn = new Function(
+    helpersCode +
+    '\nreturn { saveFixturePda, applyFixturePdaToCalculator, revertFixturePdaToEstimation, updateFixturePdaStatus, getFixturePdaStatus };'
+  );
+  const pdaVault = helpersFn();
+
+  const mockStorage = {};
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => mockStorage[k] || null,
+      setItem: (k, v) => { mockStorage[k] = v; },
+      removeItem: (k) => { delete mockStorage[k]; },
+    },
+    State: {},
+    dispatchEvent: () => {},
+  };
+  globalThis.document = { getElementById: () => null };
+
+  try {
+    const testUserId = 'test_broker_lifecycle_user';
+    const testFixId = 'fix_lifecycle_888';
+
+    // A. Estado inicial sin cotizaciones: PENDING
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'ORIGIN', testUserId), 'PENDING', 'Estado inicial POL debe ser PENDING');
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'DESTINATION', testUserId), 'PENDING', 'Estado inicial POD debe ser PENDING');
+
+    // B. Al marcar como solicitada (modal o quick action): REQUESTED
+    pdaVault.updateFixturePdaStatus(testFixId, 'ORIGIN', 'REQUESTED', { agentName: 'Transcoma Sagunto', date: '2026-12-20T12:00:00Z' }, testUserId);
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'ORIGIN', testUserId), 'REQUESTED', 'Tras solicitar, estado POL debe ser REQUESTED');
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'DESTINATION', testUserId), 'PENDING', 'POD continúa en PENDING');
+
+    // C. Al registrar una cotización en la bóveda: RECEIVED
+    const saved = pdaVault.saveFixturePda(testFixId, {
+      leg: 'ORIGIN',
+      agentName: 'Transcoma Sagunto',
+      amount: '12.588',
+      currency: 'USD',
+    }, testUserId);
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'ORIGIN', testUserId), 'RECEIVED', 'Al recibir cotización, estado POL debe ser RECEIVED');
+
+    // D. Al aplicar a la calculadora: APPLIED
+    pdaVault.applyFixturePdaToCalculator(testFixId, saved.savedPda, testUserId);
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'ORIGIN', testUserId), 'APPLIED', 'Al aplicar a Calculadora, estado POL debe ser APPLIED');
+
+    // E. Al revertir en la calculadora: vuelve a RECEIVED si hay cotización en bóveda
+    pdaVault.revertFixturePdaToEstimation(testFixId, testUserId);
+    assert.equal(pdaVault.getFixturePdaStatus(testFixId, 'ORIGIN', testUserId), 'RECEIVED', 'Al revertir, vuelve a RECEIVED porque el PDF/cotización sigue en la bóveda');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  }
+
+  // 2. Renderizado de badges compactos por tramo en Pipeline Fixtures
+  assert.match(
+    brokerDeskSource,
+    /getFixturePdaStatus\(f\.id,\s*'ORIGIN'/,
+    'Pipeline Fixtures debe consultar getFixturePdaStatus para POL'
+  );
+  assert.match(
+    brokerDeskSource,
+    /getFixturePdaStatus\(f\.id,\s*'DESTINATION'/,
+    'Pipeline Fixtures debe consultar getFixturePdaStatus para POD'
+  );
+  assert.match(
+    brokerDeskSource,
+    /POL:\s*\{polCfg\.text\}/,
+    'Pipeline Fixtures debe renderizar badge compacto POL'
+  );
+  assert.match(
+    brokerDeskSource,
+    /POD:\s*\{podCfg\.text\}/,
+    'Pipeline Fixtures debe renderizar badge compacto POD'
+  );
+
+  // 3. Aviso en la barra superior del Pipeline ante PDAs pendientes
+  assert.match(
+    brokerDeskSource,
+    /Avisos de PDA en Pipeline:/,
+    'Pipeline debe mostrar aviso superior cuando haya PDAs solicitadas o recibidas pendientes de aplicar'
+  );
+});
+
+test('55. Desacople de Filtros POL/POD entre Armadores y Agentes y Respeto a Limpiar Filtros', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Desacople en triggerBrokerMatch
+  assert.match(
+    brokerDeskSource,
+    /const isManualCountryFilter = Boolean\(/,
+    'triggerBrokerMatch debe determinar si el filtro de país fue tecleado manualmente por el usuario'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Promise\.all\(\[[\s\S]*?fetchBrokerMatch\(\{[\s\S]*?loadCountry:\s*undefined[\s\S]*?fetchBrokerMatch\(params\)/,
+    'triggerBrokerMatch debe desacoplar la consulta de Armadores (sin filtro estricto de país) y Agentes (con códigos ISO de POL/POD)'
+  );
+
+  // 2. Respeto a Limpiar Filtros sin sobreescritura automática por useEffect
+  assert.match(
+    brokerDeskSource,
+    /setCorridor\('ALL'\);[\s\S]*?setLoadCountry\(''\);[\s\S]*?setDischargeCountry\(''\);/,
+    'Limpiar Filtros debe resetear corridor a ALL y vaciar loadCountry y dischargeCountry'
+  );
+
+  // Verificar que handleSelectCargo no sobreescribe loadCountry ni dischargeCountry
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /handleSelectCargo[\s\S]*?if\s*\(lCountry\)\s*setLoadCountry\(lCountry\);/,
+    'handleSelectCargo NO debe inyectar automáticamente lCountry en el input loadCountry'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /handleSelectCargo[\s\S]*?if\s*\(dCountry\)\s*setDischargeCountry\(dCountry\);/,
+    'handleSelectCargo NO debe inyectar automáticamente dCountry en el input dischargeCountry'
+  );
+
+  // 3. Compilación limpia con esbuild
+  const esbuild = (await import('esbuild')).default;
+  const compiledBrokerDesk = esbuild.transformSync(brokerDeskSource, { loader: 'jsx' });
+  assert.ok(compiledBrokerDesk.code.length > 0, 'BrokerDeskWorkspace.jsx debe compilar limpiamente con esbuild');
+});
+
 
 
 
