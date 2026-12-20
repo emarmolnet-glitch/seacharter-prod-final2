@@ -955,6 +955,7 @@ export function saveLocalBrokerOrder(brokerUserIdOrOrder, maybeOrder) {
       : 1.25,
     chartererName: order.chartererName ? String(order.chartererName).trim() : '',
     notes: order.notes ? String(order.notes).trim() : '',
+    status: order.status || order.order_status || 'OPEN',
     updatedAt: new Date().toISOString(),
   };
 
@@ -1083,6 +1084,8 @@ export async function createBrokerPrivateOrder(orderData = {}) {
     commissionPct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
     charterer_name: orderData.chartererName || orderData.charterer_name || '',
     chartererName: orderData.chartererName || orderData.charterer_name || '',
+    status: orderData.status || orderData.order_status || 'OPEN',
+    order_status: orderData.status || orderData.order_status || 'OPEN',
     notes: orderData.notes || '',
   };
 
@@ -1161,6 +1164,8 @@ export async function updateBrokerPrivateOrder(orderData = {}) {
     commissionPct: orderData.commissionPct != null && !isNaN(Number(orderData.commissionPct)) ? Number(orderData.commissionPct) : (orderData.commission_pct != null && !isNaN(Number(orderData.commission_pct)) ? Number(orderData.commission_pct) : 1.25),
     charterer_name: orderData.chartererName || orderData.charterer_name || '',
     chartererName: orderData.chartererName || orderData.charterer_name || '',
+    status: orderData.status || orderData.order_status || 'OPEN',
+    order_status: orderData.status || orderData.order_status || 'OPEN',
     notes: orderData.notes || '',
   };
 
@@ -1212,6 +1217,104 @@ export async function deleteBrokerPrivateOrder(orderId, brokerUserId) {
   }
 
   return response.json();
+}
+
+/**
+ * ARCHIVE / RESTORE Broker Private Order
+ */
+export async function archiveBrokerPrivateOrder(orderId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const targetId = orderId != null && typeof orderId === 'object' ? (orderId.id || orderId.orderId) : orderId;
+
+  if (!targetId) {
+    throw new Error('Order ID is required to archive private order');
+  }
+
+  // 1. Actualizar en caché local
+  const currentOrders = getLocalBrokerOrders(effectiveUserId);
+  const targetOrder = currentOrders.find((o) => String(o.id) === String(targetId));
+  if (targetOrder) {
+    saveLocalBrokerOrder(effectiveUserId, { ...targetOrder, status: 'ARCHIVED' });
+  }
+
+  // 2. Persistir en backend vía PATCH
+  return updateBrokerPrivateOrder({
+    ...(targetOrder || {}),
+    id: targetId,
+    brokerUserId: effectiveUserId,
+    status: 'ARCHIVED',
+    order_status: 'ARCHIVED',
+  });
+}
+
+export async function restoreBrokerPrivateOrder(orderId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const targetId = orderId != null && typeof orderId === 'object' ? (orderId.id || orderId.orderId) : orderId;
+
+  if (!targetId) {
+    throw new Error('Order ID is required to restore private order');
+  }
+
+  // 1. Actualizar en caché local
+  const currentOrders = getLocalBrokerOrders(effectiveUserId);
+  const targetOrder = currentOrders.find((o) => String(o.id) === String(targetId));
+  if (targetOrder) {
+    saveLocalBrokerOrder(effectiveUserId, { ...targetOrder, status: 'OPEN' });
+  }
+
+  // 2. Persistir en backend vía PATCH
+  return updateBrokerPrivateOrder({
+    ...(targetOrder || {}),
+    id: targetId,
+    brokerUserId: effectiveUserId,
+    status: 'OPEN',
+    order_status: 'OPEN',
+  });
+}
+
+/**
+ * ARCHIVED MARKET CARGOES (Descartadas de Mesa del Broker)
+ * Almacenamiento aislado por usuario en localStorage bajo clave seacharter_broker_archived_cargoes_${userId}
+ */
+export function getBrokerArchivedCargoIds(brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  try {
+    const raw = storage.getItem(`seacharter_broker_archived_cargoes_${effectiveUserId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch (err) {
+    console.warn('[BrokerService] Error reading archived cargo IDs:', err);
+    return [];
+  }
+}
+
+export function addBrokerArchivedCargoId(cargoId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const current = getBrokerArchivedCargoIds(effectiveUserId);
+  const strId = String(cargoId);
+  if (!current.includes(strId)) {
+    const updated = [...current, strId];
+    try {
+      storage.setItem(`seacharter_broker_archived_cargoes_${effectiveUserId}`, JSON.stringify(updated));
+    } catch (_) {}
+    return updated;
+  }
+  return current;
+}
+
+export function removeBrokerArchivedCargoId(cargoId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const current = getBrokerArchivedCargoIds(effectiveUserId);
+  const strId = String(cargoId);
+  const updated = current.filter((id) => id !== strId);
+  try {
+    storage.setItem(`seacharter_broker_archived_cargoes_${effectiveUserId}`, JSON.stringify(updated));
+  } catch (_) {}
+  return updated;
 }
 
 /**
@@ -2452,6 +2555,11 @@ export default {
   createBrokerPrivateOrder,
   updateBrokerPrivateOrder,
   deleteBrokerPrivateOrder,
+  archiveBrokerPrivateOrder,
+  restoreBrokerPrivateOrder,
+  getBrokerArchivedCargoIds,
+  addBrokerArchivedCargoId,
+  removeBrokerArchivedCargoId,
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,

@@ -2695,6 +2695,157 @@ test('38. Verificación E2E de ADAVEGA desde Neon DB pasando por normalizeCalcul
   assert.strictEqual(parsed.portIdleMt, 1.1, 'Puerto Idle / Fondeo debe ser 1.1 (no 1)');
 });
 
+test('39. Archivar, Descartar, Restaurar y Eliminar Cargas en Mesa Bróker (Aislamiento y Gestión de Bandeja)', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. dataBridgeBrokerService exporta las funciones requeridas para archivado y descarte
+  assert.equal(typeof brokerService.archiveBrokerPrivateOrder, 'function');
+  assert.equal(typeof brokerService.restoreBrokerPrivateOrder, 'function');
+  assert.equal(typeof brokerService.getBrokerArchivedCargoIds, 'function');
+  assert.equal(typeof brokerService.addBrokerArchivedCargoId, 'function');
+  assert.equal(typeof brokerService.removeBrokerArchivedCargoId, 'function');
+
+  // 2. Funcionalidad de almacenamiento local de descartadas por usuario
+  const testUserId = 'test_broker_arch_999';
+  const initial = brokerService.getBrokerArchivedCargoIds(testUserId);
+  assert.deepEqual(initial, []);
+  const added = brokerService.addBrokerArchivedCargoId('cargo_market_123', testUserId);
+  assert.ok(added.includes('cargo_market_123'));
+  assert.ok(brokerService.getBrokerArchivedCargoIds(testUserId).includes('cargo_market_123'));
+  const removed = brokerService.removeBrokerArchivedCargoId('cargo_market_123', testUserId);
+  assert.ok(!removed.includes('cargo_market_123'));
+
+  // 3. Presencia de la pestaña "Archivadas" con icono fa-box-archive
+  assert.match(
+    brokerDeskSource,
+    /setCargoQuickFilter\(['"]ARCHIVED['"]\)/,
+    'BrokerDeskWorkspace debe permitir cambiar a la pestaña ARCHIVED'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<span>Archivadas<\/span>/,
+    'Debe existir la pestaña visual "Archivadas"'
+  );
+
+  // 4. Botón "Limpiar caducadas" en el encabezado de CARGAS DISPONIBLES
+  assert.match(
+    brokerDeskSource,
+    /handleCleanExpiredCargoes/,
+    'Debe implementar el manejador handleCleanExpiredCargoes'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Limpiar caducadas/,
+    'Debe existir el botón Limpiar caducadas en el encabezado'
+  );
+
+  // 5. Botones con stopPropagation() para archivar, restaurar y eliminar
+  assert.match(
+    brokerDeskSource,
+    /handleArchiveCargo[\s\S]*?e\.stopPropagation\(\)/,
+    'La acción de archivar debe invocar e.stopPropagation()'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleRestoreCargo[\s\S]*?e\.stopPropagation\(\)/,
+    'La acción de restaurar debe invocar e.stopPropagation()'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleDeleteBrokerOrder[\s\S]*?e\.stopPropagation\(\)/,
+    'La acción de eliminar debe invocar e.stopPropagation()'
+  );
+
+  // 6. Protección estricta: No borrar cargas de cargadores directos en BD
+  assert.match(
+    brokerDeskSource,
+    /handleDeleteBrokerOrder[\s\S]*?(?:charterer_portal|isPrivateOrder)[\s\S]*?return/,
+    'handleDeleteBrokerOrder debe abortar y no permitir borrar cargas directas de cargadores'
+  );
+
+  // 7. Siguiente carga visible al archivar o eliminar carga ACTIVA
+  assert.match(
+    brokerDeskSource,
+    /handleArchiveCargo[\s\S]*?selectedCargo\?\.id === cargo\.id[\s\S]*?handleSelectCargo/,
+    'handleArchiveCargo debe re-seleccionar la siguiente carga visible si la activa se archiva'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleDeleteBrokerOrder[\s\S]*?selectedCargo\?\.id === order\.id[\s\S]*?handleSelectCargo/,
+    'handleDeleteBrokerOrder debe re-seleccionar la siguiente carga visible si la activa se elimina'
+  );
+
+  // 8. Botón Restaurar con icono fa-rotate-left en la vista ARCHIVED
+  assert.match(
+    brokerDeskSource,
+    /fa-rotate-left[\s\S]*?Restaurar/,
+    'Debe mostrar el botón Restaurar con fa-rotate-left en la pestaña de Archivadas'
+  );
+});
+
+test('40. Orden de Spread en archiveBrokerPrivateOrder / restoreBrokerPrivateOrder y Fuente de handleCleanExpiredCargoes', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Guardar orden previa en caché local con status: 'OPEN'
+  const brokerUserId = 'test_broker_spread_chk';
+  const testOrder = {
+    id: 'ord_spread_test_1',
+    polName: 'Bejaia',
+    podName: 'Barcelona',
+    cargoProduct: 'Clinker',
+    status: 'OPEN',
+    order_status: 'OPEN',
+    freightTarget: 25,
+  };
+  brokerService.saveLocalBrokerOrder(brokerUserId, testOrder);
+
+  // 2. Interceptar fetch para verificar que el body de archiveBrokerPrivateOrder lleva status: 'ARCHIVED'
+  const originalFetch = globalThis.fetch;
+  let capturedPatchCalls = [];
+
+  try {
+    globalThis.fetch = async (url, options = {}) => {
+      capturedPatchCalls.push({ url: String(url), options });
+      return {
+        ok: true,
+        json: async () => ({ success: true })
+      };
+    };
+
+    // Invocar archiveBrokerPrivateOrder
+    await brokerService.archiveBrokerPrivateOrder('ord_spread_test_1', brokerUserId);
+    assert.equal(capturedPatchCalls.length, 1);
+    assert.equal(capturedPatchCalls[0].options.method, 'PATCH');
+    const archiveBody = JSON.parse(capturedPatchCalls[0].options.body);
+    assert.equal(archiveBody.id, 'ord_spread_test_1');
+    assert.equal(archiveBody.status, 'ARCHIVED', 'El status en el payload de PATCH debe ser ARCHIVED aunque el targetOrder original fuera OPEN');
+    assert.equal(archiveBody.order_status, 'ARCHIVED');
+
+    // 3. Invocar restoreBrokerPrivateOrder y verificar que el body lleva status: 'OPEN'
+    await brokerService.restoreBrokerPrivateOrder('ord_spread_test_1', brokerUserId);
+    assert.equal(capturedPatchCalls.length, 2);
+    assert.equal(capturedPatchCalls[1].options.method, 'PATCH');
+    const restoreBody = JSON.parse(capturedPatchCalls[1].options.body);
+    assert.equal(restoreBody.id, 'ord_spread_test_1');
+    assert.equal(restoreBody.status, 'OPEN', 'El status en el payload de PATCH debe ser OPEN aunque estuviera en ARCHIVED');
+    assert.equal(restoreBody.order_status, 'OPEN');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 4. Verificar que handleCleanExpiredCargoes en BrokerDeskWorkspace.jsx construye candidatos desde openCargoes y brokerOrders
+  assert.match(
+    brokerDeskSource,
+    /handleCleanExpiredCargoes[\s\S]*?directList[\s\S]*?openCargoes[\s\S]*?privateList[\s\S]*?brokerOrders/,
+    'handleCleanExpiredCargoes debe construir listas independientes desde openCargoes y brokerOrders para no depender de combinedCargoes'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleCleanExpiredCargoes[\s\S]*?setBrokerOrders[\s\S]*?status:\s*['"]ARCHIVED['"]/,
+    'handleCleanExpiredCargoes debe actualizar setBrokerOrders poniendo status: ARCHIVED en memoria'
+  );
+});
+
 
 
 
