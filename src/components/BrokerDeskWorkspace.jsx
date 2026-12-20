@@ -20,6 +20,11 @@ import {
   createBrokerPrivateOrder,
   updateBrokerPrivateOrder,
   deleteBrokerPrivateOrder,
+  archiveBrokerPrivateOrder,
+  restoreBrokerPrivateOrder,
+  getBrokerArchivedCargoIds,
+  addBrokerArchivedCargoId,
+  removeBrokerArchivedCargoId,
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
@@ -1170,7 +1175,9 @@ export default function BrokerDeskWorkspace() {
   // State: Open Cargoes & Market Filters
   const [openCargoes, setOpenCargoes] = useState([]);
   const [brokerOrders, setBrokerOrders] = useState(() => getLocalBrokerOrders(getActiveBrokerUserId()));
-  const [cargoQuickFilter, setCargoQuickFilter] = useState('ALL'); // 'ALL' | 'DIRECT' | 'PRIVATE'
+  const [cargoQuickFilter, setCargoQuickFilter] = useState('ALL'); // 'ALL' | 'DIRECT' | 'PRIVATE' | 'ARCHIVED'
+  const [archivedCargoIds, setArchivedCargoIds] = useState(() => getBrokerArchivedCargoIds(getActiveBrokerUserId()));
+  const [hideTerminalCargoes, setHideTerminalCargoes] = useState(true);
   const [selectedCargo, setSelectedCargo] = useState(null);
   const selectedCargoRef = useRef(selectedCargo);
   useEffect(() => {
@@ -1786,6 +1793,8 @@ export default function BrokerDeskWorkspace() {
         const normalizedOrders = rawOrders.map((ro) => ({
           id: ro.id ? String(ro.id) : `brk_ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           isPrivate: true,
+          status: ro.status || ro.order_status || ro.orderStatus || 'OPEN',
+          order_status: ro.status || ro.order_status || ro.orderStatus || 'OPEN',
           polName: ro.pol_name || ro.polName || '',
           polCountry: ro.pol_country || ro.polCountry || '',
           podName: ro.pod_name || ro.podName || '',
@@ -1911,6 +1920,7 @@ export default function BrokerDeskWorkspace() {
 
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
+    setArchivedCargoIds(getBrokerArchivedCargoIds(brokerUserId));
     loadFixturesData();
     loadOpenCargoes();
     triggerBrokerMatch();
@@ -1950,6 +1960,26 @@ export default function BrokerDeskWorkspace() {
 
   // Cargas Combinadas y Filtradas con Ordenación Prioritaria PRO
   const combinedCargoes = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const isCargoArchived = (c) => {
+      const strId = String(c.id || '');
+      return Boolean(
+        archivedCargoIds.includes(strId) ||
+        c.status === 'ARCHIVED' ||
+        c.order_status === 'ARCHIVED'
+      );
+    };
+
+    const isCargoTerminalOrExpired = (c) => {
+      const isPastCancelling = (c.cancellingAt && String(c.cancellingAt).slice(0, 10) < todayStr) ||
+                               (c.cancelling_at && String(c.cancelling_at).slice(0, 10) < todayStr);
+      const isTerminalStatus = [c.status, c.order_status, c.inquiry_status].some(
+        (s) => s && ['FIXED', 'CLOSED', 'CANCELLED', 'EXPIRED'].includes(String(s).toUpperCase())
+      );
+      return isPastCancelling || isTerminalStatus || Boolean(c.is_fixed);
+    };
+
     const directList = (openCargoes || []).map((c) => {
       const isPro = c.shipper_plan_tier === 'pro' || c.plan_tier === 'pro' || c.is_pro || c.vetting_snapshot_json?.planTier === 'pro';
       return {
@@ -1968,12 +1998,25 @@ export default function BrokerDeskWorkspace() {
     }));
 
     let list = [];
-    if (cargoQuickFilter === 'DIRECT') {
-      list = directList;
-    } else if (cargoQuickFilter === 'PRIVATE') {
-      list = privateList;
+    if (cargoQuickFilter === 'ARCHIVED') {
+      list = [...directList, ...privateList].filter(isCargoArchived);
     } else {
-      list = [...directList, ...privateList];
+      let sourceList = [];
+      if (cargoQuickFilter === 'DIRECT') {
+        sourceList = directList;
+      } else if (cargoQuickFilter === 'PRIVATE') {
+        sourceList = privateList;
+      } else {
+        sourceList = [...directList, ...privateList];
+      }
+
+      // Excluir archivadas
+      list = sourceList.filter((c) => !isCargoArchived(c));
+
+      // Si toggle hideTerminalCargoes está activo, ocultar terminales/canceladas/fijadas/expiradas
+      if (hideTerminalCargoes) {
+        list = list.filter((c) => !isCargoTerminalOrExpired(c));
+      }
     }
 
     // Ordenación estricta: 'pro' arriba del todo
@@ -1985,7 +2028,53 @@ export default function BrokerDeskWorkspace() {
       const bDate = new Date(b.created_at || b.laydaysStartAt || 0).getTime();
       return bDate - aDate;
     });
-  }, [openCargoes, brokerOrders, cargoQuickFilter]);
+  }, [openCargoes, brokerOrders, cargoQuickFilter, archivedCargoIds, hideTerminalCargoes]);
+
+  // Contadores reactivos para pestañas de Cargas Disponibles y Limpieza
+  const cargoCounts = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const isCargoArchived = (c) => {
+      const strId = String(c.id || '');
+      return Boolean(
+        archivedCargoIds.includes(strId) ||
+        c.status === 'ARCHIVED' ||
+        c.order_status === 'ARCHIVED'
+      );
+    };
+
+    const isCargoTerminal = (c) => {
+      const isPastCancelling = (c.cancellingAt && String(c.cancellingAt).slice(0, 10) < todayStr) ||
+                               (c.cancelling_at && String(c.cancelling_at).slice(0, 10) < todayStr);
+      const isTerminalStatus = [c.status, c.order_status, c.inquiry_status].some(
+        (s) => s && ['FIXED', 'CLOSED', 'CANCELLED', 'EXPIRED'].includes(String(s).toUpperCase())
+      );
+      return isPastCancelling || isTerminalStatus || Boolean(c.is_fixed);
+    };
+
+    const directList = openCargoes || [];
+    const privateList = brokerOrders || [];
+
+    const activeDirect = directList.filter((c) => !isCargoArchived(c) && (!hideTerminalCargoes || !isCargoTerminal(c)));
+    const activePrivate = privateList.filter((c) => !isCargoArchived(c) && (!hideTerminalCargoes || !isCargoTerminal(c)));
+    const allActive = activeDirect.length + activePrivate.length;
+
+    const archivedDirect = directList.filter(isCargoArchived);
+    const archivedPrivate = privateList.filter(isCargoArchived);
+    const allArchived = archivedDirect.length + archivedPrivate.length;
+
+    const expiredCandidates = [...directList, ...privateList].filter(
+      (c) => !isCargoArchived(c) && isCargoTerminal(c)
+    );
+
+    return {
+      all: allActive,
+      direct: activeDirect.length,
+      private: activePrivate.length,
+      archived: allArchived,
+      expired: expiredCandidates.length,
+    };
+  }, [openCargoes, brokerOrders, archivedCargoIds, hideTerminalCargoes]);
 
   // Filtered Fixtures (con ofertas aceptadas por cargador destacadas arriba del todo)
   const filteredFixtures = useMemo(() => {
@@ -2246,16 +2335,200 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
+  const handleArchiveCargo = async (cargo) => {
+    if (!cargo?.id) return;
+    const isDirect = cargo.cargo_source === 'charterer_portal' || !cargo.isPrivateOrder;
+    const strId = String(cargo.id);
+
+    // 1. Si es directa de cargador: guardar ID en lista de descartadas del bróker
+    if (isDirect) {
+      const updatedArchived = addBrokerArchivedCargoId(strId, brokerUserId);
+      setArchivedCargoIds(updatedArchived);
+      showNotice(`Carga "${cargo.polName || cargo.loadPort} → ${cargo.podName || cargo.dischargePort}" archivada de tu mesa`);
+    } else {
+      // 2. Si es orden privada del bróker: marcar status = 'ARCHIVED'
+      const updatedArchived = addBrokerArchivedCargoId(strId, brokerUserId);
+      setArchivedCargoIds(updatedArchived);
+
+      // Actualizar en caché local
+      const currentOrders = getLocalBrokerOrders(brokerUserId);
+      const targetOrder = currentOrders.find((o) => String(o.id) === strId);
+      if (targetOrder) {
+        saveLocalBrokerOrder(brokerUserId, { ...targetOrder, status: 'ARCHIVED' });
+      }
+      setBrokerOrders((prev) =>
+        prev.map((o) => (String(o.id) === strId ? { ...o, status: 'ARCHIVED', order_status: 'ARCHIVED' } : o))
+      );
+
+      // Persistir en backend Neon vía DataBridge
+      try {
+        await archiveBrokerPrivateOrder(strId, brokerUserId);
+      } catch (remoteErr) {
+        console.warn('[BrokerDesk] Remote archive notice:', remoteErr.message);
+      }
+      showNotice(`Orden privada "${cargo.polName} → ${cargo.podName}" archivada`);
+    }
+
+    // 3. Si la carga archivada estaba ACTIVA, seleccionar la siguiente visible o limpiar
+    if (selectedCargo?.id === cargo.id) {
+      const remaining = combinedCargoes.filter((c) => String(c.id) !== strId);
+      if (remaining.length > 0) {
+        handleSelectCargo(remaining[0]);
+      } else {
+        handleClearSelectedCargo();
+      }
+    }
+  };
+
+  const handleRestoreCargo = async (cargo) => {
+    if (!cargo?.id) return;
+    const isDirect = cargo.cargo_source === 'charterer_portal' || !cargo.isPrivateOrder;
+    const strId = String(cargo.id);
+
+    // 1. Quitar ID de lista de descartadas
+    const updatedArchived = removeBrokerArchivedCargoId(strId, brokerUserId);
+    setArchivedCargoIds(updatedArchived);
+
+    // 2. Si es orden privada, restaurar status = 'OPEN'
+    if (!isDirect) {
+      const currentOrders = getLocalBrokerOrders(brokerUserId);
+      const targetOrder = currentOrders.find((o) => String(o.id) === strId);
+      if (targetOrder) {
+        saveLocalBrokerOrder(brokerUserId, { ...targetOrder, status: 'OPEN' });
+      }
+      setBrokerOrders((prev) =>
+        prev.map((o) => (String(o.id) === strId ? { ...o, status: 'OPEN', order_status: 'OPEN' } : o))
+      );
+
+      try {
+        await restoreBrokerPrivateOrder(strId, brokerUserId);
+      } catch (remoteErr) {
+        console.warn('[BrokerDesk] Remote restore notice:', remoteErr.message);
+      }
+    }
+
+    showNotice(`Carga "${cargo.polName || cargo.loadPort} → ${cargo.podName || cargo.dischargePort}" restaurada a disponibles`);
+  };
+
+  const handleCleanExpiredCargoes = async () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const isCargoArchived = (c) => {
+      const strId = String(c.id || '');
+      return Boolean(
+        archivedCargoIds.includes(strId) ||
+        c.status === 'ARCHIVED' ||
+        c.order_status === 'ARCHIVED'
+      );
+    };
+
+    const isCargoTerminalOrExpired = (c) => {
+      const isPastCancelling = (c.cancellingAt && String(c.cancellingAt).slice(0, 10) < todayStr) ||
+                               (c.cancelling_at && String(c.cancelling_at).slice(0, 10) < todayStr);
+      const isTerminalStatus = [
+        c.status,
+        c.order_status,
+        c.inquiry_status
+      ].some((s) => s && ['FIXED', 'CLOSED', 'CANCELLED', 'EXPIRED'].includes(String(s).toUpperCase()));
+      return isPastCancelling || isTerminalStatus || Boolean(c.is_fixed);
+    };
+
+    const directList = (openCargoes || []).map((c) => ({
+      ...c,
+      cargo_source: c.cargo_source || 'charterer_portal',
+      isPrivateOrder: false,
+    }));
+
+    const privateList = (brokerOrders || []).map((o) => ({
+      ...o,
+      cargo_source: o.cargo_source || 'broker_private',
+      isPrivateOrder: true,
+    }));
+
+    const candidateList = [...directList, ...privateList].filter(
+      (c) => !isCargoArchived(c) && isCargoTerminalOrExpired(c)
+    );
+
+    if (candidateList.length === 0) {
+      showNotice('No hay cargas caducadas o cerradas para limpiar', 'info');
+      return;
+    }
+
+    let count = 0;
+    let newArchivedIds = [...archivedCargoIds];
+    const cleanedPrivateOrderIds = new Set();
+
+    for (const cargo of candidateList) {
+      const strId = String(cargo.id);
+      if (!newArchivedIds.includes(strId)) {
+        newArchivedIds.push(strId);
+      }
+      if (cargo.isPrivateOrder) {
+        cleanedPrivateOrderIds.add(strId);
+        const currentOrders = getLocalBrokerOrders(brokerUserId);
+        const targetOrder = currentOrders.find((o) => String(o.id) === strId);
+        if (targetOrder) {
+          saveLocalBrokerOrder(brokerUserId, { ...targetOrder, status: 'ARCHIVED' });
+        }
+        archiveBrokerPrivateOrder(strId, brokerUserId).catch(() => {});
+      }
+      count++;
+    }
+
+    if (cleanedPrivateOrderIds.size > 0) {
+      setBrokerOrders((prev) =>
+        prev.map((o) =>
+          cleanedPrivateOrderIds.has(String(o.id))
+            ? { ...o, status: 'ARCHIVED', order_status: 'ARCHIVED' }
+            : o
+        )
+      );
+    }
+
+    setArchivedCargoIds(newArchivedIds);
+    try {
+      const storage = typeof window !== 'undefined' && window.localStorage ? window.localStorage : (typeof globalThis !== 'undefined' ? globalThis.localStorage : null);
+      if (storage) {
+        storage.setItem(`seacharter_broker_archived_cargoes_${brokerUserId}`, JSON.stringify(newArchivedIds));
+      }
+    } catch (_) {}
+
+    if (selectedCargo && candidateList.some((c) => String(c.id) === String(selectedCargo.id))) {
+      const remaining = combinedCargoes.filter((c) => !candidateList.some((cand) => String(cand.id) === String(c.id)));
+      if (remaining.length > 0) {
+        handleSelectCargo(remaining[0]);
+      } else {
+        handleClearSelectedCargo();
+      }
+    }
+
+    showNotice(`${count} carga(s) caducada(s) archivada(s) de la mesa`);
+  };
+
   const handleDeleteBrokerOrder = async (order) => {
+    if (order.cargo_source === 'charterer_portal' || !order.isPrivateOrder) {
+      showNotice('Las cargas de cargadores directos no se pueden eliminar de la base de datos, solo archivar/ocultar.', 'warning');
+      return;
+    }
     const ok = window.confirm(`¿Seguro que deseas eliminar la orden privada "${order.polName} → ${order.podName}"?`);
     if (!ok) return;
 
-    // 1. Borrar de caché local
-    deleteLocalBrokerOrder(brokerUserId, order.id);
+    const targetId = String(order.id);
+
+    // 1. Borrar de caché local y de lista de archivadas si estuviera
+    deleteLocalBrokerOrder(brokerUserId, targetId);
+    removeBrokerArchivedCargoId(targetId, brokerUserId);
+    setArchivedCargoIds((prev) => prev.filter((id) => id !== targetId));
+
     if (selectedCargo?.id === order.id) {
-      setSelectedCargo(null);
+      const remaining = combinedCargoes.filter((c) => String(c.id) !== targetId);
+      if (remaining.length > 0) {
+        handleSelectCargo(remaining[0]);
+      } else {
+        handleClearSelectedCargo();
+      }
     }
-    setBrokerOrders((prev) => prev.filter((o) => String(o.id) !== String(order.id)));
+    setBrokerOrders((prev) => prev.filter((o) => String(o.id) !== targetId));
 
     // 2. Borrar de Neon PostgreSQL vía DataBridge
     try {
@@ -6737,12 +7010,12 @@ export default function BrokerDeskWorkspace() {
                 )}
               </div>
 
-              {/* Pestañas de Filtro Rápido: Todas | Cargadores Directos | Mis Órdenes */}
-              <div className="flex border-b border-slate-200 bg-slate-50/80 shrink-0 px-2.5 pt-1.5 gap-1 text-[11px] font-bold">
+              {/* Pestañas de Filtro Rápido: Todas | Cargadores Directos | Mis Órdenes | Archivadas */}
+              <div className="flex border-b border-slate-200 bg-slate-50/80 shrink-0 px-2.5 pt-1.5 gap-1 text-[11px] font-bold overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => setCargoQuickFilter('ALL')}
-                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer shrink-0 ${
                     cargoQuickFilter === 'ALL'
                       ? 'border-indigo-600 text-indigo-700 bg-white shadow-2xs font-black'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -6750,14 +7023,14 @@ export default function BrokerDeskWorkspace() {
                 >
                   <span>Todas</span>
                   <span className="px-1 py-0.2 rounded text-[9px] bg-slate-200 text-slate-700 font-mono">
-                    {openCargoes.length + brokerOrders.length}
+                    {cargoCounts.all}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setCargoQuickFilter('DIRECT')}
-                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer shrink-0 ${
                     cargoQuickFilter === 'DIRECT'
                       ? 'border-emerald-600 text-emerald-800 bg-white shadow-2xs font-black'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -6767,14 +7040,14 @@ export default function BrokerDeskWorkspace() {
                   <i className="fa-solid fa-shield-check text-[10px] text-emerald-600"></i>
                   <span>Cargadores Directos</span>
                   <span className="px-1 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-mono font-bold">
-                    {openCargoes.length}
+                    {cargoCounts.direct}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setCargoQuickFilter('PRIVATE')}
-                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer ${
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer shrink-0 ${
                     cargoQuickFilter === 'PRIVATE'
                       ? 'border-indigo-600 text-indigo-700 bg-white shadow-2xs font-black'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -6784,7 +7057,24 @@ export default function BrokerDeskWorkspace() {
                   <i className="fa-solid fa-lock text-[9px] text-slate-400"></i>
                   <span>Mis Órdenes</span>
                   <span className="px-1 py-0.2 rounded text-[9px] bg-indigo-100 text-indigo-800 font-mono font-bold">
-                    {brokerOrders.length}
+                    {cargoCounts.private}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCargoQuickFilter('ARCHIVED')}
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer shrink-0 ${
+                    cargoQuickFilter === 'ARCHIVED'
+                      ? 'border-amber-600 text-amber-800 bg-white shadow-2xs font-black'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Cargas y órdenes archivadas / descartadas de mi mesa"
+                >
+                  <i className="fa-solid fa-box-archive text-[9px] text-amber-600"></i>
+                  <span>Archivadas</span>
+                  <span className="px-1 py-0.2 rounded text-[9px] bg-amber-100 text-amber-800 font-mono font-bold">
+                    {cargoCounts.archived}
                   </span>
                 </button>
               </div>
@@ -6793,9 +7083,35 @@ export default function BrokerDeskWorkspace() {
               <div className="flex-1 min-h-0 flex flex-col p-3 overflow-y-auto">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                    Cargas Disponibles ({combinedCargoes.length})
+                    {cargoQuickFilter === 'ARCHIVED' ? 'Cargas Archivadas' : 'Cargas Disponibles'} ({combinedCargoes.length})
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    {cargoQuickFilter !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={handleCleanExpiredCargoes}
+                        className="px-2 py-0.5 bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-800 border border-slate-200 hover:border-amber-300 rounded-lg text-[10px] font-bold transition shadow-2xs cursor-pointer flex items-center gap-1"
+                        title="Archivar de golpe cargas con fecha cancelling pasada o estado cerrado/fijado"
+                      >
+                        <i className="fa-solid fa-broom text-[9px]"></i>
+                        <span>Limpiar caducadas{cargoCounts.expired > 0 ? ` (${cargoCounts.expired})` : ''}</span>
+                      </button>
+                    )}
+                    {cargoQuickFilter !== 'ARCHIVED' && (
+                      <button
+                        type="button"
+                        onClick={() => setHideTerminalCargoes((prev) => !prev)}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition flex items-center gap-1 cursor-pointer ${
+                          hideTerminalCargoes
+                            ? 'bg-slate-100 text-slate-700 border-slate-300'
+                            : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        }`}
+                        title={hideTerminalCargoes ? 'Ocultando fijadas/canceladas (clic para ver todas)' : 'Mostrando todas las cargas (clic para ocultar fijadas/canceladas)'}
+                      >
+                        <i className={`fa-solid ${hideTerminalCargoes ? 'fa-filter' : 'fa-filter-circle-xmark'} text-[9px]`}></i>
+                        <span>{hideTerminalCargoes ? 'Solo Activas' : 'Ver Todas'}</span>
+                      </button>
+                    )}
                     {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
                     <button
                       type="button"
@@ -6811,10 +7127,16 @@ export default function BrokerDeskWorkspace() {
 
                 {combinedCargoes.length === 0 ? (
                   <div className="p-4 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
-                    <i className="fa-solid fa-ship text-2xl mb-2 text-slate-300"></i>
-                    <p className="font-semibold text-xs">Sin cargas disponibles en este filtro</p>
+                    <i className={`fa-solid ${cargoQuickFilter === 'ARCHIVED' ? 'fa-box-archive' : 'fa-ship'} text-2xl mb-2 text-slate-300`}></i>
+                    <p className="font-semibold text-xs">
+                      {cargoQuickFilter === 'ARCHIVED'
+                        ? 'No hay cargas archivadas en tu mesa'
+                        : 'Sin cargas disponibles en este filtro'}
+                    </p>
                     <p className="text-[10px] mt-1 text-slate-500">
-                      Usa las pestañas superiores o pulsa &ldquo;Nueva Orden&rdquo; para registrar cargas privadas.
+                      {cargoQuickFilter === 'ARCHIVED'
+                        ? 'Las cargas u órdenes que archives u ocultes de tu mesa aparecerán aquí y podrás restaurarlas en cualquier momento.'
+                        : 'Usa las pestañas superiores o pulsa “Nueva Orden” para registrar cargas privadas.'}
                     </p>
                   </div>
                 ) : (
@@ -6912,6 +7234,15 @@ export default function BrokerDeskWorkspace() {
                                   <span>ORDEN PRIVADA</span>
                                 </span>
                               )}
+                              {cargoQuickFilter === 'ARCHIVED' && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1"
+                                  title="Carga u orden archivada / descartada de la mesa"
+                                >
+                                  <i className="fa-solid fa-box-archive text-[8px] text-amber-700"></i>
+                                  <span>ARCHIVADA</span>
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
@@ -6920,57 +7251,124 @@ export default function BrokerDeskWorkspace() {
                                   Activa
                                 </span>
                               )}
-                              {isPro && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOpenDossierModal(cargo);
-                                  }}
-                                  className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
-                                  title="Ver expediente del cargador PRO (Fotos / Estiba H18)"
-                                >
-                                  <i className="fa-solid fa-folder-open text-[8px]"></i>
-                                  <span>Expediente</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const order = cargo;
-                                  handleSimularViaje(order);
-                                }}
-                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
-                                title="Simular viaje en el Estimador"
-                              >
-                                <i className="fa-solid fa-play text-[9px]"></i>
-                                <span>Simular</span>
-                              </button>
-                              {!isDirect && (
+                              {cargoQuickFilter === 'ARCHIVED' ? (
                                 <>
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleOpenEditBrokerOrder(cargo);
+                                      handleRestoreCargo(cargo);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                    title="Editar orden privada"
+                                    className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                    title="Restaurar a Cargas Disponibles"
                                   >
-                                    <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                    <i className="fa-solid fa-rotate-left text-[9px]"></i>
+                                    <span>Restaurar</span>
                                   </button>
+                                  {!isDirect && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteBrokerOrder(cargo);
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                      title="Eliminar orden privada"
+                                    >
+                                      <i className="fa-solid fa-trash-can text-[11px]"></i>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleDeleteBrokerOrder(cargo);
+                                      handleSimularViaje(cargo);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                    title="Eliminar orden privada"
+                                    className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                    title="Simular viaje en el Estimador"
                                   >
-                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                    <i className="fa-solid fa-play text-[9px]"></i>
+                                    <span>Simular</span>
                                   </button>
+                                </>
+                              ) : (
+                                <>
+                                  {isPro && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenDossierModal(cargo);
+                                      }}
+                                      className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
+                                      title="Ver expediente del cargador PRO (Fotos / Estiba H18)"
+                                    >
+                                      <i className="fa-solid fa-folder-open text-[8px]"></i>
+                                      <span>Expediente</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const order = cargo;
+                                      handleSimularViaje(order);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                    title="Simular viaje en el Estimador"
+                                  >
+                                    <i className="fa-solid fa-play text-[9px]"></i>
+                                    <span>Simular</span>
+                                  </button>
+                                  {isDirect ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleArchiveCargo(cargo);
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                      title="Ocultar / Archivar de mi mesa"
+                                    >
+                                      <i className="fa-solid fa-box-archive text-[11px]"></i>
+                                    </button>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleArchiveCargo(cargo);
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                        title="Archivar orden privada"
+                                      >
+                                        <i className="fa-solid fa-box-archive text-[11px]"></i>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleOpenEditBrokerOrder(cargo);
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                        title="Editar orden privada"
+                                      >
+                                        <i className="fa-regular fa-pen-to-square text-[11px]"></i>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleDeleteBrokerOrder(cargo);
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                        title="Eliminar orden privada"
+                                      >
+                                        <i className="fa-solid fa-trash-can text-[11px]"></i>
+                                      </button>
+                                    </>
+                                  )}
                                 </>
                               )}
                             </div>
