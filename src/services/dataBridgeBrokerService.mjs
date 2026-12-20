@@ -1334,6 +1334,51 @@ export function removeBrokerArchivedCargoId(cargoId, brokerUserId) {
 }
 
 /**
+ * ARCHIVED PIPELINE FIXTURES (Expedientes archivados de Mesa del Broker)
+ * Almacenamiento aislado por usuario en localStorage bajo clave seacharter_broker_archived_fixtures_${userId}
+ */
+export function getBrokerArchivedFixtureIds(brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  try {
+    const raw = storage.getItem(`seacharter_broker_archived_fixtures_${effectiveUserId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch (err) {
+    console.warn('[BrokerService] Error reading archived fixture IDs:', err);
+    return [];
+  }
+}
+
+export function addBrokerArchivedFixtureId(fixtureId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const current = getBrokerArchivedFixtureIds(effectiveUserId);
+  const strId = String(fixtureId);
+  if (!current.includes(strId)) {
+    const updated = [...current, strId];
+    try {
+      storage.setItem(`seacharter_broker_archived_fixtures_${effectiveUserId}`, JSON.stringify(updated));
+    } catch (_) {}
+    return updated;
+  }
+  return current;
+}
+
+export function removeBrokerArchivedFixtureId(fixtureId, brokerUserId) {
+  const effectiveUserId = brokerUserId || getActiveBrokerUserId();
+  const storage = getOrdersStorage();
+  const current = getBrokerArchivedFixtureIds(effectiveUserId);
+  const strId = String(fixtureId);
+  const updated = current.filter((id) => id !== strId);
+  try {
+    storage.setItem(`seacharter_broker_archived_fixtures_${effectiveUserId}`, JSON.stringify(updated));
+  } catch (_) {}
+  return updated;
+}
+
+/**
  * GET /api/broker-open-positions?brokerUserId=...&corridor=...&openCountry=...&minDwt=...&maxDwt=...
  * Fetches open vessels (position lists) from Neon PostgreSQL via DataBridge.
  */
@@ -1950,7 +1995,7 @@ export const searchPortCatalogWithCountry = async (query) => {
   return results.slice(0, 8);
 };
 
-export function computeKpisFromFixtures(fixturesList) {
+export function computeKpisFromFixtures(fixturesList, archivedIds = []) {
   const list = Array.isArray(fixturesList) ? fixturesList : [];
   let activeCount = 0;
   let fixedCount = 0;
@@ -1962,19 +2007,26 @@ export function computeKpisFromFixtures(fixturesList) {
 
   list.forEach((f) => {
     if (!f) return;
-    const qty = Number(f.quantity_mt) || 0;
-    const rate = Number(f.freight_rate_usd) || 0;
-    const commPct = f.commission_pct != null && !isNaN(Number(f.commission_pct)) ? Number(f.commission_pct) : 1.25;
-    const commUsd = f.estimated_comm_usd != null && Number(f.estimated_comm_usd) > 0
-      ? Number(f.estimated_comm_usd)
-      : (qty * rate * (commPct / 100));
+    const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
+    const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || 0);
+    const commPct = f.commission_pct != null && !isNaN(Number(f.commission_pct)) && Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
+    
+    // Prioridad primaria: cálculo dinámico cuando qty > 0 y rate > 0
+    const commUsd = (qty > 0 && rate > 0)
+      ? +(qty * rate * (commPct / 100)).toFixed(2)
+      : Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0);
 
     const status = String(f.status || '').toUpperCase();
+    const strId = String(f.id);
+    const isArchived = Boolean(
+      f.archived ||
+      (Array.isArray(archivedIds) && (archivedIds.includes(strId) || archivedIds.includes(f.id)))
+    );
 
     if (status === 'FIXED') {
       fixedCount += 1;
       fixedCommUsd += commUsd;
-    } else if (status !== 'FAILED' && status !== 'CLOSED') {
+    } else if (status !== 'FAILED' && status !== 'CLOSED' && !isArchived) {
       activeCount += 1;
       pipelineCommUsd += commUsd;
 
@@ -1996,6 +2048,8 @@ export function computeKpisFromFixtures(fixturesList) {
     fixedCommUsd,
   };
 }
+
+export const calculatePipelineKpis = computeKpisFromFixtures;
 
 export function getFixtureStatusBadge(status) {
   switch (String(status || '').toUpperCase()) {
@@ -2576,6 +2630,9 @@ export default {
   getBrokerArchivedCargoIds,
   addBrokerArchivedCargoId,
   removeBrokerArchivedCargoId,
+  getBrokerArchivedFixtureIds,
+  addBrokerArchivedFixtureId,
+  removeBrokerArchivedFixtureId,
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
@@ -2591,6 +2648,7 @@ export default {
   resolvePortCountrySync,
   searchPortCatalogWithCountry,
   computeKpisFromFixtures,
+  calculatePipelineKpis,
   getFixtureStatusBadge,
   buildMaritimeCircularText,
   isFixtureOwnerConfirmed,

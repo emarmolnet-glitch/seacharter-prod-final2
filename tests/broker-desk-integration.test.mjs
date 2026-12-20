@@ -2998,6 +2998,164 @@ test('41. Bloque Mandato Zero-Leak en BrokerDesk, custodia SHA-256 en backend y 
   );
 });
 
+test('36. Sistema de Archivo de Fixtures, Ancho 100% de Pipeline, Fix Comisión $8,725.00 y Pulido Mesa Bróker', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const brokerServiceSource = await readFile(new URL('../src/services/dataBridgeBrokerService.mjs', import.meta.url), 'utf8');
+
+  const {
+    getBrokerArchivedFixtureIds,
+    addBrokerArchivedFixtureId,
+    removeBrokerArchivedFixtureId,
+    computeKpisFromFixtures,
+    calculatePipelineKpis,
+  } = await import('../src/services/dataBridgeBrokerService.mjs');
+
+  // 1. Verificación de helpers de archivo en dataBridgeBrokerService
+  assert.equal(typeof getBrokerArchivedFixtureIds, 'function', 'getBrokerArchivedFixtureIds debe ser función');
+  assert.equal(typeof addBrokerArchivedFixtureId, 'function', 'addBrokerArchivedFixtureId debe ser función');
+  assert.equal(typeof removeBrokerArchivedFixtureId, 'function', 'removeBrokerArchivedFixtureId debe ser función');
+  assert.equal(typeof computeKpisFromFixtures, 'function', 'computeKpisFromFixtures debe ser función');
+  assert.equal(typeof calculatePipelineKpis, 'function', 'calculatePipelineKpis debe ser función');
+
+  // Simulación de localStorage para verificar persistencia aislada de fixtures archivados
+  const testUserId = 'test_broker_user_777';
+  const mockStorage = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => mockStorage.get(key) || null,
+    setItem: (key, val) => mockStorage.set(key, String(val)),
+    removeItem: (key) => mockStorage.delete(key),
+  };
+
+  assert.deepEqual(getBrokerArchivedFixtureIds(testUserId), []);
+  const afterAdd = addBrokerArchivedFixtureId('fx_999', testUserId);
+  assert.ok(afterAdd.includes('fx_999'));
+  assert.deepEqual(getBrokerArchivedFixtureIds(testUserId), ['fx_999']);
+
+  const afterRemove = removeBrokerArchivedFixtureId('fx_999', testUserId);
+  assert.deepEqual(afterRemove, []);
+  assert.deepEqual(getBrokerArchivedFixtureIds(testUserId), []);
+
+  // 2. Fix de comisión ($4.00 -> $8,725.00) en fixture FIXED
+  const corruptFixedFixture = {
+    id: 'fix_tampa_bcn',
+    status: 'FIXED',
+    load_port: 'Tampa',
+    discharge_port: 'Barcelona',
+    quantity_mt: 8000,
+    freight_rate_usd: 87.25,
+    commission_pct: 1.25,
+    estimated_comm_usd: 4, // Valor corrupto antiguo en BD
+    offer_expires_at: '2026-01-01T00:00:00Z',
+  };
+
+  const kpis = computeKpisFromFixtures([corruptFixedFixture]);
+  assert.equal(kpis.fixedCount, 1, 'Debe registrar 1 fixture FIXED');
+  assert.equal(
+    kpis.fixedCommUsd,
+    8725,
+    'La comisión de 8,000 MT * $87.25 * 1.25% debe ser exactamente $8,725.00, jamás $4.00'
+  );
+  assert.equal(kpis.expiringSoonCount, 0, 'Un fixture FIXED no debe computarse como por caducar ni expirada');
+
+  // Verificar que al archivar el fixture FIXED, la comisión cerrada se mantiene
+  const kpisWithArchived = computeKpisFromFixtures([corruptFixedFixture], ['fix_tampa_bcn']);
+  assert.equal(kpisWithArchived.fixedCommUsd, 8725, 'COMISIÓN CERRADA debe seguir sumando fixtures FIXED archivados');
+
+  // 3. Verificación de cálculo dinámico primario en código fuente
+  assert.match(
+    brokerDeskSource,
+    /\(qty > 0 && rate > 0\)[\s\S]*?\+\(qty \* rate \* \(pct \/ 100\)\)\.toFixed\(2\)/,
+    'BrokerDeskWorkspace debe calcular la comisión dinámicamente como fuente primaria'
+  );
+
+  // 4. Verificación de exclusión de EXPIRADA en FIXED y FAILED
+  assert.match(
+    brokerDeskSource,
+    /isClosedOrFailed = f\.status === 'FIXED' \|\| f\.status === 'FAILED'/,
+    'Debe marcar isClosedOrFailed para fixtures FIXED o FAILED'
+  );
+
+  // 5. Verificación de Banner OPERACIÓN FIJADA · CHARTER PARTY EMITIDA
+  assert.match(
+    brokerDeskSource,
+    /OPERACIÓN FIJADA · CHARTER PARTY EMITIDA/,
+    'Debe mostrar el banner en verde OPERACIÓN FIJADA · CHARTER PARTY EMITIDA en FIXED'
+  );
+
+  // 6. Verificación de botón único "+ Nuevo Fixture" (sin signo + duplicado)
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<span>\s*\+\s*Nuevo Fixture\s*<\/span>/,
+    'No debe existir un span con "+ Nuevo Fixture" duplicando el icono plus'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<i className="fa-solid fa-plus text-\[10px\]"><\/i>[\s\S]*?<span>Nuevo Fixture<\/span>/,
+    'Debe renderizar un único botón "+ Nuevo Fixture" limpio'
+  );
+
+  // 7. Verificación de botón de archivo en bloque y pestaña Archivados
+  assert.match(
+    brokerDeskSource,
+    /Archivar cerrados \/ expirados/,
+    'Debe existir la acción "Archivar cerrados / expirados"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /\{ id: 'ARCHIVED', label: 'Archivados', color:/,
+    'FIXTURE_STATUSES debe incluir la pastilla Archivados'
+  );
+
+  // 8. Verificación de tabla Pipeline 100% de ancho (w-full, sin max-w-* restrictivo en la tabla) y Drawer w-full max-w-none
+  assert.match(
+    brokerDeskSource,
+    /<table className="w-full table-auto text-left border-collapse text-xs">/,
+    'La tabla Pipeline debe usar w-full table-auto'
+  );
+  assert.match(
+    brokerDeskSource,
+    /<aside[\s\S]*?w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg/,
+    'El Drawer expandido debe ocupar w-full max-w-none'
+  );
+
+  // 9. Verificación de las 8 columnas requeridas en Pipeline
+  assert.match(brokerDeskSource, /<th[^>]*>Ruta \/ Carga<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Laycan \/ Ventana<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Contraparte \(Doble Ciego\)<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Armador<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Buque \/ DWT<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Fase & Circuito<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Flete Total & Comisión<\/th>/);
+  assert.match(brokerDeskSource, /<th[^>]*>Acciones<\/th>/);
+
+  // 10. Verificación de protección contra borrado físico en FIXED
+  assert.match(
+    brokerDeskSource,
+    /if\s*\(fixture\.status === 'FIXED'\)[\s\S]*?No está permitido eliminar físicamente un fixture en estado FIXED/,
+    'handleDeleteFixture debe impedir el borrado físico de fixtures en estado FIXED'
+  );
+
+  // 11. Verificación de Auto-colapso suave de sidebar en desktop
+  assert.match(
+    brokerDeskSource,
+    /app-navigation-sidebar[\s\S]*?is-expanded[\s\S]*?btn-toggle-sidebar/,
+    'Debe auto-colapsar suavemente el sidebar al montar BrokerDeskWorkspace en desktop'
+  );
+
+  // 12. Verificación de columna izquierda proporcionada y único botón "+ Nueva Orden"
+  assert.match(
+    brokerDeskSource,
+    /lg:w-\[360px\] xl:w-\[390px\] shrink-0/,
+    'La columna 1 de Mercado & Matching debe tener ancho contenido de 360-390px'
+  );
+  const nuevaOrdenMatches = brokerDeskSource.match(/<span>Nueva Orden<\/span>/g);
+  assert.equal(
+    nuevaOrdenMatches ? nuevaOrdenMatches.length : 0,
+    1,
+    'Debe existir un único botón "+ Nueva Orden" en la barra de búsqueda de Mercado'
+  );
+});
+
 
 
 
