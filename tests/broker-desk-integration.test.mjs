@@ -3156,6 +3156,227 @@ test('36. Sistema de Archivo de Fixtures, Ancho 100% de Pipeline, Fix Comisión 
   );
 });
 
+test('42. Auto-selección de Carga Activa, Ranking por DWT Óptimo + Distancia AIS, Chip Sincronizado y Resolver ISO de Países', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const rankerSource = await readFile(new URL('../src/utils/brokerMatchingRanker.mjs', import.meta.url), 'utf8');
+
+  // Compilación con esbuild para verificar sintaxis limpia
+  const esbuild = (await import('esbuild')).default;
+  const compiledBrokerDesk = esbuild.transformSync(brokerDeskSource, { loader: 'jsx' });
+  assert.ok(compiledBrokerDesk.code.length > 0, 'BrokerDeskWorkspace.jsx debe compilar limpiamente con esbuild');
+  const compiledRanker = esbuild.transformSync(rankerSource, { loader: 'js' });
+  assert.ok(compiledRanker.code.length > 0, 'brokerMatchingRanker.mjs debe compilar limpiamente con esbuild');
+
+  const {
+    resolvePortCountryIso,
+    filterAndRankSuggestedFleet,
+    calculateDwtScore,
+    calculateAisDistanceScore,
+    calculateSpecialtyScore,
+    rankBrokerShipowners,
+    FREQUENT_PORT_COUNTRIES,
+  } = await import('../src/utils/brokerMatchingRanker.mjs');
+
+  // =========================================================================
+  // 1. VERIFICACIÓN: RESOLVER AUTOMÁTICO DE PAÍSES ISO PARA POL / POD
+  // =========================================================================
+  assert.equal(resolvePortCountryIso('bejaia'), 'DZ', 'bejaia debe resolver a DZ');
+  assert.equal(resolvePortCountryIso('aveiro'), 'PT', 'aveiro debe resolver a PT');
+  assert.equal(resolvePortCountryIso('tampa'), 'US', 'tampa debe resolver a US');
+  assert.equal(resolvePortCountryIso('casablanca'), 'MA', 'casablanca debe resolver a MA');
+  assert.equal(resolvePortCountryIso('rotterdam'), 'NL', 'rotterdam debe resolver a NL');
+  assert.equal(resolvePortCountryIso('skikda'), 'DZ', 'skikda debe resolver a DZ');
+  assert.equal(resolvePortCountryIso('cartagena'), 'ES', 'cartagena debe resolver a ES');
+  assert.equal(resolvePortCountryIso('sfax'), 'TN', 'sfax debe resolver a TN');
+  assert.equal(resolvePortCountryIso('constanta'), 'RO', 'constanta debe resolver a RO');
+
+  // Detección UN/LOCODE (ESBCN -> ES, PTAVE -> PT, DZBJA -> DZ)
+  assert.equal(resolvePortCountryIso('ESBCN'), 'ES', 'UN/LOCODE ESBCN debe resolver a ES');
+  assert.equal(resolvePortCountryIso('PTAVE'), 'PT', 'UN/LOCODE PTAVE debe resolver a PT');
+  assert.equal(resolvePortCountryIso('DZBJA'), 'DZ', 'UN/LOCODE DZBJA debe resolver a DZ');
+  assert.equal(resolvePortCountryIso('ES BCN'), 'ES', 'UN/LOCODE con espacio ES BCN debe resolver a ES');
+
+  // Variantes con paréntesis y comas
+  assert.equal(resolvePortCountryIso('Bejaia (DZ)'), 'DZ');
+  assert.equal(resolvePortCountryIso('Aveiro (PT)'), 'PT');
+  assert.equal(resolvePortCountryIso('Cartagena, ES'), 'ES');
+  assert.equal(resolvePortCountryIso('DZ'), 'DZ');
+  assert.equal(resolvePortCountryIso('PT'), 'PT');
+
+  // =========================================================================
+  // 2. VERIFICACIÓN: FILTRADO ESTRICTO DE FLOTA SUGERIDA [minDwt, maxDwt]
+  // =========================================================================
+  // Carga activa: bejaia -> aveiro, 10.000 MT cemento, rango 10.500–18.000 DWT
+  const sampleVessels = [
+    { name: 'OVERSIZED VESSEL', dwt: 20537, distance_nm: 250, has_ais: true },
+    { name: 'BERKAY N', dwt: 17500, distance_nm: 2200, has_ais: true },
+    { name: 'GOLDEN SEA', dwt: 12000, distance_nm: 150, has_ais: true },
+    { name: 'SMALL VESSEL', dwt: 8000, distance_nm: 100, has_ais: true },
+  ];
+
+  const fleetFiltered = filterAndRankSuggestedFleet(sampleVessels, {
+    cargoQtyMt: 10000,
+    minDwt: 10500,
+    maxDwt: 18000,
+    idealDwt: 11500,
+  });
+
+  // El buque de 20.537 DWT (y el de 8.000 DWT) deben ser estrictamente eliminados
+  assert.equal(fleetFiltered.length, 2, 'Solo deben pasar buques dentro de [10.500, 18.000] DWT');
+  assert.ok(!fleetFiltered.some((v) => v.dwt === 20537), 'No debe permitirse el buque de 20.537 DWT (maxDwt = 18.000)');
+  assert.ok(!fleetFiltered.some((v) => v.dwt === 8000), 'No debe permitirse el buque de 8.000 DWT (minDwt = 10.500)');
+
+  // Ordenación: GOLDEN SEA (12.000 DWT, 150 NM) debe quedar primero sobre BERKAY N (17.500 DWT, 2.200 NM)
+  assert.equal(fleetFiltered[0].name, 'GOLDEN SEA', 'GOLDEN SEA debe ser el primer buque de la flota sugerida');
+  assert.equal(fleetFiltered[1].name, 'BERKAY N', 'BERKAY N debe ser el segundo buque');
+
+  // =========================================================================
+  // 3. VERIFICACIÓN: PUNTUACIONES INDIVIDUALES (DWT, AIS, ESPECIALIDAD)
+  // =========================================================================
+  // DWT Score (0–45 pts)
+  const dwtGolden = calculateDwtScore(12000, { cargoQtyMt: 10000, minDwt: 10500, maxDwt: 18000, idealDwt: 11500 });
+  const dwtBerkay = calculateDwtScore(17500, { cargoQtyMt: 10000, minDwt: 10500, maxDwt: 18000, idealDwt: 11500 });
+  const dwtOversized = calculateDwtScore(20537, { cargoQtyMt: 10000, minDwt: 10500, maxDwt: 18000, idealDwt: 11500 });
+
+  assert.ok(dwtGolden >= 40 && dwtGolden <= 45, `DWT score para 12.000 DWT debe ser ~42 pts (obtenido ${dwtGolden})`);
+  assert.ok(dwtBerkay < 15, `DWT score para 17.500 DWT debe ser penalizado cerca del límite superior (obtenido ${dwtBerkay})`);
+  assert.equal(dwtOversized, 0, 'DWT score fuera de maxDwt debe ser estrictamente 0');
+
+  // AIS Distance Score (0–40 pts)
+  const aisGolden = calculateAisDistanceScore(150);
+  const aisBerkay = calculateAisDistanceScore(2200);
+  assert.ok(aisGolden >= 35 && aisGolden <= 40, `AIS score para 150 NM debe ser ~38 pts (obtenido ${aisGolden})`);
+  assert.ok(aisBerkay < 10, `AIS score para 2200 NM debe ser bajo ~5 pts (obtenido ${aisBerkay})`);
+
+  // Specialty Score (0–15 pts)
+  const specRanmarine = calculateSpecialtyScore(
+    { match_reasons: ['Cemento Neumático'], specialties: ['Cement Carrier'], is_favorite: true },
+    { cargoProduct: 'cemento' }
+  );
+  assert.ok(specRanmarine <= 15 && specRanmarine >= 8, `Specialty score debe respetar el tope de 15 pts (obtenido ${specRanmarine})`);
+
+  // =========================================================================
+  // 4. VERIFICACIÓN: RANKING DE ARMADORES (EL REEDY vs RANMARINE)
+  // =========================================================================
+  const testShipowners = [
+    {
+      company_name: 'RANMARINE',
+      match_reasons: ['Especialista Cemento Neumático'],
+      specialties: ['Cement Carrier'],
+      is_favorite: true,
+      ais_nearest_vessel: {
+        name: 'BERKAY N',
+        dwt: 17500,
+        distance_nm: 2200,
+        has_ais: true,
+      },
+      sample_vessels: [
+        { name: 'OVERSIZED VESSEL', dwt: 20537, distance_nm: 250 },
+        { name: 'BERKAY N', dwt: 17500, distance_nm: 2200, has_ais: true },
+      ],
+    },
+    {
+      company_name: 'EL REEDY SHIPPING',
+      match_reasons: ['Cemento y Granel'],
+      specialties: ['Bulk Carrier'],
+      ais_nearest_vessel: {
+        name: 'GOLDEN SEA',
+        dwt: 12000,
+        distance_nm: 150,
+        has_ais: true,
+      },
+      sample_vessels: [
+        { name: 'GOLDEN SEA', dwt: 12000, distance_nm: 150, has_ais: true },
+      ],
+    },
+  ];
+
+  const rankedOwners = rankBrokerShipowners(testShipowners, {
+    cargoQtyMt: 10000,
+    cargoProduct: 'cemento',
+    minDwt: 10500,
+    maxDwt: 18000,
+  });
+
+  assert.equal(rankedOwners[0].company_name, 'EL REEDY SHIPPING', 'EL REEDY debe ser el armador #1');
+  assert.equal(rankedOwners[1].company_name, 'RANMARINE', 'RANMARINE debe quedar por debajo de EL REEDY');
+  assert.ok(rankedOwners[0].match_score > rankedOwners[1].match_score, 'Puntuación de EL REEDY debe superar a la de RANMARINE');
+
+  // En la flota sugerida de RANMARINE, no debe estar el buque de 20.537 DWT
+  assert.ok(
+    !rankedOwners[1].selectable_vessels.some((v) => v.dwt === 20537),
+    'El buque de 20.537 DWT debe estar excluido de la flota sugerida de RANMARINE'
+  );
+
+  // En la flota de EL REEDY, el primer buque es GOLDEN SEA
+  assert.equal(rankedOwners[0].selectable_vessels[0].name, 'GOLDEN SEA');
+
+  // =========================================================================
+  // 5. VERIFICACIÓN DE INTEGRACIÓN EN BrokerDeskWorkspace.jsx
+  // =========================================================================
+  // Auto-selección en useEffect
+  assert.match(
+    brokerDeskSource,
+    /if\s*\(cargoQuickFilter === 'ARCHIVED'\)\s*return;/,
+    'Debe evitar auto-selección en pestaña ARCHIVED'
+  );
+  assert.match(
+    brokerDeskSource,
+    /if\s*\(!currentId\s*\|\|\s*!existsInCombined\)[\s\S]*?handleSelectCargo\(topCargo,\s*true\)/,
+    'Debe auto-seleccionar topCargo si !selectedCargo o si no existe en combinedCargoes'
+  );
+
+  // Envío estricto de loadCountry, dischargeCountry, polCountry y podCountry
+  assert.match(
+    brokerDeskSource,
+    /const effectiveLoadCountry = resolvePortCountryIso\(rawLoadCountry \|\| effectivePolName\);/,
+    'triggerBrokerMatch debe resolver effectiveLoadCountry con resolvePortCountryIso'
+  );
+  assert.match(
+    brokerDeskSource,
+    /const effectiveDischargeCountry = resolvePortCountryIso\(rawDischargeCountry \|\| effectivePodName\);/,
+    'triggerBrokerMatch debe resolver effectiveDischargeCountry con resolvePortCountryIso'
+  );
+  assert.match(
+    brokerDeskSource,
+    /loadCountry:\s*effectiveLoadCountry\s*\|\|\s*undefined/,
+    'triggerBrokerMatch debe enviar loadCountry en params'
+  );
+  assert.match(
+    brokerDeskSource,
+    /dischargeCountry:\s*effectiveDischargeCountry\s*\|\|\s*undefined/,
+    'triggerBrokerMatch debe enviar dischargeCountry en params'
+  );
+  assert.match(
+    brokerDeskSource,
+    /polCountry:\s*effectiveLoadCountry\s*\|\|\s*undefined/,
+    'triggerBrokerMatch debe enviar polCountry en params'
+  );
+  assert.match(
+    brokerDeskSource,
+    /podCountry:\s*effectiveDischargeCountry\s*\|\|\s*undefined/,
+    'triggerBrokerMatch debe enviar podCountry en params'
+  );
+
+  // Sincronización del buque activo en chips de FLOTA SUGERIDA y acciones
+  assert.match(
+    brokerDeskSource,
+    /rankBrokerShipowners\(shipowners,/,
+    'BrokerDeskWorkspace debe invocar rankBrokerShipowners al recibir resultados de matching'
+  );
+  assert.match(
+    brokerDeskSource,
+    /filterAndRankSuggestedFleet\(/,
+    'BrokerDeskWorkspace debe invocar filterAndRankSuggestedFleet para la flota sugerida'
+  );
+  assert.match(
+    brokerDeskSource,
+    /activeSelectedVessel && isSameVessel\(vessel,\s*activeSelectedVessel\)/,
+    'Los chips de Flota sugerida deben sincronizar el check con activeSelectedVessel'
+  );
+});
+
+
 
 
 

@@ -49,6 +49,11 @@ import {
   getLocalBrokerRecaps,
 } from '../services/dataBridgeBrokerService.mjs';
 import {
+  resolvePortCountryIso,
+  filterAndRankSuggestedFleet,
+  rankBrokerShipowners,
+} from '../utils/brokerMatchingRanker.mjs';
+import {
   fetchRecapWorkflows,
   brokerSendToOwner,
   brokerSendFinalToCharterer,
@@ -1757,13 +1762,24 @@ export default function BrokerDeskWorkspace() {
     try {
       const activeOrder = selectedCargo || brokerOrders[0] || null;
 
-      const effectiveLoadCountry = overrideFilters.loadCountry !== undefined
-        ? overrideFilters.loadCountry
-        : (loadCountry || activeOrder?.polCountry || activeOrder?.loadCountry || '');
+      const effectivePolName = overrideFilters.polName !== undefined
+        ? overrideFilters.polName
+        : (activeOrder?.polName || activeOrder?.load_port || activeOrder?.loadPort || '');
 
-      const effectiveDischargeCountry = overrideFilters.dischargeCountry !== undefined
+      const effectivePodName = overrideFilters.podName !== undefined
+        ? overrideFilters.podName
+        : (activeOrder?.podName || activeOrder?.discharge_port || activeOrder?.dischargePort || '');
+
+      const rawLoadCountry = overrideFilters.loadCountry !== undefined
+        ? overrideFilters.loadCountry
+        : (overrideFilters.polCountry || loadCountry || activeOrder?.polCountry || activeOrder?.loadCountry || '');
+
+      const rawDischargeCountry = overrideFilters.dischargeCountry !== undefined
         ? overrideFilters.dischargeCountry
-        : (dischargeCountry || activeOrder?.podCountry || activeOrder?.dischargeCountry || '');
+        : (overrideFilters.podCountry || dischargeCountry || activeOrder?.podCountry || activeOrder?.dischargeCountry || '');
+
+      const effectiveLoadCountry = resolvePortCountryIso(rawLoadCountry || effectivePolName);
+      const effectiveDischargeCountry = resolvePortCountryIso(rawDischargeCountry || effectivePodName);
 
       const effectiveCorridor = overrideFilters.corridor !== undefined
         ? overrideFilters.corridor
@@ -1776,14 +1792,6 @@ export default function BrokerDeskWorkspace() {
       const effectiveCargoQtyMt = overrideFilters.cargoQtyMt !== undefined
         ? overrideFilters.cargoQtyMt
         : (activeOrder?.cargoQtyMt ?? activeOrder?.quantity_mt ?? activeOrder?.quantity ?? null);
-
-      const effectivePolName = overrideFilters.polName !== undefined
-        ? overrideFilters.polName
-        : (activeOrder?.polName || activeOrder?.load_port || activeOrder?.loadPort || '');
-
-      const effectivePodName = overrideFilters.podName !== undefined
-        ? overrideFilters.podName
-        : (activeOrder?.podName || activeOrder?.discharge_port || activeOrder?.dischargePort || '');
 
       let effectivePolLat = overrideFilters.polLat !== undefined
         ? overrideFilters.polLat
@@ -1803,8 +1811,10 @@ export default function BrokerDeskWorkspace() {
 
       const params = {
         brokerUserId,
-        loadCountry: effectiveLoadCountry,
-        dischargeCountry: effectiveDischargeCountry,
+        loadCountry: effectiveLoadCountry || undefined,
+        dischargeCountry: effectiveDischargeCountry || undefined,
+        polCountry: effectiveLoadCountry || undefined,
+        podCountry: effectiveDischargeCountry || undefined,
         corridor: effectiveCorridor,
         search: overrideFilters.search !== undefined ? overrideFilters.search : searchQuery,
         cargoProduct: effectiveCargoProduct || undefined,
@@ -1818,9 +1828,22 @@ export default function BrokerDeskWorkspace() {
 
       const res = await fetchBrokerMatch(params);
       if (res?.success) {
+        let shipowners = Array.isArray(res.shipowners) ? res.shipowners : [];
+        if (effectiveCargoQtyMt && Number(effectiveCargoQtyMt) > 0) {
+          shipowners = rankBrokerShipowners(shipowners, {
+            cargoQtyMt: Number(effectiveCargoQtyMt),
+            cargoProduct: effectiveCargoProduct,
+            polLat: effectivePolLat,
+            polLon: effectivePolLon,
+            minDwt: res.matchMeta?.targetDwtMin,
+            maxDwt: res.matchMeta?.targetDwtIdealMax,
+            idealDwt: res.matchMeta?.targetDwtIdeal,
+            matchMeta: res.matchMeta,
+          });
+        }
         setMatchingResults({
           counts: res.counts || { shipowners: 0, loadAgents: 0, dischargeAgents: 0 },
-          shipowners: Array.isArray(res.shipowners) ? res.shipowners : [],
+          shipowners,
           loadAgents: Array.isArray(res.loadAgents) ? res.loadAgents : [],
           dischargeAgents: Array.isArray(res.dischargeAgents) ? res.dischargeAgents : [],
           matchMeta: res.matchMeta || null,
@@ -2230,17 +2253,18 @@ export default function BrokerDeskWorkspace() {
   }, [fixtures, fixtureStatusFilter, isFixtureArchived]);
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
-  const handleSelectCargo = (cargo) => {
-    if (selectedCargo?.id === cargo.id) {
+  const handleSelectCargo = useCallback((cargo, forceSelect = false) => {
+    if (!cargo) return;
+    if (!forceSelect && selectedCargo?.id === cargo.id) {
       setSelectedCargo(null);
       const fallbackOrder = brokerOrders[0] || null;
-      const fPolCountry = fallbackOrder?.polCountry || '';
-      const fPodCountry = fallbackOrder?.podCountry || '';
+      const fPolName = fallbackOrder?.polName || '';
+      const fPodName = fallbackOrder?.podName || '';
+      const fPolCountry = resolvePortCountryIso(fallbackOrder?.polCountry || fallbackOrder?.loadCountry || fPolName);
+      const fPodCountry = resolvePortCountryIso(fallbackOrder?.podCountry || fallbackOrder?.dischargeCountry || fPodName);
       const fCorridor = fallbackOrder?.corridor || 'ALL';
       const fCargoProduct = fallbackOrder?.cargoProduct || '';
       const fCargoQtyMt = fallbackOrder?.cargoQtyMt ?? null;
-      const fPolName = fallbackOrder?.polName || '';
-      const fPodName = fallbackOrder?.podName || '';
 
       if (fPolCountry) setLoadCountry(fPolCountry); else setLoadCountry('');
       if (fPodCountry) setDischargeCountry(fPodCountry); else setDischargeCountry('');
@@ -2249,6 +2273,8 @@ export default function BrokerDeskWorkspace() {
       triggerBrokerMatch({
         loadCountry: fPolCountry,
         dischargeCountry: fPodCountry,
+        polCountry: fPolCountry,
+        podCountry: fPodCountry,
         corridor: fCorridor,
         search: searchQuery || '',
         cargoProduct: fCargoProduct,
@@ -2260,20 +2286,12 @@ export default function BrokerDeskWorkspace() {
     }
     setSelectedCargo(cargo);
 
-    // Derive ISO-2 country codes if available (polCountry / podCountry, loadCountry / dischargeCountry or port string)
-    const lCountry = (
-      cargo.polCountry ||
-      cargo.loadCountry ||
-      (cargo.polName?.match(/\(([A-Za-z]{2})\)/)?.[1]) ||
-      (cargo.polName?.includes(',') ? cargo.polName.split(',').pop().trim().slice(0, 2) : '')
-    )?.trim().slice(0, 2).toUpperCase() || '';
+    const polName = cargo.polName || cargo.load_port || cargo.loadPort || '';
+    const podName = cargo.podName || cargo.discharge_port || cargo.dischargePort || '';
 
-    const dCountry = (
-      cargo.podCountry ||
-      cargo.dischargeCountry ||
-      (cargo.podName?.match(/\(([A-Za-z]{2})\)/)?.[1]) ||
-      (cargo.podName?.includes(',') ? cargo.podName.split(',').pop().trim().slice(0, 2) : '')
-    )?.trim().slice(0, 2).toUpperCase() || '';
+    // Derive ISO-2 country codes using resolvePortCountryIso
+    const lCountry = resolvePortCountryIso(cargo.polCountry || cargo.loadCountry || polName);
+    const dCountry = resolvePortCountryIso(cargo.podCountry || cargo.dischargeCountry || podName);
 
     if (lCountry) setLoadCountry(lCountry);
     if (dCountry) setDischargeCountry(dCountry);
@@ -2281,13 +2299,13 @@ export default function BrokerDeskWorkspace() {
 
     const cargoProd = cargo.cargoProduct || cargo.cargoType || cargo.cargo_type || '';
     const cargoQty = cargo.cargoQtyMt ?? cargo.quantity_mt ?? cargo.quantity ?? null;
-    const polName = cargo.polName || cargo.load_port || '';
-    const podName = cargo.podName || cargo.discharge_port || '';
     const resolvedPol = resolvePortCoordinates(polName);
 
     triggerBrokerMatch({
       loadCountry: lCountry || loadCountry,
       dischargeCountry: dCountry || dischargeCountry,
+      polCountry: lCountry || loadCountry,
+      podCountry: dCountry || dischargeCountry,
       corridor: cargo.corridor || corridor,
       search: searchQuery || '',
       cargoProduct: cargoProd,
@@ -2297,7 +2315,21 @@ export default function BrokerDeskWorkspace() {
       polLat: cargo.polLat ?? cargo.pol_lat ?? resolvedPol?.lat,
       polLon: cargo.polLon ?? cargo.pol_lon ?? resolvedPol?.lon,
     });
-  };
+  }, [selectedCargo, brokerOrders, searchQuery, loadCountry, dischargeCountry, corridor, triggerBrokerMatch]);
+
+  // Auto-selección de carga activa en pestañas activas (Task 1)
+  useEffect(() => {
+    if (cargoQuickFilter === 'ARCHIVED') return;
+    if (!combinedCargoes || combinedCargoes.length === 0) return;
+
+    const currentId = selectedCargo ? String(selectedCargo.id) : null;
+    const existsInCombined = currentId && combinedCargoes.some((c) => String(c.id) === currentId);
+
+    if (!currentId || !existsInCombined) {
+      const topCargo = combinedCargoes[0];
+      handleSelectCargo(topCargo, true);
+    }
+  }, [combinedCargoes, cargoQuickFilter, selectedCargo, handleSelectCargo]);
 
   // Clear active cargo
   const handleClearSelectedCargo = () => {
@@ -2309,6 +2341,8 @@ export default function BrokerDeskWorkspace() {
     triggerBrokerMatch({
       loadCountry: '',
       dischargeCountry: '',
+      polCountry: '',
+      podCountry: '',
       corridor: 'ALL',
       search: '',
       cargoProduct: '',
@@ -2576,7 +2610,7 @@ export default function BrokerDeskWorkspace() {
     if (selectedCargo?.id === cargo.id) {
       const remaining = combinedCargoes.filter((c) => String(c.id) !== strId);
       if (remaining.length > 0) {
-        handleSelectCargo(remaining[0]);
+        handleSelectCargo(remaining[0], true);
       } else {
         handleClearSelectedCargo();
       }
@@ -2699,7 +2733,7 @@ export default function BrokerDeskWorkspace() {
     if (selectedCargo && candidateList.some((c) => String(c.id) === String(selectedCargo.id))) {
       const remaining = combinedCargoes.filter((c) => !candidateList.some((cand) => String(cand.id) === String(c.id)));
       if (remaining.length > 0) {
-        handleSelectCargo(remaining[0]);
+        handleSelectCargo(remaining[0], true);
       } else {
         handleClearSelectedCargo();
       }
@@ -2726,7 +2760,7 @@ export default function BrokerDeskWorkspace() {
     if (selectedCargo?.id === order.id) {
       const remaining = combinedCargoes.filter((c) => String(c.id) !== targetId);
       if (remaining.length > 0) {
-        handleSelectCargo(remaining[0]);
+        handleSelectCargo(remaining[0], true);
       } else {
         handleClearSelectedCargo();
       }
@@ -8669,54 +8703,27 @@ export default function BrokerDeskWorkspace() {
                         const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
                         const aisV = item.ais_nearest_vessel;
 
-                        // Si hay buque AIS, ver si ya coincide con alguno de la flota sugerida
-                        const aisInSamples = Boolean(aisV && rawSampleVessels.some((sv) => isSameVessel(sv, aisV)));
+                        const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                        const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                        const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                        const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
 
-                        const selectableVessels = [];
-                        if (aisV && !aisInSamples) {
-                          const aisLat = aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat;
-                          const aisLon = aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon;
-                          selectableVessels.push({
-                            ...aisV,
-                            name: aisV.vessel_name || aisV.vesselName || aisV.name || 'Buque AIS',
-                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name || 'Buque AIS',
-                            imo: aisV.imo || aisV.imo_number || aisV.vessel_imo || '',
-                            dwt: aisV.dwt || aisV.vessel_dwt || 0,
-                            has_ais: true,
-                            distance_nm: aisV.distance_nm ?? aisV.distanceNm ?? aisV.distance,
-                            speed_knots: aisV.speed_knots,
-                            lat: aisLat,
-                            lng: aisLon,
-                            lon: aisLon,
-                            latitude: aisLat,
-                            longitude: aisLon,
-                          });
-                        }
+                        // Flota sugerida con corte estricto [minDwt, maxDwt] y ordenación DWT óptimo + AIS
+                        const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                          [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                          {
+                            cargoQtyMt: activeQ,
+                            minDwt,
+                            maxDwt,
+                            idealDwt,
+                          }
+                        );
 
-                        rawSampleVessels.forEach((sv) => {
-                          const isThisAis = Boolean(aisV && isSameVessel(sv, aisV));
-                          const fallbackAisLat = isThisAis ? (aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat) : undefined;
-                          const fallbackAisLon = isThisAis ? (aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon) : undefined;
-                          const svLat = sv.lat ?? sv.latitude ?? sv.ais_lat ?? sv.last_lat ?? sv.position?.lat ?? fallbackAisLat;
-                          const svLon = sv.lon ?? sv.lng ?? sv.longitude ?? sv.ais_lon ?? sv.ais_lng ?? sv.last_lon ?? sv.position?.lon ?? fallbackAisLon;
-                          selectableVessels.push({
-                            ...sv,
-                            name: sv.name || sv.vessel_name || sv.vesselName || 'M/V BUQUE',
-                            vessel_name: sv.name || sv.vessel_name || sv.vesselName || 'M/V BUQUE',
-                            imo: sv.imo || sv.vessel_imo || sv.vesselImo || sv.imo_number || '',
-                            dwt: sv.dwt || sv.vessel_dwt || sv.vesselDwt || 0,
-                            has_ais: Boolean(isThisAis || sv.has_ais || (svLat != null && svLon != null)),
-                            distance_nm: sv.distance_nm ?? sv.distanceNm ?? (isThisAis ? (aisV.distance_nm ?? aisV.distanceNm ?? aisV.distance) : undefined),
-                            speed_knots: sv.speed_knots ?? (isThisAis ? aisV.speed_knots : undefined),
-                            lat: svLat,
-                            lng: svLon,
-                            lon: svLon,
-                            latitude: svLat,
-                            longitude: svLon,
-                          });
-                        });
-
-                        const activeSelectedVessel = selectedVesselByOwner[ownerKey] || selectableVessels[0] || (aisV ? {
+                        // Sincronizar buque activo: el primer buque compatible / AIS o el seleccionado explícitamente
+                        const activeSelectedVessel = (
+                          selectedVesselByOwner[ownerKey] &&
+                          selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                        ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
                           ...aisV,
                           name: aisV.vessel_name || aisV.vesselName || aisV.name,
                           vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
@@ -8728,7 +8735,7 @@ export default function BrokerDeskWorkspace() {
                           lon: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
                           latitude: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
                           longitude: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
-                        } : null);
+                        } : null));
 
                         if (selectableVessels.length === 0 && Number(item.matching_vessels_count) <= 0) {
                           return null;
@@ -8820,14 +8827,26 @@ export default function BrokerDeskWorkspace() {
                           const ownerKey = item.company_name || item.id || `owner_${idx}`;
                           const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
                           const aisV = item.ais_nearest_vessel;
-                          const selectedV = selectedVesselByOwner[ownerKey] || (aisV ? {
+                          const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                          const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                          const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                          const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                          const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                            [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                            { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                          );
+
+                          const selectedV = (
+                            selectedVesselByOwner[ownerKey] &&
+                            selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                          ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
                             ...aisV,
                             name: aisV.vessel_name || aisV.vesselName || aisV.name,
                             vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
                             imo: aisV.imo || aisV.imo_number || '',
                             dwt: aisV.dwt || 0,
                             has_ais: true,
-                          } : (rawSampleVessels[0] || null));
+                          } : (rawSampleVessels[0] || null)));
 
                           const matchesAis = Boolean(item.ais_nearest_vessel && selectedV && isSameVessel(selectedV, item.ais_nearest_vessel));
                           const aisSource = matchesAis ? item.ais_nearest_vessel : null;
@@ -8887,14 +8906,26 @@ export default function BrokerDeskWorkspace() {
                             const ownerKey = item.company_name || item.id || `owner_${idx}`;
                             const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
                             const aisV = item.ais_nearest_vessel;
-                            const selectedV = selectedVesselByOwner[ownerKey] || (aisV ? {
+                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                            );
+
+                            const selectedV = (
+                              selectedVesselByOwner[ownerKey] &&
+                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
                               ...aisV,
                               name: aisV.vessel_name || aisV.vesselName || aisV.name,
                               vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
                               imo: aisV.imo || aisV.imo_number || '',
                               dwt: aisV.dwt || 0,
                               has_ais: true,
-                            } : (rawSampleVessels[0] || null));
+                            } : (rawSampleVessels[0] || null)));
 
                             const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
                             const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
@@ -8946,7 +8977,37 @@ export default function BrokerDeskWorkspace() {
 
                         <button
                           type="button"
-                          onClick={() => handleOpenCircular(item)}
+                          onClick={() => {
+                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                            const aisV = item.ais_nearest_vessel;
+                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                            );
+                            const selectedV = (
+                              selectedVesselByOwner[ownerKey] &&
+                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                              ...aisV,
+                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              imo: aisV.imo || aisV.imo_number || '',
+                              dwt: aisV.dwt || 0,
+                              has_ais: true,
+                            } : (rawSampleVessels[0] || null)));
+
+                            handleOpenCircular({
+                              ...item,
+                              vessel_name: selectedV?.name || selectedV?.vessel_name,
+                              vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                              dwt: selectedV?.dwt,
+                            });
+                          }}
                           className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
                           title="Generar circular marítima para copiar o enviar"
                         >
@@ -8956,7 +9017,37 @@ export default function BrokerDeskWorkspace() {
 
                         <button
                           type="button"
-                          onClick={() => handleOpenAddToPipeline(item)}
+                          onClick={() => {
+                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                            const aisV = item.ais_nearest_vessel;
+                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                              { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                            );
+                            const selectedV = (
+                              selectedVesselByOwner[ownerKey] &&
+                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                              ...aisV,
+                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              imo: aisV.imo || aisV.imo_number || '',
+                              dwt: aisV.dwt || 0,
+                              has_ais: true,
+                            } : (rawSampleVessels[0] || null)));
+
+                            handleOpenAddToPipeline({
+                              ...item,
+                              vessel_name: selectedV?.name || selectedV?.vessel_name,
+                              vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                              dwt: selectedV?.dwt,
+                            });
+                          }}
                           className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
                           title="Añadir a Pipeline de Fixtures"
                         >
