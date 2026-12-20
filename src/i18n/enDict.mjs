@@ -383,6 +383,7 @@ export const EN_DICT = {
   "CALCULADORA FCL": "FCL CALCULATOR",
   "Calculadora Inversa de TCE": "Inverse TCE Calculator",
   "Calculando viaje con Cerebro.ia...": "Calculating voyage with Cerebro.ia...",
+  "Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...": "Calculating voyage with Cerebro.ia (may take up to 28s)...",
   "Calculando...": "Calculating...",
   "Calcular COA como SPOT": "Calculate COA as SPOT",
   "Calcular con Cerebro.ia": "Estimate with Cerebro.ia",

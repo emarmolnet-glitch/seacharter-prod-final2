@@ -3019,11 +3019,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     const abortController = new AbortController();
     let timeoutTimer = null;
 
+    // Timeout ampliado de 10.000 ms (TIMEOUT_10S / 10000 ms) a 28.000 ms para viaje completo + lastre + IA
+    const CEREBRO_TIMEOUT_MS = 28000;
     const timeoutPromise = new Promise((_, reject) => {
       timeoutTimer = setTimeout(() => {
         try { abortController.abort(); } catch (_) {}
-        reject(new Error('TIMEOUT_10S'));
-      }, 10000);
+        reject(new Error('TIMEOUT_28S'));
+      }, CEREBRO_TIMEOUT_MS);
     });
 
     const calculationTask = async () => {
@@ -3578,11 +3580,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       await Promise.race([calculationTask(), timeoutPromise]);
     } catch (err) {
       console.warn('[OwnerPortal] Aviso en cálculo con Cerebro.ia:', err);
-      const isTimeout = err?.message === 'TIMEOUT_10S' || err?.name === 'AbortError' || abortController.signal.aborted;
+      const isTimeout = err?.message === 'TIMEOUT_28S' || err?.message === 'TIMEOUT_10S' || err?.name === 'AbortError' || abortController.signal.aborted;
       const notice = isTimeout
         ? (lang === 'en'
-            ? 'Voyage calculation timed out (10s). You can enter your quote manually or verify port names.'
-            : 'El cálculo con Cerebro.ia ha superado el tiempo de espera (10s). Puedes cotizar manualmente o verificar los puertos.')
+            ? 'Voyage calculation timed out (28s). You can enter your quote manually or verify port names.'
+            : 'El cálculo con Cerebro.ia ha superado el tiempo de espera (28s). Puedes cotizar manualmente o verificar los puertos.')
         : (lang === 'en'
             ? `Aviso de cálculo: ${err?.message || 'Servicio de cálculo no disponible'}. Los controles de cotización manual permanecen activos.`
             : `Aviso de cálculo: ${err?.message || 'Servicio de cálculo no disponible'}. Los controles de cotización manual permanecen activos.`);
@@ -6363,6 +6365,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   </button>
                                 )}
 
+                                {calculatingInquiryId === inq.id && (
+                                  <div className="p-2.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-indigo-900 text-[11px] font-medium flex items-center gap-2 mt-2 w-full animate-pulse">
+                                    <svg className="animate-spin h-3.5 w-3.5 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24">
+                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                    </svg>
+                                    <span className="leading-snug">{tPortal('Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...', lang)}</span>
+                                  </div>
+                                )}
+
                                 {calculationError && (
                                   <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
                                     <span className="shrink-0 text-sm">⚠️</span>
@@ -7420,7 +7432,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                           <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                         </svg>
-                        <span>Calculando viaje con Cerebro.ia...</span>
+                        <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
                       </>
                     ) : (
                       <>
@@ -7429,6 +7441,15 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </>
                     )}
                   </button>
+                  {calculatingInquiryId === selectedVettingInquiry.id && (
+                    <div className="p-2.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-indigo-900 text-[11px] font-medium flex items-center gap-2 mt-2 w-full animate-pulse">
+                      <svg className="animate-spin h-3.5 w-3.5 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                      </svg>
+                      <span className="leading-snug">{tPortal('Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...', lang)}</span>
+                    </div>
+                  )}
                   {calculationError && (
                     <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
                       <span className="shrink-0 text-sm">⚠️</span>

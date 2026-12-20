@@ -114,6 +114,7 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Calcular con Cerebro.ia": "Estimate with Cerebro.ia",
   "Recalcular con Cerebro.ia": "Re-estimate with Cerebro.ia",
   "Calculando viaje con Cerebro.ia...": "Calculating voyage with Cerebro.ia...",
+  "Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...": "Calculating voyage with Cerebro.ia (may take up to 28s)...",
   "Rechazar": "Reject",
   "✕ Rechazar": "✕ Reject",
   "Decisión procesada": "Decision processed",
