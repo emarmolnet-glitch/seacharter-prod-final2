@@ -1287,6 +1287,10 @@ export default function BrokerDeskWorkspace() {
     commissionPct: 1.25,
     chartererName: '',
     notes: '',
+    mandateType: 'EXCLUSIVE_MANDATE',
+    mandateDocBase64: '',
+    mandateDocFilename: '',
+    mandateDocSize: null,
   });
 
   // State: Sugerencias automáticas de puertos POL / POD y corredor manual
@@ -2207,6 +2211,10 @@ export default function BrokerDeskWorkspace() {
       commissionPct: 1.25,
       chartererName: '',
       notes: '',
+      mandateType: 'EXCLUSIVE_MANDATE',
+      mandateDocBase64: '',
+      mandateDocFilename: '',
+      mandateDocSize: null,
     });
     setPolSuggestions([]);
     setPodSuggestions([]);
@@ -2236,12 +2244,77 @@ export default function BrokerDeskWorkspace() {
       commissionPct: order.commissionPct != null ? Number(order.commissionPct) : 1.25,
       chartererName: order.chartererName || '',
       notes: order.notes || '',
+      mandateType: order.mandateType || order.mandate_type || 'EXCLUSIVE_MANDATE',
+      mandateDocBase64: order.mandateDocBase64 || order.mandate_doc_base64 || '',
+      mandateDocFilename: order.mandateDocFilename || order.mandate_doc_filename || (order.mandate_doc_sha256 ? `mandato_sha256_${order.mandate_doc_sha256.slice(0, 8)}.pdf` : ''),
+      mandateDocSize: order.mandateDocSize || order.mandate_doc_size || null,
     });
     setPolSuggestions([]);
     setPodSuggestions([]);
     setCorridorManuallySet(true);
     setBrokerOrderModalOpen(true);
   };
+
+  const handleMandateFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Máximo 5 MB
+    const MAX_SIZE = 5 * 1024 * 1024;
+    if (file.size > MAX_SIZE) {
+      showNotice('El archivo excede el tamaño máximo permitido de 5 MB', 'error');
+      e.target.value = '';
+      return;
+    }
+
+    const validExtensions = ['.pdf', '.png', '.jpg', '.jpeg'];
+    const fileName = file.name.toLowerCase();
+    const hasValidExt = validExtensions.some((ext) => fileName.endsWith(ext));
+    if (!hasValidExt) {
+      showNotice('Formato no permitido. Solo se aceptan archivos .pdf, .png, .jpg, .jpeg', 'error');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setBrokerOrderFormData((prev) => ({
+        ...prev,
+        mandateDocBase64: reader.result,
+        mandateDocFilename: file.name,
+        mandateDocSize: file.size,
+      }));
+    };
+    reader.onerror = () => {
+      showNotice('Error al leer el archivo documental del mandato', 'error');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveMandateFile = () => {
+    setBrokerOrderFormData((prev) => ({
+      ...prev,
+      mandateDocBase64: '',
+      mandateDocFilename: '',
+      mandateDocSize: null,
+    }));
+  };
+
+  const isBrokerLicenseActive = (() => {
+    if (typeof window === 'undefined') return true;
+    const u = window.currentUser || window.session?.user || window.session || {};
+    const subStatus = String(u.subscription_status || u.subscriptionStatus || '').toUpperCase();
+    const vetStatus = String(u.vetting_status || u.vettingStatus || u.kyc_status || u.kycStatus || '').toUpperCase();
+    const kycLvl = Number(u.kyc_level ?? u.kycLevel ?? 0);
+    const plan = String(u.plan || u.planTier || u.tier || '').toLowerCase();
+
+    if (u.id || u.email || u.subscription_status || u.vetting_status || u.role) {
+      const hasActiveSub = subStatus === 'ACTIVE' || plan.includes('broker') || plan.includes('pro') || u.role === 'SUPER_ADMIN';
+      const hasVerifiedVetting = vetStatus === 'VERIFIED' || kycLvl >= 1 || u.role === 'SUPER_ADMIN';
+      return Boolean(hasActiveSub && hasVerifiedVetting);
+    }
+    return true;
+  })();
 
   const handleSubmitBrokerOrder = async (e) => {
     e.preventDefault();
@@ -4783,6 +4856,12 @@ export default function BrokerDeskWorkspace() {
         freightRateUsd: freight !== '' ? String(freight) : '',
         commissionPct: comm != null ? Number(comm) : 1.25,
         validityHours: 24,
+        mandateType: activeCargo?.mandateType || activeCargo?.mandate_type || 'EXCLUSIVE_MANDATE',
+        mandate_type: activeCargo?.mandateType || activeCargo?.mandate_type || 'EXCLUSIVE_MANDATE',
+        mandateDocBase64: activeCargo?.mandateDocBase64 || activeCargo?.mandate_doc_base64 || null,
+        mandate_doc_base64: activeCargo?.mandateDocBase64 || activeCargo?.mandate_doc_base64 || null,
+        mandateDocFilename: activeCargo?.mandateDocFilename || activeCargo?.mandate_doc_filename || null,
+        mandate_doc_filename: activeCargo?.mandateDocFilename || activeCargo?.mandate_doc_filename || null,
         notes: `Oferta Ciega vinculada a ${initialOwnerName}`,
       });
       setLinkedBlindModalOpen(true);
@@ -4811,6 +4890,12 @@ export default function BrokerDeskWorkspace() {
       status: 'INDICATION',
       is_blind_offer: false,
       offer_expires_at: defaultExpiry,
+      mandate_type: activeCargo?.mandateType || activeCargo?.mandate_type || 'EXCLUSIVE_MANDATE',
+      mandateType: activeCargo?.mandateType || activeCargo?.mandate_type || 'EXCLUSIVE_MANDATE',
+      mandate_doc_base64: activeCargo?.mandateDocBase64 || activeCargo?.mandate_doc_base64 || null,
+      mandateDocBase64: activeCargo?.mandateDocBase64 || activeCargo?.mandate_doc_base64 || null,
+      mandate_doc_filename: activeCargo?.mandateDocFilename || activeCargo?.mandate_doc_filename || null,
+      mandateDocFilename: activeCargo?.mandateDocFilename || activeCargo?.mandate_doc_filename || null,
       notes: party.company_name || party.custom_name
         ? `Origen: Broker Desk (${party.company_name || party.custom_name})`
         : (activeCargo?.notes ? `Origen: ${activeCargo.notes}` : 'Origen: Broker Desk'),
@@ -4961,6 +5046,12 @@ export default function BrokerDeskWorkspace() {
         status: 'INDICATION',
         shipper_plan_tier: c?.shipper_plan_tier || 'pro',
         cargo_source: 'charterer_portal',
+        mandate_type: linkedBlindFormData.mandateType || c?.mandateType || c?.mandate_type || 'EXCLUSIVE_MANDATE',
+        mandateType: linkedBlindFormData.mandateType || c?.mandateType || c?.mandate_type || 'EXCLUSIVE_MANDATE',
+        mandate_doc_base64: linkedBlindFormData.mandateDocBase64 || c?.mandateDocBase64 || c?.mandate_doc_base64 || null,
+        mandateDocBase64: linkedBlindFormData.mandateDocBase64 || c?.mandateDocBase64 || c?.mandate_doc_base64 || null,
+        mandate_doc_filename: linkedBlindFormData.mandateDocFilename || c?.mandateDocFilename || c?.mandate_doc_filename || null,
+        mandateDocFilename: linkedBlindFormData.mandateDocFilename || c?.mandateDocFilename || c?.mandate_doc_filename || null,
         notes: linkedBlindFormData.notes || `Consulta RFQ vinculada a ${linkedBlindFormData.ownerName} (Doble Ciego)`,
       };
 
@@ -4981,6 +5072,10 @@ export default function BrokerDeskWorkspace() {
               brokerName,
               owner_org_id: linkedBlindFormData.ownerCompanyId || null,
               vessel_imo: vesselImo || null,
+              privateOrderId: c?.isPrivateOrder ? c.id : undefined,
+              mandateType: linkedBlindFormData.mandateType || c?.mandateType || c?.mandate_type || 'EXCLUSIVE_MANDATE',
+              mandateDocBase64: linkedBlindFormData.mandateDocBase64 || c?.mandateDocBase64 || c?.mandate_doc_base64 || null,
+              mandateDocFilename: linkedBlindFormData.mandateDocFilename || c?.mandateDocFilename || c?.mandate_doc_filename || null,
             }),
           });
         } catch (linkErr) {
@@ -11498,6 +11593,78 @@ export default function BrokerDeskWorkspace() {
                   onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, notes: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs"
                 />
+              </div>
+
+              {/* Bloque Mandato Zero-Leak */}
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-black uppercase text-indigo-950 flex items-center gap-1.5">
+                    <i className="fa-solid fa-shield-halved text-indigo-600"></i>
+                    <span>Vínculo Comercial & Mandato Zero-Leak</span>
+                  </label>
+                  {/* Badge informativo de sesión bróker */}
+                  {isBrokerLicenseActive ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      <i className="fa-solid fa-circle-check text-[9px] text-emerald-600"></i>
+                      <span>Licencia SeaCharter Broker PRO Activa</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                      <i className="fa-solid fa-clock text-[9px] text-amber-600"></i>
+                      <span>KYC Pendiente</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                      Tipo de vínculo comercial
+                    </label>
+                    <select
+                      value={brokerOrderFormData.mandateType || 'EXCLUSIVE_MANDATE'}
+                      onChange={(e) => setBrokerOrderFormData({ ...brokerOrderFormData, mandateType: e.target.value })}
+                      className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-hidden"
+                    >
+                      <option value="EXCLUSIVE_MANDATE">Mandato Exclusivo / Directo del Fletador</option>
+                      <option value="DIRECT_ORDER">Orden Directa del Principal (Email / LOI)</option>
+                      <option value="MARKET_INQUIRY">Sondeo de Mercado / Co-Brokering</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
+                      Prueba Documental de Mandato (Bóveda Zero-Leak, opcional)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg"
+                        onChange={handleMandateFileChange}
+                        className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer"
+                      />
+                      {brokerOrderFormData.mandateDocFilename && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveMandateFile}
+                          className="text-rose-600 hover:text-rose-800 p-1 text-xs shrink-0 cursor-pointer"
+                          title="Quitar archivo adjunto"
+                        >
+                          <i className="fa-solid fa-trash-can"></i>
+                        </button>
+                      )}
+                    </div>
+                    {brokerOrderFormData.mandateDocFilename && (
+                      <p className="text-[10px] text-emerald-700 font-mono font-semibold mt-1 truncate">
+                        ✓ {brokerOrderFormData.mandateDocFilename} ({brokerOrderFormData.mandateDocSize ? `${(brokerOrderFormData.mandateDocSize / 1024).toFixed(0)} KB` : 'Adjunto'})
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-slate-500 italic leading-tight">
+                  Custodia cifrada en SeaCharter. El Armador verá el sello de Mandato Custodiado sin acceder al archivo ni al nombre de tu cliente.
+                </p>
               </div>
 
               <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">

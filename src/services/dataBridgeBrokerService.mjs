@@ -1087,6 +1087,14 @@ export async function createBrokerPrivateOrder(orderData = {}) {
     status: orderData.status || orderData.order_status || 'OPEN',
     order_status: orderData.status || orderData.order_status || 'OPEN',
     notes: orderData.notes || '',
+    mandate_type: orderData.mandateType || orderData.mandate_type || 'EXCLUSIVE_MANDATE',
+    mandateType: orderData.mandateType || orderData.mandate_type || 'EXCLUSIVE_MANDATE',
+    mandate_doc_base64: orderData.mandateDocBase64 || orderData.mandate_doc_base64 || null,
+    mandateDocBase64: orderData.mandateDocBase64 || orderData.mandate_doc_base64 || null,
+    mandate_doc_filename: orderData.mandateDocFilename || orderData.mandate_doc_filename || null,
+    mandateDocFilename: orderData.mandateDocFilename || orderData.mandate_doc_filename || null,
+    mandate_doc_size: orderData.mandateDocSize != null ? Number(orderData.mandateDocSize) : (orderData.mandate_doc_size != null ? Number(orderData.mandate_doc_size) : null),
+    mandateDocSize: orderData.mandateDocSize != null ? Number(orderData.mandateDocSize) : (orderData.mandate_doc_size != null ? Number(orderData.mandate_doc_size) : null),
   };
 
   const url = `${origin}/api/broker-private-orders`;
@@ -1167,6 +1175,14 @@ export async function updateBrokerPrivateOrder(orderData = {}) {
     status: orderData.status || orderData.order_status || 'OPEN',
     order_status: orderData.status || orderData.order_status || 'OPEN',
     notes: orderData.notes || '',
+    mandate_type: orderData.mandateType || orderData.mandate_type || 'EXCLUSIVE_MANDATE',
+    mandateType: orderData.mandateType || orderData.mandate_type || 'EXCLUSIVE_MANDATE',
+    mandate_doc_base64: orderData.mandateDocBase64 || orderData.mandate_doc_base64 || null,
+    mandateDocBase64: orderData.mandateDocBase64 || orderData.mandate_doc_base64 || null,
+    mandate_doc_filename: orderData.mandateDocFilename || orderData.mandate_doc_filename || null,
+    mandateDocFilename: orderData.mandateDocFilename || orderData.mandate_doc_filename || null,
+    mandate_doc_size: orderData.mandateDocSize != null ? Number(orderData.mandateDocSize) : (orderData.mandate_doc_size != null ? Number(orderData.mandate_doc_size) : null),
+    mandateDocSize: orderData.mandateDocSize != null ? Number(orderData.mandateDocSize) : (orderData.mandate_doc_size != null ? Number(orderData.mandate_doc_size) : null),
   };
 
   const url = `${origin}/api/broker-private-orders`;

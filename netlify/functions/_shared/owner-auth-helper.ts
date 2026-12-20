@@ -4,7 +4,7 @@ import { getPool } from '../../../db/index.js';
 export interface OwnerSessionContext {
   userId: string;
   organizationId: string;
-  role: 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER' | 'BROKER';
   email: string;
   fullName: string | null;
   orgName: string;
@@ -27,6 +27,8 @@ export interface AuthResult {
 export const RDM_ADMIN_ORG_ID = '710ffd09-8d0f-4a04-9c61-68f04ce8e868';
 export const DEMO_OWNER_ORG_ID = '821aee12-9e1b-4f12-a123-55f04ce8e999';
 export const DEMO_CHARTERER_ORG_ID = '932bff23-0f2c-5a23-b234-66a15de9f111';
+export const DEMO_BROKER_ORG_ID = '6a11bb22-3c4d-5e6f-7a8b-9c0d1e2f3a4b';
+export const DEMO_BROKER_USER_ID = '1c8db801-b053-4847-bbc4-edd7d0abbe0e';
 
 let seedCompleted = false;
 
@@ -75,6 +77,20 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_fixture_id text;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_user_id text;
       ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS broker_display_name text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_type text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_doc_sha256 text;
+      ALTER TABLE cargo_inquiries ADD COLUMN IF NOT EXISTS mandate_status text;
+
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_type text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_sha256 text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_status text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_data text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_mime text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_name text;
+      ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_size integer;
+
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role = ANY (ARRAY['SUPER_ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text]));
 
       ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
       ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'QUOTED_TO_BROKER'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));
@@ -111,15 +127,26 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
         kyc_status = CASE WHEN organizations.kyc_status = 'UNVERIFIED' THEN EXCLUDED.kyc_status ELSE organizations.kyc_status END;
     `, [DEMO_CHARTERER_ORG_ID]);
 
-    // 3. Ensure users exist
+    // 4. Check or insert Broker Org
+    await pool.query(`
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, country_code, contact_email)
+      VALUES ($1, 'SeaCharter Broker Desk PRO SL', 'BROKER', 'ACTIVE', 'VERIFIED', 'ES', 'broker@seacharter.com')
+      ON CONFLICT (id) DO UPDATE SET
+        org_type = 'BROKER',
+        subscription_status = 'ACTIVE',
+        vetting_status = 'VERIFIED';
+    `, [DEMO_BROKER_ORG_ID]);
+
+    // 5. Ensure users exist
     await pool.query(`
       INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
       VALUES 
         ('11111111-1111-1111-1111-111111111111', $1, 'admin@rodahmar.com', 'scrypt:admin', 'Rodahmar Super Admin', 'SUPER_ADMIN', true),
         ('22222222-2222-2222-2222-222222222222', $2, 'owner@atlanticosur.com', 'scrypt:owner', 'Cap. Fernando Morales (Armador)', 'OWNER', true),
-        ('33333333-3333-3333-3333-333333333333', $3, 'charterer@glencore.com', 'scrypt:charterer', 'Sarah Jenkins (Fletador)', 'CHARTERER', true)
+        ('33333333-3333-3333-3333-333333333333', $3, 'charterer@glencore.com', 'scrypt:charterer', 'Sarah Jenkins (Fletador)', 'CHARTERER', true),
+        ($4, $5, 'broker@seacharter.com', 'scrypt:broker', 'SeaCharter Broker Desk User', 'BROKER', true)
       ON CONFLICT (id) DO NOTHING;
-    `, [RDM_ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID]);
+    `, [RDM_ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID, DEMO_BROKER_USER_ID, DEMO_BROKER_ORG_ID]);
 
     // 4. Ensure demo vessel positions exist for owner org
     const positionsCheck = await pool.query(
@@ -390,6 +417,24 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           vettingStatus: 'VERIFIED',
         };
       }
+    } else if (candidateRole === 'BROKER') {
+      const resReal = await pool.query(`${query} WHERE (u.role = 'BROKER' OR o.org_type = 'BROKER') AND u.is_active = true LIMIT 1;`);
+      if (resReal.rows.length > 0) {
+        rows = resReal.rows;
+      } else if (allowDemoFallback) {
+        return {
+          userId: candidateId || DEMO_BROKER_USER_ID,
+          organizationId: xOrgId || DEMO_BROKER_ORG_ID,
+          role: 'BROKER',
+          email: 'broker@seacharter.com',
+          fullName: 'SeaCharter Broker Desk User',
+          orgName: 'SeaCharter Broker Desk PRO SL',
+          orgType: 'BROKER',
+          subscriptionStatus: 'ACTIVE',
+          trialEndsAt: null,
+          vettingStatus: 'VERIFIED',
+        };
+      }
     } else if (xOrgId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(xOrgId)) {
       const res = await pool.query(`${query} WHERE u.organization_id = $1 AND u.is_active = true LIMIT 1;`, [xOrgId]);
       rows = res.rows;
@@ -424,7 +469,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   }
 
   const row = rows[0];
-  const effectiveRole = (candidateRole === 'CHARTERER' ? 'CHARTERER' : row.role) as 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER';
+  const effectiveRole = (candidateRole === 'CHARTERER' ? 'CHARTERER' : candidateRole === 'BROKER' ? 'BROKER' : row.role) as 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER' | 'BROKER';
   return {
     userId: row.user_id,
     organizationId: row.organization_id,
