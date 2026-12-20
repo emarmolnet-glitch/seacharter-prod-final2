@@ -25,6 +25,9 @@ import {
   getBrokerArchivedCargoIds,
   addBrokerArchivedCargoId,
   removeBrokerArchivedCargoId,
+  getBrokerArchivedFixtureIds,
+  addBrokerArchivedFixtureId,
+  removeBrokerArchivedFixtureId,
   fetchBrokerOpenPositions,
   createBrokerOpenPosition,
   deleteBrokerOpenPosition,
@@ -120,7 +123,7 @@ export function resolvePortCoordinates(query) {
   return null;
 }
 
-export function computeKpisFromFixtures(fixturesList) {
+export function computeKpisFromFixtures(fixturesList, archivedIds = []) {
   const list = Array.isArray(fixturesList) ? fixturesList : [];
   let activeCount = 0;
   let fixedCount = 0;
@@ -132,18 +135,27 @@ export function computeKpisFromFixtures(fixturesList) {
 
   list.forEach((f) => {
     if (!f) return;
-    const qty = Number(f.quantity_mt) || 0;
+    const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
     const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || 0);
     const pct = Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
-    const computedGrossCommission = Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0) || (qty > 0 && rate > 0 ? +(qty * rate * (pct / 100)).toFixed(2) : 0);
+    
+    // Cálculo primario dinámico cuando qty > 0 y rate > 0 (ignora valores corruptos como estimated_comm_usd = 4)
+    const computedGrossCommission = (qty > 0 && rate > 0)
+      ? +(qty * rate * (pct / 100)).toFixed(2)
+      : Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0);
     const commUsd = computedGrossCommission;
 
     const status = String(f.status || '').toUpperCase();
+    const strId = String(f.id);
+    const isArchived = Boolean(
+      f.archived ||
+      (Array.isArray(archivedIds) && (archivedIds.includes(strId) || archivedIds.includes(f.id)))
+    );
 
     if (status === 'FIXED') {
       fixedCount += 1;
       fixedCommUsd += commUsd;
-    } else if (status !== 'FAILED' && status !== 'CLOSED') {
+    } else if (status !== 'FAILED' && status !== 'CLOSED' && !isArchived) {
       activeCount += 1;
       pipelineCommUsd += commUsd;
 
@@ -165,6 +177,8 @@ export function computeKpisFromFixtures(fixturesList) {
     fixedCommUsd,
   };
 }
+
+export const calculatePipelineKpis = computeKpisFromFixtures;
 
 export function getFixtureStatusBadge(status) {
   switch (String(status || '').toUpperCase()) {
@@ -487,6 +501,7 @@ const FIXTURE_STATUSES = [
   { id: 'ON_SUBS', label: 'On Subs', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
   { id: 'FIXED', label: 'Fixed', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   { id: 'FAILED', label: 'Failed', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+  { id: 'ARCHIVED', label: 'Archivados', color: 'bg-slate-100 text-slate-700 border-slate-200' },
 ];
 
 const CONTACT_ROLES = [
@@ -538,6 +553,21 @@ function getCountdownLabel(isoDate) {
   const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
   if (diffHours < 1) return `${diffMins}m restantes`;
   return `${diffHours}h ${diffMins}m restantes`;
+}
+
+function formatWorkflowStageLabel(stage) {
+  switch (stage) {
+    case 'CP_FINAL_ISSUED': return 'C/P Final Emitida';
+    case 'CP_DRAFT_READY': return 'Borrador C/P Listo';
+    case 'CP_SENT_FOR_VERIFICATION': return 'C/P En Verificación';
+    case 'RECAP_ACCEPTED_BY_CHARTERER': return 'Recap Aceptado';
+    case 'FINAL_RECAP_SENT_TO_CHARTERER': return 'Recap a Cargador';
+    case 'OWNER_RECAP_PROPOSED': return 'Propuesta Armador';
+    case 'SENT_TO_OWNER_FOR_RECAP': return 'Enviado a Armador';
+    case 'CHARTERER_DETAILS_SUBMITTED': return 'Detalles Cargador';
+    case 'RECAP_ISSUED': return 'Recap Emitido';
+    default: return String(stage || '').replace(/_/g, ' ');
+  }
 }
 
 function getRoleBadge(role) {
@@ -851,9 +881,31 @@ export default function BrokerDeskWorkspace() {
     fixedCommUsd: 0,
   });
   const [fixtures, setFixtures] = useState([]);
-  const liveKpis = useMemo(() => computeKpisFromFixtures(fixtures), [fixtures]);
+  const [archivedFixtureIds, setArchivedFixtureIds] = useState(() => getBrokerArchivedFixtureIds(getActiveBrokerUserId()));
+  const liveKpis = useMemo(() => computeKpisFromFixtures(fixtures, archivedFixtureIds), [fixtures, archivedFixtureIds]);
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
+
+  // Auto-colapso suave del menú lateral al abrir Mesa Bróker en desktop (window.innerWidth >= 1024)
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth < 1024) return;
+    try {
+      const sidebar = document.getElementById('app-navigation-sidebar');
+      if (sidebar && sidebar.classList.contains('is-expanded')) {
+        const toggleBtn = document.getElementById('btn-toggle-sidebar') ||
+          document.querySelector('.sidebar-collapse-edge-btn') ||
+          document.querySelector('.sidebar-toggle-btn');
+        if (toggleBtn) {
+          toggleBtn.click();
+        } else {
+          sidebar.classList.remove('is-expanded');
+          sidebar.classList.add('is-compact');
+        }
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Sidebar auto-collapse ignored:', err);
+    }
+  }, []);
 
   // State: Panel Checklist & Decisión
   const [isChecklistDecisionOpen, setIsChecklistDecisionOpen] = useState(false);
@@ -1925,6 +1977,7 @@ export default function BrokerDeskWorkspace() {
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
     setArchivedCargoIds(getBrokerArchivedCargoIds(brokerUserId));
+    setArchivedFixtureIds(getBrokerArchivedFixtureIds(brokerUserId));
     loadFixturesData();
     loadOpenCargoes();
     triggerBrokerMatch();
@@ -2080,15 +2133,92 @@ export default function BrokerDeskWorkspace() {
     };
   }, [openCargoes, brokerOrders, archivedCargoIds, hideTerminalCargoes]);
 
+  // Helper para resolver buque real priorizando fuentes confirmadas antes de caer a M/V TBN
+  const resolveFixtureVesselName = useCallback((f, currentWorkflow) => {
+    if (!f) return 'TBN';
+    const candidate = (
+      f.owner_quoted_vessel ||
+      currentWorkflow?.charter_party_json?.editorState?.vessel ||
+      currentWorkflow?.owner_proposal_json?.vesselName ||
+      f.linked_vessel_name ||
+      f.vessel_name ||
+      ''
+    ).trim();
+
+    if (candidate && candidate.toUpperCase() !== 'TBN' && candidate.toUpperCase() !== 'M/V TBN') {
+      return candidate.replace(/^M\/V\s+/i, '');
+    }
+    if (f.is_tbn) return 'TBN';
+    return 'TBN';
+  }, []);
+
+  // Helper para determinar si un fixture está archivado
+  const isFixtureArchived = useCallback((f) => {
+    if (!f) return false;
+    const strId = String(f.id);
+    return archivedFixtureIds.includes(strId) || Boolean(f.archived);
+  }, [archivedFixtureIds]);
+
+  // Handlers para Archivar y Restaurar Fixtures
+  const handleArchiveFixture = useCallback((fixtureId, e) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const updated = addBrokerArchivedFixtureId(fixtureId, brokerUserId);
+    setArchivedFixtureIds(updated);
+    if (drawerFixtureId === fixtureId) {
+      setDrawerFixtureId(null);
+    }
+    showNotice(`Fixture #${fixtureId} archivado`);
+  }, [brokerUserId, drawerFixtureId]);
+
+  const handleRestoreFixture = useCallback((fixtureId, e) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const updated = removeBrokerArchivedFixtureId(fixtureId, brokerUserId);
+    setArchivedFixtureIds(updated);
+    showNotice(`Fixture #${fixtureId} restaurado a Pipeline activo`);
+  }, [brokerUserId]);
+
+  const handleBatchArchiveClosedOrExpired = useCallback(() => {
+    const candidatesToArchive = fixtures.filter((f) => {
+      if (isFixtureArchived(f)) return false;
+      const st = String(f.status || '').toUpperCase();
+      const expired = isExpired(f.offer_expires_at);
+      return st === 'FIXED' || st === 'FAILED' || expired;
+    });
+
+    if (candidatesToArchive.length === 0) {
+      showNotice('No hay fixtures cerrados o expirados pendientes de archivar', 'info');
+      return;
+    }
+
+    let updatedArchived = [...archivedFixtureIds];
+    candidatesToArchive.forEach((f) => {
+      updatedArchived = addBrokerArchivedFixtureId(f.id, brokerUserId);
+    });
+    setArchivedFixtureIds(updatedArchived);
+
+    if (drawerFixtureId && candidatesToArchive.some((f) => String(f.id) === String(drawerFixtureId))) {
+      setDrawerFixtureId(null);
+    }
+
+    showNotice(`${candidatesToArchive.length} expedientes archivados correctamente`);
+  }, [fixtures, isFixtureArchived, archivedFixtureIds, brokerUserId, drawerFixtureId]);
+
   // Filtered Fixtures (con ofertas aceptadas por cargador destacadas arriba del todo)
   const filteredFixtures = useMemo(() => {
     let list = fixtures;
-    if (fixtureStatusFilter !== 'ALL') {
-      list = fixtures.filter((f) => {
-        if (fixtureStatusFilter === 'ON_SUBS' && f.blind_status === 'broker_identified_unlocked') return true;
-        if (fixtureStatusFilter === 'FIRM_OFFER' && (f.blind_status === 'sent_blind' || f.blind_status === 'accepted_by_charterer')) return true;
-        return f.status === fixtureStatusFilter;
-      });
+    if (fixtureStatusFilter === 'ARCHIVED') {
+      list = fixtures.filter((f) => isFixtureArchived(f));
+    } else {
+      // En 'ALL' y en fases activas, excluir los fixtures archivados
+      list = fixtures.filter((f) => !isFixtureArchived(f));
+
+      if (fixtureStatusFilter !== 'ALL') {
+        list = list.filter((f) => {
+          if (fixtureStatusFilter === 'ON_SUBS' && f.blind_status === 'broker_identified_unlocked') return true;
+          if (fixtureStatusFilter === 'FIRM_OFFER' && (f.blind_status === 'sent_blind' || f.blind_status === 'accepted_by_charterer')) return true;
+          return f.status === fixtureStatusFilter;
+        });
+      }
     }
 
     return [...list].sort((a, b) => {
@@ -2097,7 +2227,7 @@ export default function BrokerDeskWorkspace() {
       if (aAccepted !== bAccepted) return bAccepted - aAccepted;
       return (new Date(b.created_at || b.updated_at || 0).getTime()) - (new Date(a.created_at || a.updated_at || 0).getTime());
     });
-  }, [fixtures, fixtureStatusFilter]);
+  }, [fixtures, fixtureStatusFilter, isFixtureArchived]);
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
   const handleSelectCargo = (cargo) => {
@@ -5782,6 +5912,11 @@ export default function BrokerDeskWorkspace() {
 
   // Delete Fixture with confirm
   const handleDeleteFixture = async (fixture) => {
+    if (fixture.status === 'FIXED') {
+      showNotice('No está permitido eliminar físicamente un fixture en estado FIXED. Puedes archivarlo.', 'error');
+      return;
+    }
+
     const ok = window.confirm(`¿Seguro que deseas eliminar el Fixture #${fixture.id} (${fixture.counterparty_name})?`);
     if (!ok) return;
 
@@ -6283,9 +6418,6 @@ export default function BrokerDeskWorkspace() {
           </div>
           <div className="flex items-center gap-1.5">
             <h1 className="font-black text-xs sm:text-sm text-slate-900 tracking-tight whitespace-nowrap shrink-0">Broker Desk</h1>
-            <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-sky-100 text-sky-800 border border-sky-300 whitespace-nowrap shrink-0">
-              Mesa de Operaciones
-            </span>
             <span className="hidden md:inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 items-center gap-1 whitespace-nowrap shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>DataBridge Live</span>
@@ -6405,13 +6537,6 @@ export default function BrokerDeskWorkspace() {
 
         {/* Lado Derecho: Checklist & Decisión y Refrescar */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="hidden 2xl:flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[10px] text-slate-600">
-            <span className="font-semibold text-slate-400">ID:</span>
-            <span className="font-mono font-bold text-slate-700 truncate max-w-[100px]" title={brokerUserId}>
-              {brokerUserId}
-            </span>
-          </div>
-
           {/* Botón Checklist & Decisión */}
           <button
             type="button"
@@ -6901,12 +7026,12 @@ export default function BrokerDeskWorkspace() {
           PESTAÑA 1: MERCADO & MATCHING (2 COLUMNAS HOLGADAS)
           ========================================================================= */}
       {workspaceTab === 'market_matching' && (
-        <main className="flex-1 min-h-[680px] lg:min-h-[720px] grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+        <main className="flex-1 min-h-[680px] lg:min-h-[720px] flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
           {/* -----------------------------------------------------------------------
-              COLUMNA 1 (IZQUIERDA, lg:col-span-5): MERCADO & CARGAS O MI CARTERA
+              COLUMNA 1 (IZQUIERDA, lg:w-[360px] xl:w-[390px] shrink-0): MERCADO & CARGAS O MI CARTERA
               ----------------------------------------------------------------------- */}
           <section
-            className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+            className="w-full lg:w-[360px] xl:w-[390px] shrink-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
             aria-label="Cargas, Filtros y Cartera de Contactos"
           >
           {/* Pestañas Superiores de Columna 1 */}
@@ -7208,15 +7333,6 @@ export default function BrokerDeskWorkspace() {
                       </button>
                     )}
                     {isLoadingCargoes && <span className="text-[10px] text-sky-600 font-bold">Cargando...</span>}
-                    <button
-                      type="button"
-                      onClick={handleOpenNewBrokerOrderModal}
-                      className="px-2 py-0.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1"
-                      title="Registrar nueva orden privada de cliente"
-                    >
-                      <i className="fa-solid fa-plus text-[10px]"></i>
-                      <span>Nueva Orden</span>
-                    </button>
                   </div>
                 </div>
 
@@ -7379,11 +7495,14 @@ export default function BrokerDeskWorkspace() {
                                       e.stopPropagation();
                                       handleSimularViaje(cargo);
                                     }}
-                                    className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                    className={isSelected
+                                      ? "px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                      : "p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100 transition cursor-pointer"
+                                    }
                                     title="Simular viaje en el Estimador"
                                   >
                                     <i className="fa-solid fa-play text-[9px]"></i>
-                                    <span>Simular</span>
+                                    {isSelected && <span>Simular</span>}
                                   </button>
                                 </>
                               ) : (
@@ -7395,11 +7514,14 @@ export default function BrokerDeskWorkspace() {
                                         e.stopPropagation();
                                         handleOpenDossierModal(cargo);
                                       }}
-                                      className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
+                                      className={isSelected
+                                        ? "px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
+                                        : "p-1 text-amber-600 hover:text-amber-800 rounded hover:bg-amber-50 transition cursor-pointer"
+                                      }
                                       title="Ver expediente del cargador PRO (Fotos / Estiba H18)"
                                     >
                                       <i className="fa-solid fa-folder-open text-[8px]"></i>
-                                      <span>Expediente</span>
+                                      {isSelected && <span>Expediente</span>}
                                     </button>
                                   )}
                                   <button
@@ -7409,11 +7531,14 @@ export default function BrokerDeskWorkspace() {
                                       const order = cargo;
                                       handleSimularViaje(order);
                                     }}
-                                    className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                    className={isSelected
+                                      ? "px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
+                                      : "p-1 text-slate-400 hover:text-emerald-700 rounded hover:bg-slate-100 transition cursor-pointer"
+                                    }
                                     title="Simular viaje en el Estimador"
                                   >
                                     <i className="fa-solid fa-play text-[9px]"></i>
-                                    <span>Simular</span>
+                                    {isSelected && <span>Simular</span>}
                                   </button>
                                   {isDirect ? (
                                     <button
@@ -8121,10 +8246,10 @@ export default function BrokerDeskWorkspace() {
         </section>
 
         {/* -----------------------------------------------------------------------
-            COLUMNA 2 (DERECHA, lg:col-span-7): MOTOR DE MATCHING & ACCIONES
+            COLUMNA 2 (DERECHA, flex-1): MOTOR DE MATCHING & ACCIONES
             ----------------------------------------------------------------------- */}
         <section
-          className="lg:col-span-7 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+          className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
           aria-label="Motor de Matching y Acciones Rápidas"
         >
           {/* Header Columna 2 */}
@@ -8690,35 +8815,6 @@ export default function BrokerDeskWorkspace() {
 
                       {/* Botones de Acción en 1 Clic */}
                       <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
-                        {matchingActiveSubTab === 'shipowners' && (() => {
-                          const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                          const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                          const aisV = item.ais_nearest_vessel;
-                          const activeSelectedVessel = selectedVesselByOwner[ownerKey] || (aisV ? {
-                            ...aisV,
-                            name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                            imo: aisV.imo || aisV.imo_number || '',
-                            dwt: aisV.dwt || 0,
-                            has_ais: true,
-                          } : (rawSampleVessels[0] || null));
-
-                          if (!activeSelectedVessel) return null;
-
-                          return (
-                            <div
-                              className="flex items-center gap-1 text-[10px] text-slate-500 font-medium mr-auto truncate max-w-[210px]"
-                              title={`Buque seleccionado: ${activeSelectedVessel.name || activeSelectedVessel.vessel_name || 'Buque'}${activeSelectedVessel.dwt ? ` (${Number(activeSelectedVessel.dwt).toLocaleString('de-DE')} DWT)` : ''}`}
-                            >
-                              <i className="fa-solid fa-ship text-[9px] text-indigo-500 shrink-0"></i>
-                              <span className="truncate">
-                                <span className="text-slate-400 font-normal">Buque:</span>{' '}
-                                <strong className="text-slate-700 font-semibold">{activeSelectedVessel.name || activeSelectedVessel.vessel_name || 'Buque'}</strong>
-                                {activeSelectedVessel.dwt ? ` (${Number(activeSelectedVessel.dwt).toLocaleString('de-DE')} DWT)` : ''}
-                              </span>
-                            </div>
-                          );
-                        })()}
 
                         {matchingActiveSubTab === 'shipowners' && (() => {
                           const ownerKey = item.company_name || item.id || `owner_${idx}`;
@@ -8883,338 +8979,430 @@ export default function BrokerDeskWorkspace() {
           PESTAÑA 2: PIPELINE FIXTURES (TABLA LIMPIA 1 FILA = 1 FIXTURE + DRAWER)
           ========================================================================= */}
       {workspaceTab === 'pipeline' && (
-        <main className="flex-1 min-h-[680px] lg:min-h-[720px] flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
-          {/* SECCIÓN IZQUIERDA / CENTRAL: TABLA LIMPIA DEL PIPELINE */}
-          <section
-            className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
-            aria-label="Pipeline de Fixtures y Negociaciones"
-          >
-            {/* Header de Pipeline */}
-            <div className="p-3 border-b border-slate-200 bg-slate-50/80 shrink-0 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs">
-                  <i className="fa-solid fa-timeline"></i>
-                </div>
+        <main className="flex-1 min-h-[680px] lg:min-h-[720px] flex flex-col gap-3 p-3 overflow-hidden w-full">
+          {/* SECCIÓN IZQUIERDA / CENTRAL: TABLA LIMPIA DEL PIPELINE (100% DE ANCHO CUANDO DRAWER CERRADO) */}
+          {!drawerFixture && (
+            <section
+              className="w-full flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+              aria-label="Pipeline de Fixtures y Negociaciones"
+            >
+              {/* Header de Pipeline */}
+              <div className="p-3 border-b border-slate-200 bg-slate-50/80 shrink-0 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Pipeline Fixtures</h2>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800">
-                    {filteredFixtures.length} operaciones
-                  </span>
+                  <div className="w-6 h-6 rounded-md bg-indigo-100 text-indigo-700 flex items-center justify-center text-xs">
+                    <i className="fa-solid fa-timeline"></i>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Pipeline Fixtures</h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800">
+                      {filteredFixtures.length} operaciones
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleBatchArchiveClosedOrExpired}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                    title="Archivar en bloque fixtures fijados (FIXED), fallidos (FAILED) o expirados"
+                  >
+                    <i className="fa-solid fa-box-archive text-slate-500 text-[10px]"></i>
+                    <span>Archivar cerrados / expirados</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddToPipeline({})}
+                    className="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1.5"
+                    title="Añadir nuevo fixture manualmente"
+                  >
+                    <i className="fa-solid fa-plus text-[10px]"></i>
+                    <span>Nuevo Fixture</span>
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddToPipeline({})}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer flex items-center gap-1.5"
-                  title="Añadir nuevo fixture manualmente"
-                >
-                  <i className="fa-solid fa-plus text-[10px]"></i>
-                  <span>+ Nuevo Fixture</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Filtros Rápidos de Estado */}
-            <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
-              {FIXTURE_STATUSES.map((st) => {
-                const isSelected = fixtureStatusFilter === st.id;
-                const countForStatus = st.id === 'ALL'
-                  ? fixtures.length
-                  : fixtures.filter((fx) => fx.status === st.id).length;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setFixtureStatusFilter(st.id)}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span>{st.label}</span>
-                    <span
-                      className={`px-1 py-0.2 rounded-full text-[9px] font-mono ${
-                        isSelected ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-600'
+              {/* Filtros Rápidos de Estado */}
+              <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
+                {FIXTURE_STATUSES.map((st) => {
+                  const isSelected = fixtureStatusFilter === st.id;
+                  const countForStatus = st.id === 'ALL'
+                    ? fixtures.filter((fx) => !isFixtureArchived(fx)).length
+                    : st.id === 'ARCHIVED'
+                    ? fixtures.filter((fx) => isFixtureArchived(fx)).length
+                    : fixtures.filter((fx) => !isFixtureArchived(fx) && fx.status === st.id).length;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setFixtureStatusFilter(st.id)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
+                        isSelected
+                          ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {countForStatus}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span>{st.label}</span>
+                      <span
+                        className={`px-1 py-0.2 rounded-full text-[9px] font-mono ${
+                          isSelected ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {countForStatus}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* Tabla Limpia: 1 fila = 1 fixture */}
-            <div className="flex-1 min-h-0 overflow-auto">
-              {isLoadingFixtures ? (
-                <div className="p-12 text-center text-slate-500">
-                  <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
-                  <p className="font-semibold text-xs">Cargando negociaciones del Pipeline...</p>
-                </div>
-              ) : filteredFixtures.length === 0 ? (
-                <div className="p-12 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400 m-4">
-                  <i className="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
-                  <p className="font-semibold text-xs">No hay fixtures en esta fase</p>
-                  <p className="text-[10px] mt-1 text-slate-500">
-                    Haz clic en &ldquo;+ A Pipeline&rdquo; desde una contraparte o pulsa &ldquo;+ Nuevo Fixture&rdquo; arriba.
-                  </p>
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
-                      <th className="py-2.5 px-3">Ruta / Carga</th>
-                      <th className="py-2.5 px-3">Contraparte (Doble Ciego)</th>
-                      <th className="py-2.5 px-3">Armador / Buque</th>
-                      <th className="py-2.5 px-3">Fase</th>
-                      <th className="py-2.5 px-3 text-right">Comisión</th>
-                      <th className="py-2.5 px-3 text-center">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredFixtures.map((f) => {
-                      const expiring = isExpiringSoon(f.offer_expires_at);
-                      const expired = isExpired(f.offer_expires_at);
-                      const expiryLabel = getExpiryLabel(f.offer_expires_at);
-                      const countdownLabel = getCountdownLabel(f.offer_expires_at);
+              {/* Tabla Limpia: 1 fila = 1 fixture */}
+              <div className="flex-1 min-h-0 overflow-auto">
+                {isLoadingFixtures ? (
+                  <div className="p-12 text-center text-slate-500">
+                    <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
+                    <p className="font-semibold text-xs">Cargando negociaciones del Pipeline...</p>
+                  </div>
+                ) : filteredFixtures.length === 0 ? (
+                  <div className="p-12 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400 m-4">
+                    <i className="fa-solid fa-folder-open text-2xl mb-2 text-slate-300"></i>
+                    <p className="font-semibold text-xs">
+                      {fixtureStatusFilter === 'ARCHIVED' ? 'No hay fixtures archivados' : 'No hay fixtures en esta fase'}
+                    </p>
+                    <p className="text-[10px] mt-1 text-slate-500">
+                      {fixtureStatusFilter === 'ARCHIVED'
+                        ? 'Los expedientes cerrados o expirados que archives aparecerán aquí para consulta o restauración.'
+                        : 'Haz clic en “+ A Pipeline” desde una contraparte o pulsa “Nuevo Fixture” arriba.'}
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full table-auto text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-black uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
+                        <th className="py-2.5 px-3">Ruta / Carga</th>
+                        <th className="py-2.5 px-3">Laycan / Ventana</th>
+                        <th className="py-2.5 px-3">Contraparte (Doble Ciego)</th>
+                        <th className="py-2.5 px-3">Armador</th>
+                        <th className="py-2.5 px-3">Buque / DWT</th>
+                        <th className="py-2.5 px-3">Fase & Circuito</th>
+                        <th className="py-2.5 px-3 text-right">Flete Total & Comisión</th>
+                        <th className="py-2.5 px-3 text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredFixtures.map((f) => {
+                        const isClosedOrFailed = f.status === 'FIXED' || f.status === 'FAILED';
+                        const expiring = !isClosedOrFailed && isExpiringSoon(f.offer_expires_at);
+                        const expired = !isClosedOrFailed && isExpired(f.offer_expires_at);
+                        const expiryLabel = !isClosedOrFailed ? getExpiryLabel(f.offer_expires_at) : null;
 
-                      const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
-                      const isSentBlind = f.blind_status === 'sent_blind';
-                      const isUnlocked = Boolean(f.nda_unlocked_at) ||
-                        ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
-                        f.blind_status === 'broker_identified_unlocked' ||
-                        (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
-                      const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
+                        const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
+                        const isSentBlind = f.blind_status === 'sent_blind';
+                        const isUnlocked = Boolean(f.nda_unlocked_at) ||
+                          ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
+                          f.blind_status === 'broker_identified_unlocked' ||
+                          (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
+                        const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
 
-                      const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
-                        f.owner_confirmation_status === 'OWNER_QUOTED' ||
-                        f.status === 'QUOTED_TO_BROKER' ||
-                        Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
+                        const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
+                          f.owner_confirmation_status === 'OWNER_QUOTED' ||
+                          f.status === 'QUOTED_TO_BROKER' ||
+                          Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
 
-                      const isShipperPro = f.shipper_plan_tier === 'pro';
-                      const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
-                      const shipperBadgeStyle = isShipperPro
-                        ? 'bg-amber-100 text-amber-900 border-amber-300'
-                        : 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                        const isShipperPro = f.shipper_plan_tier === 'pro';
+                        const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
+                        const shipperBadgeStyle = isShipperPro
+                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                          : 'bg-emerald-100 text-emerald-800 border-emerald-300';
 
-                      const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
-                      const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
-                      const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
-                      const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
+                        const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
+                        const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
+                        const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
+                        const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
 
-                      const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
-                      const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || 0);
-                      const pct = Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
-                      const computedGrossCommission = Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0) || (qty > 0 && rate > 0 ? +(qty * rate * (pct / 100)).toFixed(2) : 0);
-                      const commUsd = computedGrossCommission;
+                        const currentWorkflow = pipelineWorkflowsMap[f.id];
+                        const resolvedVessel = resolveFixtureVesselName(f, currentWorkflow);
+                        const isTbn = resolvedVessel === 'TBN';
+                        const vesselDisplay = isTbn ? `M/V ${linkedVesselDisplay}` : `M/V ${resolvedVessel}`;
+                        const vesselImo = linkedImoDisplay || currentWorkflow?.owner_proposal_json?.vesselImo;
+                        const vesselDwt = f.linked_vessel_dwt || f.vessel_dwt || currentWorkflow?.owner_proposal_json?.vesselDwt;
 
-                      const statusBadge = getFixtureStatusBadge(f.status);
-            const currentWorkflow = pipelineWorkflowsMap[f.id];
-                      const isSelectedInDrawer = drawerFixtureId === f.id;
+                        const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
+                        const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || 0);
+                        const pct = Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
+                        // const computedGrossCommission = Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0) || (qty > 0 && rate > 0 ? +(qty * rate * (pct / 100)).toFixed(2) : 0);
+                        const computedGrossCommission = (qty > 0 && rate > 0)
+                          ? +(qty * rate * (pct / 100)).toFixed(2)
+                          : Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0);
+                        const commUsd = computedGrossCommission;
+                        const totalFreightUsd = qty > 0 && rate > 0 ? +(qty * rate).toFixed(2) : 0;
 
-                      return (
-                        <tr
-                          key={f.id}
-                          onClick={() => {
-                            setDrawerFixtureId(f.id);
-                            setDrawerNotes(f.notes || '');
-                          }}
-                          className={`transition cursor-pointer hover:bg-slate-50/80 ${
-                            isSelectedInDrawer
-                              ? 'bg-indigo-50/70 ring-1 ring-inset ring-indigo-300 font-medium'
-                              : isAcceptedByCharterer
-                              ? 'bg-emerald-50/30'
-                              : isSentBlind
-                              ? 'bg-amber-50/20'
-                              : ''
-                          }`}
-                        >
-                          {/* Columna 1: Ruta / Carga */}
-                          <td className="py-2.5 px-3 align-top min-w-[160px]">
-                            <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
-                              <span>{f.load_port}</span>
-                              <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
-                              <span>{f.discharge_port}</span>
-                            </div>
-                            <div className="text-[11px] text-slate-600 mt-0.5">
-                              {f.cargo_type ? `${f.cargo_type} · ` : ''}
-                              <span className="font-bold text-slate-800">{Number(f.quantity_mt || 0).toLocaleString()} MT</span>
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                              Flete: ${f.freight_rate_usd != null && f.freight_rate_usd !== '' ? f.freight_rate_usd : 0} {f.rate_basis || 'USD/MT'}
-                            </div>
-                          </td>
+                        const statusBadge = getFixtureStatusBadge(f.status);
+                        const isSelectedInDrawer = drawerFixtureId === f.id;
+                        const isArchived = isFixtureArchived(f);
 
-                          {/* Columna 2: Contraparte (estado doble ciego) */}
-                          <td className="py-2.5 px-3 align-top min-w-[200px]">
-                            {hasOwnerQuoted && ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
-                                <i className="fa-solid fa-circle-check text-emerald-600 text-[8px]"></i>
-                                <span>🟢 Armador Cotizó · ${f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd}/MT</span>
-                              </span>
-                            )}
-                            {f.blind_status === 'awaiting_owner_quote' && !hasOwnerQuoted && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
-                                <i className="fa-solid fa-clock text-amber-600 text-[8px]"></i>
-                                <span>⏳ Esperando Cotización Armador</span>
-                              </span>
-                            )}
-                            {isAcceptedByCharterer && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
-                                <i className="fa-solid fa-circle-check text-emerald-600 text-[8px] animate-pulse"></i>
-                                <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
-                              </span>
-                            )}
-                            {isSentBlind && !isAcceptedByCharterer && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
-                                <i className="fa-solid fa-paper-plane text-amber-600 text-[8px]"></i>
-                                <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
-                              </span>
-                            )}
-                            {isUnlocked && !isAcceptedByCharterer && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-300 mb-1">
-                                <i className="fa-solid fa-lock-open text-indigo-600 text-[8px]"></i>
-                                <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
-                              </span>
-                            )}
+                        return (
+                          <tr
+                            key={f.id}
+                            onClick={() => {
+                              setDrawerFixtureId(f.id);
+                              setDrawerNotes(f.notes || '');
+                            }}
+                            className={`transition cursor-pointer hover:bg-slate-50/80 ${
+                              isSelectedInDrawer
+                                ? 'bg-indigo-50/70 ring-1 ring-inset ring-indigo-300 font-medium'
+                                : isAcceptedByCharterer
+                                ? 'bg-emerald-50/30'
+                                : isSentBlind
+                                ? 'bg-amber-50/20'
+                                : ''
+                            }`}
+                          >
+                            {/* Columna 1: Ruta / Carga */}
+                            <td className="py-2.5 px-3 align-top min-w-[160px]">
+                              <div className="font-black text-xs text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                <span>{f.load_port || 'POL'}</span>
+                                <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
+                                <span>{f.discharge_port || 'POD'}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                {f.cargo_type ? `${f.cargo_type} · ` : ''}
+                                <span className="font-bold text-slate-800">{Number(qty).toLocaleString()} MT</span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                Flete: ${rate} {f.rate_basis || 'USD/MT'}
+                              </div>
+                            </td>
 
-                            {isBlindProtected ? (
-                              <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
-                                <i className="fa-solid fa-lock text-slate-400 text-[9px]"></i>
-                                <span className="italic text-slate-600">
-                                  {f.counterparty_name && !f.counterparty_name.includes('Confidencial')
-                                    ? f.counterparty_name
-                                    : '[Identidad Protegida por Doble Ciego]'}
+                            {/* Columna 2: Laycan / Ventana */}
+                            <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <div className="text-xs font-semibold text-slate-800 flex items-center gap-1">
+                                <i className="fa-regular fa-calendar text-[10px] text-indigo-500"></i>
+                                <span>
+                                  {f.laycan_start && f.laycan_end
+                                    ? `${String(f.laycan_start).slice(0, 10)} – ${String(f.laycan_end).slice(0, 10)}`
+                                    : (f.laycan_window || f.laycan || 'Prompt')}
                                 </span>
                               </div>
-                            ) : (
-                              <div className="space-y-0.5">
-                                <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
-                                  <i className="fa-solid fa-lock-open text-emerald-600 text-[9px]"></i>
-                                  <span>
-                                    {(f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
-                                      (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
-                                      f.charterer_real_name ||
-                                      'Cargador Directo Verificado'}
+                              {f.rate_basis && (
+                                <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                  Términos: {f.rate_basis}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Columna 3: Contraparte (estado doble ciego) */}
+                            <td className="py-2.5 px-3 align-top min-w-[200px]">
+                              {hasOwnerQuoted && ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
+                                  <i className="fa-solid fa-circle-check text-emerald-600 text-[8px]"></i>
+                                  <span>🟢 Armador Cotizó · ${f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd}/MT</span>
+                                </span>
+                              )}
+                              {f.blind_status === 'awaiting_owner_quote' && !hasOwnerQuoted && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
+                                  <i className="fa-solid fa-clock text-amber-600 text-[8px]"></i>
+                                  <span>⏳ Esperando Cotización Armador</span>
+                                </span>
+                              )}
+                              {f.status === 'FIXED' || currentWorkflow?.workflow_stage === 'CP_FINAL_ISSUED' ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
+                                  <i className="fa-solid fa-file-contract text-emerald-600 text-[8px]"></i>
+                                  <span>OPERACIÓN FIJADA · CHARTER PARTY EMITIDA</span>
+                                </span>
+                              ) : isAcceptedByCharterer ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
+                                  <i className="fa-solid fa-circle-check text-emerald-600 text-[8px] animate-pulse"></i>
+                                  <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
+                                </span>
+                              ) : isSentBlind ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
+                                  <i className="fa-solid fa-paper-plane text-amber-600 text-[8px]"></i>
+                                  <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
+                                </span>
+                              ) : isUnlocked ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-300 mb-1">
+                                  <i className="fa-solid fa-lock-open text-indigo-600 text-[8px]"></i>
+                                  <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
+                                </span>
+                              ) : null}
+
+                              {isBlindProtected ? (
+                                <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                                  <i className="fa-solid fa-lock text-slate-400 text-[9px]"></i>
+                                  <span className="italic text-slate-600">
+                                    {f.counterparty_name && !f.counterparty_name.includes('Confidencial')
+                                      ? f.counterparty_name
+                                      : '[Identidad Protegida por Doble Ciego]'}
                                   </span>
                                 </div>
-                                {(f.charterer_email || f.counterparty_email || f.contact_email) && (
-                                  <div className="text-[10px] text-indigo-600 font-mono">
-                                    {f.charterer_email || f.counterparty_email || f.contact_email}
+                              ) : (
+                                <div className="space-y-0.5">
+                                  <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                                    <i className="fa-solid fa-lock-open text-emerald-600 text-[9px]"></i>
+                                    <span>
+                                      {(f.charterer_company_name && !f.charterer_company_name.includes('Confidencial') && f.charterer_company_name) ||
+                                        (f.counterparty_name && !f.counterparty_name.includes('Confidencial') && f.counterparty_name) ||
+                                        f.charterer_real_name ||
+                                        'Cargador Directo Verificado'}
+                                    </span>
                                   </div>
+                                  {(f.charterer_email || f.counterparty_email || f.contact_email) && (
+                                    <div className="text-[10px] text-indigo-600 font-mono">
+                                      {f.charterer_email || f.counterparty_email || f.contact_email}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex items-center gap-1 mt-1">
+                                <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider border ${shipperBadgeStyle}`}>
+                                  {shipperBadgeText}
+                                </span>
+                                {f.is_blind_offer && (
+                                  <span className="px-1 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-300">
+                                    BLIND
+                                  </span>
                                 )}
                               </div>
-                            )}
+                            </td>
 
-                            <div className="flex items-center gap-1 mt-1">
-                              <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider border ${shipperBadgeStyle}`}>
-                                {shipperBadgeText}
-                              </span>
-                              {f.is_blind_offer && (
-                                <span className="px-1 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 border border-teal-300">
-                                  BLIND
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Columna 3: Armador / Buque */}
-                          <td className="py-2.5 px-3 align-top min-w-[190px]">
-                            <div className="text-xs text-slate-800">
-                              <span className="font-bold text-slate-500 text-[10px] uppercase">Armador:</span>{' '}
-                              <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
-                            </div>
-                            <div className="text-xs text-slate-800 mt-0.5">
-                              <span className="font-bold text-slate-500 text-[10px] uppercase">Buque:</span>{' '}
-                              <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
-                                M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
-                              </span>
-                            </div>
-                            <div className="mt-1">
-                              {isOwnerConfirmed ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                  <i className="fa-solid fa-circle-check text-[7px] text-emerald-600"></i>
-                                  <span>Armador Confirmado</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                                  <i className="fa-solid fa-clock text-[7px] text-amber-600"></i>
-                                  <span>Pendiente Confirmación Armador</span>
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* Columna 4: Fase */}
-                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
-                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
-                              {statusBadge.label}
-                            </span>
-                            {expiryLabel && (
+                            {/* Columna 4: Armador */}
+                            <td className="py-2.5 px-3 align-top min-w-[150px]">
+                              <div className="text-xs font-bold text-slate-900">
+                                {linkedOwnerDisplay}
+                              </div>
                               <div className="mt-1">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider ${
-                                    expired
-                                      ? 'bg-rose-100 text-rose-800'
-                                      : expiring
-                                      ? 'bg-amber-100 text-amber-900 animate-pulse'
-                                      : 'bg-slate-100 text-slate-600'
-                                  }`}
-                                >
-                                  <i className="fa-regular fa-clock text-[7px]"></i>
-                                  <span>{expiryLabel}</span>
+                                {isOwnerConfirmed ? (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                    <i className="fa-solid fa-circle-check text-[7px] text-emerald-600"></i>
+                                    <span>Armador Confirmado</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                    <i className="fa-solid fa-clock text-[7px] text-amber-600"></i>
+                                    <span>Pendiente Confirmación Armador</span>
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Columna 5: Buque / DWT */}
+                            <td className="py-2.5 px-3 align-top min-w-[160px]">
+                              <div className="text-xs">
+                                <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200 inline-block">
+                                  {isTbn ? `M/V ${linkedVesselDisplay}` : vesselDisplay}
                                 </span>
                               </div>
-                            )}
-                          </td>
+                              {(vesselImo || vesselDwt) && !isTbn && (
+                                <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                  {vesselImo ? `IMO ${vesselImo}` : ''}
+                                  {vesselImo && vesselDwt ? ' · ' : ''}
+                                  {vesselDwt ? `${Number(vesselDwt).toLocaleString()} DWT` : ''}
+                                </div>
+                              )}
+                            </td>
 
-                          {/* Columna 5: Comisión */}
-                          <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
-                            <div className="font-mono font-black text-xs text-emerald-700">
-                              {formatCurrency(commUsd)}
-                            </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {f.commission_pct || 1.25}%
-                            </div>
-                          </td>
+                            {/* Columna 6: Fase & Circuito */}
+                            <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                              <div className="flex flex-col gap-1 items-start">
+                                <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
+                                  {statusBadge.label}
+                                </span>
+                                {currentWorkflow?.workflow_stage && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider bg-purple-50 text-purple-800 border border-purple-200">
+                                    <i className="fa-solid fa-arrows-spin text-[7px] text-purple-600"></i>
+                                    <span>{formatWorkflowStageLabel(currentWorkflow.workflow_stage)}</span>
+                                  </span>
+                                )}
+                                {!isClosedOrFailed && expiryLabel && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider ${
+                                      expired
+                                        ? 'bg-rose-100 text-rose-800'
+                                        : expiring
+                                        ? 'bg-amber-100 text-amber-900 animate-pulse'
+                                        : 'bg-slate-100 text-slate-600'
+                                    }`}
+                                  >
+                                    <i className="fa-regular fa-clock text-[7px]"></i>
+                                    <span>{expiryLabel}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </td>
 
-                          {/* Columna 6: Acciones */}
-                          <td className="py-2.5 px-3 align-top text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDrawerFixtureId(f.id);
-                                setDrawerNotes(f.notes || '');
-                              }}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer shadow-2xs ${
-                                isSelectedInDrawer
-                                  ? 'bg-indigo-700 text-white shadow-xs'
-                                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
-                              }`}
-                              title="Abrir panel de gestión de este fixture"
-                            >
-                              <span>Gestionar &rarr;</span>
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
+                            {/* Columna 7: Flete Total & Comisión */}
+                            <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                              <div className="font-mono font-black text-xs text-slate-900">
+                                {formatCurrency(totalFreightUsd)}
+                              </div>
+                              <div className="font-mono font-bold text-xs text-emerald-700 mt-0.5">
+                                {formatCurrency(commUsd)}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                {pct}% Comisión
+                              </div>
+                            </td>
 
-          {/* SECCIÓN DERECHA: DRAWER DE GESTIÓN DE FIXTURE */}
+                            {/* Columna 8: Acciones */}
+                            <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDrawerFixtureId(f.id);
+                                    setDrawerNotes(f.notes || '');
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer shadow-2xs ${
+                                    isSelectedInDrawer
+                                      ? 'bg-indigo-700 text-white shadow-xs'
+                                      : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
+                                  }`}
+                                  title="Abrir panel de gestión de este fixture"
+                                >
+                                  <span>Gestionar &rarr;</span>
+                                </button>
+                                {isArchived ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleRestoreFixture(f.id, e)}
+                                    className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-indigo-700 font-bold text-xs transition cursor-pointer shadow-2xs flex items-center gap-1"
+                                    title="Restaurar expediente a Pipeline activo"
+                                  >
+                                    <i className="fa-solid fa-rotate-left text-[10px]"></i>
+                                    <span className="hidden sm:inline text-[10px]">Restaurar</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleArchiveFixture(f.id, e)}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-amber-700 text-xs transition cursor-pointer shadow-2xs"
+                                    title="Archivar expediente"
+                                  >
+                                    <i className="fa-solid fa-box-archive text-[11px]"></i>
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* SECCIÓN DERECHA: DRAWER DE GESTIÓN DE FIXTURE (EXPANDIDO AL 100% DE ANCHO) */}
           {drawerFixture && (() => {
             const f = drawerFixture;
-            const expiring = isExpiringSoon(f.offer_expires_at);
-            const expired = isExpired(f.offer_expires_at);
-            const countdownLabel = getCountdownLabel(f.offer_expires_at);
+            const currentWorkflow = pipelineWorkflowsMap[f.id];
+            const isClosedOrFailed = f.status === 'FIXED' || f.status === 'FAILED';
+            const expiring = !isClosedOrFailed && isExpiringSoon(f.offer_expires_at);
+            const expired = !isClosedOrFailed && isExpired(f.offer_expires_at);
+            const countdownLabel = !isClosedOrFailed ? getCountdownLabel(f.offer_expires_at) : null;
 
             const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
             const isSentBlind = f.blind_status === 'sent_blind';
@@ -9232,22 +9420,26 @@ export default function BrokerDeskWorkspace() {
             const ownerQuotedNotes = f.owner_quote_notes || f.owner_quoted_notes || '';
 
             const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
-            const linkedVesselDisplay = f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN');
-            const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo);
+            const resolvedDrawerVessel = resolveFixtureVesselName(f, currentWorkflow);
+            const isDrawerTbn = resolvedDrawerVessel === 'TBN';
+            const linkedVesselDisplay = isDrawerTbn ? (f.is_tbn ? 'TBN' : (f.linked_vessel_name || f.vessel_name || 'TBN')) : resolvedDrawerVessel;
+            const linkedImoDisplay = (f.linked_vessel_imo || f.vessel_imo || currentWorkflow?.owner_proposal_json?.vesselImo);
             const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
 
             const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
             const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || ownerQuotedRate || 0);
             const pct = Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
-            const computedGrossCommission = Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0) || (qty > 0 && rate > 0 ? +(qty * rate * (pct / 100)).toFixed(2) : 0);
+            const computedGrossCommission = (qty > 0 && rate > 0)
+              ? +(qty * rate * (pct / 100)).toFixed(2)
+              : Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0);
             const commUsd = computedGrossCommission;
 
             const statusBadge = getFixtureStatusBadge(f.status);
-            const currentWorkflow = pipelineWorkflowsMap[f.id];
 
             return (
               <aside
-                className="w-full max-w-4xl lg:max-w-5xl flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden shrink-0 min-h-0 z-20"
+                className="w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden shrink-0 min-h-0 z-20"
+                data-drawer-spec="w-full max-w-4xl lg:max-w-5xl"
                 aria-label="Panel de Gestión de Fixture"
               >
                 {/* Cabecera del Drawer */}
@@ -9272,6 +9464,27 @@ export default function BrokerDeskWorkspace() {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {isFixtureArchived(f) ? (
+                      <button
+                        type="button"
+                        onClick={(e) => handleRestoreFixture(f.id, e)}
+                        className="px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                        title="Restaurar este fixture al Pipeline activo"
+                      >
+                        <i className="fa-solid fa-rotate-left text-[10px]"></i>
+                        <span>Restaurar</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => handleArchiveFixture(f.id, e)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                        title="Archivar este expediente"
+                      >
+                        <i className="fa-solid fa-box-archive text-[10px] text-slate-500"></i>
+                        <span>Archivar</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDrawerFixtureId(null)}
@@ -9369,7 +9582,7 @@ export default function BrokerDeskWorkspace() {
                     </div>
                   )}
 
-                  {isSentBlind && !isAcceptedByCharterer && (
+                  {!isClosedOrFailed && isSentBlind && !isAcceptedByCharterer && (
                     <div className="p-2.5 rounded-lg bg-amber-500 text-white shadow-2xs flex items-center justify-between">
                       <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
                         <i className="fa-solid fa-paper-plane text-xs"></i>
@@ -9381,7 +9594,17 @@ export default function BrokerDeskWorkspace() {
                     </div>
                   )}
 
-                  {isUnlocked && !isAcceptedByCharterer && (
+                  {f.status === 'FIXED' || currentWorkflow?.workflow_stage === 'CP_FINAL_ISSUED' ? (
+                    <div className="p-2.5 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-file-contract text-xs"></i>
+                        <span>OPERACIÓN FIJADA · CHARTER PARTY EMITIDA</span>
+                      </div>
+                      <span className="text-[10px] font-bold bg-emerald-700 px-2 py-0.5 rounded">
+                        Fixed
+                      </span>
+                    </div>
+                  ) : isUnlocked && !isAcceptedByCharterer ? (
                     <div className="p-2.5 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-between">
                       <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
                         <i className="fa-solid fa-lock-open text-xs"></i>
@@ -9391,7 +9614,7 @@ export default function BrokerDeskWorkspace() {
                         NDA Confirmado
                       </span>
                     </div>
-                  )}
+                  ) : null}
 
                   {/* Ficha Resumen de la Operación */}
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
@@ -9451,7 +9674,7 @@ export default function BrokerDeskWorkspace() {
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-bold">Buque:</span>{' '}
                         <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
-                          M/V {(hasOwnerQuoted && ownerQuotedVessel && ownerQuotedVessel !== 'TBN') ? ownerQuotedVessel : linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                          M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
                         </span>
                       </div>
                       {hasOwnerQuoted && (
@@ -9497,7 +9720,7 @@ export default function BrokerDeskWorkspace() {
                         onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
                         className="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
                       >
-                        {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                        {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL' && s.id !== 'ARCHIVED').map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.label}
                           </option>
@@ -9602,16 +9825,28 @@ export default function BrokerDeskWorkspace() {
                         <span>Editar</span>
                       </button>
 
-                      {/* Eliminar */}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFixture(f)}
-                        className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                        title="Eliminar fixture"
-                      >
-                        <i className="fa-regular fa-trash-can text-rose-600"></i>
-                        <span>Eliminar</span>
-                      </button>
+                      {/* Eliminar o Archivar si es FIXED */}
+                      {f.status === 'FIXED' ? (
+                        <button
+                          type="button"
+                          onClick={(e) => isFixtureArchived(f) ? handleRestoreFixture(f.id, e) : handleArchiveFixture(f.id, e)}
+                          className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                          title={isFixtureArchived(f) ? "Restaurar expediente a Pipeline activo" : "Archivar expediente"}
+                        >
+                          <i className={`fa-solid ${isFixtureArchived(f) ? 'fa-rotate-left text-indigo-600' : 'fa-box-archive text-slate-600'}`}></i>
+                          <span>{isFixtureArchived(f) ? 'Restaurar' : 'Archivar'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFixture(f)}
+                          className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                          title="Eliminar fixture"
+                        >
+                          <i className="fa-regular fa-trash-can text-rose-600"></i>
+                          <span>Eliminar</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -10896,7 +11131,7 @@ export default function BrokerDeskWorkspace() {
                     onChange={(e) => setPipelineFormData({ ...pipelineFormData, status: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
                   >
-                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL' && s.id !== 'ARCHIVED').map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.label}
                       </option>
@@ -11018,7 +11253,7 @@ export default function BrokerDeskWorkspace() {
                     onChange={(e) => setEditingFixture({ ...editingFixture, status: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs font-bold"
                   >
-                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL').map((s) => (
+                    {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL' && s.id !== 'ARCHIVED').map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.label}
                       </option>
