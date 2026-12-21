@@ -11082,6 +11082,13 @@
             background: transparent !important;
         }
 
+        .sidebar-badge:empty,
+        .sidebar-badge.hidden,
+        span[id*="badge"].hidden,
+        span[id*="badge"]:empty {
+            display: none !important;
+        }
+
         #app-navigation-sidebar.is-expanded #btn-toggle-databridge .sidebar-text {
             display: inline-flex !important;
             align-items: center !important;
@@ -35078,14 +35085,17 @@ function createRouteAnchorElement(type) {
                     if (this.badges.unreadInquiriesCount > 0) {
                         bInq.textContent = `+${this.badges.unreadInquiriesCount} ${this.badges.unreadInquiriesCount === 1 ? 'nueva' : 'nuevas'}`;
                         bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0';
-                        bInq.style.display = 'inline-flex';
+                        bInq.style.setProperty('display', 'inline-flex');
+                        bInq.classList.remove('hidden');
                     } else if (this.badges.pendingInquiriesCount > 0) {
                         bInq.textContent = String(this.badges.pendingInquiriesCount);
                         bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0';
-                        bInq.style.display = 'inline-flex';
+                        bInq.style.setProperty('display', 'inline-flex');
+                        bInq.classList.remove('hidden');
                     } else {
                         bInq.textContent = '';
-                        bInq.style.display = 'none';
+                        bInq.className = 'ml-auto hidden';
+                        bInq.style.setProperty('display', 'none', 'important');
                     }
                 }
 
@@ -35095,8 +35105,16 @@ function createRouteAnchorElement(type) {
                 const bRec = document.getElementById('owner-badge-recaps');
                 if (bRec) {
                     const count = this.badges.recapsCount || 0;
-                    bRec.textContent = String(count);
-                    bRec.style.display = count > 0 ? 'inline-flex' : 'none';
+                    if (count > 0) {
+                        bRec.textContent = String(count);
+                        bRec.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0';
+                        bRec.style.setProperty('display', 'inline-flex');
+                        bRec.classList.remove('hidden');
+                    } else {
+                        bRec.textContent = '';
+                        bRec.className = 'ml-auto hidden';
+                        bRec.style.setProperty('display', 'none', 'important');
+                    }
                 }
             }
         };
@@ -35152,17 +35170,17 @@ function createRouteAnchorElement(type) {
                     if (this.badges.unreadInquiriesCount > 0) {
                         bInq.textContent = `+${this.badges.unreadInquiriesCount}`;
                         bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0';
-                        bInq.style.display = 'inline-flex';
+                        bInq.style.setProperty('display', 'inline-flex');
                         bInq.classList.remove('hidden');
                     } else if (this.badges.totalInquiriesCount > 0) {
                         bInq.textContent = String(this.badges.totalInquiriesCount);
                         bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold shrink-0';
-                        bInq.style.display = 'inline-flex';
+                        bInq.style.setProperty('display', 'inline-flex');
                         bInq.classList.remove('hidden');
                     } else {
                         bInq.textContent = '';
-                        bInq.className = 'sidebar-badge ml-auto hidden';
-                        bInq.style.display = 'none';
+                        bInq.className = 'ml-auto hidden';
+                        bInq.style.setProperty('display', 'none', 'important');
                     }
                 }
 
@@ -35190,8 +35208,8 @@ function createRouteAnchorElement(type) {
                 const bRadar = document.getElementById('shipper-badge-radar');
                 if (bRadar) {
                     bRadar.textContent = '';
-                    bRadar.className = 'sidebar-badge ml-auto hidden';
-                    bRadar.style.display = 'none';
+                    bRadar.className = 'ml-auto hidden';
+                    bRadar.style.setProperty('display', 'none', 'important');
                 }
 
                 const bRec = document.getElementById('shipper-badge-recaps');
@@ -35200,12 +35218,12 @@ function createRouteAnchorElement(type) {
                     if (count > 0) {
                         bRec.textContent = String(count);
                         bRec.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0';
-                        bRec.style.display = 'inline-flex';
+                        bRec.style.setProperty('display', 'inline-flex');
                         bRec.classList.remove('hidden');
                     } else {
                         bRec.textContent = '';
-                        bRec.className = 'sidebar-badge ml-auto hidden';
-                        bRec.style.display = 'none';
+                        bRec.className = 'ml-auto hidden';
+                        bRec.style.setProperty('display', 'none', 'important');
                     }
                 }
             }
@@ -35422,17 +35440,21 @@ function createRouteAnchorElement(type) {
                             const unread = window.OwnerPortalBridge?.badges?.unreadInquiriesCount || 0;
                             const pending = window.OwnerPortalBridge?.badges?.pendingInquiriesCount || 0;
                             if (unread > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0">+${unread} ${unread === 1 ? 'nueva' : 'nuevas'}</span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0" style="display:inline-flex;">+${unread} ${unread === 1 ? 'nueva' : 'nuevas'}</span>`;
                             } else if (pending > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">${pending}</span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0" style="display:inline-flex;">${pending}</span>`;
                             } else {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0" style="display:none;"></span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="ml-auto hidden" style="display:none !important;"></span>`;
                             }
                         } else if (item.id === 'recaps') {
                             const count = window.OwnerPortalBridge?.badges?.recapsCount || 0;
-                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0" style="${count > 0 ? '' : 'display:none;'}">${count}</span>`;
+                            if (count > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0" style="display:inline-flex;">${count}</span>`;
+                            } else {
+                                badgeMarkup = `<span id="${item.badgeId}" class="ml-auto hidden" style="display:none !important;"></span>`;
+                            }
                         } else {
-                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0">${item.initialCount}</span>`;
+                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0" style="display:inline-flex;">${item.initialCount}</span>`;
                         }
 
                         btn.innerHTML = `
@@ -35528,11 +35550,11 @@ function createRouteAnchorElement(type) {
                             const unread = window.ShipperPortalBridge?.badges?.unreadInquiriesCount || 0;
                             const total = window.ShipperPortalBridge?.badges?.totalInquiriesCount || 0;
                             if (unread > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0">+${unread}</span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0" style="display:inline-flex;">+${unread}</span>`;
                             } else if (total > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold shrink-0">${total}</span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold shrink-0" style="display:inline-flex;">${total}</span>`;
                             } else {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="ml-auto hidden" style="display:none !important;"></span>`;
                             }
                         } else if (item.id === 'kyc') {
                             const lvl = Number(window.ShipperPortalBridge?.badges?.kycLevel || 0);
@@ -35544,13 +35566,13 @@ function createRouteAnchorElement(type) {
                                 badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">Pendiente</span>`;
                             }
                         } else if (item.id === 'radar') {
-                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                            badgeMarkup = '';
                         } else if (item.id === 'recaps') {
                             const count = window.ShipperPortalBridge?.badges?.recapsCount || 0;
                             if (count > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0">${count}</span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0" style="display:inline-flex;">${count}</span>`;
                             } else {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                                badgeMarkup = `<span id="${item.badgeId}" class="ml-auto hidden" style="display:none !important;"></span>`;
                             }
                         }
 
