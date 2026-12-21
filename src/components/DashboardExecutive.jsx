@@ -324,10 +324,31 @@ export default function DashboardExecutive({ contractData }) {
 
         {/* Cabecera Principal */}
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-3 text-slate-900 break-inside-avoid print:rounded-none print:border-slate-300 print:shadow-none print:text-black">
-          <div>
-            <span className="text-xs font-semibold tracking-wider text-cyan-600 uppercase">Contrato Marítimo · Control Ejecutivo</span>
-            <h1 className="text-lg font-bold text-slate-900 mt-0.5">Dashboard Ejecutivo & Laytime</h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">Visión consolidada del viaje, la exposición contractual y los hitos de plancha.</p>
+          <div className="flex items-center gap-3 flex-wrap">
+            <button
+              type="button"
+              id="btn-executive-return-owner-mode"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  if (typeof window.handleReturnToOwnerMode === 'function') {
+                    window.handleReturnToOwnerMode();
+                  } else {
+                    if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
+                    if (typeof window.closeTrackingLive === 'function') window.closeTrackingLive();
+                    if (typeof window.switchTab === 'function') window.switchTab('OWNER');
+                  }
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-700 text-xs font-bold transition shadow-xs cursor-pointer shrink-0 print:hidden"
+              title="Volver al Modo Armador"
+            >
+              <span>← Volver al Modo Armador</span>
+            </button>
+            <div>
+              <span className="text-xs font-semibold tracking-wider text-cyan-600 uppercase">Contrato Marítimo · Control Ejecutivo</span>
+              <h1 className="text-lg font-bold text-slate-900 mt-0.5">Dashboard Ejecutivo & Laytime</h1>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">Visión consolidada del viaje, la exposición contractual y los hitos de plancha.</p>
+            </div>
           </div>
           <div className="flex items-stretch gap-2 print:block">
             <button
@@ -795,7 +816,7 @@ export default function DashboardExecutive({ contractData }) {
         )}
 
         {/* Bloque Detallado: Auditoría de Plancha & Demoras (Statement of Facts) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 text-slate-900 shadow-sm space-y-3 break-inside-avoid print:mt-4 print:break-before-auto print:border-slate-300 print:shadow-none print:text-black">
+        <div id="section-laytime-sof-audit" className="bg-white border border-slate-200 rounded-xl p-4 text-slate-900 shadow-sm space-y-3 break-inside-avoid print:mt-4 print:break-before-auto print:border-slate-300 print:shadow-none print:text-black">
           <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
             <div>
               <h2 className="text-sm sm:text-base font-bold text-slate-900">Auditoría de Plancha & Tiempos de Puerto</h2>
