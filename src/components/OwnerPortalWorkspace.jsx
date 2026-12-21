@@ -23,6 +23,7 @@ import {
   dispatchWorkflowEmail,
 } from '../services/recapWorkflowService.mjs';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -2708,6 +2709,34 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       setSyncNotice('No se pudo sincronizar con DataBridge en este momento');
     } finally {
       setIsSyncingLiveTrust(false);
+    }
+  };
+
+  const [isDownloadingOwnerMandate, setIsDownloadingOwnerMandate] = useState(false);
+
+  const handleDownloadOwnerMandate = async (inq) => {
+    if (!inq?.id) return;
+    setIsDownloadingOwnerMandate(true);
+    try {
+      const res = await fetch(`/api/v1/owner/inquiries/${inq.id}/proof`, {
+        headers: { Accept: 'application/json', 'x-role': 'OWNER' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.dataUrl) {
+        throw new Error(data?.error || tPortal('No se pudo obtener el documento de mandato original.', lang));
+      }
+      const a = document.createElement('a');
+      a.href = data.dataUrl;
+      a.download = data.fileName || 'Mandato_Verificado.pdf';
+      a.target = '_blank';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch (err) {
+      console.error('[OwnerPortal] Error downloading mandate proof:', err);
+      alert(err.message || tPortal('Error al descargar mandato original', lang));
+    } finally {
+      setIsDownloadingOwnerMandate(false);
     }
   };
 
@@ -6091,6 +6120,36 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                           </span>
                                         </div>
 
+                                        {/* Acceso al Mandato Original tras Recap Definitivo */}
+                                        {(() => {
+                                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                                            cargoMandate: inq,
+                                            viewerRole: 'OWNER',
+                                            workflowStage: 'CP_FINAL_ISSUED',
+                                            routeScope: inq,
+                                          });
+
+                                          if (!mp?.hasMandate) return null;
+
+                                          return (
+                                            <div className="pt-2 border-t border-emerald-200/80 flex items-center justify-between flex-wrap gap-2">
+                                              <div className="flex items-center gap-1.5 text-[11px] text-emerald-900 font-bold">
+                                                <i className="fa-solid fa-file-shield text-emerald-700"></i>
+                                                <span>Prueba Documental / Mandato de Carga Original (Desbloqueado tras Recap)</span>
+                                              </div>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDownloadOwnerMandate(inq)}
+                                                disabled={isDownloadingOwnerMandate}
+                                                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                                              >
+                                                <i className="fa-solid fa-download text-[11px]"></i>
+                                                <span>Ver / Descargar Mandato Original</span>
+                                              </button>
+                                            </div>
+                                          );
+                                        })()}
+
                                         {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
                                           <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                             <div
@@ -6195,6 +6254,41 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </h4>
                               </div>
 
+                              {/* Píldora verde destacada de Mandato Zero-Leak si mandateProof?.hasMandate */}
+                              {(() => {
+                                const currentWf = ownerWorkflowsMap[inq.id];
+                                const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                                  cargoMandate: inq,
+                                  viewerRole: 'OWNER',
+                                  workflowStage: currentWf?.workflow_stage || inq.status,
+                                  routeScope: inq,
+                                });
+
+                                if (!mp?.hasMandate) return null;
+
+                                return (
+                                  <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 text-xs shadow-2xs space-y-1">
+                                    <div className="flex items-center justify-between gap-1 flex-wrap">
+                                      <span className="font-black text-emerald-900 flex items-center gap-1.5 text-[11px] uppercase tracking-wide">
+                                        <i className="fa-solid fa-stamp text-emerald-600 text-sm"></i>
+                                        <span>Mandato de Carga Verificado · Carga Real (Zero-Leak)</span>
+                                      </span>
+                                      {mp.custodyHash && (
+                                        <span className="font-mono text-[10px] font-bold bg-white text-emerald-900 px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
+                                          Hash: sha256:{mp.custodyHash}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] text-emerald-800 font-medium">
+                                      <span>Alcance: <strong className="font-bold text-emerald-950 font-mono">{mp.verifiedScope || `${inq.polName} → ${inq.podName} · ${Number(inq.cargoQtyMt || 0).toLocaleString()} MT`}</strong></span>
+                                      {mp.uploadedAt && (
+                                        <span className="text-[10px] text-emerald-700">Fecha: {new Date(mp.uploadedAt).toLocaleDateString()}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
                               {/* Semáforo de 4 estados de verificación */}
                               {(() => {
                                 const vState = verificationEval.mandateVerificationState;
@@ -6298,10 +6392,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     <button
                                       type="button"
                                       onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
-                                      style={{ color: '#ffffff', backgroundColor: '#4f46e5' }}
-                                      className="flex-1 py-1.5 px-2 !bg-indigo-600 hover:!bg-indigo-700 !text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs whitespace-nowrap"
+                                      className="flex-1 py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-[11px] transition cursor-pointer shadow-2xs whitespace-nowrap text-center"
                                     >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Ver Resultado Completo', lang)}</span>
+                                      <span className="text-white font-semibold">{tPortal('Ver Resultado Completo', lang)}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -7315,6 +7408,99 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   Entidad mercantil validada mediante Bóveda KYC DataBridge. Escrituras, balances y datos bancarios custodiados bajo confidencialidad estricta (Zero-Leak).
                 </p>
               </div>
+
+              {/* Acreditación de Mandato de Carga (Zero-Leak) */}
+              {(() => {
+                const currentWf = ownerWorkflowsMap[selectedVettingInquiry.id];
+                const stage = currentWf?.workflow_stage || selectedVettingInquiry.mandateProof?.workflowStage || selectedVettingInquiry.status;
+                const mp = selectedVettingInquiry.mandateProof || selectedVettingInquiry.mandate_proof || buildSanitizedMandateProof({
+                  cargoMandate: selectedVettingInquiry,
+                  viewerRole: 'OWNER',
+                  workflowStage: stage,
+                  routeScope: selectedVettingInquiry,
+                });
+
+                const isUnlocked = mp?.isOriginalUnlocked || isDefinitiveRecapFinalized(stage);
+
+                if (!mp?.hasMandate) {
+                  return (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-[11px] space-y-0.5">
+                      <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
+                        <span>📜 Acreditación de Mandato de Carga</span>
+                      </p>
+                      <p>No se ha registrado prueba documental ni mandato adjunto para esta consulta comercial.</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="p-3.5 bg-emerald-50/80 border border-emerald-300 rounded-2xl text-emerald-950 text-xs space-y-2.5 shadow-2xs">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-emerald-700 text-sm">🛡️</span>
+                        <h4 className="font-black text-xs text-emerald-950 uppercase tracking-wider">
+                          Acreditación de Mandato de Carga (Zero-Leak)
+                        </h4>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900 border border-emerald-300">
+                        {mp.status === 'VERIFIED_BY_BROKER' ? 'Validado por Bróker' : 'Mandato Verificado OK'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] bg-white/90 p-2.5 rounded-xl border border-emerald-200/80">
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Estado:</span>
+                        <span className="font-bold text-emerald-900 block">
+                          {mp.status === 'VERIFIED_BY_BROKER' ? 'Verificado por Bróker' : 'Depositado y Custodiado'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Hash de Custodia:</span>
+                        <span className="font-mono font-bold text-indigo-800 block">
+                          {mp.custodyHash ? `sha256:${mp.custodyHash}` : 'sha256:verificado'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Alcance Operativo:</span>
+                        <span className="font-bold text-slate-800 font-mono block truncate">
+                          {mp.verifiedScope || `${selectedVettingInquiry.polName} → ${selectedVettingInquiry.podName} · ${Number(selectedVettingInquiry.cargoQtyMt || 0).toLocaleString()} MT`}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Fecha Registro:</span>
+                        <span className="font-bold text-slate-800 block">
+                          {mp.uploadedAt ? new Date(mp.uploadedAt).toLocaleDateString() : 'Activa en plataforma'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!isUnlocked ? (
+                      <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium leading-snug flex items-start gap-2">
+                        <span className="text-amber-600 text-sm shrink-0">🔒</span>
+                        <span>
+                          Mandato firmado depositado bajo protocolo Zero-Leak. El documento original se desbloqueará automáticamente al finalizar el Recap definitivo.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] text-emerald-900 font-bold flex items-center gap-1">
+                          <i className="fa-solid fa-unlock text-emerald-600"></i>
+                          <span>Recap Definitivo Finalizado · Documento Original Desbloqueado</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadOwnerMandate(selectedVettingInquiry)}
+                          disabled={isDownloadingOwnerMandate}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                        >
+                          <i className="fa-solid fa-download text-[11px]"></i>
+                          <span>Ver / Descargar Mandato Original</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Parámetros de Carga */}
               <div>

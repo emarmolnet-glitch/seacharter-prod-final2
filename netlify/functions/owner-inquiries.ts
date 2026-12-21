@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
+import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from './lib/mandateProofZeroLeak.mjs';
 
 // Sanitizador Zero-Leak de Recaps para Portal del Armador
 export function sanitizeRecapForPortal(recap: any, role: 'charterer' | 'owner' = 'owner') {
@@ -56,6 +57,175 @@ export function sanitizeRecapForPortal(recap: any, role: 'charterer' | 'owner' =
   };
 }
 
+// Helper para resolver herencia de mandato desde la carga origen (para filas clonadas o antiguas como CP-2026-248)
+async function resolveInheritedMandate(pool: any, row: any, snapshot: any) {
+  let proofData = row?.mandate_proof_data || null;
+  let proofName = row?.mandate_proof_name || null;
+  let proofMime = row?.mandate_proof_mime || null;
+  let proofSize = row?.mandate_proof_size != null ? Number(row.mandate_proof_size) : null;
+  let docSha256 = row?.mandate_doc_sha256 || null;
+  let status = row?.mandate_status || null;
+  let mandateType = row?.mandate_type || null;
+
+  let brokerFixId = row?.broker_fixture_id || snapshot?.brokerFixtureId || snapshot?.broker_fixture_id || null;
+  let sourceInqId = snapshot?.sourceInquiryId || snapshot?.source_inquiry_id || snapshot?.clonedFromInquiryId || snapshot?.cloned_from_inquiry_id || snapshot?.parentInquiryId || snapshot?.parent_inquiry_id || null;
+
+  if (proofData && (proofName || docSha256)) {
+    return { proofData, proofName, proofMime, proofSize, docSha256, status, mandateType, resolvedBrokerFixId: brokerFixId };
+  }
+
+  // Resolver siempre desde broker_fixtures por id, owner_inquiry_id o charterer_cargo_id
+  if (row?.id || brokerFixId) {
+    try {
+      const targetQueryVal = String(brokerFixId || row?.id || '');
+      const bfRes = await pool.query(`
+        SELECT id, charterer_cargo_id, owner_inquiry_id
+        FROM broker_fixtures
+        WHERE id::text = $1
+           OR owner_inquiry_id::text = $1
+           OR charterer_cargo_id::text = $1
+        ORDER BY id DESC
+        LIMIT 1;
+      `, [targetQueryVal]);
+      if (bfRes.rows.length > 0) {
+        const bf = bfRes.rows[0];
+        if (!brokerFixId && bf.id) brokerFixId = bf.id;
+        const origCargoId = bf.charterer_cargo_id;
+        if (origCargoId && String(origCargoId) !== String(row?.id || '')) {
+          if (!sourceInqId) sourceInqId = origCargoId;
+          const origInqRes = await pool.query(`
+            SELECT mandate_proof_data, mandate_proof_name, mandate_proof_mime, mandate_proof_size, mandate_doc_sha256, mandate_status, mandate_type
+            FROM cargo_inquiries
+            WHERE id::text = $1
+            LIMIT 1;
+          `, [String(origCargoId)]);
+          if (origInqRes.rows.length > 0) {
+            const orig = origInqRes.rows[0];
+            if (orig.mandate_proof_data || orig.mandate_doc_sha256 || orig.mandate_proof_name) {
+              proofData = proofData || orig.mandate_proof_data;
+              proofName = proofName || orig.mandate_proof_name;
+              proofMime = proofMime || orig.mandate_proof_mime;
+              proofSize = proofSize != null ? proofSize : (orig.mandate_proof_size != null ? Number(orig.mandate_proof_size) : null);
+              docSha256 = docSha256 || orig.mandate_doc_sha256;
+              status = status || orig.mandate_status;
+              mandateType = mandateType || orig.mandate_type;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 1. Resolver por sourceInquiryId / clonedFromInquiryId
+  if ((!proofData || !docSha256) && sourceInqId) {
+    try {
+      const srcRes = await pool.query(`
+        SELECT mandate_proof_data, mandate_proof_name, mandate_proof_mime, mandate_proof_size, mandate_doc_sha256, mandate_status, mandate_type
+        FROM cargo_inquiries
+        WHERE id::text = $1
+        LIMIT 1;
+      `, [String(sourceInqId)]);
+      if (srcRes.rows.length > 0) {
+        const src = srcRes.rows[0];
+        if (src.mandate_proof_data || src.mandate_doc_sha256 || src.mandate_proof_name) {
+          proofData = proofData || src.mandate_proof_data;
+          proofName = proofName || src.mandate_proof_name;
+          proofMime = proofMime || src.mandate_proof_mime;
+          proofSize = proofSize != null ? proofSize : (src.mandate_proof_size != null ? Number(src.mandate_proof_size) : null);
+          docSha256 = docSha256 || src.mandate_doc_sha256;
+          status = status || src.mandate_status;
+          mandateType = mandateType || src.mandate_type;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2. Resolver por broker_fixtures (charterer_cargo_id)
+  if ((!proofData || !docSha256) && brokerFixId) {
+    try {
+      const bfRes = await pool.query(`
+        SELECT charterer_cargo_id
+        FROM broker_fixtures
+        WHERE id::text = $1
+        LIMIT 1;
+      `, [String(brokerFixId)]);
+      if (bfRes.rows.length > 0) {
+        const bf = bfRes.rows[0];
+        const origCargoId = bf.charterer_cargo_id;
+        if (origCargoId && String(origCargoId) !== String(row?.id || '')) {
+          const origInqRes = await pool.query(`
+            SELECT mandate_proof_data, mandate_proof_name, mandate_proof_mime, mandate_proof_size, mandate_doc_sha256, mandate_status, mandate_type
+            FROM cargo_inquiries
+            WHERE id::text = $1
+            LIMIT 1;
+          `, [String(origCargoId)]);
+          if (origInqRes.rows.length > 0) {
+            const orig = origInqRes.rows[0];
+            if (orig.mandate_proof_data || orig.mandate_doc_sha256 || orig.mandate_proof_name) {
+              proofData = proofData || orig.mandate_proof_data;
+              proofName = proofName || orig.mandate_proof_name;
+              proofMime = proofMime || orig.mandate_proof_mime;
+              proofSize = proofSize != null ? proofSize : (orig.mandate_proof_size != null ? Number(orig.mandate_proof_size) : null);
+              docSha256 = docSha256 || orig.mandate_doc_sha256;
+              status = status || orig.mandate_status;
+              mandateType = mandateType || orig.mandate_type;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Resolver por broker_fixture_id (en otras filas de cargo_inquiries)
+  if ((!proofData || !docSha256) && brokerFixId) {
+    try {
+      const fixRes = await pool.query(`
+        SELECT mandate_proof_data, mandate_proof_name, mandate_proof_mime, mandate_proof_size, mandate_doc_sha256, mandate_status, mandate_type
+        FROM cargo_inquiries
+        WHERE (broker_fixture_id::text = $1 OR vetting_snapshot_json->>'brokerFixtureId' = $1 OR id::text = $1)
+          AND id::text <> $2
+          AND (mandate_proof_data IS NOT NULL OR mandate_doc_sha256 IS NOT NULL OR mandate_proof_name IS NOT NULL)
+        ORDER BY created_at ASC
+        LIMIT 1;
+      `, [String(brokerFixId), String(row?.id || '')]);
+      if (fixRes.rows.length > 0) {
+        const fixInq = fixRes.rows[0];
+        proofData = proofData || fixInq.mandate_proof_data;
+        proofName = proofName || fixInq.mandate_proof_name;
+        proofMime = proofMime || fixInq.mandate_proof_mime;
+        proofSize = proofSize != null ? proofSize : (fixInq.mandate_proof_size != null ? Number(fixInq.mandate_proof_size) : null);
+        docSha256 = docSha256 || fixInq.mandate_doc_sha256;
+        status = status || fixInq.mandate_status;
+        mandateType = mandateType || fixInq.mandate_type;
+      }
+    } catch (_) {}
+  }
+
+  // 3. Resolver desde broker_private_orders
+  if ((!proofData || !docSha256) && brokerFixId) {
+    try {
+      const bpoRes = await pool.query(`
+        SELECT mandate_doc_data, mandate_doc_name, mandate_doc_mime, mandate_doc_size, mandate_doc_sha256, mandate_status, mandate_type
+        FROM broker_private_orders
+        WHERE id::text = $1
+        LIMIT 1;
+      `, [String(brokerFixId)]);
+      if (bpoRes.rows.length > 0) {
+        const bpo = bpoRes.rows[0];
+        proofData = proofData || bpo.mandate_doc_data;
+        proofName = proofName || bpo.mandate_doc_name;
+        proofMime = proofMime || bpo.mandate_doc_mime;
+        proofSize = proofSize != null ? proofSize : (bpo.mandate_doc_size != null ? Number(bpo.mandate_doc_size) : null);
+        docSha256 = docSha256 || bpo.mandate_doc_sha256;
+        status = status || bpo.mandate_status;
+        mandateType = mandateType || bpo.mandate_type;
+      }
+    } catch (_) {}
+  }
+
+  return { proofData, proofName, proofMime, proofSize, docSha256, status, mandateType, resolvedBrokerFixId: brokerFixId };
+}
+
 export default async (request: Request, context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
@@ -81,6 +251,13 @@ export default async (request: Request, context: Context) => {
   const pool = getPool();
   const url = new URL(request.url);
 
+  // Verificación estricta de roles: NUNCA permitir que un OWNER se eleve a BROKER ni SHIPPER
+  const isRealSuperUser = session.role === 'SUPER_ADMIN' || (session.role as string) === 'SUPERUSER' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
+  const isRealBroker = session.role === 'BROKER';
+  const canActAsBroker = isRealBroker || isRealSuperUser;
+  const isRealShipper = (session.role as string) === 'CHARTERER' || (session.role as string) === 'SHIPPER';
+  const isOwnerSession = session.role === 'OWNER';
+
   // Parse path: /api/v1/owner/inquiries/:id/decision or /api/v1/owner/inquiries/:id/proof or /api/v1/owner/inquiries
   const segments = url.pathname.split('/').filter(Boolean);
   const inqIdx = segments.indexOf('inquiries');
@@ -101,8 +278,10 @@ export default async (request: Request, context: Context) => {
         return Response.json({ success: false, error: t('Debe especificar el ID de la consulta.') }, { status: 400 });
       }
 
-      const isSuperUser = session.role === 'SUPER_ADMIN' || session.role === 'SUPERUSER';
-      if (session.role !== 'OWNER' && !isSuperUser) {
+      // NUNCA permitir elevación de rol a un OWNER mediante parámetros de URL o cabeceras
+      const canAccessProofDirectly = canActAsBroker || isRealShipper;
+
+      if (!isOwnerSession && !canAccessProofDirectly) {
         return Response.json({
           success: false,
           error: t('Acceso denegado: Rol no autorizado (HTTP 403 Forbidden).')
@@ -126,7 +305,7 @@ export default async (request: Request, context: Context) => {
 
       const existing = existingRes.rows[0];
 
-      if (!checkTenantAccess(session, existing.owner_org_id)) {
+      if (isOwnerSession && !checkTenantAccess(session, existing.owner_org_id)) {
         return Response.json({ success: false, error: t('Acceso denegado (HTTP 403 Forbidden).') }, { status: 403 });
       }
 
@@ -134,24 +313,98 @@ export default async (request: Request, context: Context) => {
         existing.charterer_kyc_status === 'BLOCKED' ||
         existing.vetting_snapshot_json?.isBlockedByOwner === true;
 
-      if (isBlocked && !isSuperUser) {
+      if (isBlocked && !isRealSuperUser) {
         return Response.json({
           success: false,
           error: t('Acceso denegado: El cargador asociado a esta solicitud se encuentra bloqueado (HTTP 403 Forbidden).')
         }, { status: 403 });
       }
 
-      if (!existing.mandate_proof_data || typeof existing.mandate_proof_data !== 'string' || !existing.mandate_proof_data.trim()) {
+      // Regla Zero-Leak: Armador bloqueado hasta Recap definitivo cerrado (CP_FINAL_ISSUED / FIXED)
+      if (isOwnerSession && !isRealSuperUser) {
+        let workflowStage = 'PENDING';
+        let resolvedFixtureId: string | null = existing.broker_fixture_id || existing.vetting_snapshot_json?.brokerFixtureId || existing.vetting_snapshot_json?.fixture_id || null;
+        let resolvedChartererCargoId: string | null = existing.vetting_snapshot_json?.sourceInquiryId || existing.vetting_snapshot_json?.source_inquiry_id || existing.vetting_snapshot_json?.parentInquiryId || existing.vetting_snapshot_json?.parent_inquiry_id || null;
+
+        try {
+          const bfLookup = await pool.query(`
+            SELECT id, charterer_cargo_id, owner_inquiry_id
+            FROM broker_fixtures
+            WHERE id::text = $1
+               OR owner_inquiry_id::text = $1
+               OR charterer_cargo_id::text = $1
+            ORDER BY id DESC
+            LIMIT 1;
+          `, [String(inquiryId)]);
+          if (bfLookup.rows.length > 0) {
+            const bf = bfLookup.rows[0];
+            if (bf.id) resolvedFixtureId = String(bf.id);
+            if (bf.charterer_cargo_id) resolvedChartererCargoId = String(bf.charterer_cargo_id);
+          }
+        } catch (_) {}
+
+        try {
+          const cleanChartererCargoUuid = (resolvedChartererCargoId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(resolvedChartererCargoId.trim())) ? resolvedChartererCargoId.trim() : null;
+          const cleanFixtureIdText = resolvedFixtureId ? String(resolvedFixtureId) : '';
+
+          const recapsRes = await pool.query(`
+            SELECT workflow_stage, cp_final_issued_at
+            FROM fixture_recaps
+            WHERE inquiry_id = $1::uuid
+               OR ($2::uuid IS NOT NULL AND inquiry_id = $2::uuid)
+               OR ($3::text <> '' AND fixture_id IS NOT NULL AND fixture_id::text = $3)
+            ORDER BY id DESC
+            LIMIT 1;
+          `, [inquiryId, cleanChartererCargoUuid, cleanFixtureIdText]);
+          if (recapsRes.rows.length > 0) {
+            const rRow = recapsRes.rows[0];
+            workflowStage = (rRow.cp_final_issued_at ? 'CP_FINAL_ISSUED' : (rRow.workflow_stage || 'PENDING'));
+          } else if (existing.vetting_snapshot_json?.workflowStage || existing.vetting_snapshot_json?.recapStatus) {
+            workflowStage = existing.vetting_snapshot_json.workflowStage || existing.vetting_snapshot_json.recapStatus;
+          }
+        } catch (recapErr) {
+          console.warn('[owner-inquiries] Note querying fixture_recaps in proof endpoint:', recapErr);
+          if (existing.vetting_snapshot_json?.workflowStage || existing.vetting_snapshot_json?.recapStatus) {
+            workflowStage = existing.vetting_snapshot_json.workflowStage || existing.vetting_snapshot_json.recapStatus;
+          }
+        }
+
+        if (!isDefinitiveRecapFinalized(workflowStage)) {
+          return Response.json({
+            success: false,
+            error: t('Acceso denegado: El mandato original solo se desbloquea para el armador tras finalizar el Recap definitivo (CP_FINAL_ISSUED / FIXED) bajo protocolo Zero-Leak (HTTP 403 Forbidden).')
+          }, { status: 403 });
+        }
+      }
+
+      let proofData = existing.mandate_proof_data || existing.mandate_doc_data;
+      let proofName = existing.mandate_proof_name || existing.mandate_doc_name;
+      let proofMime = existing.mandate_proof_mime || existing.mandate_doc_mime;
+      let proofSize = existing.mandate_proof_size !== null && existing.mandate_proof_size !== undefined
+        ? Number(existing.mandate_proof_size)
+        : (existing.mandate_doc_size !== null && existing.mandate_doc_size !== undefined ? Number(existing.mandate_doc_size) : null);
+
+      if (!proofData || typeof proofData !== 'string' || !proofData.trim()) {
+        const inherited = await resolveInheritedMandate(pool, existing, existing.vetting_snapshot_json);
+        if (inherited.proofData) {
+          proofData = inherited.proofData;
+          proofName = proofName || inherited.proofName;
+          proofMime = proofMime || inherited.proofMime;
+          proofSize = proofSize != null ? proofSize : inherited.proofSize;
+        }
+      }
+
+      if (!proofData || typeof proofData !== 'string' || !proofData.trim()) {
         return Response.json({ success: false, error: t('No existe documento de mandato adjunto a esta solicitud.') }, { status: 404 });
       }
 
       return Response.json({
         success: true,
         inquiryId: existing.id,
-        fileName: existing.mandate_proof_name || 'mandate_proof.pdf',
-        mimeType: existing.mandate_proof_mime || 'application/pdf',
-        fileSize: existing.mandate_proof_size !== null && existing.mandate_proof_size !== undefined ? Number(existing.mandate_proof_size) : null,
-        dataUrl: existing.mandate_proof_data,
+        fileName: proofName || 'mandate_proof.pdf',
+        mimeType: proofMime || 'application/pdf',
+        fileSize: proofSize,
+        dataUrl: proofData,
       }, {
         headers: {
           'Access-Control-Allow-Origin': '*',
@@ -347,14 +600,17 @@ export default async (request: Request, context: Context) => {
     // GET /api/v1/owner/inquiries -> List cargo inquiries with vetting snapshots
     // ------------------------------------------------------------------------
     if (request.method === 'GET') {
-      const isSuperAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
-      const isBrokerViewer = url.searchParams.get('viewer') === 'broker' ||
+      const isSuperAdmin = isRealSuperUser;
+      const wantsBroker = url.searchParams.get('viewer') === 'broker' ||
         url.searchParams.get('channel') === 'broker' ||
         url.searchParams.get('target_channel')?.toLowerCase() === 'broker' ||
         url.searchParams.get('for_broker') === '1' ||
         url.searchParams.get('for_broker') === 'true' ||
-        request.headers.get('x-role')?.toUpperCase() === 'BROKER' ||
-        session.role === 'BROKER';
+        request.headers.get('x-role')?.toUpperCase() === 'BROKER';
+
+      // NUNCA permitas que un usuario cuya sesión verificada sea OWNER se eleve a BROKER o SHIPPER
+      const isBrokerViewer = canActAsBroker && (isRealBroker || wantsBroker);
+      const isOwnerViewer = !isBrokerViewer && (isOwnerSession || !isRealBroker);
       const queryOrg = url.searchParams.get('organization_id')?.trim();
       const hasExplicitOrg = Boolean(queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg));
       const effectiveOrgId = resolveEffectiveOrgId(request, session);
@@ -588,19 +844,25 @@ export default async (request: Request, context: Context) => {
         const shipperRole = snapshot.shipperRole || snapshot.shipper_role || 'PRINCIPAL';
         const verificationStatus = snapshot.verificationStatus || snapshot.verification_status || (snapshot.mandateProofName || snapshot.mandate_proof_name ? 'PROOF_ATTACHED' : 'UNVERIFIED');
 
+        // Resolver herencia de mandato si la fila está vacía pero tiene carga origen vinculada
+        const inherited = await resolveInheritedMandate(pool, row, snapshot);
+        const effectiveProofData = row.mandate_proof_data || inherited.proofData || null;
+        const effectiveProofName = row.mandate_proof_name || inherited.proofName || null;
+        const effectiveProofMime = row.mandate_proof_mime || inherited.proofMime || null;
+        const effectiveProofSize = row.mandate_proof_size !== null && row.mandate_proof_size !== undefined ? Number(row.mandate_proof_size) : inherited.proofSize;
+
         // CRITICAL: Protect confidential proof document from Owner view (Zero-Leak)
         delete snapshot.mandateProofName;
         delete snapshot.mandate_proof_name;
+        delete snapshot.mandateDocName;
+        delete snapshot.mandate_doc_name;
         delete snapshot.mandateProofFile;
         delete snapshot.mandate_proof_file;
         delete snapshot.mandateProofData;
         delete snapshot.mandate_proof_data;
 
         const isContactUnlocked = row.status === 'CONTACT_UNLOCKED' || row.charterer_response_status === 'CONTACT_UNLOCKED';
-        const hasMandateProof = Boolean(row.has_mandate_proof);
-        const mandateProofName = row.mandate_proof_name || null;
-        const mandateProofMime = row.mandate_proof_mime || null;
-        const mandateProofSize = row.mandate_proof_size !== null && row.mandate_proof_size !== undefined ? Number(row.mandate_proof_size) : null;
+        const hasMandateProof = Boolean(row.has_mandate_proof || effectiveProofData || effectiveProofName || inherited.proofData || inherited.docSha256);
 
         const targetChannel = row.target_channel || snapshot.targetChannel || snapshot.target_channel || 'BOTH';
         const sourceType = row.source_type || snapshot.sourceType || snapshot.source_type || 'DIRECT_SHIPPER';
@@ -656,10 +918,10 @@ export default async (request: Request, context: Context) => {
         }
 
         // Resolving SHA-256 custody:
-        let mandateDocSha256: string | null = row.mandate_doc_sha256 || snapshot.mandateDocSha256 || snapshot.mandate_doc_sha256 || null;
-        if (!mandateDocSha256 && row.mandate_proof_data) {
+        let mandateDocSha256: string | null = row.mandate_doc_sha256 || inherited.docSha256 || snapshot.mandateDocSha256 || snapshot.mandate_doc_sha256 || null;
+        if (!mandateDocSha256 && effectiveProofData) {
           try {
-            const clean = String(row.mandate_proof_data).replace(/^data:[^;]+;base64,/, '').trim();
+            const clean = String(effectiveProofData).replace(/^data:[^;]+;base64,/, '').trim();
             if (clean) {
               mandateDocSha256 = crypto.createHash('sha256').update(Buffer.from(clean, 'base64')).digest('hex');
             }
@@ -710,6 +972,79 @@ export default async (request: Request, context: Context) => {
         const effectiveTaxIdVat = isBrokerRfq ? null : (row.tax_id_vat || null);
         const effectiveFiscalAddress = isBrokerRfq ? null : (row.fiscal_address || null);
 
+        let resolvedFixtureId: string | null = row.broker_fixture_id || snapshot.brokerFixtureId || snapshot.fixture_id || inherited.resolvedBrokerFixId || null;
+        let resolvedChartererCargoId: string | null = snapshot.sourceInquiryId || snapshot.source_inquiry_id || snapshot.parentInquiryId || snapshot.parent_inquiry_id || null;
+
+        try {
+          const bfLookup = await pool.query(`
+            SELECT id, charterer_cargo_id, owner_inquiry_id
+            FROM broker_fixtures
+            WHERE id::text = $1
+               OR owner_inquiry_id::text = $1
+               OR charterer_cargo_id::text = $1
+            ORDER BY id DESC
+            LIMIT 1;
+          `, [String(row.id)]);
+          if (bfLookup.rows.length > 0) {
+            const bf = bfLookup.rows[0];
+            if (bf.id) resolvedFixtureId = String(bf.id);
+            if (bf.charterer_cargo_id) resolvedChartererCargoId = String(bf.charterer_cargo_id);
+          }
+        } catch (_) {}
+
+        let inquiryWorkflowStage = snapshot.workflowStage || snapshot.recapStatus || null;
+        try {
+          const cleanChartererCargoUuid = (resolvedChartererCargoId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(resolvedChartererCargoId.trim())) ? resolvedChartererCargoId.trim() : null;
+          const cleanFixtureIdText = resolvedFixtureId ? String(resolvedFixtureId) : '';
+
+          const frRes = await pool.query(`
+            SELECT workflow_stage, cp_final_issued_at
+            FROM fixture_recaps
+            WHERE inquiry_id = $1::uuid
+               OR ($2::uuid IS NOT NULL AND inquiry_id = $2::uuid)
+               OR ($3::text <> '' AND fixture_id IS NOT NULL AND fixture_id::text = $3)
+            ORDER BY id DESC
+            LIMIT 1;
+          `, [row.id, cleanChartererCargoUuid, cleanFixtureIdText]);
+          if (frRes.rows.length > 0) {
+            const frRow = frRes.rows[0];
+            inquiryWorkflowStage = (frRow.cp_final_issued_at ? 'CP_FINAL_ISSUED' : (frRow.workflow_stage || inquiryWorkflowStage));
+          }
+        } catch (frErr) {
+          console.warn('[owner-inquiries] Note querying fixture_recaps in inquiries list:', frErr);
+        }
+
+        const mandateProof = buildSanitizedMandateProof({
+          cargoMandate: {
+            ...row,
+            id: row.id,
+            mandate_proof_data: effectiveProofData,
+            mandate_proof_name: effectiveProofName,
+            mandate_proof_mime: effectiveProofMime,
+            mandate_proof_size: effectiveProofSize,
+            mandate_doc_sha256: mandateDocSha256,
+            mandate_status: row.mandate_status || inherited.status || (snapshot.mandateValidatedByBroker ? 'VERIFIED_BY_BROKER' : (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UPLOADED')),
+            mandateValidatedByBroker: Boolean(snapshot.mandateValidatedByBroker || snapshot.mandate_validated_by_broker || row.mandate_status === 'VERIFIED_BY_BROKER' || inherited.status === 'VERIFIED_BY_BROKER'),
+            uploadedAt: row.created_at,
+          },
+          viewerRole: isBrokerViewer ? 'BROKER' : (isRealSuperUser ? 'SUPER_ADMIN' : 'OWNER'),
+          workflowStage: inquiryWorkflowStage,
+          routeScope: {
+            polName: row.pol_name,
+            podName: row.pod_name,
+            cargoQtyMt: row.cargo_qty_mt,
+          }
+        });
+
+        const isOriginalUnlocked = mandateProof.isOriginalUnlocked;
+        const returnedProofName = isOriginalUnlocked ? effectiveProofName : null;
+        const returnedProofMime = isOriginalUnlocked ? effectiveProofMime : null;
+        const returnedProofSize = isOriginalUnlocked ? effectiveProofSize : null;
+
+        const mandateProofName = returnedProofName;
+        const mandateProofMime = returnedProofMime;
+        const mandateProofSize = returnedProofSize;
+
         return {
           id: row.id,
           charterer_cargo_id: row.id,
@@ -752,9 +1087,6 @@ export default async (request: Request, context: Context) => {
           brokerName,
           isBrokerRfq,
           hasMandateProof,
-          mandateProofName,
-          mandateProofMime,
-          mandateProofSize,
           is_active_cargo: isActiveCargo,
           shipper_role: shipperRole,
           verification_status: verificationStatus,
@@ -771,12 +1103,22 @@ export default async (request: Request, context: Context) => {
           mandate_verification_state: mandateVerificationState,
           mandateDocSha256Short,
           mandate_doc_sha256_short: mandateDocSha256Short,
-          mandateType: row.mandate_type || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
-          mandate_type: row.mandate_type || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
-          mandateStatus: row.mandate_status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
-          mandate_status: row.mandate_status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
-          mandate_proof_mime: mandateProofMime,
-          mandate_proof_size: mandateProofSize,
+          mandateType: row.mandate_type || inherited.mandateType || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
+          mandate_type: row.mandate_type || inherited.mandateType || snapshot.mandateType || 'EXCLUSIVE_MANDATE',
+          mandateStatus: row.mandate_status || inherited.status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
+          mandate_status: row.mandate_status || inherited.status || (mandateDocSha256 ? 'CUSTODIED_ZERO_LEAK' : 'UNATTACHED'),
+          mandateProofName: returnedProofName,
+          mandate_proof_name: returnedProofName,
+          mandateDocName: returnedProofName,
+          mandate_doc_name: returnedProofName,
+          mandateProofMime: returnedProofMime,
+          mandate_proof_mime: returnedProofMime,
+          mandateProofSize: returnedProofSize,
+          mandate_proof_size: returnedProofSize,
+          mandateProofData: null,
+          mandate_proof_data: null,
+          mandateProof,
+          mandate_proof: mandateProof,
           vettingSnapshot: snapshot,
           status: effectiveStatus, // 'PENDING' | 'QUOTED' | 'QUOTED_TO_BROKER' | 'COUNTER_OFFER' | 'ACCEPTED_PENDING_OWNER' | 'CONTACT_UNLOCKED' | 'DECLINED' | 'REJECTED'
           chartererResponseStatus: row.charterer_response_status || row.status,
@@ -885,8 +1227,8 @@ export default async (request: Request, context: Context) => {
 
       const existing = existingRes.rows[0];
 
-      // Multi-tenant check: strict 403 on cross-organization access
-      if (!checkTenantAccess(session, existing.owner_org_id)) {
+      // Multi-tenant check: strict 403 on cross-organization access (exempting verified brokers/admins on broker actions)
+      if (!canActAsBroker && !checkTenantAccess(session, existing.owner_org_id)) {
         return Response.json({
           success: false,
           error: t('Acceso denegado: No tiene permisos sobre consultas de otra organización (HTTP 403 Forbidden).')
@@ -905,8 +1247,87 @@ export default async (request: Request, context: Context) => {
       const action = String(body.action || body.commercial_action || '').trim().toLowerCase();
       const decision = String(body.decision || body.status || '').trim().toUpperCase();
 
+      // Action: validate_mandate / verify_mandate (Broker validates mandate for owners)
+      if (action === 'validate_mandate' || action === 'verify_mandate' || action === 'validate_mandate_proof') {
+        if (!canActAsBroker) {
+          return Response.json({
+            success: false,
+            error: t('Acceso denegado: Solo el Bróker o Administrador puede validar mandatos de carga (HTTP 403 Forbidden).')
+          }, { status: 403 });
+        }
+
+        const updatedSnapshot = {
+          ...(existing.vetting_snapshot_json || {}),
+          mandateValidatedByBroker: true,
+          mandateValidatedAt: new Date().toISOString(),
+          mandateValidatedByUserId: session.userId || null,
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE cargo_inquiries
+          SET mandate_status = 'VERIFIED_BY_BROKER',
+              vetting_snapshot_json = $2::jsonb
+          WHERE id = $1
+          RETURNING *;
+        `, [inquiryId, JSON.stringify(updatedSnapshot)]);
+
+        const fixId = existing.broker_fixture_id || existing.vetting_snapshot_json?.brokerFixtureId;
+        const srcInqId = existing.vetting_snapshot_json?.sourceInquiryId || existing.vetting_snapshot_json?.clonedFromInquiryId || existing.vetting_snapshot_json?.parentInquiryId;
+
+        // Synchronize source inquiry and all linked armador inquiries
+        try {
+          if (srcInqId) {
+            await pool.query(`
+              UPDATE cargo_inquiries
+              SET mandate_status = 'VERIFIED_BY_BROKER',
+                  vetting_snapshot_json = jsonb_set(COALESCE(vetting_snapshot_json, '{}'::jsonb), '{mandateValidatedByBroker}', 'true'::jsonb, true)
+              WHERE id::text = $1;
+            `, [String(srcInqId)]);
+          }
+
+          await pool.query(`
+            UPDATE cargo_inquiries
+            SET mandate_status = 'VERIFIED_BY_BROKER',
+                vetting_snapshot_json = jsonb_set(COALESCE(vetting_snapshot_json, '{}'::jsonb), '{mandateValidatedByBroker}', 'true'::jsonb, true)
+            WHERE (broker_fixture_id::text = $1 AND $1 <> '')
+               OR vetting_snapshot_json->>'brokerFixtureId' = $1
+               OR vetting_snapshot_json->>'sourceInquiryId' = $2
+               OR vetting_snapshot_json->>'clonedFromInquiryId' = $2
+               OR vetting_snapshot_json->>'parentInquiryId' = $2
+               OR id::text = $2;
+          `, [String(fixId || ''), String(srcInqId || inquiryId)]);
+
+          if (fixId) {
+            await pool.query(`
+              UPDATE broker_private_orders
+              SET mandate_status = 'VERIFIED_BY_BROKER'
+              WHERE id::text = $1;
+            `, [String(fixId)]);
+          }
+        } catch (syncErr) {
+          console.warn('[owner-inquiries] Notice syncing mandate validation across linked inquiries:', syncErr);
+        }
+
+        return Response.json({
+          success: true,
+          message: t('Mandato de carga validado para armadores exitosamente.'),
+          inquiry: updateRes.rows[0],
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          }
+        });
+      }
+
       // Action: link_broker_rfq -> Clona datos técnicos e inserta nueva fila independiente para este armador
       if (action === 'link_broker_rfq') {
+        if (!canActAsBroker) {
+          return Response.json({
+            success: false,
+            error: t('Acceso denegado: Solo el Bróker o Administrador puede vincular solicitudes a la flota (HTTP 403 Forbidden).')
+          }, { status: 403 });
+        }
         const brokerFixId = body.brokerFixtureId || body.broker_fixture_id;
         const brokerUserId = body.brokerUserId || body.broker_user_id || session.userId || null;
         const brokerDisplayName = body.brokerName || body.broker_name || body.brokerDisplayName || body.broker_display_name || 'Mesa Bróker Verificada';
@@ -947,7 +1368,7 @@ export default async (request: Request, context: Context) => {
         let mandateProofSize: number | null = existing.mandate_proof_size != null ? Number(existing.mandate_proof_size) : null;
 
         const privateOrderId = body.privateOrderId || body.private_order_id;
-        if (!rawMandateBase64 && privateOrderId) {
+        if ((!mandateProofData || !mandateDocSha256) && privateOrderId) {
           try {
             const bpoRes = await pool.query(
               `SELECT mandate_type, mandate_doc_sha256, mandate_status, mandate_doc_name, mandate_doc_mime, mandate_doc_size FROM broker_private_orders WHERE id::text = $1 AND broker_user_id::text = $2 LIMIT 1;`,
@@ -963,9 +1384,29 @@ export default async (request: Request, context: Context) => {
                 if (bpo.mandate_doc_mime) mandateProofMime = bpo.mandate_doc_mime;
                 if (bpo.mandate_doc_size != null) mandateProofSize = Number(bpo.mandate_doc_size);
               }
+              try {
+                const bpoDataRes = await pool.query('SELECT mandate_doc_data FROM broker_private_orders WHERE id::text = $1 LIMIT 1;', [String(privateOrderId)]);
+                if (bpoDataRes.rows[0]?.mandate_doc_data) {
+                  mandateProofData = bpoDataRes.rows[0].mandate_doc_data;
+                }
+              } catch (_) {}
             }
           } catch (bpoErr) {
             console.warn('[owner-inquiries] Error resolving private order mandate proof:', bpoErr);
+          }
+        }
+
+        // Resolver desde carga origen si la actual tenía el mandato vacío pero enlazado
+        if (!mandateProofData && !mandateDocSha256) {
+          const inherited = await resolveInheritedMandate(pool, existing, existing.vetting_snapshot_json);
+          if (inherited.proofData || inherited.docSha256) {
+            mandateProofData = inherited.proofData;
+            mandateProofName = inherited.proofName;
+            mandateProofMime = inherited.proofMime;
+            mandateProofSize = inherited.proofSize;
+            mandateDocSha256 = inherited.docSha256;
+            mandateStatus = inherited.status || mandateStatus;
+            mandateType = inherited.mandateType || mandateType;
           }
         }
 
@@ -988,13 +1429,28 @@ export default async (request: Request, context: Context) => {
           }
         }
 
-        // 2. Clonar snapshot y datos técnicos
+        if (!mandateDocSha256 && mandateProofData) {
+          try {
+            const clean = String(mandateProofData).replace(/^data:[^;]+;base64,/, '').trim();
+            if (clean) {
+              mandateDocSha256 = crypto.createHash('sha256').update(Buffer.from(clean, 'base64')).digest('hex');
+            }
+          } catch (_) {}
+        }
+
+        // 2. Clonar snapshot y datos técnicos con trazabilidad completa de carga origen
         let currentSnapshot = existing.vetting_snapshot_json || {};
         if (typeof currentSnapshot !== 'object') currentSnapshot = {};
         const clonedSnapshot = {
           ...currentSnapshot,
           sourceType: 'BROKER_RFQ',
           source_type: 'BROKER_RFQ',
+          sourceInquiryId: existing.id,
+          source_inquiry_id: existing.id,
+          parentInquiryId: existing.id,
+          parent_inquiry_id: existing.id,
+          clonedFromInquiryId: existing.id,
+          cloned_from_inquiry_id: existing.id,
           brokerFixtureId: brokerFixId,
           broker_fixture_id: brokerFixId,
           brokerUserId,
@@ -1006,7 +1462,6 @@ export default async (request: Request, context: Context) => {
           mandateType,
           mandateDocSha256,
           mandateStatus,
-          clonedFromInquiryId: existing.id,
           linkedAt: new Date().toISOString(),
         };
 
@@ -1102,13 +1557,17 @@ export default async (request: Request, context: Context) => {
           UPDATE cargo_inquiries
           SET 
             status = 'QUOTED',
-            vetting_snapshot_json = $1::jsonb
-          WHERE id = $2
+            counter_offer_rate = COALESCE($1, counter_offer_rate),
+            counter_offer_notes = $2,
+            counter_offer_at = NOW(),
+            vetting_snapshot_json = $3::jsonb
+          WHERE id = $4
           RETURNING *;
-        `, [JSON.stringify(currentSnapshot), inquiryId]);
+        `, [quoteFreightUsd, notes, JSON.stringify(currentSnapshot), inquiryId]);
 
         let brokerFixtureUpdated = false;
-        if (brokerFixId) {
+        const targetFixId = brokerFixId || existing.broker_fixture_id || existing.vetting_snapshot_json?.brokerFixtureId;
+        if (targetFixId || inquiryId) {
           try {
             const bfRes = await pool.query(`
               UPDATE broker_fixtures
@@ -1121,15 +1580,45 @@ export default async (request: Request, context: Context) => {
                 linked_vessel_imo = COALESCE($4, linked_vessel_imo),
                 vessel_name = COALESCE($3, vessel_name),
                 vessel_imo = COALESCE($4, vessel_imo),
-                blind_status = 'owner_quoted'
-              WHERE id::text = $5::text OR owner_inquiry_id::text = $6::text;
-            `, [quoteFreightUsd, notes, vesselName, vesselImo, String(brokerFixId), String(inquiryId)]);
+                blind_status = 'owner_quoted',
+                status = 'QUOTED_TO_BROKER'
+              WHERE (id::text = $5::text AND $5 <> '')
+                 OR owner_inquiry_id::text = $6::text
+                 OR charterer_cargo_id::text = $6::text;
+            `, [quoteFreightUsd, notes, vesselName, vesselImo, String(targetFixId || ''), String(inquiryId)]);
             if (bfRes.rowCount && bfRes.rowCount > 0) {
               brokerFixtureUpdated = true;
             }
           } catch (bfErr: any) {
             console.warn('[owner-inquiries] Note updating broker_fixtures in pool:', bfErr?.message || bfErr);
           }
+
+          // Upstream DataBridge synchronization
+          try {
+            const apiOrigin = process.env.DATABRIDGE_API_URL || process.env.DATABRIDGE_ORIGIN || process.env.DATA_BRIDGE_PROXY_ORIGIN || 'https://calm-shortbread-55bcfc.netlify.app';
+            const apiKey = process.env.DATABRIDGE_API_KEY || '';
+            const bridgeHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (apiKey) bridgeHeaders['x-api-key'] = apiKey;
+
+            if (targetFixId) {
+              await fetch(`${apiOrigin}/api/broker-fixtures`, {
+                method: 'PATCH',
+                headers: bridgeHeaders,
+                body: JSON.stringify({
+                  id: targetFixId,
+                  owner_quoted_rate_usd: quoteFreightUsd,
+                  owner_quote_notes: notes,
+                  linked_vessel_name: vesselName,
+                  linked_vessel_imo: vesselImo,
+                  vessel_name: vesselName,
+                  vessel_imo: vesselImo,
+                  blind_status: 'owner_quoted',
+                  status: 'QUOTED_TO_BROKER',
+                }),
+                signal: AbortSignal.timeout(2500),
+              }).catch(() => null);
+            }
+          } catch (_) {}
         }
 
         return Response.json({
