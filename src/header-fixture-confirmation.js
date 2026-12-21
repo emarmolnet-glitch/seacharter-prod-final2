@@ -684,7 +684,7 @@ async function handleAcceptFixture() {
   }
 }
 
-export function handleMasterFixtureClick() {
+export async function handleMasterFixtureClick() {
   const state = evaluateFixtureState();
 
   if (state.status === "draft") {
@@ -700,7 +700,7 @@ export function handleMasterFixtureClick() {
   if (state.status === "confirmed") {
     // Already confirmed in Neon: offer options
     const targetRef = state.contractRef || getActiveContractRef();
-    if (maritimeConfirm(`El expediente ${targetRef} ya está confirmado en Neon.\n\n¿Deseas abrir el Tracking / Dashboard Ejecutivo & Laytime? (Cancelar para ver la Póliza GENCON)`)) {
+    if (await maritimeConfirm(`El expediente ${targetRef} ya está confirmado en Neon.\n\n¿Deseas abrir el Tracking / Dashboard Ejecutivo & Laytime? (Cancelar para ver la Póliza GENCON)`)) {
       if (typeof window.openTrackingLive === "function") {
         window.openTrackingLive();
       } else if (typeof window.switchTab === "function") {
