@@ -710,25 +710,35 @@ export async function getBrokerContacts(params = {}) {
   if (params.search) query.set('search', params.search);
 
   const url = `${origin}/api/broker-contacts?${query.toString()}`;
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: buildDataBridgeHeaders(),
-    mode: 'cors'
-  });
+  const controller = new AbortController();
+  const timeoutMs = Number(params.timeoutMs) || 10000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.error || `Error fetching broker contacts: ${response.status} ${response.statusText}`);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: buildDataBridgeHeaders(),
+      mode: 'cors',
+      signal: params.signal || controller.signal,
+      retries: 0
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody.error || `Error fetching broker contacts: ${response.status} ${response.statusText}`);
+    }
+
+    return response.json();
+  } finally {
+    clearTimeout(timer);
   }
-
-  return response.json();
 }
 
 /**
  * POST /api/broker-contacts
  * Upsert safe contact in Neon via DataBridge
  */
-export async function upsertBrokerContact(contactData = {}) {
+export async function upsertBrokerContact(contactData = {}, options = {}) {
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = contactData.broker_user_id || getActiveBrokerUserId();
 
@@ -757,26 +767,36 @@ export async function upsertBrokerContact(contactData = {}) {
   if (contactData.private_notes !== undefined) payload.private_notes = contactData.private_notes || '';
 
   const url = `${origin}/api/broker-contacts`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: buildDataBridgeHeaders(),
-    body: JSON.stringify(payload),
-    mode: 'cors'
-  });
+  const controller = new AbortController();
+  const timeoutMs = Number(options.timeoutMs || contactData.timeoutMs) || 10000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.error || `Error saving broker contact: ${response.status} ${response.statusText}`);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: buildDataBridgeHeaders(),
+      body: JSON.stringify(payload),
+      mode: 'cors',
+      signal: options.signal || contactData.signal || controller.signal,
+      retries: 0
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody.error || `Error saving broker contact: ${response.status} ${response.statusText}`);
+    }
+
+    return response.json();
+  } finally {
+    clearTimeout(timer);
   }
-
-  return response.json();
 }
 
 /**
  * PATCH /api/broker-contacts
  * Partially update a contact
  */
-export async function updateBrokerContact(updateData = {}) {
+export async function updateBrokerContact(updateData = {}, options = {}) {
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = updateData.broker_user_id || getActiveBrokerUserId();
 
@@ -808,25 +828,35 @@ export async function updateBrokerContact(updateData = {}) {
   if (updateData.private_notes !== undefined) payload.private_notes = updateData.private_notes;
 
   const url = `${origin}/api/broker-contacts`;
-  const response = await fetch(url, {
-    method: 'PATCH',
-    headers: buildDataBridgeHeaders(),
-    body: JSON.stringify(payload),
-    mode: 'cors'
-  });
+  const controller = new AbortController();
+  const timeoutMs = Number(options.timeoutMs || updateData.timeoutMs) || 10000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.error || `Error updating contact: ${response.status} ${response.statusText}`);
+  try {
+    const response = await fetch(url, {
+      method: 'PATCH',
+      headers: buildDataBridgeHeaders(),
+      body: JSON.stringify(payload),
+      mode: 'cors',
+      signal: options.signal || updateData.signal || controller.signal,
+      retries: 0
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody.error || `Error updating contact: ${response.status} ${response.statusText}`);
+    }
+
+    return response.json();
+  } finally {
+    clearTimeout(timer);
   }
-
-  return response.json();
 }
 
 /**
  * DELETE /api/broker-contacts?brokerUserId=...&(id=...|companyId=...)
  */
-export async function deleteBrokerContact(target = {}, maybeBrokerUserId) {
+export async function deleteBrokerContact(target = {}, maybeBrokerUserId, options = {}) {
   const origin = resolveDataBridgeOrigin();
   let id;
   let companyId;
@@ -851,18 +881,28 @@ export async function deleteBrokerContact(target = {}, maybeBrokerUserId) {
   if (companyId) query.set('companyId', String(companyId));
 
   const url = `${origin}/api/broker-contacts?${query.toString()}`;
-  const response = await fetch(url, {
-    method: 'DELETE',
-    headers: buildDataBridgeHeaders(),
-    mode: 'cors'
-  });
+  const controller = new AbortController();
+  const timeoutMs = Number(options.timeoutMs || target?.timeoutMs) || 10000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => ({}));
-    throw new Error(errorBody.error || `Error deleting contact: ${response.status} ${response.statusText}`);
+  try {
+    const response = await fetch(url, {
+      method: 'DELETE',
+      headers: buildDataBridgeHeaders(),
+      mode: 'cors',
+      signal: options.signal || target?.signal || controller.signal,
+      retries: 0
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(errorBody.error || `Error deleting contact: ${response.status} ${response.statusText}`);
+    }
+
+    return response.json();
+  } finally {
+    clearTimeout(timer);
   }
-
-  return response.json();
 }
 
 /**

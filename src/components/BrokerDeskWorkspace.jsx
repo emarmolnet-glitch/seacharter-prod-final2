@@ -2593,6 +2593,14 @@ export default function BrokerDeskWorkspace() {
     coBrokers: 0,
   });
 
+  // Candado in-flight por contacto (bloqueo de doble clic y peticiones paralelas)
+  const inFlightIdsRef = useRef(new Set());
+  const [pendingIds, setPendingIds] = useState(() => new Set());
+
+  // Deduplicación de GET /api/broker-contacts y freno de ráfagas
+  const inFlightFetchContactsRef = useRef(null);
+  const contactsCooldownUntilRef = useRef(0);
+
   // Set memoizado con los company_id favoritos de contacts para Agentes Origen/Destino y Armadores
   const favoriteCompanyIds = useMemo(() => {
     const ids = new Set();
@@ -2824,39 +2832,63 @@ export default function BrokerDeskWorkspace() {
     }
   }, [brokerUserId]);
 
-  // Fetch Contacts (Mi Cartera)
+  // Fetch Contacts (Mi Cartera) con deduplicación in-flight y freno de ráfagas
   const loadContactsData = useCallback(async (overrideParams = {}) => {
-    setIsLoadingContacts(true);
-    try {
-      const roleParam = overrideParams.role !== undefined ? overrideParams.role : contactRoleFilter;
-      const searchParam = overrideParams.search !== undefined ? overrideParams.search : contactSearchQuery;
+    const isManual = Boolean(overrideParams.isManual);
+    const now = Date.now();
 
-      const params = {
-        brokerUserId,
-        role: roleParam !== 'ALL' && roleParam !== 'FAVORITES' ? roleParam : undefined,
-        favoriteOnly: roleParam === 'FAVORITES' ? true : undefined,
-        search: searchParam || undefined,
-      };
-
-      const res = await getBrokerContacts(params);
-      if (res?.success) {
-        setContacts(Array.isArray(res.contacts) ? res.contacts : []);
-        if (res.counts) {
-          setContactsCounts({
-            total: res.counts.total ?? 0,
-            favorites: res.counts.favorites ?? 0,
-            shipowners: res.counts.shipowners ?? 0,
-            charterers: res.counts.charterers ?? 0,
-            portAgents: res.counts.portAgents ?? 0,
-            coBrokers: res.counts.coBrokers ?? 0,
-          });
-        }
-      }
-    } catch (err) {
-      console.warn('[BrokerDesk] Notice fetching contacts:', err);
-    } finally {
-      setIsLoadingContacts(false);
+    // Si está en cooldown tras error 5xx/red y no es reintento manual explícito del usuario, omitir recarga automática
+    if (!isManual && contactsCooldownUntilRef.current > now) {
+      return;
     }
+
+    // Si ya existe una promesa de GET /api/broker-contacts en curso, reutilizarla para evitar peticiones paralelas
+    if (inFlightFetchContactsRef.current) {
+      return inFlightFetchContactsRef.current;
+    }
+
+    const fetchPromise = (async () => {
+      setIsLoadingContacts(true);
+      try {
+        const roleParam = overrideParams.role !== undefined ? overrideParams.role : contactRoleFilter;
+        const searchParam = overrideParams.search !== undefined ? overrideParams.search : contactSearchQuery;
+
+        const params = {
+          brokerUserId,
+          role: roleParam !== 'ALL' && roleParam !== 'FAVORITES' ? roleParam : undefined,
+          favoriteOnly: roleParam === 'FAVORITES' ? true : undefined,
+          search: searchParam || undefined,
+        };
+
+        const res = await getBrokerContacts(params);
+        if (res?.success) {
+          contactsCooldownUntilRef.current = 0; // Limpiar cooldown al recibir respuesta exitosa
+          setContacts(Array.isArray(res.contacts) ? res.contacts : []);
+          if (res.counts) {
+            setContactsCounts({
+              total: res.counts.total ?? 0,
+              favorites: res.counts.favorites ?? 0,
+              shipowners: res.counts.shipowners ?? 0,
+              charterers: res.counts.charterers ?? 0,
+              portAgents: res.counts.portAgents ?? 0,
+              coBrokers: res.counts.coBrokers ?? 0,
+            });
+          }
+        }
+        return res;
+      } catch (err) {
+        // En caso de fallo de red o 5xx, aplicar cooldown de 20s para frenar ráfagas automáticas en segundo plano
+        contactsCooldownUntilRef.current = Date.now() + 20_000;
+        console.warn('[BrokerDesk] Notice fetching contacts:', err);
+        return null;
+      } finally {
+        setIsLoadingContacts(false);
+        inFlightFetchContactsRef.current = null;
+      }
+    })();
+
+    inFlightFetchContactsRef.current = fetchPromise;
+    return fetchPromise;
   }, [brokerUserId, contactRoleFilter, contactSearchQuery]);
 
   // Fetch Open Cargoes from platform (/api/v1/owner/inquiries or state)
@@ -7929,8 +7961,16 @@ export default function BrokerDeskWorkspace() {
     showNotice('Costes de puerto revertidos a la estimación algorítmica original', 'success');
   };
 
-  // Toggle favorite on a matching card (Optimistic + Upsert in DataBridge sin sobrescribir email)
+  // Toggle favorite on a matching card (Candado in-flight + Optimistic + Rollback en error + Upsert DataBridge)
   const handleToggleFavoriteMatching = async (item) => {
+    const key = String(item.company_id || item.id || item.company_name || '');
+    if (!key || inFlightIdsRef.current.has(key)) {
+      return; // Bloqueo de doble clic y llamadas paralelas
+    }
+
+    inFlightIdsRef.current.add(key);
+    setPendingIds((prev) => new Set(prev).add(key));
+
     const isFavEffective = Boolean(
       item.is_favorite || (item.company_id != null && favoriteCompanyIds.has(Number(item.company_id)))
     );
@@ -7958,8 +7998,24 @@ export default function BrokerDeskWorkspace() {
       showNotice(newFav ? `★ ${item.company_name} añadido a Favoritos` : `${item.company_name} eliminado de Favoritos`);
       loadContactsData();
     } catch (err) {
-      console.error('[BrokerDesk] Error toggling favorite:', err);
+      // Rollback limpio del estado optimista
+      setMatchingResults((prev) => {
+        const list = prev[matchingActiveSubTab] || [];
+        const updated = list.map((p) => {
+          const matches = (p.company_id && p.company_id === item.company_id) || (p.id && p.id === item.id) || p.company_name === item.company_name;
+          return matches ? { ...p, is_favorite: isFavEffective } : p;
+        });
+        return { ...prev, [matchingActiveSubTab]: updated };
+      });
+      console.warn('[BrokerDesk] Error toggling favorite:', err);
       showNotice('No se pudo actualizar el favorito en DataBridge', 'error');
+    } finally {
+      inFlightIdsRef.current.delete(key);
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -7975,9 +8031,19 @@ export default function BrokerDeskWorkspace() {
     });
   };
 
-  // Contact Favorite Toggle in "Mi Cartera"
+  // Contact Favorite Toggle in "Mi Cartera" (Candado in-flight + Optimistic + Rollback en error)
   const handleToggleFavoriteContact = async (contact) => {
-    const newFav = !contact.is_favorite;
+    const key = String(contact.id || contact.company_id || contact.custom_name || '');
+    if (!key || inFlightIdsRef.current.has(key)) {
+      return; // Bloqueo de doble clic y llamadas paralelas
+    }
+
+    inFlightIdsRef.current.add(key);
+    setPendingIds((prev) => new Set(prev).add(key));
+
+    const oldFav = Boolean(contact.is_favorite);
+    const newFav = !oldFav;
+
     // Optimistic update
     setContacts((prev) =>
       prev.map((c) => (c.id === contact.id ? { ...c, is_favorite: newFav } : c))
@@ -7992,8 +8058,19 @@ export default function BrokerDeskWorkspace() {
       showNotice(newFav ? `★ ${contact.custom_name} marcado como favorito` : `${contact.custom_name} desmarcado de favoritos`);
       loadContactsData();
     } catch (err) {
-      console.error('[BrokerDesk] Error toggling contact favorite:', err);
+      // Rollback limpio del estado optimista
+      setContacts((prev) =>
+        prev.map((c) => (c.id === contact.id ? { ...c, is_favorite: oldFav } : c))
+      );
+      console.warn('[BrokerDesk] Error toggling contact favorite:', err);
       showNotice('No se pudo actualizar el estado de favorito', 'error');
+    } finally {
+      inFlightIdsRef.current.delete(key);
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -8033,13 +8110,24 @@ export default function BrokerDeskWorkspace() {
     setContactModalOpen(true);
   };
 
-  // Submit Contact Form (Create or Update)
+  // Submit Contact Form (Create or Update) con candado in-flight
   const handleSubmitContactForm = async (e) => {
     e.preventDefault();
     if (!contactFormData.custom_name?.trim()) {
       showNotice('El nombre del contacto es obligatorio', 'error');
       return;
     }
+
+    const formKey = contactFormData.id
+      ? String(contactFormData.id)
+      : String(contactFormData.company_id || contactFormData.custom_name?.trim() || 'new_contact');
+
+    if (inFlightIdsRef.current.has(formKey)) {
+      return;
+    }
+
+    inFlightIdsRef.current.add(formKey);
+    setPendingIds((prev) => new Set(prev).add(formKey));
 
     try {
       const tagsArray = typeof contactFormData.tags === 'string'
@@ -8080,13 +8168,25 @@ export default function BrokerDeskWorkspace() {
       setContactModalOpen(false);
       loadContactsData();
     } catch (err) {
-      console.error('[BrokerDesk] Error saving contact:', err);
+      console.warn('[BrokerDesk] Error saving contact:', err);
       showNotice(err.message || 'Error al guardar el contacto en DataBridge', 'error');
+    } finally {
+      inFlightIdsRef.current.delete(formKey);
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(formKey);
+        return next;
+      });
     }
   };
 
-  // Delete Contact
+  // Delete Contact con candado in-flight
   const handleDeleteContact = async (contact) => {
+    const key = String(contact.id || contact.company_id || contact.custom_name || '');
+    if (!key || inFlightIdsRef.current.has(key)) {
+      return;
+    }
+
     const ok = await confirmApp({
       title: 'Eliminar contacto',
       message: `¿Seguro que deseas eliminar a "${contact.custom_name}" de Mi Cartera?`,
@@ -8095,13 +8195,23 @@ export default function BrokerDeskWorkspace() {
     });
     if (!ok) return;
 
+    inFlightIdsRef.current.add(key);
+    setPendingIds((prev) => new Set(prev).add(key));
+
     try {
       await deleteBrokerContact({ id: contact.id, brokerUserId });
       showNotice(`Contacto "${contact.custom_name}" eliminado`);
       loadContactsData();
     } catch (err) {
-      console.error('[BrokerDesk] Error deleting contact:', err);
+      console.warn('[BrokerDesk] Error deleting contact:', err);
       showNotice(err.message || 'Error al eliminar el contacto', 'error');
+    } finally {
+      inFlightIdsRef.current.delete(key);
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -9900,8 +10010,14 @@ export default function BrokerDeskWorkspace() {
                           {/* Botón Estrella Interactivo */}
                           <button
                             type="button"
+                            disabled={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))}
+                            aria-busy={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name)) ? 'true' : undefined}
                             onClick={() => handleToggleFavoriteContact(contact)}
-                            className="p-1 rounded hover:bg-slate-100 transition cursor-pointer shrink-0"
+                            className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
+                              pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))
+                                ? 'opacity-50 cursor-not-allowed'
+                                : 'cursor-pointer'
+                            }`}
                             title={contact.is_favorite ? 'Quitar de Favoritos' : 'Marcar como Favorito'}
                           >
                             <i
@@ -10020,8 +10136,14 @@ export default function BrokerDeskWorkspace() {
                             </button>
                             <button
                               type="button"
+                              disabled={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))}
+                              aria-busy={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name)) ? 'true' : undefined}
                               onClick={() => handleDeleteContact(contact)}
-                              className="p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                              className={`p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition ${
+                                pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))
+                                  ? 'opacity-50 cursor-not-allowed'
+                                  : 'cursor-pointer'
+                              }`}
                               title="Eliminar contacto"
                             >
                               <i className="fa-regular fa-trash-can"></i>
@@ -10402,8 +10524,14 @@ export default function BrokerDeskWorkspace() {
                         {/* Botón Estrella Interactivo (Toggle Favorite sincronizado) */}
                         <button
                           type="button"
+                          disabled={pendingIds.has(String(item.company_id || item.id || item.company_name))}
+                          aria-busy={pendingIds.has(String(item.company_id || item.id || item.company_name)) ? 'true' : undefined}
                           onClick={() => handleToggleFavoriteMatching({ ...item, is_favorite: isFavorite })}
-                          className="p-1 rounded hover:bg-slate-100 transition cursor-pointer shrink-0"
+                          className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
+                            pendingIds.has(String(item.company_id || item.id || item.company_name))
+                              ? 'opacity-50 cursor-not-allowed'
+                              : 'cursor-pointer'
+                          }`}
                           title={isFavorite ? 'Quitar de Favoritos' : 'Marcar como Favorito (añade a Mi Cartera)'}
                         >
                           <i
@@ -15619,7 +15747,9 @@ export default function BrokerDeskWorkspace() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-xs cursor-pointer"
+                  disabled={pendingIds.size > 0 && inFlightIdsRef.current.has(contactFormData.id ? String(contactFormData.id) : String(contactFormData.company_id || contactFormData.custom_name?.trim() || 'new_contact'))}
+                  aria-busy={pendingIds.has(contactFormData.id ? String(contactFormData.id) : String(contactFormData.company_id || contactFormData.custom_name?.trim() || 'new_contact')) ? 'true' : undefined}
+                  className="px-4 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold transition shadow-xs cursor-pointer"
                 >
                   {isEditingContact ? 'Guardar Cambios' : 'Guardar Contacto'}
                 </button>

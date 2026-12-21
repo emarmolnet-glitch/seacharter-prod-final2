@@ -1247,7 +1247,7 @@ function executeActionableAiUpdate(action) {
 }
 
 function clickActionableAiFinalValidationButton() {
-  const buttons = Array.from(document.querySelectorAll("button"));
+  const buttons = Array.from(document.querySelectorAll("button")).filter(b => !b.closest('#broker-desk-root'));
   const normalizeButtonText = (button) => String(button?.textContent || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1836,29 +1836,89 @@ async function executeActionableAiUpdateFields(actionObj) {
         const methodLoadLower = (p.loadingMethod || p.metodo_carga || "").toLowerCase();
         const methodDischLower = (p.dischargeMethod || p.metodo_descarga_pod || methodLoadLower).toLowerCase();
 
-        const pillButtons = Array.from(document.querySelectorAll('button, .btn-pill, .pill-option, [role="button"]'));
-        
-        const clickMethodPill = (methodStr, fallbackRule) => {
-            let found = false;
-            if (methodStr) {
-                pillButtons.forEach(btn => {
-                    const txt = btn.textContent.trim().toLowerCase();
-                    if (txt.includes(methodStr) || methodStr.includes(txt)) {
-                        btn.click();
-                        console.log(`✅ [Core PRO] Botón Método EXACTO activado: ${btn.textContent.trim()}`);
-                        found = true;
+        // Scope quirúrgico: extraer botones ÚNICAMENTE de los contenedores del selector de método de carga/descarga
+        const getCandidateMethodButtons = (side) => {
+            let containers = [];
+            if (side === 'pol') {
+                const c = document.getElementById('pills_metodo_carga') || document.getElementById('contenedor_metodo_carga');
+                if (c) containers.push(c);
+            } else if (side === 'pod') {
+                const c = document.getElementById('pills_metodo_descarga') || document.getElementById('contenedor_metodo_descarga');
+                if (c) containers.push(c);
+            } else {
+                const c1 = document.getElementById('pills_metodo_carga') || document.getElementById('contenedor_metodo_carga');
+                const c2 = document.getElementById('pills_metodo_descarga') || document.getElementById('contenedor_metodo_descarga');
+                if (c1) containers.push(c1);
+                if (c2) containers.push(c2);
+            }
+
+            let candidateBtns = [];
+            if (containers.length > 0) {
+                containers.forEach(container => {
+                    candidateBtns.push(...Array.from(container.querySelectorAll('button, .method-pill, [data-method-label]')));
+                });
+            } else {
+                candidateBtns = Array.from(document.querySelectorAll('#pills_metodo_carga button, #pills_metodo_descarga button, .method-pill'));
+            }
+
+            // Blindaje estricto: descartar cualquier botón fuera de la estiba o dentro de BrokerDesk
+            return candidateBtns.filter(btn => !btn.closest('#broker-desk-root') && !btn.closest('[data-module="broker"]'));
+        };
+
+        const clickMethodPill = (methodStr, fallbackRule, side = null) => {
+            const targetText = String(methodStr || '').trim().toLowerCase();
+            const candidateButtons = getCandidateMethodButtons(side);
+
+            let matchedBtn = null;
+
+            // 1. Coincidencia por texto o data-method-label: NUNCA permitir coincidencia con cadenas vacías
+            if (targetText) {
+                matchedBtn = candidateButtons.find(btn => {
+                    const btnText = (btn.textContent || '').trim().toLowerCase();
+                    const dataLabel = String(btn.getAttribute('data-method-label') || '').trim().toLowerCase();
+
+                    // Si el botón no tiene texto ni data-label, descartar inmediatamente
+                    if (!btnText && !dataLabel) return false;
+
+                    if (dataLabel && (dataLabel === targetText || dataLabel.includes(targetText) || targetText.includes(dataLabel))) {
+                        return true;
                     }
+                    if (btnText && (btnText === targetText || btnText.includes(targetText) || targetText.includes(btnText))) {
+                        return true;
+                    }
+                    return false;
                 });
             }
-            if (!found) {
-                pillButtons.forEach(btn => {
-                    const txt = btn.textContent.trim().toLowerCase();
-                    if (fallbackRule === 'granel' && txt.includes('cuchara') && txt.includes('grúa barco')) btn.click();
-                    if (fallbackRule === 'paletizado' && (txt.includes('palletizado') || txt.includes('paletizado')) && txt.includes('grúa barco')) btn.click();
-                    if (fallbackRule === 'bigbags' && txt.includes('big bags') && txt.includes('grúa barco')) btn.click();
-                    if (fallbackRule === 'proyecto' && (txt.includes('carga general') || txt.includes('proyecto') || txt.includes('heavy'))) btn.click();
-                });
+
+            if (matchedBtn) {
+                matchedBtn.click();
+                const matchedText = (matchedBtn.textContent || matchedBtn.getAttribute('data-method-label') || '').trim();
+                console.log(`✅ [Core PRO] Botón Método EXACTO activado: ${matchedText}`);
+                return true;
             }
+
+            // 2. Fallback: pulsar como máximo 1 botón seguro según la familia de carga
+            if (fallbackRule) {
+                const fallbackBtn = candidateButtons.find(btn => {
+                    const txt = (btn.textContent || btn.getAttribute('data-method-label') || '').trim().toLowerCase();
+                    if (!txt) return false; // NUNCA permitir coincidencia con botones sin texto
+
+                    if (fallbackRule === 'granel' && txt.includes('cuchara') && txt.includes('grúa barco')) return true;
+                    if (fallbackRule === 'paletizado' && (txt.includes('palletizado') || txt.includes('paletizado')) && txt.includes('grúa barco')) return true;
+                    if (fallbackRule === 'bigbags' && txt.includes('big bags') && txt.includes('grúa barco')) return true;
+                    if (fallbackRule === 'proyecto' && (txt.includes('carga general') || txt.includes('proyecto') || txt.includes('heavy'))) return true;
+                    return false;
+                });
+
+                if (fallbackBtn) {
+                    fallbackBtn.click();
+                    const fallbackText = (fallbackBtn.textContent || fallbackBtn.getAttribute('data-method-label') || '').trim();
+                    console.log(`✅ [Core PRO] Botón Método EXACTO activado: ${fallbackText}`);
+                    return true;
+                }
+            }
+
+            return false;
         };
 
         // 2b. INYECCIÓN DETERMINISTA DE TAXONOMÍA DE CARGA (PRIMERO CATEGORÍA Y PRODUCTO)
@@ -1943,8 +2003,8 @@ async function executeActionableAiUpdateFields(actionObj) {
         else if (isBigBag || cargoTypeLower.match(/big bag|cemento|fertilizante/)) family = 'bigbags';
         else if (isBreakbulk || cargoTypeLower.match(/maquinaria|pieza|voluminos|yate|transformador|eolico|project|heavy/)) family = 'proyecto';
 
-        clickMethodPill(methodLoadLower, family);
-        if (methodDischLower !== methodLoadLower) clickMethodPill(methodDischLower, family);
+        clickMethodPill(methodLoadLower, family, 'pol');
+        clickMethodPill(methodDischLower || methodLoadLower, family, 'pod');
 
         // Estabilización inmediata de POD tras selectores de equipo y pills
         if (Number.isFinite(explicitDischargeRate) && explicitDischargeRate > 0) {

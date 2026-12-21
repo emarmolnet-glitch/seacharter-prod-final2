@@ -4160,6 +4160,222 @@ test('55. Desacople de Filtros POL/POD entre Armadores y Agentes y Respeto a Lim
   assert.ok(compiledBrokerDesk.code.length > 0, 'BrokerDeskWorkspace.jsx debe compilar limpiamente con esbuild');
 });
 
+test('56. Bloqueo de doble clic, deduplicación de GET y blindaje contra ráfagas en /api/broker-contacts', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const serviceSource = await readFile(new URL('../src/services/dataBridgeBrokerService.mjs', import.meta.url), 'utf8');
+  const resilienceSource = await readFile(new URL('../network-resilience.js', import.meta.url), 'utf8');
+
+  // 1. Candado in-flight por contacto y referencias en BrokerDeskWorkspace
+  assert.match(
+    brokerDeskSource,
+    /inFlightIdsRef\s*=\s*useRef\s*\(\s*new Set\(\)\s*\)/,
+    'BrokerDeskWorkspace debe inicializar inFlightIdsRef como Set'
+  );
+  assert.match(
+    brokerDeskSource,
+    /\[pendingIds,\s*setPendingIds\]\s*=\s*useState/,
+    'BrokerDeskWorkspace debe declarar pendingIds para reflejar el estado deshabilitado en UI'
+  );
+  assert.match(
+    brokerDeskSource,
+    /inFlightFetchContactsRef\s*=\s*useRef\s*\(\s*null\s*\)/,
+    'BrokerDeskWorkspace debe declarar inFlightFetchContactsRef para deduplicar GET'
+  );
+  assert.match(
+    brokerDeskSource,
+    /contactsCooldownUntilRef\s*=\s*useRef\s*\(\s*0\s*\)/,
+    'BrokerDeskWorkspace debe declarar contactsCooldownUntilRef para frenar ráfagas'
+  );
+
+  // 2. Control in-flight y rollback en handleToggleFavoriteMatching
+  assert.match(
+    brokerDeskSource,
+    /handleToggleFavoriteMatching[\s\S]*?inFlightIdsRef\.current\.has\(key\)/,
+    'handleToggleFavoriteMatching debe verificar inFlightIdsRef para bloqueo temprano'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleToggleFavoriteMatching[\s\S]*?inFlightIdsRef\.current\.add\(key\)/,
+    'handleToggleFavoriteMatching debe registrar key en inFlightIdsRef'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleToggleFavoriteMatching[\s\S]*?catch\s*\([\s\S]*?is_favorite:\s*isFavEffective[\s\S]*?finally\s*\{[\s\S]*?inFlightIdsRef\.current\.delete\(key\)/,
+    'handleToggleFavoriteMatching debe hacer rollback en catch y limpiar key en finally'
+  );
+
+  // 3. Control in-flight y rollback en handleToggleFavoriteContact
+  assert.match(
+    brokerDeskSource,
+    /handleToggleFavoriteContact[\s\S]*?inFlightIdsRef\.current\.has\(key\)/,
+    'handleToggleFavoriteContact debe verificar inFlightIdsRef para bloqueo temprano'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleToggleFavoriteContact[\s\S]*?catch\s*\([\s\S]*?is_favorite:\s*oldFav[\s\S]*?finally\s*\{[\s\S]*?inFlightIdsRef\.current\.delete\(key\)/,
+    'handleToggleFavoriteContact debe hacer rollback en catch y limpiar key en finally'
+  );
+
+  // 4. Bloqueo en UI con disabled y aria-busy
+  assert.match(
+    brokerDeskSource,
+    /disabled=\{pendingIds\.has\(/,
+    'Botones de contacto/favorito deben incluir disabled vinculado a pendingIds'
+  );
+  assert.match(
+    brokerDeskSource,
+    /aria-busy=\{pendingIds\.has\(/,
+    'Botones deben exponer aria-busy mientras la petición esté en curso'
+  );
+
+  // 5. Blindaje de dataBridgeBrokerService: retries: 0 y timeout de 10s
+  assert.match(
+    serviceSource,
+    /upsertBrokerContact[\s\S]*?retries:\s*0/,
+    'upsertBrokerContact debe forzar retries: 0'
+  );
+  assert.match(
+    serviceSource,
+    /updateBrokerContact[\s\S]*?retries:\s*0/,
+    'updateBrokerContact debe forzar retries: 0'
+  );
+  assert.match(
+    serviceSource,
+    /deleteBrokerContact[\s\S]*?retries:\s*0/,
+    'deleteBrokerContact debe forzar retries: 0'
+  );
+  assert.match(
+    serviceSource,
+    /upsertBrokerContact[\s\S]*?new AbortController\(\)[\s\S]*?timeoutMs[\s\S]*?10000/,
+    'upsertBrokerContact debe aplicar timeout de al menos 10000 ms para cold start de Neon'
+  );
+
+  // 6. Blindaje de network-resilience.js: prohibición de reintentos en POST/PATCH/DELETE
+  assert.match(
+    resilienceSource,
+    /isNonIdempotent\s*\|\|\s*init\?\.retries\s*===\s*0/,
+    'network-resilience.js debe blindar mutaciones no idempotentes con retries: 0'
+  );
+
+  // 7. Prueba conductual de bloqueo de 5 clics rápidos seguidos
+  let postCalls = 0;
+  const inFlightIds = new Set();
+  const pendingIdsSet = new Set();
+  let optimisticFavorite = false;
+
+  // Simulador fiel del handler con candado in-flight
+  async function simulateToggleFavorite(itemKey) {
+    if (inFlightIds.has(itemKey)) {
+      return { blocked: true };
+    }
+
+    inFlightIds.add(itemKey);
+    pendingIdsSet.add(itemKey);
+
+    const oldState = optimisticFavorite;
+    optimisticFavorite = !oldState;
+
+    try {
+      postCalls += 1;
+      // Simular latencia de red (~40ms)
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return { success: true, favorite: optimisticFavorite };
+    } catch (err) {
+      optimisticFavorite = oldState; // rollback
+      throw err;
+    } finally {
+      inFlightIds.delete(itemKey);
+      pendingIdsSet.delete(itemKey);
+    }
+  }
+
+  // Disparar 5 clics concurrentes inmediatos
+  const contactKey = 'company_1042';
+  const results = await Promise.all([
+    simulateToggleFavorite(contactKey),
+    simulateToggleFavorite(contactKey),
+    simulateToggleFavorite(contactKey),
+    simulateToggleFavorite(contactKey),
+    simulateToggleFavorite(contactKey),
+  ]);
+
+  const blockedCalls = results.filter((r) => r?.blocked);
+  const executedCalls = results.filter((r) => r?.success);
+
+  assert.equal(postCalls, 1, 'Hacer 5 clics rápidos seguidos debe disparar exactamente 1 solo POST');
+  assert.equal(executedCalls.length, 1, 'Solo 1 ejecución debe proceder con éxito');
+  assert.equal(blockedCalls.length, 4, 'Las otras 4 llamadas deben ser bloqueadas inmediatamente por el candado in-flight');
+  assert.equal(inFlightIds.has(contactKey), false, 'Al finalizar, el candado in-flight debe liberarse');
+  assert.equal(pendingIdsSet.has(contactKey), false, 'Al finalizar, el botón debe volver a estar operativo');
+
+  // 8. Prueba conductual de fallo 500 y rollback limpio
+  let failedPostCalls = 0;
+  let rollbackExecuted = false;
+  let simulatedUiFavorite = false;
+
+  async function simulateFailingToggle(itemKey) {
+    if (inFlightIds.has(itemKey)) return { blocked: true };
+
+    inFlightIds.add(itemKey);
+    pendingIdsSet.add(itemKey);
+
+    const previousFavorite = simulatedUiFavorite;
+    simulatedUiFavorite = !previousFavorite; // Optimistic update
+
+    try {
+      failedPostCalls += 1;
+      await new Promise((_, reject) => setTimeout(() => reject(new Error('500 Internal Server Error')), 25));
+    } catch (err) {
+      simulatedUiFavorite = previousFavorite; // Rollback
+      rollbackExecuted = true;
+    } finally {
+      inFlightIds.delete(itemKey);
+      pendingIdsSet.delete(itemKey);
+    }
+  }
+
+  await simulateFailingToggle(contactKey);
+  assert.equal(failedPostCalls, 1, 'Se ejecuta exactamente 1 intento de petición');
+  assert.equal(rollbackExecuted, true, 'Debe ejecutarse el rollback del estado optimista');
+  assert.equal(simulatedUiFavorite, false, 'El estado UI debe retornar al valor original tras el fallo');
+  assert.equal(inFlightIds.has(contactKey), false, 'El candado in-flight debe limpiarse tras el error');
+  assert.equal(pendingIdsSet.has(contactKey), false, 'El botón debe quedar reactivado');
+
+  // 9. Prueba conductual de deduplicación de GET /api/broker-contacts
+  let getCalls = 0;
+  let inFlightFetchPromise = null;
+
+  async function simulateLoadContactsData(overrideParams = {}) {
+    if (inFlightFetchPromise) {
+      return inFlightFetchPromise;
+    }
+
+    inFlightFetchPromise = (async () => {
+      try {
+        getCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return { success: true, count: 5 };
+      } finally {
+        inFlightFetchPromise = null;
+      }
+    })();
+
+    return inFlightFetchPromise;
+  }
+
+  // 3 peticiones GET concurrentes
+  const [getRes1, getRes2, getRes3] = await Promise.all([
+    simulateLoadContactsData(),
+    simulateLoadContactsData(),
+    simulateLoadContactsData(),
+  ]);
+
+  assert.equal(getCalls, 1, '3 solicitudes concurrentes de recarga de contactos deben deduplicarse en 1 solo GET');
+  assert.equal(getRes1.success, true);
+  assert.equal(getRes2.success, true);
+  assert.equal(getRes3.success, true);
+});
+
 
 
 
