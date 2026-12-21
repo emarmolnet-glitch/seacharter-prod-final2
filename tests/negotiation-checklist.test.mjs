@@ -286,6 +286,9 @@ test('Negotiation Checklist: Integration verification in BrokerDesk, OwnerPortal
   assert.ok(brokerCode.includes('<NegotiationStatusChecklist'));
   assert.ok(brokerCode.includes('role="BROKER"'));
   assert.ok(brokerCode.includes('role={checklistRole}'));
+  assert.ok(brokerCode.includes('mandateProof={f.mandateProof || linkedCargoInq?.mandateProof}'), 'BrokerDeskWorkspace must pass mandateProof to Drawer NegotiationStatusChecklist');
+  assert.ok(brokerCode.includes('handleDownloadBrokerMandate({ id: f.charterer_cargo_id || linkedCargoInq?.id })'), 'BrokerDeskWorkspace must wire onDownloadMandate in Drawer NegotiationStatusChecklist');
+  assert.ok(brokerCode.includes('combinedCargoes?.find'), 'BrokerDeskWorkspace must search combinedCargoes for linkedCargoInq in Drawer');
 
   // Verify OwnerPortalWorkspace includes integration
   assert.ok(ownerCode.includes('<NegotiationStatusChecklist'));
@@ -327,4 +330,50 @@ test('Negotiation Checklist: resolveExpedienteReference prioritizes charter_part
     null
   );
   assert.equal(ref3, 'CP-987654');
+});
+
+test('Negotiation Checklist: Fixture FIXED with f.mandateProof.hasMandate === true resolves 6 of 6 completed steps even with inquiry null', () => {
+  const fixedFixture = {
+    id: 'fix-closed-999',
+    status: 'FIXED',
+    charterer_cargo_id: 'cargo-123',
+    mandateProof: {
+      hasMandate: true,
+      status: 'VERIFIED_BY_BROKER',
+      isOriginalUnlocked: true,
+      custodyHash: 'a1b2c3d4e5f6',
+      documentType: 'Mandato de Carga / Prueba Documental',
+    },
+  };
+
+  // 1. Pass fixture directly with f.mandateProof and inquiry: null
+  const chkFromFixture = buildNegotiationChecklist({
+    role: 'BROKER',
+    fixture: fixedFixture,
+    inquiry: null,
+  });
+
+  assert.equal(chkFromFixture.completedCount, 6, 'Debe resolver 6 de 6 hitos completados con inquiry null');
+  assert.equal(chkFromFixture.totalSteps, 6);
+  assert.equal(chkFromFixture.currentStepNumber, 6);
+  assert.equal(chkFromFixture.steps[0].id, 1);
+  assert.equal(chkFromFixture.steps[0].status, 'COMPLETED', 'Paso 1 debe ser COMPLETED');
+  assert.equal(chkFromFixture.steps[0].isCompleted, true);
+
+  for (let i = 0; i < 6; i++) {
+    assert.equal(chkFromFixture.steps[i].status, 'COMPLETED', `Paso ${i + 1} debe estar COMPLETED`);
+    assert.equal(chkFromFixture.steps[i].isCompleted, true);
+  }
+
+  // 2. Also test when mandateProof is explicitly passed as prop
+  const chkExplicitProp = buildNegotiationChecklist({
+    role: 'BROKER',
+    fixture: fixedFixture,
+    inquiry: null,
+    mandateProof: fixedFixture.mandateProof,
+  });
+
+  assert.equal(chkExplicitProp.completedCount, 6, 'Debe resolver 6 de 6 hitos completados pasando mandateProof explícito');
+  assert.equal(chkExplicitProp.steps[0].status, 'COMPLETED', 'Paso 1 debe ser COMPLETED');
+  assert.equal(chkExplicitProp.steps[0].isCompleted, true);
 });

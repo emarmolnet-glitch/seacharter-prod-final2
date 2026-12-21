@@ -11370,6 +11370,9 @@ export default function BrokerDeskWorkspace() {
             const linkedCargoInq = openCargoes?.find(
               (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(f.id) ||
                      String(c.id) === String(f.charterer_cargo_id || f.cargo_inquiry_id)
+            ) || combinedCargoes?.find(
+              (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(f.id) ||
+                     String(c.id) === String(f.charterer_cargo_id || f.cargo_inquiry_id)
             );
 
             const ownerQuoteObj = f.ownerQuote || f.owner_quote || (
@@ -11491,6 +11494,8 @@ export default function BrokerDeskWorkspace() {
                     fixture={f}
                     inquiry={linkedCargoInq}
                     workflow={currentWorkflow}
+                    mandateProof={f.mandateProof || linkedCargoInq?.mandateProof}
+                    onDownloadMandate={() => handleDownloadBrokerMandate({ id: f.charterer_cargo_id || linkedCargoInq?.id })}
                     compact={true}
                     className="mb-4"
                   />
