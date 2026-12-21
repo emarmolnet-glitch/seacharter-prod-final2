@@ -11783,11 +11783,11 @@
                     >
                         <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                                <polyline points="10 9 9 9 8 9"></polyline>
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                                <path d="M3 20h18"></path>
+                                <path d="M4 11l5-5 4 4 7-7"></path>
                             </svg>
                         </div>
                         <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Reporte de Mercado</span></span>
@@ -12441,10 +12441,16 @@
                 </div>
 
                 <div class="flex items-center justify-between mb-4">
-                    <button type="button" id="btn-return-broker-header" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn px-3 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
-                        <i class="fa-solid fa-arrow-left text-[11px]"></i>
-                        <span>Volver al Panel Broker</span>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="btn-return-broker-header" onclick="switchTab('BROKER')" class="return-to-broker-desk-btn px-3 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver a la Mesa de Operaciones Broker">
+                            <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                            <span>Volver al Panel Broker</span>
+                        </button>
+                        <button type="button" id="btn-return-owner-estimator" onclick="window.handleReturnToOwnerMode ? window.handleReturnToOwnerMode() : (typeof setGlobalViewMode === 'function' && setGlobalViewMode('owner'), typeof switchTab === 'function' && switchTab('OWNER'))" class="return-to-owner-mode-btn px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer" title="Volver al Modo Armador">
+                            <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                            <span>Volver al Modo Armador</span>
+                        </button>
+                    </div>
                     <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center ml-auto">
                         <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">
                             💼 Vista Ejecutiva
@@ -34656,6 +34662,82 @@ function createRouteAnchorElement(type) {
             }
         };
 
+        const ROLE_SIDEBAR_CONFIG = Object.freeze({
+            OWN: Object.freeze({
+                roleKey: 'owner',
+                collapsedByDefault: false,
+                sections: [
+                    {
+                        id: 'operational',
+                        title: 'OPERATIVA ARMADOR',
+                        items: [
+                            { id: 'control', label: 'Torre de Control', badgeId: 'owner-badge-fleet' },
+                            { id: 'vetting', label: 'Consultas & Vetting', badgeId: 'owner-badge-vetting' },
+                            { id: 'voyages', label: 'Estimador & Viajes', badgeId: 'owner-badge-voyages' },
+                            { id: 'recaps', label: 'Historial de Recaps', badgeId: 'owner-badge-recaps' }
+                        ]
+                    },
+                    {
+                        id: 'technical',
+                        title: 'MÓDULOS TÉCNICOS',
+                        items: [
+                            { id: 'stowage', label: 'Estiba 2D/3D', customId: 'btn-stowage-h18-nav' },
+                            { id: 'tracking', label: 'Tracking', presentation: 'module-overlay' },
+                            { id: 'marketReport', label: 'Reporte de Mercado', customId: 'btn-market-report-nav' }
+                        ]
+                    }
+                ],
+                technicalModules: [
+                    { id: 'stowage', label: 'Estiba 2D/3D', customId: 'btn-stowage-h18-nav' },
+                    { id: 'tracking', label: 'Tracking', presentation: 'module-overlay' },
+                    { id: 'marketReport', label: 'Reporte de Mercado', customId: 'btn-market-report-nav' }
+                ],
+                hiddenModuleIds: [
+                    'map',
+                    'estimator',
+                    'dossiers',
+                    'decisiones',
+                    'compatibilidad',
+                    'ais',
+                    'gencon',
+                    'auditor',
+                    'multimodal',
+                    'asbatankvoy',
+                    'cbam'
+                ],
+                hidePortals: true,
+                hideOpciones: true,
+                hideNewEstimation: true,
+                hideVisualCargoCard: true,
+                footerAccesses: [
+                    'mobile-session-menu-btn',
+                    'sidebar-language-container',
+                    'sidebar-eye-comfort-container',
+                    'btn-toggle-databridge',
+                    'btn-open-land-charter'
+                ]
+            }),
+            CHR: Object.freeze({
+                roleKey: 'charterer',
+                collapsedByDefault: false,
+                sectionTitle: 'MÓDULOS CORE',
+                hidePortals: false,
+                hideOpciones: false,
+                hideNewEstimation: false,
+                hideVisualCargoCard: false
+            }),
+            BRK: Object.freeze({
+                roleKey: 'broker',
+                collapsedByDefault: false,
+                sectionTitle: 'MÓDULOS CORE',
+                hidePortals: false,
+                hideOpciones: false,
+                hideNewEstimation: false,
+                hideVisualCargoCard: false
+            })
+        });
+        window.ROLE_SIDEBAR_CONFIG = ROLE_SIDEBAR_CONFIG;
+
         const USER_PREFERENCES_STORAGE_KEY = 'seacharter_user_preferences';
         const DEFAULT_USER_PREFERENCES = Object.freeze({
             showContainerModules: false,
@@ -34809,7 +34891,7 @@ function createRouteAnchorElement(type) {
             owner: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>',
             broker: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
             BROKER: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
-            marketReport: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>'
+            marketReport: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line><path d="M3 20h18"></path><path d="M4 11l5-5 4 4 7-7"></path></svg>'
         };
 
         let isSidebarExpanded = false;
@@ -34921,15 +35003,113 @@ function createRouteAnchorElement(type) {
             return [...PRIMARY_MODULES, ...promotedOptionalModules];
         }
 
+        window.OwnerPortalBridge = {
+            currentSection: 'control',
+            badges: {
+                fleetCount: 0,
+                unreadInquiriesCount: 0,
+                pendingInquiriesCount: 0,
+                voyagesCount: 0,
+                recapsCount: 0
+            },
+            setSection: function(sectionId) {
+                this.currentSection = sectionId;
+                if (document.getElementById('tracking-live-overlay')?.classList.contains('is-open')) {
+                    window.closeTrackingLive?.({ restoreNavigation: false });
+                }
+                if (typeof window.switchTab === 'function') {
+                    window.switchTab('OWNER');
+                }
+                try {
+                    window.dispatchEvent(new CustomEvent('seacharter:owner-section-change', { detail: { section: sectionId } }));
+                } catch (_) {}
+                this.updateActiveItem();
+            },
+            updateBadges: function(badgesData) {
+                if (badgesData && typeof badgesData === 'object') {
+                    this.badges = { ...this.badges, ...badgesData };
+                    this.renderBadges();
+                }
+            },
+            updateActiveItem: function() {
+                const isOwnerTab = window.currentView === 'OWNER';
+                const curr = this.currentSection || 'control';
+                document.querySelectorAll('[data-owner-section]').forEach(btn => {
+                    const isActive = isOwnerTab && btn.dataset.ownerSection === curr;
+                    btn.classList.toggle('is-active', isActive);
+                    btn.classList.toggle('bg-blue-50', isActive);
+                    btn.classList.toggle('text-blue-700', isActive);
+                    btn.classList.toggle('font-bold', isActive);
+                    btn.setAttribute('aria-selected', String(isActive));
+                });
+            },
+            renderBadges: function() {
+                const bFleet = document.getElementById('owner-badge-fleet');
+                if (bFleet) bFleet.textContent = String(this.badges.fleetCount || 0);
+
+                const bInq = document.getElementById('owner-badge-vetting');
+                if (bInq) {
+                    if (this.badges.unreadInquiriesCount > 0) {
+                        bInq.textContent = `+${this.badges.unreadInquiriesCount} ${this.badges.unreadInquiriesCount === 1 ? 'nueva' : 'nuevas'}`;
+                        bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0';
+                        bInq.style.display = 'inline-flex';
+                    } else if (this.badges.pendingInquiriesCount > 0) {
+                        bInq.textContent = String(this.badges.pendingInquiriesCount);
+                        bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0';
+                        bInq.style.display = 'inline-flex';
+                    } else {
+                        bInq.textContent = '';
+                        bInq.style.display = 'none';
+                    }
+                }
+
+                const bVoy = document.getElementById('owner-badge-voyages');
+                if (bVoy) bVoy.textContent = String(this.badges.voyagesCount || 0);
+
+                const bRec = document.getElementById('owner-badge-recaps');
+                if (bRec) {
+                    const count = this.badges.recapsCount || 0;
+                    bRec.textContent = String(count);
+                    bRec.style.display = count > 0 ? 'inline-flex' : 'none';
+                }
+            }
+        };
+
+        window.addEventListener('seacharter:owner-badges-sync', function(event) {
+            if (event && event.detail && window.OwnerPortalBridge) {
+                window.OwnerPortalBridge.updateBadges(event.detail);
+            }
+        });
+
         function renderPrimaryNavigation() {
             const tabs = document.getElementById('primary-module-tabs');
             const mobileMenu = document.getElementById('mobile-module-nav-menu');
             const modules = getPrimaryNavigationModules();
+            const activeRoleMode = (typeof window !== 'undefined' && typeof window.getGlobalViewMode === 'function')
+                ? window.getGlobalViewMode()
+                : (window?.globalViewMode || 'owner');
+            const isOwnerRole = activeRoleMode === 'owner';
+            const activeRoleKey = isOwnerRole ? 'OWN' : (activeRoleMode === 'charterer' ? 'CHR' : 'BRK');
+            const roleConfig = (typeof ROLE_SIDEBAR_CONFIG !== 'undefined' && ROLE_SIDEBAR_CONFIG[activeRoleKey])
+                ? ROLE_SIDEBAR_CONFIG[activeRoleKey]
+                : { sectionTitle: isOwnerRole ? 'MÓDULOS TÉCNICOS' : 'Módulos Core' };
+
+            // Control de visibilidad del footer según rol:
+            const optionsContainer = document.getElementById('advanced-modules-btn')?.closest('.tools-dropdown-container');
+            if (optionsContainer) {
+                optionsContainer.style.display = isOwnerRole ? 'none' : '';
+            }
+            const cargoVisualCard = document.getElementById('cargo-visual-sidebar-card');
+            if (cargoVisualCard && isOwnerRole) {
+                cargoVisualCard.style.setProperty('display', 'none', 'important');
+            }
+
             if (tabs) {
                 // Preservar nodos DOM existentes de Informe Master, Estiba H18 y Nueva Estimación para mantener referencias y listeners
                 let masterBtn = document.getElementById('btn-master-executive-report');
                 let stowageBtn = document.getElementById('btn-stowage-h18-nav');
                 let newEstimationBtn = document.getElementById('new-estimation-btn');
+                let marketReportBtn = document.getElementById('btn-market-report-nav');
 
                 if (!masterBtn) {
                     masterBtn = document.createElement('button');
@@ -34959,8 +35139,6 @@ function createRouteAnchorElement(type) {
                     stowageBtn.id = 'btn-stowage-h18-nav';
                     stowageBtn.setAttribute('onclick', 'openStowagePlanH18View(event)');
                     stowageBtn.className = 'tools-dropdown-trigger flex items-center justify-center sidebar-nav-item h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                    stowageBtn.setAttribute('title', 'Estiba & Cargo Plan (H18)');
-                    stowageBtn.setAttribute('aria-label', 'Estiba & Cargo Plan (H18)');
                     stowageBtn.innerHTML = `
                         <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
                             <i class="fa-solid fa-boxes-stacked w-4 h-4 text-sm flex items-center justify-center text-slate-600" aria-hidden="true"></i>
@@ -34988,29 +35166,50 @@ function createRouteAnchorElement(type) {
                     `;
                 }
 
+                if (!marketReportBtn) {
+                    marketReportBtn = document.createElement('button');
+                    marketReportBtn.type = 'button';
+                    marketReportBtn.id = 'btn-market-report-nav';
+                    marketReportBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    marketReportBtn.setAttribute('title', 'Generar Reporte de Mercado Actual');
+                    marketReportBtn.setAttribute('aria-label', 'Generar Reporte de Mercado Actual');
+                    marketReportBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                        </div>
+                        <span class="sidebar-text hidden ml-2 text-xs font-semibold truncate"><span>Reporte de Mercado</span></span>
+                    `;
+                    marketReportBtn.addEventListener('click', () => {
+                        generateMarketReport();
+                    });
+                }
+
                 masterBtn.classList.add('sidebar-nav-item');
                 stowageBtn.classList.add('sidebar-nav-item');
                 newEstimationBtn.classList.add('sidebar-nav-item');
+                marketReportBtn.classList.add('sidebar-nav-item');
 
                 const masterLabel = typeof getLocalizedModuleLabel === 'function' ? getLocalizedModuleLabel('Informe Master') : 'Informe Master';
-                const stowageLabel = 'Estiba (H18)';
+                const stowageLabel = isOwnerRole ? 'Estiba 2D/3D' : 'Estiba (H18)';
                 const newEstimationLabel = 'Nueva Estim.';
+                const mktLabel = typeof getLocalizedModuleLabel === 'function' ? getLocalizedModuleLabel('Reporte de Mercado') : 'Reporte de Mercado';
+
+                stowageBtn.setAttribute('title', isOwnerRole ? 'Estiba 2D/3D' : 'Estiba & Cargo Plan (H18)');
+                stowageBtn.setAttribute('aria-label', isOwnerRole ? 'Estiba 2D/3D' : 'Estiba & Cargo Plan (H18)');
+
                 const masterTextSpan = masterBtn.querySelector('.sidebar-text span') || masterBtn.querySelector('.sidebar-text');
                 if (masterTextSpan) masterTextSpan.textContent = masterLabel;
                 const stowageTextSpan = stowageBtn.querySelector('.sidebar-text span') || stowageBtn.querySelector('.sidebar-text');
                 if (stowageTextSpan) stowageTextSpan.textContent = stowageLabel;
                 const newEstTextSpan = newEstimationBtn.querySelector('.sidebar-text span') || newEstimationBtn.querySelector('.sidebar-text');
                 if (newEstTextSpan) newEstTextSpan.textContent = newEstimationLabel;
+                const mktTextSpan = marketReportBtn.querySelector('.sidebar-text span') || marketReportBtn.querySelector('.sidebar-text');
+                if (mktTextSpan) mktTextSpan.textContent = mktLabel;
 
-                if (masterBtn.parentNode) {
-                    masterBtn.parentNode.removeChild(masterBtn);
-                }
-                if (stowageBtn.parentNode) {
-                    stowageBtn.parentNode.removeChild(stowageBtn);
-                }
-                if (newEstimationBtn.parentNode) {
-                    newEstimationBtn.parentNode.removeChild(newEstimationBtn);
-                }
+                if (masterBtn.parentNode) masterBtn.parentNode.removeChild(masterBtn);
+                if (stowageBtn.parentNode) stowageBtn.parentNode.removeChild(stowageBtn);
+                if (newEstimationBtn.parentNode) newEstimationBtn.parentNode.removeChild(newEstimationBtn);
+                if (marketReportBtn.parentNode) marketReportBtn.parentNode.removeChild(marketReportBtn);
 
                 tabs.innerHTML = '';
 
@@ -35023,152 +35222,245 @@ function createRouteAnchorElement(type) {
                     window.updateSidebarRolePill();
                 }
 
-                // Contenedor acordeón Módulos Core
-                const accordion = document.createElement('div');
-                accordion.id = 'core-modules-accordion';
-                accordion.className = 'core-modules-accordion';
+                if (isOwnerRole) {
+                    // =================================================================
+                    // BLOQUE 1 — OPERATIVA ARMADOR (4 ÍTEMS CON BADGES)
+                    // =================================================================
+                    const opHeader = document.createElement('div');
+                    opHeader.className = 'sidebar-section-kicker px-2 pt-1.5 pb-1 text-[10px] font-black uppercase text-slate-400 tracking-wider select-none';
+                    opHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">Operativa Armador</span>`;
+                    tabs.appendChild(opHeader);
 
-                let isGridCollapsed = false;
-                try {
-                    isGridCollapsed = localStorage.getItem('seacharter_core_grid_collapsed') === 'true';
-                } catch (_) {}
-                if (isGridCollapsed) {
-                    accordion.classList.add('is-collapsed');
-                }
+                    const opNav = document.createElement('div');
+                    opNav.className = 'flex flex-col gap-1 w-full';
 
-                const grid = document.createElement('div');
-                grid.id = 'core-modules-grid';
-                grid.className = 'core-modules-grid';
+                    const opItems = [
+                        {
+                            id: 'control',
+                            label: 'Torre de Control',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a10 10 0 0 1 10 10"></path><path d="M12 12l7-4"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+                            badgeId: 'owner-badge-fleet',
+                            initialCount: window.OwnerPortalBridge?.badges?.fleetCount ?? 0,
+                        },
+                        {
+                            id: 'vetting',
+                            label: 'Consultas & Vetting',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><circle cx="12" cy="15" r="2"></circle></svg>',
+                            badgeId: 'owner-badge-vetting',
+                            initialCount: window.OwnerPortalBridge?.badges?.unreadInquiriesCount ?? 0,
+                        },
+                        {
+                            id: 'voyages',
+                            label: 'Estimador & Viajes',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>',
+                            badgeId: 'owner-badge-voyages',
+                            initialCount: window.OwnerPortalBridge?.badges?.voyagesCount ?? 0,
+                        },
+                        {
+                            id: 'recaps',
+                            label: 'Historial de Recaps',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg>',
+                            badgeId: 'owner-badge-recaps',
+                            initialCount: window.OwnerPortalBridge?.badges?.recapsCount ?? 0,
+                        }
+                    ];
 
-                modules.forEach(moduleConfig => {
-                    grid.appendChild(createModuleButton(moduleConfig, 'primary'));
-                });
+                    opItems.forEach(item => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.id = `owner-nav-btn-${item.id}`;
+                        btn.dataset.ownerSection = item.id;
+                        btn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                        btn.setAttribute('title', item.label);
+                        btn.setAttribute('aria-label', item.label);
 
-                grid.appendChild(masterBtn);
-                grid.appendChild(stowageBtn);
-                grid.appendChild(newEstimationBtn);
+                        let badgeMarkup = '';
+                        if (item.id === 'vetting') {
+                            const unread = window.OwnerPortalBridge?.badges?.unreadInquiriesCount || 0;
+                            const pending = window.OwnerPortalBridge?.badges?.pendingInquiriesCount || 0;
+                            if (unread > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0">+${unread} ${unread === 1 ? 'nueva' : 'nuevas'}</span>`;
+                            } else if (pending > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">${pending}</span>`;
+                            } else {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0" style="display:none;"></span>`;
+                            }
+                        } else if (item.id === 'recaps') {
+                            const count = window.OwnerPortalBridge?.badges?.recapsCount || 0;
+                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0" style="${count > 0 ? '' : 'display:none;'}">${count}</span>`;
+                        } else {
+                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0">${item.initialCount}</span>`;
+                        }
 
-                const toggleBtn = document.createElement('button');
-                toggleBtn.type = 'button';
-                toggleBtn.id = 'btn-toggle-core-modules';
-                toggleBtn.setAttribute('data-allow-charterer-60', 'true');
-                toggleBtn.className = 'core-modules-toggle-btn w-full flex items-center justify-between py-1 px-1.5 rounded-lg text-slate-700 hover:bg-slate-200/60 transition cursor-pointer select-none';
-                toggleBtn.setAttribute('aria-expanded', String(!isGridCollapsed));
-                toggleBtn.setAttribute('aria-controls', 'core-modules-grid');
-                toggleBtn.setAttribute('title', 'Plegar / Desplegar Módulos Core');
+                        btn.innerHTML = `
+                            <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${item.icon}</div>
+                            <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex items-center justify-between flex-1">
+                                <span class="truncate">${item.label}</span>
+                                ${badgeMarkup}
+                            </span>
+                        `;
+                        btn.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            window.OwnerPortalBridge?.setSection(item.id);
+                        });
+                        opNav.appendChild(btn);
+                    });
+                    tabs.appendChild(opNav);
 
-                const activeMod = PRIMARY_MODULES.find(m => m.id === (activeNavigationModuleId || 'map')) || PRIMARY_MODULES[0];
-                const activeLabel = getLocalizedModuleLabel(activeMod.label);
+                    // Separador entre Bloque 1 y Bloque 2
+                    const sep = document.createElement('div');
+                    sep.className = 'w-full h-px bg-slate-200 my-1.5 shrink-0';
+                    sep.setAttribute('aria-hidden', 'true');
+                    tabs.appendChild(sep);
 
-                toggleBtn.innerHTML = `
-                    <div class="flex items-center gap-1 min-w-0">
-                        <span class="text-[10px] tracking-normal font-black uppercase text-slate-700 truncate">Módulos Core</span>
-                        <span class="text-[9px] font-bold text-slate-400 bg-slate-200 px-1 py-0.2 rounded">${grid.children.length}</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <span id="core-modules-active-badge" class="core-modules-active-badge max-w-[64px] text-[9px] px-1 font-bold py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 truncate">${activeLabel}</span>
-                        <svg id="core-modules-chevron" class="w-3.5 h-3.5 text-slate-500 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="6 9 12 15 18 9"></polyline>
-                        </svg>
-                    </div>
-                `;
+                    // =================================================================
+                    // BLOQUE 2 — MÓDULOS TÉCNICOS (3 MÓDULOS EXACTOS)
+                    // =================================================================
+                    const techHeader = document.createElement('div');
+                    techHeader.className = 'sidebar-section-kicker px-2 pt-1 pb-1 text-[10px] font-black uppercase text-slate-400 tracking-wider select-none';
+                    techHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">Módulos Técnicos</span>`;
+                    tabs.appendChild(techHeader);
 
-                toggleBtn.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    const willCollapse = !accordion.classList.contains('is-collapsed');
-                    accordion.classList.toggle('is-collapsed', willCollapse);
-                    toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                    const techNav = document.createElement('div');
+                    techNav.className = 'flex flex-col gap-1 w-full';
+
+                    techNav.appendChild(stowageBtn);
+                    techNav.appendChild(createModuleButton({ id: 'tracking', label: 'Tracking', presentation: 'module-overlay' }, 'primary'));
+                    techNav.appendChild(marketReportBtn);
+
+                    tabs.appendChild(techNav);
+
+                    window.OwnerPortalBridge?.updateActiveItem();
+                } else {
+                    // Contenedor acordeón Módulos Core
+                    const accordion = document.createElement('div');
+                    accordion.id = 'core-modules-accordion';
+                    accordion.className = 'core-modules-accordion';
+
+                    let isGridCollapsed = false;
                     try {
-                        localStorage.setItem('seacharter_core_grid_collapsed', String(willCollapse));
+                        isGridCollapsed = localStorage.getItem('seacharter_core_grid_collapsed') === 'true';
                     } catch (_) {}
-                });
+                    if (isGridCollapsed) {
+                        accordion.classList.add('is-collapsed');
+                    }
 
-                accordion.appendChild(toggleBtn);
-                accordion.appendChild(grid);
-                tabs.appendChild(accordion);
+                    const grid = document.createElement('div');
+                    grid.id = 'core-modules-grid';
+                    grid.className = 'core-modules-grid';
 
-                // Separador visual entre Módulos Core y Portales
-                const separator = document.createElement('div');
-                separator.className = 'w-full h-px bg-slate-200 my-1 shrink-0';
-                separator.setAttribute('aria-hidden', 'true');
-                // w-px bg-slate-700
-                tabs.appendChild(separator);
+                    modules.forEach(moduleConfig => {
+                        grid.appendChild(createModuleButton(moduleConfig, 'primary'));
+                    });
+                    grid.appendChild(masterBtn);
+                    grid.appendChild(stowageBtn);
+                    grid.appendChild(newEstimationBtn);
 
-                // PORTAL ARMADOR (ROLE: OWNER)
-                const ownerBtn = document.createElement('button');
-                ownerBtn.type = 'button';
-                ownerBtn.id = 'tab-btn-owner';
-                ownerBtn.dataset.moduleId = 'OWNER';
-                ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                const ownerLabel = getLocalizedModuleLabel('PORTAL ARMADOR');
-                ownerBtn.setAttribute('title', ownerLabel);
-                ownerBtn.setAttribute('aria-label', ownerLabel);
-                const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
-                ownerBtn.innerHTML = `
-                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${ownerLabel}</span></span>
-                `;
-                ownerBtn.addEventListener('click', () => {
-                    switchTab('OWNER');
-                });
-                tabs.appendChild(ownerBtn);
+                    const toggleBtn = document.createElement('button');
+                    toggleBtn.type = 'button';
+                    toggleBtn.id = 'btn-toggle-core-modules';
+                    toggleBtn.setAttribute('data-allow-charterer-60', 'true');
+                    toggleBtn.className = 'core-modules-toggle-btn w-full flex items-center justify-between py-1 px-1.5 rounded-lg text-slate-700 hover:bg-slate-200/60 transition cursor-pointer select-none';
+                    toggleBtn.setAttribute('aria-expanded', String(!isGridCollapsed));
+                    toggleBtn.setAttribute('aria-controls', 'core-modules-grid');
+                    toggleBtn.setAttribute('title', 'Plegar / Desplegar Módulos Core');
 
-                // PORTAL CARGADOR (ROLE: SHIPPER / CHARTERER)
-                const shipperBtn = document.createElement('button');
-                shipperBtn.type = 'button';
-                shipperBtn.id = 'tab-btn-shipper';
-                shipperBtn.dataset.moduleId = 'SHIPPER';
-                shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                const shipperLabel = getLocalizedModuleLabel('PORTAL CARGADOR');
-                shipperBtn.setAttribute('title', shipperLabel);
-                shipperBtn.setAttribute('aria-label', shipperLabel);
-                const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
-                shipperBtn.innerHTML = `
-                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${shipperLabel}</span></span>
-                `;
-                shipperBtn.addEventListener('click', () => {
-                    switchTab('SHIPPER');
-                });
-                tabs.appendChild(shipperBtn);
+                    const activeMod = PRIMARY_MODULES.find(m => m.id === (activeNavigationModuleId || 'map')) || PRIMARY_MODULES[0];
+                    const activeLabel = getLocalizedModuleLabel(activeMod.label);
 
-                // MESA BROKER (ROLE: BROKER)
-                const brokerBtn = document.createElement('button');
-                brokerBtn.type = 'button';
-                brokerBtn.id = 'tab-btn-broker';
-                brokerBtn.dataset.moduleId = 'BROKER';
-                brokerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                const brokerLabel = getLocalizedModuleLabel('BROKER DESK') || 'Broker Desk';
-                brokerBtn.setAttribute('title', brokerLabel);
-                brokerBtn.setAttribute('aria-label', brokerLabel);
-                const brokerIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>';
-                brokerBtn.innerHTML = `
-                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${brokerIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${brokerLabel}</span></span>
-                `;
-                brokerBtn.addEventListener('click', () => {
-                    switchTab('BROKER');
-                });
-                tabs.appendChild(brokerBtn);
+                    toggleBtn.innerHTML = `
+                        <div class="flex items-center gap-1 min-w-0">
+                            <span class="text-[10px] tracking-normal font-black uppercase text-slate-700 truncate">Módulos Core</span>
+                            <span class="text-[9px] font-bold text-slate-400 bg-slate-200 px-1 py-0.2 rounded">${grid.children.length}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="core-modules-active-badge" class="core-modules-active-badge max-w-[64px] text-[9px] px-1 font-bold py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 truncate">${activeLabel}</span>
+                            <svg id="core-modules-chevron" class="w-3.5 h-3.5 text-slate-500 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    `;
 
-                // Botón Reporte de Mercado en la lista de navegación del Sidebar
-                const marketReportBtn = document.createElement('button');
-                marketReportBtn.type = 'button';
-                marketReportBtn.id = 'btn-market-report-nav';
-                marketReportBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                const mktLabel = getLocalizedModuleLabel('Reporte de Mercado');
-                const mktTitle = getLocalizedModuleLabel('Generar Reporte de Mercado Actual');
-                marketReportBtn.setAttribute('title', mktTitle);
-                marketReportBtn.setAttribute('aria-label', mktTitle);
-                const mktIcon = MODULE_ICONS['marketReport'];
-                marketReportBtn.innerHTML = `
-                    <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${mktIcon}</div>
-                    <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate"><span>${mktLabel}</span></span>
-                `;
-                marketReportBtn.addEventListener('click', () => {
-                    generateMarketReport();
-                });
-                tabs.appendChild(marketReportBtn);
+                    toggleBtn.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        const willCollapse = !accordion.classList.contains('is-collapsed');
+                        accordion.classList.toggle('is-collapsed', willCollapse);
+                        toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                        try {
+                            localStorage.setItem('seacharter_core_grid_collapsed', String(willCollapse));
+                        } catch (_) {}
+                    });
+
+                    accordion.appendChild(toggleBtn);
+                    accordion.appendChild(grid);
+                    tabs.appendChild(accordion);
+
+                    // Separador visual entre Módulos Core y Portales
+                    const separator = document.createElement('div');
+                    separator.className = 'w-full h-px bg-slate-200 my-1 shrink-0';
+                    separator.setAttribute('aria-hidden', 'true');
+                    tabs.appendChild(separator);
+
+                    // PORTAL ARMADOR (ROLE: OWNER)
+                    const ownerBtn = document.createElement('button');
+                    ownerBtn.type = 'button';
+                    ownerBtn.id = 'tab-btn-owner';
+                    ownerBtn.dataset.moduleId = 'OWNER';
+                    ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    const ownerLabel = getLocalizedModuleLabel('PORTAL ARMADOR');
+                    ownerBtn.setAttribute('title', ownerLabel);
+                    ownerBtn.setAttribute('aria-label', ownerLabel);
+                    const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
+                    ownerBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
+                        <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${ownerLabel}</span></span>
+                    `;
+                    ownerBtn.addEventListener('click', () => {
+                        switchTab('OWNER');
+                    });
+                    tabs.appendChild(ownerBtn);
+
+                    // PORTAL CARGADOR (ROLE: SHIPPER / CHARTERER)
+                    const shipperBtn = document.createElement('button');
+                    shipperBtn.type = 'button';
+                    shipperBtn.id = 'tab-btn-shipper';
+                    shipperBtn.dataset.moduleId = 'SHIPPER';
+                    shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    const shipperLabel = getLocalizedModuleLabel('PORTAL CARGADOR');
+                    shipperBtn.setAttribute('title', shipperLabel);
+                    shipperBtn.setAttribute('aria-label', shipperLabel);
+                    const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
+                    shipperBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
+                        <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${shipperLabel}</span></span>
+                    `;
+                    shipperBtn.addEventListener('click', () => {
+                        switchTab('SHIPPER');
+                    });
+                    tabs.appendChild(shipperBtn);
+
+                    // MESA BROKER (ROLE: BROKER)
+                    const brokerBtn = document.createElement('button');
+                    brokerBtn.type = 'button';
+                    brokerBtn.id = 'tab-btn-broker';
+                    brokerBtn.dataset.moduleId = 'BROKER';
+                    brokerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                    const brokerLabel = getLocalizedModuleLabel('BROKER DESK') || 'Broker Desk';
+                    brokerBtn.setAttribute('title', brokerLabel);
+                    brokerBtn.setAttribute('aria-label', brokerLabel);
+                    const brokerIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>';
+                    brokerBtn.innerHTML = `
+                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${brokerIcon}</div>
+                        <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${brokerLabel}</span></span>
+                    `;
+                    brokerBtn.addEventListener('click', () => {
+                        switchTab('BROKER');
+                    });
+                    tabs.appendChild(brokerBtn);
+
+                    // Botón Reporte de Mercado en la lista de navegación del Sidebar
+                    tabs.appendChild(marketReportBtn);
+                }
 
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
@@ -36839,6 +37131,9 @@ function createRouteAnchorElement(type) {
                 if (typeof window.mountOwnerPortalWorkspace === 'function') {
                     window.mountOwnerPortalWorkspace(targetView);
                 }
+                window.OwnerPortalBridge?.updateActiveItem();
+            } else {
+                window.OwnerPortalBridge?.updateActiveItem();
             }
             if (tabId === 'SHIPPER' || tabId === 'shipper' || tabId === 'portal-cargador') {
                 window.currentView = 'SHIPPER';
@@ -36878,11 +37173,17 @@ function createRouteAnchorElement(type) {
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
                 }
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
             }
             if (tabId === 'map') {
                 window.SeaAssistantAlerts?.evaluateCurrentContext?.();
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
+                }
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
                 }
             }
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
@@ -36901,6 +37202,8 @@ function createRouteAnchorElement(type) {
             const isBroker = window.globalViewMode === 'broker' ||
                 document.body?.dataset?.globalViewMode === 'broker' ||
                 window.lastJumpedFromBrokerDesk === true;
+            const isOwner = window.globalViewMode === 'owner' ||
+                document.body?.dataset?.globalViewMode === 'owner';
             const banner = document.getElementById('estimator-simulation-status-banner');
             const isBannerVisible = !!(banner && !banner.classList.contains('hidden') && banner.style.display !== 'none');
             const bannerBtn = document.getElementById('btn-return-broker-banner');
@@ -36908,6 +37211,18 @@ function createRouteAnchorElement(type) {
 
             document.querySelectorAll('.return-to-broker-desk-btn').forEach(btn => {
                 if (isBroker) {
+                    btn.dataset.forceVisible = 'true';
+                    btn.classList.remove('hidden');
+                    btn.style.setProperty('display', 'inline-flex', 'important');
+                } else {
+                    delete btn.dataset.forceVisible;
+                    btn.classList.add('hidden');
+                    btn.style.setProperty('display', 'none', 'important');
+                }
+            });
+
+            document.querySelectorAll('.return-to-owner-mode-btn').forEach(btn => {
+                if (isOwner) {
                     btn.dataset.forceVisible = 'true';
                     btn.classList.remove('hidden');
                     btn.style.setProperty('display', 'inline-flex', 'important');
@@ -86943,6 +87258,9 @@ window.actualizarGrabCapacityVisibility = function() {
                 if (typeof updateBrokerReturnButtonsVisibility === 'function') {
                     updateBrokerReturnButtonsVisibility();
                 }
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
                 if (typeof window.updateBottomLineRoleVisibility === 'function') {
                     window.updateBottomLineRoleVisibility(mode === 'broker' ? 'BRK' : (mode === 'charterer' ? 'CHR' : 'OWN'));
                 }
@@ -86981,7 +87299,14 @@ window.actualizarGrabCapacityVisibility = function() {
 
                 window.globalViewMode = next;
                 try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
+                if (next === 'owner' && typeof toggleSidebarExpandCollapse === 'function') {
+                    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+                    toggleSidebarExpandCollapse(isDesktop);
+                }
                 applyGlobalViewModePresentation();
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
                 if (typeof window.updateBottomLineRoleVisibility === 'function') {
                     window.updateBottomLineRoleVisibility(next === 'broker' ? 'BRK' : (next === 'charterer' ? 'CHR' : 'OWN'));
                 }
