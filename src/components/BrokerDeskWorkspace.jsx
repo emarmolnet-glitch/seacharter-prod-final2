@@ -68,6 +68,7 @@ import {
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
+import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
 export { resolveMaritimeLegGeometry };
@@ -2772,6 +2773,19 @@ export default function BrokerDeskWorkspace() {
   // Flash notice helper
   const showNotice = useCallback((text, type = 'success') => {
     setActionNotice({ text, type });
+    const cleanText = String(text ?? '');
+    notifyApp({
+      type,
+      message: cleanText,
+      title:
+        type === 'error'
+          ? 'Error en Mesa Bróker'
+          : type === 'warning'
+          ? 'Aviso Bróker'
+          : type === 'info'
+          ? 'Información Bróker'
+          : 'Operación Bróker'
+    });
     setTimeout(() => {
       setActionNotice(null);
     }, 4500);
@@ -3880,7 +3894,12 @@ export default function BrokerDeskWorkspace() {
       showNotice('Las cargas de cargadores directos no se pueden eliminar de la base de datos, solo archivar/ocultar.', 'warning');
       return;
     }
-    const ok = window.confirm(`¿Seguro que deseas eliminar la orden privada "${order.polName} → ${order.podName}"?`);
+    const ok = await confirmApp({
+      title: 'Eliminar orden privada',
+      message: `¿Seguro que deseas eliminar la orden privada "${order.polName} → ${order.podName}"?`,
+      confirmText: 'Eliminar',
+      variant: 'danger'
+    });
     if (!ok) return;
 
     const targetId = String(order.id);
@@ -4039,7 +4058,12 @@ export default function BrokerDeskWorkspace() {
   };
 
   const handleDeleteOpenPosition = async (pos) => {
-    const ok = window.confirm(`¿Seguro que deseas eliminar la posición de "${pos.vessel_name || pos.vesselName}"?`);
+    const ok = await confirmApp({
+      title: 'Eliminar posición open',
+      message: `¿Seguro que deseas eliminar la posición de "${pos.vessel_name || pos.vesselName}"?`,
+      confirmText: 'Eliminar',
+      variant: 'danger'
+    });
     if (!ok) return;
 
     deleteLocalBrokerOpenPosition(brokerUserId, pos.id);
@@ -6415,7 +6439,13 @@ export default function BrokerDeskWorkspace() {
     const confirmPrompt =
       "¿Confirmar identificación de la operación y aceptación del acuerdo de confidencialidad (NDA)?\n\n" +
       "Se revelarán los datos reales de contacto de ambas partes (cargador y armador) para avanzar a fase En Subs y formalizar el recap del fixture.";
-    if (!window.confirm(confirmPrompt)) return;
+    const ok = await confirmApp({
+      title: 'Identificación y Acuerdo NDA',
+      message: confirmPrompt,
+      confirmText: 'Aceptar NDA y Revelar',
+      variant: 'primary'
+    });
+    if (!ok) return;
 
     try {
       setIsLoadingFixtures(true);
@@ -7175,7 +7205,12 @@ export default function BrokerDeskWorkspace() {
       return;
     }
 
-    const ok = window.confirm(`¿Seguro que deseas eliminar el Fixture #${fixture.id} (${fixture.counterparty_name})?`);
+    const ok = await confirmApp({
+      title: 'Eliminar Fixture',
+      message: `¿Seguro que deseas eliminar el Fixture #${fixture.id} (${fixture.counterparty_name})?`,
+      confirmText: 'Eliminar',
+      variant: 'danger'
+    });
     if (!ok) return;
 
     try {
@@ -8052,7 +8087,12 @@ export default function BrokerDeskWorkspace() {
 
   // Delete Contact
   const handleDeleteContact = async (contact) => {
-    const ok = window.confirm(`¿Seguro que deseas eliminar a "${contact.custom_name}" de Mi Cartera?`);
+    const ok = await confirmApp({
+      title: 'Eliminar contacto',
+      message: `¿Seguro que deseas eliminar a "${contact.custom_name}" de Mi Cartera?`,
+      confirmText: 'Eliminar',
+      variant: 'danger'
+    });
     if (!ok) return;
 
     try {

@@ -2,6 +2,7 @@
  * Clean BIMCO GENCON 94 Document Printer & HTML Generator
  * Provides isolated, clean printouts without app UI chrome, MADRE, or blank pages.
  */
+import { notifyInfo } from './appNotifier.mjs';
 
 export function formatMaritimeDate(rawDate) {
   if (!rawDate) return '';
@@ -416,7 +417,7 @@ export function downloadCpDraftEmlOrPdf({
     }
 
     // 3. Aviso claro al usuario
-    alert(`Correo preparado en tu cliente local. Como el enlace mailto: no permite adjuntar archivos automáticamente, se ha descargado ${pdfName} en tu equipo para adjuntarlo al instante.`);
+    notifyInfo(`Correo preparado en tu cliente local. Como el enlace mailto: no permite adjuntar archivos automáticamente, se ha descargado ${pdfName} en tu equipo para adjuntarlo al instante.`, 'Correo Preparado');
 
     // 4. Apertura del cliente mailto
     if (fallbackMailto) {

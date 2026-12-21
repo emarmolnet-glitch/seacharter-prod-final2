@@ -2770,7 +2770,7 @@ export function ForwarderWorkspace() {
     }
 
     const displayName = targetProj.client_name || targetProj.project_ref || 'este proyecto';
-    const confirmed = maritimeConfirm(`¿Estás seguro de que deseas eliminar el proyecto "${displayName}"?`);
+    const confirmed = await maritimeConfirm(`¿Estás seguro de que deseas eliminar el proyecto "${displayName}"?`);
     if (!confirmed) return;
 
     // 1. Eliminar inmediatamente del estado local en el frontend
@@ -2949,7 +2949,7 @@ export function ForwarderWorkspace() {
   };
 
   const handleDeletePersistentDocument = async (docId) => {
-    if (!activeProject || !maritimeConfirm('¿Deseas eliminar este documento del proyecto?')) return;
+    if (!activeProject || !(await maritimeConfirm('¿Deseas eliminar este documento del proyecto?'))) return;
     const updatedDocs = projectDocuments.filter(d => d.id !== docId);
     setprojectDocuments(updatedDocs);
 
@@ -4668,8 +4668,8 @@ export function ForwarderWorkspace() {
     setIsCargoModalOpen(true);
   };
 
-  const handleDeleteService = (itemId) => {
-    if (!activeProject || !maritimeConfirm('¿Seguro que deseas eliminar este servicio?')) return;
+  const handleDeleteService = async (itemId) => {
+    if (!activeProject || !(await maritimeConfirm('¿Seguro que deseas eliminar este servicio?'))) return;
     const existingItems = activeProject.line_items || [];
     const updatedLineItems = existingItems.filter((line) => line.id !== itemId);
     const updatedProject = { ...activeProject, line_items: updatedLineItems, services: updatedLineItems };

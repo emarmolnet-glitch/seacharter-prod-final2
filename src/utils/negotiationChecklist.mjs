@@ -92,12 +92,18 @@ export function buildNegotiationChecklist({
     isOneOf(workflowStage, [
       'SENT_TO_OWNER_FOR_RECAP',
       'OWNER_PROPOSED',
+      'OWNER_RECAP_PROPOSED',
       'SENT_TO_CHARTERER',
+      'RECAP_SENT_TO_CHARTERER',
       'FINAL_RECAP_SENT_TO_CHARTERER',
       'CHARTERER_ACCEPTED',
+      'RECAP_ACCEPTED_BY_CHARTERER',
+      'RECAP_REVISION_REQUESTED',
+      'CP_DRAFT_READY',
       'CP_DRAFT_GENERATED',
       'CP_SENT_FOR_VERIFICATION',
       'CHARTERER_DETAILS_SUBMITTED',
+      'CHARTERER_DETAILS_REQUIRED',
     ]) ||
     Boolean(workflow?.sent_to_owner_at) ||
     Boolean(workflow?.cp_draft_generated_at) ||
@@ -189,26 +195,45 @@ export function buildNegotiationChecklist({
     currentStepNumber = 5;
     currentStageLabel = 'Recap Contractual & Nominación';
 
-    const isPendingOwnerRecap =
-      workflowStage === 'SENT_TO_OWNER_FOR_RECAP' ||
-      workflowStage === 'OWNER_PROPOSED' ||
-      (workflowStage === 'CP_SENT_FOR_VERIFICATION' && !workflow?.owner_cp_verified_at);
-
-    const isPendingChartererRecap =
+    const isRecapSentToCharterer =
       workflowStage === 'SENT_TO_CHARTERER' ||
       workflowStage === 'FINAL_RECAP_SENT_TO_CHARTERER' ||
-      (workflowStage === 'CP_SENT_FOR_VERIFICATION' && workflow?.owner_cp_verified_at && !workflow?.charterer_cp_verified_at);
+      workflowStage === 'RECAP_SENT_TO_CHARTERER';
 
-    if (isPendingOwnerRecap) {
+    const isPendingOwnerRecap =
+      workflowStage === 'SENT_TO_OWNER_FOR_RECAP' ||
+      (workflowStage === 'CP_SENT_FOR_VERIFICATION' && !workflow?.owner_cp_verified_at);
+
+    const isPendingChartererCpVerification =
+      workflowStage === 'CP_SENT_FOR_VERIFICATION' &&
+      Boolean(workflow?.owner_cp_verified_at) &&
+      !workflow?.charterer_cp_verified_at;
+
+    const isChartererDetailsRequired =
+      workflowStage === 'CHARTERER_DETAILS_REQUIRED';
+
+    if (isRecapSentToCharterer) {
+      isUserTurn = normalizedRole === 'SHIPPER';
+      if (normalizedRole === 'SHIPPER') {
+        nextActionLabel = 'Revisar y aceptar el Fixture Recap definitivo';
+      } else if (normalizedRole === 'BROKER') {
+        nextActionLabel = 'Esperando revisión y aceptación del Fixture Recap por el cargador';
+      } else {
+        nextActionLabel = 'Cargador revisando el Fixture Recap definitivo';
+      }
+    } else if (isPendingOwnerRecap) {
       isUserTurn = normalizedRole === 'OWNER';
       if (normalizedRole === 'OWNER') {
-        nextActionLabel = 'Revisar borrador y confirmar nominación de buque';
+        nextActionLabel =
+          workflowStage === 'CP_SENT_FOR_VERIFICATION'
+            ? 'Verificar y dar conformidad a la Charter Party (GENCON 94)'
+            : 'Revisar borrador y confirmar nominación de buque';
       } else if (normalizedRole === 'BROKER') {
         nextActionLabel = 'Esperando confirmación y nominación del armador';
       } else {
         nextActionLabel = 'Armador revisando términos y nominación de buque';
       }
-    } else if (isPendingChartererRecap) {
+    } else if (isPendingChartererCpVerification) {
       isUserTurn = normalizedRole === 'SHIPPER';
       if (normalizedRole === 'SHIPPER') {
         nextActionLabel = 'Verificar y aprobar términos de Charter Party';
@@ -217,11 +242,39 @@ export function buildNegotiationChecklist({
       } else {
         nextActionLabel = 'Cargador verificando borrador de Charter Party';
       }
+    } else if (isChartererDetailsRequired) {
+      isUserTurn = normalizedRole === 'SHIPPER';
+      if (normalizedRole === 'SHIPPER') {
+        nextActionLabel = 'Transmitir detalles operativos y legales de C/P al bróker';
+      } else if (normalizedRole === 'BROKER') {
+        nextActionLabel = 'Esperando detalles operativos del cargador';
+      } else {
+        nextActionLabel = 'Esperando detalles operativos del cargador';
+      }
     } else {
-      // Default step 5 action: Broker coordination
+      // It is with the BROKER:
+      // - CHARTERER_DETAILS_SUBMITTED (broker prepares draft for owner)
+      // - OWNER_RECAP_PROPOSED / OWNER_PROPOSED (broker consolidates recap)
+      // - RECAP_ACCEPTED_BY_CHARTERER / CHARTERER_ACCEPTED (broker creates CP)
+      // - RECAP_REVISION_REQUESTED (broker adjusts recap)
+      // - CP_DRAFT_READY / CP_DRAFT_GENERATED (broker issues CP)
+      // - Both verified in CP_SENT_FOR_VERIFICATION (broker issues final CP)
+      // - Any general fallback in Step 5
       isUserTurn = normalizedRole === 'BROKER';
       if (normalizedRole === 'BROKER') {
-        nextActionLabel = 'Emitir borrador de C/P y coordinar firmas bilaterales';
+        if (workflowStage === 'RECAP_ACCEPTED_BY_CHARTERER' || workflowStage === 'CHARTERER_ACCEPTED') {
+          nextActionLabel = 'Redactar y emitir Charter Party GENCON 94 para verificación';
+        } else if (workflowStage === 'RECAP_REVISION_REQUESTED') {
+          nextActionLabel = 'Atender solicitud de ajuste del cargador y emitir nuevo borrador';
+        } else if (workflowStage === 'OWNER_RECAP_PROPOSED' || workflowStage === 'OWNER_PROPOSED') {
+          nextActionLabel = 'Consolidar y transmitir Fixture Recap definitivo al cargador';
+        } else if (workflowStage === 'CHARTERER_DETAILS_SUBMITTED') {
+          nextActionLabel = 'Preparar borrador de Recap y remitir al armador';
+        } else if (workflowStage === 'CP_SENT_FOR_VERIFICATION' && workflow?.owner_cp_verified_at && workflow?.charterer_cp_verified_at) {
+          nextActionLabel = 'Emitir y sellar Charter Party Definitiva (Fixed)';
+        } else {
+          nextActionLabel = 'Emitir borrador de C/P y coordinar firmas bilaterales';
+        }
       } else if (normalizedRole === 'OWNER') {
         nextActionLabel = 'Bróker formalizando emisión de Charter Party';
       } else {

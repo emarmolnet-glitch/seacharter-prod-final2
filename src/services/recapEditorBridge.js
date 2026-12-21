@@ -17,6 +17,14 @@ import {
   normalizeDateToYMD,
   downloadCpDraftEmlOrPdf,
 } from '../utils/genconPrintHelper.mjs';
+import {
+  notifySuccess,
+  notifyError,
+  notifyWarning,
+  notifyInfo,
+  confirmApp
+} from '../utils/appNotifier.mjs';
+import '../components/AppNotificationHost.jsx';
 
 export {
   printCleanGenconDocument,
@@ -820,10 +828,10 @@ export function renderBrokerCpTopBar() {
         if (res.workflow) {
           setActiveCpWorkflow(res.workflow);
         }
-        alert('✅ Borrador de Charter Party guardado con éxito.');
+        notifySuccess('Borrador de Charter Party guardado con éxito.', 'Borrador Guardado');
       } catch (err) {
         console.error('[RecapEditorBridge] Error saving CP draft:', err);
-        alert('❌ Error al guardar borrador de C/P: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al guardar borrador de C/P: ' + (err.message || 'Error desconocido'), 'Error de Guardado');
       } finally {
         saveBtn.disabled = false;
         saveBtn.innerHTML = '<i class="fa-regular fa-floppy-disk text-slate-600"></i> <span>Guardar Borrador C/P</span>';
@@ -834,7 +842,13 @@ export function renderBrokerCpTopBar() {
   const sendBtn = bar.querySelector('#btn-cp-send-verification');
   if (sendBtn) {
     sendBtn.onclick = async () => {
-      if (!confirm('¿Confirmas el envío de este borrador de Charter Party a doble verificación simultánea del Armador y Cargador?')) {
+      const ok = await confirmApp({
+        title: 'Enviar C/P a Verificación',
+        message: '¿Confirmas el envío de este borrador de Charter Party a doble verificación simultánea del Armador y Cargador?',
+        confirmText: 'Enviar a Verificación',
+        variant: 'primary'
+      });
+      if (!ok) {
         return;
       }
       sendBtn.disabled = true;
@@ -853,10 +867,10 @@ export function renderBrokerCpTopBar() {
         if (res.workflow) {
           setActiveCpWorkflow(res.workflow);
         }
-        alert('✅ Borrador formal C/P emitido y transmitido a verificación del Armador y Cargador.');
+        notifySuccess('Borrador formal C/P emitido y transmitido a verificación del Armador y Cargador.', 'C/P Transmitida');
       } catch (err) {
         console.error('[RecapEditorBridge] Error sending CP for verification:', err);
-        alert('❌ Error al enviar C/P a verificación: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al enviar C/P a verificación: ' + (err.message || 'Error desconocido'), 'Error de Envío');
       } finally {
         sendBtn.disabled = false;
         sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane text-xs"></i> <span>Enviar Borrador C/P a Verificación (Armador y Cargador)</span>';
@@ -874,7 +888,7 @@ export function renderBrokerCpTopBar() {
           target_role: 'OWNER',
         });
         if (res.sentViaServer) {
-          alert('✅ Email formal con C/P Definitiva transmitido al Armador (con PDF adjunto).');
+          notifySuccess('Email formal con C/P Definitiva transmitido al Armador (con PDF adjunto).', 'Email Transmitido');
         } else {
           downloadCpDraftEmlOrPdf({
             html: wf.charter_party_json?.editorState?.renderedHtml || getCustomCpDocumentHtml(),
@@ -888,7 +902,7 @@ export function renderBrokerCpTopBar() {
           });
         }
       } catch (err) {
-        alert('❌ Error al enviar email: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al enviar email: ' + (err.message || 'Error desconocido'), 'Error de Envío');
       } finally {
         emailOwnerBtn.disabled = false;
       }
@@ -905,7 +919,7 @@ export function renderBrokerCpTopBar() {
           target_role: 'CHARTERER',
         });
         if (res.sentViaServer) {
-          alert('✅ Email formal con C/P Definitiva transmitido al Cargador (con PDF adjunto).');
+          notifySuccess('Email formal con C/P Definitiva transmitido al Cargador (con PDF adjunto).', 'Email Transmitido');
         } else {
           downloadCpDraftEmlOrPdf({
             html: wf.charter_party_json?.editorState?.renderedHtml || getCustomCpDocumentHtml(),
@@ -919,7 +933,7 @@ export function renderBrokerCpTopBar() {
           });
         }
       } catch (err) {
-        alert('❌ Error al enviar email: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al enviar email: ' + (err.message || 'Error desconocido'), 'Error de Envío');
       } finally {
         emailChartererBtn.disabled = false;
       }
@@ -953,7 +967,13 @@ export function renderBrokerCpTopBar() {
         ? 'Ambas partes (Armador y Cargador) han verificado y aceptado la Charter Party. ¿Deseas emitir formalmente la C/P Definitiva?'
         : 'Atención: Falta la verificación de una de las partes. Como Bróker, ¿confirmas la emisión definitiva bajo tu responsabilidad (force_issue)?';
 
-      if (!confirm(confirmPrompt)) return;
+      const ok = await confirmApp({
+        title: 'Emitir C/P Definitiva',
+        message: confirmPrompt,
+        confirmText: 'Emitir C/P Definitiva',
+        variant: bothVerified ? 'primary' : 'danger'
+      });
+      if (!ok) return;
 
       issueBtn.disabled = true;
       issueBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Sellando C/P...';
@@ -969,10 +989,10 @@ export function renderBrokerCpTopBar() {
         if (res.workflow) {
           setActiveCpWorkflow(res.workflow);
         }
-        alert('🎉 ¡Charter Party Definitiva emitida formalmente! Operación cerrada (FIXED).');
+        notifySuccess('¡Charter Party Definitiva emitida formalmente! Operación cerrada (FIXED).', 'Operación Cerrada');
       } catch (err) {
         console.error('[RecapEditorBridge] Error issuing final CP:', err);
-        alert('❌ Error al emitir C/P Definitiva: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al emitir C/P Definitiva: ' + (err.message || 'Error desconocido'), 'Error al Emitir');
       } finally {
         issueBtn.disabled = false;
         issueBtn.innerHTML = '<i class="fa-solid fa-certificate"></i> <span>Emitir C/P Definitiva</span>';
@@ -985,7 +1005,7 @@ export function renderBrokerCpTopBar() {
     resyncBtn.onclick = () => {
       populateGenconEditorFromWorkflow(wf, { ignoreSavedState: true });
       renderBrokerCpTopBar();
-      alert('✅ Editor GENCON 94 resincronizado con los datos vigentes del expediente.');
+      notifySuccess('Editor GENCON 94 resincronizado con los datos vigentes del expediente.', 'Resincronización OK');
     };
   }
 
@@ -994,7 +1014,7 @@ export function renderBrokerCpTopBar() {
     resyncCapBtn.onclick = () => {
       populateGenconEditorFromWorkflow(wf, { ignoreSavedState: true });
       renderBrokerCpTopBar();
-      alert('✅ Buque y datos del contrato resincronizados con el expediente.');
+      notifySuccess('Buque y datos del contrato resincronizados con el expediente.', 'Resincronización OK');
     };
   }
 
@@ -1012,8 +1032,14 @@ export function renderBrokerCpTopBar() {
 
   const closeBtn = bar.querySelector('#btn-cp-close-session');
   if (closeBtn) {
-    closeBtn.onclick = () => {
-      if (confirm('¿Cerrar vinculación del expediente actual y regresar al modo libre del Editor?')) {
+    closeBtn.onclick = async () => {
+      const ok = await confirmApp({
+        title: 'Cerrar Vinculación',
+        message: '¿Cerrar vinculación del expediente actual y regresar al modo libre del Editor?',
+        confirmText: 'Cerrar Vinculación',
+        variant: 'primary'
+      });
+      if (ok) {
         clearActiveCpWorkflow();
       }
     };
@@ -1068,7 +1094,13 @@ export function initRecapEditorBridge() {
       const confirmPrompt = bothVerified
         ? 'Ambas partes (Armador y Cargador) han verificado la Charter Party. ¿Confirmas la emisión definitiva formal?'
         : 'Atención: Falta la verificación previa de una de las partes. Como Bróker, ¿confirmas la emisión definitiva bajo tu responsabilidad (force_issue)?';
-      if (!confirm(confirmPrompt)) return;
+      const ok = await confirmApp({
+        title: 'Confirmar Emisión Definitiva',
+        message: confirmPrompt,
+        confirmText: 'Emitir Definitiva',
+        variant: bothVerified ? 'primary' : 'danger'
+      });
+      if (!ok) return;
       try {
         const freshHtml = getCustomCpDocumentHtml(activeWf);
         const editorState = { ...extractEditorState(), renderedHtml: freshHtml };
@@ -1080,11 +1112,11 @@ export function initRecapEditorBridge() {
         });
         if (res.workflow) {
           setActiveCpWorkflow(res.workflow);
-          alert('🎉 ¡Charter Party Definitiva emitida formalmente! Operación cerrada (FIXED).');
+          notifySuccess('¡Charter Party Definitiva emitida formalmente! Operación cerrada (FIXED).', 'Operación Cerrada');
         }
       } catch (err) {
         console.error('[RecapEditorBridge] Error on accept contract:', err);
-        alert('❌ Error al emitir C/P Definitiva: ' + (err.message || 'Error desconocido'));
+        notifyError('Error al emitir C/P Definitiva: ' + (err.message || 'Error desconocido'), 'Error al Emitir');
       }
     }, true);
   }

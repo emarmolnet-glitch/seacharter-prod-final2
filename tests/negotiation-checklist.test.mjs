@@ -215,8 +215,54 @@ test('Negotiation Checklist: Correct turn calculation in Step 5 sub-stages', () 
   const chkShipperB = buildNegotiationChecklist({ role: 'SHIPPER', workflow: wfShipperTurn });
 
   assert.equal(chkShipperB.isUserTurn, true);
+  assert.equal(chkShipperB.nextActionLabel, 'Revisar y aceptar el Fixture Recap definitivo');
   assert.equal(chkOwnerB.isUserTurn, false);
   assert.equal(chkBrokerB.isUserTurn, false);
+
+  // Scenario C: SENT_TO_CHARTERER and RECAP_SENT_TO_CHARTERER give turn to SHIPPER
+  for (const stg of ['SENT_TO_CHARTERER', 'RECAP_SENT_TO_CHARTERER']) {
+    const chk = buildNegotiationChecklist({ role: 'SHIPPER', workflow: { workflow_stage: stg } });
+    assert.equal(chk.isUserTurn, true, `${stg} must give isUserTurn to SHIPPER`);
+    assert.equal(chk.nextActionLabel, 'Revisar y aceptar el Fixture Recap definitivo');
+  }
+
+  // Comprehensive check across all real Step 5 sub-stages:
+  const subStages = [
+    { stage: 'SENT_TO_CHARTERER', expectedTurn: 'SHIPPER' },
+    { stage: 'RECAP_SENT_TO_CHARTERER', expectedTurn: 'SHIPPER' },
+    { stage: 'FINAL_RECAP_SENT_TO_CHARTERER', expectedTurn: 'SHIPPER' },
+    { stage: 'SENT_TO_OWNER_FOR_RECAP', expectedTurn: 'OWNER' },
+    { stage: 'CP_SENT_FOR_VERIFICATION', ownerVerified: false, chartererVerified: false, expectedTurn: 'OWNER' },
+    { stage: 'CP_SENT_FOR_VERIFICATION', ownerVerified: true, chartererVerified: false, expectedTurn: 'SHIPPER' },
+    { stage: 'CP_SENT_FOR_VERIFICATION', ownerVerified: true, chartererVerified: true, expectedTurn: 'BROKER' },
+    { stage: 'CHARTERER_DETAILS_SUBMITTED', expectedTurn: 'BROKER' },
+    { stage: 'OWNER_RECAP_PROPOSED', expectedTurn: 'BROKER' },
+    { stage: 'OWNER_PROPOSED', expectedTurn: 'BROKER' },
+    { stage: 'RECAP_ACCEPTED_BY_CHARTERER', expectedTurn: 'BROKER' },
+    { stage: 'CHARTERER_ACCEPTED', expectedTurn: 'BROKER' },
+    { stage: 'RECAP_REVISION_REQUESTED', expectedTurn: 'BROKER' },
+    { stage: 'CP_DRAFT_READY', expectedTurn: 'BROKER' },
+    { stage: 'CP_DRAFT_GENERATED', expectedTurn: 'BROKER' },
+  ];
+
+  for (const s of subStages) {
+    const wf = {
+      workflow_stage: s.stage,
+      owner_cp_verified_at: s.ownerVerified ? '2026-12-21T10:00:00Z' : null,
+      charterer_cp_verified_at: s.chartererVerified ? '2026-12-21T11:00:00Z' : null,
+    };
+
+    const o = buildNegotiationChecklist({ role: 'OWNER', workflow: wf });
+    const b = buildNegotiationChecklist({ role: 'BROKER', workflow: wf });
+    const sh = buildNegotiationChecklist({ role: 'SHIPPER', workflow: wf });
+
+    const activeTurnsCount = (o.isUserTurn ? 1 : 0) + (b.isUserTurn ? 1 : 0) + (sh.isUserTurn ? 1 : 0);
+    assert.equal(activeTurnsCount, 1, `Stage ${s.stage} must have exactly one role with isUserTurn: true`);
+
+    if (s.expectedTurn === 'SHIPPER') assert.equal(sh.isUserTurn, true);
+    if (s.expectedTurn === 'OWNER') assert.equal(o.isUserTurn, true);
+    if (s.expectedTurn === 'BROKER') assert.equal(b.isUserTurn, true);
+  }
 });
 
 test('Negotiation Checklist: Integration verification in BrokerDesk, OwnerPortal, and ShipperPortal', () => {

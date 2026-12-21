@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HashRouter } from 'react-router-dom';
+import AppNotificationHost from './components/AppNotificationHost.jsx';
 import { ForwarderWorkspace } from './components/ForwarderWorkspace.jsx';
 import {
   default as GlobalMadreDrawer,
@@ -875,6 +876,7 @@ export default function App(props) {
     <HashRouter>
       <I18nContext.Provider value={{ lang, setLang }}>
         <ProjectProvider>
+          <AppNotificationHost />
           <GlobalMadreDrawer isOpen={isMadreOpen} onClose={() => setIsMadreOpen(false)} />
           <AppLayout {...props} isMadreOpen={isMadreOpen} setIsMadreOpen={setIsMadreOpen} />
         </ProjectProvider>
@@ -1307,4 +1309,5 @@ export {
   ejecutarEscaneoCompleto
 };
 export { default as VoyageExecutiveReportModal, buildVoyageStowagePlan } from './components/VoyageExecutiveReportModal.jsx';
+export { default as AppNotificationHost } from './components/AppNotificationHost.jsx';
 

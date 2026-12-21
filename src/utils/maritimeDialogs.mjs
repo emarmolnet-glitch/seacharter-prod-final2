@@ -318,6 +318,8 @@ export function translateMaritimeMessage(msg, lang) {
   return strMsg;
 }
 
+import { notifyApp, confirmApp, classifyAlertMessage } from './appNotifier.mjs';
+
 /**
  * Maritime alert wrapper. Safe in browser and headless / SSR test environments.
  */
@@ -333,9 +335,19 @@ export function getMaritimeApiHeaders(additionalHeaders = {}) {
 export function maritimeAlert(msg, fallback) {
   const effectiveMsg = msg != null ? msg : fallback;
   const translated = translateMaritimeMessage(effectiveMsg, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effectiveMsg || ''));
-  if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-    window.alert(translated);
-  }
+  const type = classifyAlertMessage(translated);
+  notifyApp({
+    type,
+    message: translated,
+    title:
+      type === 'error'
+        ? 'Error'
+        : type === 'warning'
+        ? 'Aviso'
+        : type === 'success'
+        ? 'Éxito'
+        : 'Notificación'
+  });
   return translated;
 }
 
@@ -345,10 +357,14 @@ export function maritimeAlert(msg, fallback) {
 export function maritimeConfirm(msg, fallback) {
   const effectiveMsg = msg != null ? msg : fallback;
   const translated = translateMaritimeMessage(effectiveMsg, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effectiveMsg || ''));
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    return window.confirm(translated);
-  }
-  return true;
+  const isDanger = /(eliminar|borrar|bloquear|descartar|delete|remove|block)/i.test(translated);
+  return confirmApp({
+    title: isDanger ? 'Confirmar acción' : 'Confirmación requerida',
+    message: translated,
+    confirmText: isDanger ? 'Eliminar' : 'Confirmar',
+    cancelText: 'Cancelar',
+    variant: isDanger ? 'danger' : 'primary'
+  });
 }
 
 // Global exposure

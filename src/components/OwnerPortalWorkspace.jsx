@@ -4,6 +4,7 @@ import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-ca
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
+import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
 import {
@@ -1178,9 +1179,9 @@ export function OwnerPortalWorkspace() {
     };
   }, [mandateBlobUrl]);
 
-  const handleBlockShipper = (inq) => {
+  const handleBlockShipper = async (inq) => {
     const name = inq.chartererName || 'este cargador';
-    const confirmed = maritimeConfirm(`¿Bloquear permanentemente a ${name}? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas.`);
+    const confirmed = await maritimeConfirm(`¿Bloquear permanentemente a ${name}? Dejarás de ver sus solicitudes actuales y futuras, y este cargador no volverá a recibir cotizaciones tuyas.`);
     if (!confirmed) return;
 
     const currentOwnerOrg = session?.organizationId || inq.ownerOrgId || 'DEFAULT';
@@ -2303,7 +2304,7 @@ export function OwnerPortalWorkspace() {
     const promptText = lang === 'en'
       ? "Authorize mutual direct contact? Both parties will immediately unlock full company names, email addresses, phone numbers, and fixture recap dossiers."
       : "¿Confirmar autorización de contacto directo? Ambas partes recibirán acceso inmediato a sus datos de contacto reales y expedientes de fixture.";
-    if (!maritimeConfirm(promptText)) return;
+    if (!(await maritimeConfirm(promptText))) return;
 
     setActionInProgressId(inqId);
     try {
@@ -2389,7 +2390,7 @@ export function OwnerPortalWorkspace() {
     const promptText = lang === 'en'
       ? "Reject this inquiry without revealing your contact details?"
       : "¿Rechazar esta solicitud sin revelar tus datos de contacto?";
-    if (!maritimeConfirm(promptText)) return;
+    if (!(await maritimeConfirm(promptText))) return;
 
     setActionInProgressId(inqId);
     try {
@@ -2735,7 +2736,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       document.body.removeChild(a);
     } catch (err) {
       console.error('[OwnerPortal] Error downloading mandate proof:', err);
-      alert(err.message || tPortal('Error al descargar mandato original', lang));
+      notifyError(err.message || tPortal('Error al descargar mandato original', lang), tPortal('Error de descarga', lang));
     } finally {
       setIsDownloadingOwnerMandate(false);
     }
