@@ -66,6 +66,7 @@ import {
   getActiveCpWorkflow,
 } from '../services/recapEditorBridge.js';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
 export { resolveMaritimeLegGeometry };
@@ -2779,12 +2780,28 @@ export default function BrokerDeskWorkspace() {
   const loadFixturesData = useCallback(async (userIdOverride) => {
     setIsLoadingFixtures(true);
     try {
-      const res = await getBrokerFixtures(userIdOverride || brokerUserId);
-      if (res?.success) {
-        const loadedFixtures = Array.isArray(res.fixtures) ? res.fixtures : [];
-        setFixtures(loadedFixtures);
-        setKpis(computeKpisFromFixtures(loadedFixtures));
+      let loadedFixtures = [];
+      try {
+        const localRes = await fetch(`/api/broker-fixtures?brokerUserId=${encodeURIComponent(userIdOverride || brokerUserId)}`, {
+          headers: { Accept: 'application/json', 'x-role': 'BROKER' }
+        });
+        if (localRes.ok) {
+          const localData = await localRes.json();
+          if (localData?.success && Array.isArray(localData.fixtures)) {
+            loadedFixtures = localData.fixtures;
+          }
+        }
+      } catch (_) {}
+
+      if (loadedFixtures.length === 0) {
+        const res = await getBrokerFixtures(userIdOverride || brokerUserId);
+        if (res?.success) {
+          loadedFixtures = Array.isArray(res.fixtures) ? res.fixtures : [];
+        }
       }
+
+      setFixtures(loadedFixtures);
+      setKpis(computeKpisFromFixtures(loadedFixtures));
     } catch (err) {
       console.warn('[BrokerDesk] Notice fetching fixtures:', err);
     } finally {
@@ -6599,6 +6616,85 @@ export default function BrokerDeskWorkspace() {
   };
 
   // Open Dossier Modal for PRO cargo (Photos / Stowage H18)
+  const [isDownloadingMandate, setIsDownloadingMandate] = useState(false);
+  const [isValidatingMandate, setIsValidatingMandate] = useState(false);
+
+  const handleDownloadBrokerMandate = async (cargo) => {
+    if (!cargo?.id && !cargo?.chartererCargoId) return;
+    const inqId = cargo.id || cargo.chartererCargoId;
+    setIsDownloadingMandate(true);
+    try {
+      const res = await fetch(`/api/v1/owner/inquiries/${inqId}/proof?viewer=broker`, {
+        headers: { Accept: 'application/json', 'x-role': 'BROKER' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.dataUrl) {
+        throw new Error(data?.error || 'No se pudo obtener el documento de mandato');
+      }
+      const a = document.createElement('a');
+      a.href = data.dataUrl;
+      a.download = data.fileName || 'Mandato_Verificado.pdf';
+      a.target = '_blank';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showNotice('Mandato original abierto/descargado correctamente', 'success');
+    } catch (err) {
+      console.error('[BrokerDesk] Error downloading mandate:', err);
+      showNotice(err.message || 'Error al descargar mandato original', 'error');
+    } finally {
+      setIsDownloadingMandate(false);
+    }
+  };
+
+  const handleValidateMandateByBroker = async (cargo) => {
+    if (!cargo?.id && !cargo?.chartererCargoId) return;
+    const inqId = cargo.id || cargo.chartererCargoId;
+    setIsValidatingMandate(true);
+    try {
+      const res = await fetch(`/api/v1/owner/inquiries/${inqId}?viewer=broker`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+        body: JSON.stringify({ action: 'validate_mandate' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Error al validar mandato');
+      }
+      showNotice('Mandato validado para armadores exitosamente', 'success');
+      if (dossierCargo && (dossierCargo.id === inqId || dossierCargo.chartererCargoId === inqId)) {
+        setDossierCargo((prev) => ({
+          ...prev,
+          mandate_status: 'VERIFIED_BY_BROKER',
+          mandateStatus: 'VERIFIED_BY_BROKER',
+          mandateProof: {
+            ...(prev?.mandateProof || {}),
+            status: 'VERIFIED_BY_BROKER',
+          },
+        }));
+      }
+      setOpenCargoes((prev) => prev.map((c) => {
+        if (c.id === inqId || c.chartererCargoId === inqId) {
+          return {
+            ...c,
+            mandate_status: 'VERIFIED_BY_BROKER',
+            mandateStatus: 'VERIFIED_BY_BROKER',
+            mandateProof: {
+              ...(c?.mandateProof || {}),
+              status: 'VERIFIED_BY_BROKER',
+            },
+          };
+        }
+        return c;
+      }));
+    } catch (err) {
+      console.error('[BrokerDesk] Error validating mandate:', err);
+      showNotice(err.message || 'Error al validar mandato', 'error');
+    } finally {
+      setIsValidatingMandate(false);
+    }
+  };
+
   const handleOpenDossierModal = (cargo) => {
     setDossierCargo(cargo);
     setDossierModalOpen(true);
@@ -9039,6 +9135,25 @@ export default function BrokerDeskWorkspace() {
                                   <span>ORDEN PRIVADA</span>
                                 </span>
                               )}
+                              {cargo?.mandateProof?.hasMandate ? (
+                                cargo.mandateProof.status === 'VERIFIED_BY_BROKER' ? (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[8px] font-black uppercase flex items-center gap-0.5"
+                                    title={`Mandato Verificado para Armadores · Hash: ${cargo.mandateProof.custodyHash || ''}`}
+                                  >
+                                    <i className="fa-solid fa-stamp text-[7px] text-emerald-700"></i>
+                                    <span>Mandato Validado</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-900 border border-blue-300 text-[8px] font-black uppercase flex items-center gap-0.5"
+                                    title="Mandato de Carga Adjunto · Pendiente de validación"
+                                  >
+                                    <i className="fa-solid fa-file-shield text-[7px] text-blue-700"></i>
+                                    <span>Mandato Adjunto</span>
+                                  </span>
+                                )
+                              ) : null}
                               {cargoQuickFilter === 'ARCHIVED' && (
                                 <span
                                   className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1"
@@ -9101,7 +9216,7 @@ export default function BrokerDeskWorkspace() {
                                 </>
                               ) : (
                                 <>
-                                  {isPro && (
+                                  {(isPro || cargo?.mandateProof?.hasMandate) && (
                                     <button
                                       type="button"
                                       onClick={(e) => {
@@ -9112,10 +9227,10 @@ export default function BrokerDeskWorkspace() {
                                         ? "px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
                                         : "p-1 text-amber-600 hover:text-amber-800 rounded hover:bg-amber-50 transition cursor-pointer"
                                       }
-                                      title="Ver expediente del cargador PRO (Fotos / Estiba H18)"
+                                      title={cargo?.mandateProof?.hasMandate ? "Ver expediente y mandato de carga" : "Ver expediente del cargador PRO (Fotos / Estiba H18)"}
                                     >
                                       <i className="fa-solid fa-folder-open text-[8px]"></i>
-                                      {isSelected && <span>Expediente</span>}
+                                      {isSelected && <span>{cargo?.mandateProof?.hasMandate ? "Expediente / Mandato" : "Expediente"}</span>}
                                     </button>
                                   )}
                                   <button
@@ -10808,10 +10923,30 @@ export default function BrokerDeskWorkspace() {
                           (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
                         const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
 
-                        const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
+                        const linkedCargoInq = openCargoes?.find(
+                          (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(f.id) ||
+                                 String(c.id) === String(f.charterer_cargo_id || f.cargo_inquiry_id)
+                        );
+                        const ownerQuoteObj = f.ownerQuote || f.owner_quote || (
+                          (linkedCargoInq?.status === 'QUOTED_TO_BROKER' || linkedCargoInq?.vettingSnapshot?.ownerDecision?.decision === 'QUOTED_TO_BROKER' || linkedCargoInq?.counterOfferRate != null) ? {
+                            rate: linkedCargoInq.quotedFreightRate ?? linkedCargoInq.counterOfferRate ?? linkedCargoInq.vettingSnapshot?.ownerDecision?.quoteFreightUsd,
+                            vesselName: linkedCargoInq.vessel?.vesselName || linkedCargoInq.vettingSnapshot?.ownerDecision?.vesselName || f.linked_vessel_name || f.vessel_name || 'TBN',
+                            vesselImo: linkedCargoInq.vessel?.imoNumber || linkedCargoInq.vettingSnapshot?.ownerDecision?.selectedImo || f.linked_vessel_imo || f.vessel_imo || null,
+                            notes: linkedCargoInq.counterOfferNotes || linkedCargoInq.vettingSnapshot?.ownerDecision?.notes || '',
+                            quotedAt: linkedCargoInq.counterOfferAt || linkedCargoInq.vettingSnapshot?.ownerDecision?.decidedAt || null,
+                            status: 'QUOTED_TO_BROKER',
+                          } : null
+                        );
+
+                        const hasOwnerQuoted = Boolean(
+                          ownerQuoteObj ||
+                          f.blind_status === 'owner_quoted' ||
                           f.owner_confirmation_status === 'OWNER_QUOTED' ||
                           f.status === 'QUOTED_TO_BROKER' ||
-                          Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
+                          f.owner_quoted_rate_usd ||
+                          f.owner_quoted_freight ||
+                          f.owner_quoted_at
+                        );
 
                         const isShipperPro = f.shipper_plan_tier === 'pro';
                         const shipperBadgeText = isShipperPro ? 'PRO · KYC OK' : 'DIRECTO · KYC OK';
@@ -11149,13 +11284,36 @@ export default function BrokerDeskWorkspace() {
               f.blind_status === 'broker_identified_unlocked' ||
               (f.status === 'ON_SUBS' && !f.is_blind_offer && f.counterparty_email);
             const isBlindProtected = Boolean(f.is_blind_offer && !isUnlocked);
-            const hasOwnerQuoted = f.blind_status === 'owner_quoted' ||
+            const linkedCargoInq = openCargoes?.find(
+              (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(f.id) ||
+                     String(c.id) === String(f.charterer_cargo_id || f.cargo_inquiry_id)
+            );
+
+            const ownerQuoteObj = f.ownerQuote || f.owner_quote || (
+              (linkedCargoInq?.status === 'QUOTED_TO_BROKER' || linkedCargoInq?.vettingSnapshot?.ownerDecision?.decision === 'QUOTED_TO_BROKER' || linkedCargoInq?.counterOfferRate != null) ? {
+                rate: linkedCargoInq.quotedFreightRate ?? linkedCargoInq.counterOfferRate ?? linkedCargoInq.vettingSnapshot?.ownerDecision?.quoteFreightUsd,
+                vesselName: linkedCargoInq.vessel?.vesselName || linkedCargoInq.vettingSnapshot?.ownerDecision?.vesselName || f.linked_vessel_name || f.vessel_name || 'TBN',
+                vesselImo: linkedCargoInq.vessel?.imoNumber || linkedCargoInq.vettingSnapshot?.ownerDecision?.selectedImo || f.linked_vessel_imo || f.vessel_imo || null,
+                notes: linkedCargoInq.counterOfferNotes || linkedCargoInq.vettingSnapshot?.ownerDecision?.notes || '',
+                quotedAt: linkedCargoInq.counterOfferAt || linkedCargoInq.vettingSnapshot?.ownerDecision?.decidedAt || null,
+                status: 'QUOTED_TO_BROKER',
+              } : null
+            );
+
+            const hasOwnerQuoted = Boolean(
+              ownerQuoteObj ||
+              f.blind_status === 'owner_quoted' ||
               f.owner_confirmation_status === 'OWNER_QUOTED' ||
               f.status === 'QUOTED_TO_BROKER' ||
-              Boolean(f.owner_quoted_rate_usd || f.owner_quoted_freight || f.owner_quoted_at);
-            const ownerQuotedRate = f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd;
-            const ownerQuotedVessel = f.linked_vessel_name || f.owner_quoted_vessel || f.vessel_name || 'TBN';
-            const ownerQuotedNotes = f.owner_quote_notes || f.owner_quoted_notes || '';
+              f.owner_quoted_rate_usd ||
+              f.owner_quoted_freight ||
+              f.owner_quoted_at
+            );
+            const ownerQuotedRate = ownerQuoteObj?.rate ?? f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd;
+            const ownerQuotedVessel = ownerQuoteObj?.vesselName || f.linked_vessel_name || f.owner_quoted_vessel || f.vessel_name || 'TBN';
+            const ownerQuotedImo = ownerQuoteObj?.vesselImo || f.linked_vessel_imo || f.vessel_imo || null;
+            const ownerQuotedNotes = ownerQuoteObj?.notes || f.owner_quote_notes || f.owner_quoted_notes || '';
+            const ownerQuotedAt = ownerQuoteObj?.quotedAt || f.owner_quoted_at || null;
 
             const linkedOwnerDisplay = f.linked_owner_name || f.owner_name || f.shipowner_name || 'Armador Vinculado';
             const resolvedDrawerVessel = resolveFixtureVesselName(f, currentWorkflow);
@@ -11283,7 +11441,87 @@ export default function BrokerDeskWorkspace() {
                   )}
 
                   {/* Banner: Consulta enviada al Armador / Cotización del Armador */}
-                  {['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
+                  {hasOwnerQuoted ? (
+                    <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-400 shadow-xs space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs shadow-2xs">
+                            <i className="fa-solid fa-handshake"></i>
+                          </div>
+                          <div>
+                            <h4 className="font-black text-xs text-emerald-950 uppercase tracking-wide">
+                              OFERTA RECIBIDA DEL ARMADOR
+                            </h4>
+                            <p className="text-[10px] text-emerald-800 font-medium">
+                              Cotización formal emitida bajo doble ciego en SeaCharter
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900 border border-emerald-300">
+                          QUOTED_TO_BROKER
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-white/90 rounded-lg border border-emerald-200 text-xs space-y-1.5">
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Flete Ofertado:</span>
+                            <span className="text-base font-black text-emerald-700 font-mono block">
+                              ${Number(ownerQuotedRate || 0).toFixed(2)} <span className="text-xs text-slate-600 font-bold">/ MT</span>
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Buque Propuesto:</span>
+                            <span className="font-black text-slate-900 text-xs block truncate" title={ownerQuotedVessel}>
+                              M/V {ownerQuotedVessel}
+                            </span>
+                            {ownerQuotedImo && (
+                              <span className="text-[10px] text-slate-500 font-mono font-bold block">
+                                IMO {ownerQuotedImo}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {ownerQuotedNotes && (
+                          <div className="pt-1.5 border-t border-slate-100 text-[11px]">
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Condiciones / Notas:</span>
+                            <p className="text-slate-700 italic">{ownerQuotedNotes}</p>
+                          </div>
+                        )}
+
+                        {ownerQuotedAt && (
+                          <div className="text-[10px] text-slate-400 text-right">
+                            Recibida: {new Date(ownerQuotedAt).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap pt-1">
+                        {ownerQuotedRate && Number(ownerQuotedRate) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleQuickUpdateFreightRate(f.id, ownerQuotedRate);
+                              showNotice(`Tarifa del armador ($${Number(ownerQuotedRate).toFixed(2)}/MT) aplicada al fixture`, 'success');
+                            }}
+                            className="py-1.5 px-2.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-[11px] border border-emerald-300 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <i className="fa-solid fa-check text-[10px] text-emerald-700"></i>
+                            <span>Aplicar Tarifa (${Number(ownerQuotedRate).toFixed(2)}/MT)</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSendBlindOfferToCharterer(f)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <i className="fa-solid fa-paper-plane text-xs"></i>
+                          <span>Enviar Oferta Ciega al Cargador</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 font-black text-xs text-amber-900 uppercase">
@@ -12451,6 +12689,116 @@ export default function BrokerDeskWorkspace() {
                       <strong className="text-slate-900">Identidad del Cargador Confidencial (Doble Ciego):</strong> Toda la información técnica y fotográfica ha sido auditada sin revelar la identidad corporativa hasta confirmación de oferta firme.
                     </div>
                   </div>
+
+                  {/* Tarjeta Independiente: Mandato / Prueba Documental del Cargador */}
+                  {(() => {
+                    const mandateProof = dossierCargo?.mandateProof || dossierCargo?.mandate_proof || buildSanitizedMandateProof({
+                      cargoMandate: dossierCargo,
+                      viewerRole: 'BROKER',
+                      routeScope: dossierCargo,
+                    });
+                    const hasMandate = Boolean(mandateProof?.hasMandate);
+                    const isValidated = mandateProof?.status === 'VERIFIED_BY_BROKER';
+
+                    return (
+                      <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center text-xs">
+                              <i className="fa-solid fa-file-contract"></i>
+                            </div>
+                            <div>
+                              <h4 className="font-black text-xs text-slate-900 uppercase tracking-wide">
+                                Mandato / Prueba Documental del Cargador
+                              </h4>
+                              <p className="text-[10px] text-slate-500 font-medium">
+                                Custodia Zero-Leak en SeaCharter · Acreditación documental del cargador
+                              </p>
+                            </div>
+                          </div>
+
+                          <div>
+                            {isValidated ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center gap-1">
+                                <i className="fa-solid fa-stamp text-emerald-700 text-[9px]"></i>
+                                <span>Validado para Armadores</span>
+                              </span>
+                            ) : hasMandate ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-900 border border-blue-300 flex items-center gap-1">
+                                <i className="fa-solid fa-file-shield text-blue-700 text-[9px]"></i>
+                                <span>Mandato Adjunto</span>
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
+                                Sin Mandato
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {hasMandate ? (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+                              <div>
+                                <span className="text-slate-400 block font-semibold text-[10px] uppercase">Alcance Verificado:</span>
+                                <span className="font-black text-slate-900 font-mono truncate block">
+                                  {mandateProof.verifiedScope || `${dossierCargo?.polName || 'POL'} → ${dossierCargo?.podName || 'POD'} · ${Number(dossierCargo?.cargoQtyMt || 0).toLocaleString()} MT`}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-400 block font-semibold text-[10px] uppercase">Hash Custodia (SHA-256):</span>
+                                <span className="font-bold text-indigo-700 font-mono block">
+                                  {mandateProof.custodyHash ? `sha256:${mandateProof.custodyHash}` : 'Custodia Activa'}
+                                </span>
+                              </div>
+                              {mandateProof.uploadedAt && (
+                                <div>
+                                  <span className="text-slate-400 block font-semibold text-[10px] uppercase">Fecha de Carga:</span>
+                                  <span className="font-bold text-slate-700 font-mono block">
+                                    {new Date(mandateProof.uploadedAt).toLocaleString()}
+                                  </span>
+                                </div>
+                              )}
+                              <div>
+                                <span className="text-slate-400 block font-semibold text-[10px] uppercase">Política de Desbloqueo:</span>
+                                <span className="font-bold text-slate-700 block">
+                                  Armadores: Recap Definitivo
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadBrokerMandate(dossierCargo)}
+                                disabled={isDownloadingMandate}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                              >
+                                <i className="fa-solid fa-download text-[11px]"></i>
+                                <span>Ver / Descargar Mandato Original</span>
+                              </button>
+
+                              {!isValidated && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleValidateMandateByBroker(dossierCargo)}
+                                  disabled={isValidatingMandate}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                                >
+                                  <i className="fa-solid fa-stamp text-[11px]"></i>
+                                  <span>{isValidatingMandate ? 'Validando...' : 'Validar Mandato para Armadores'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-slate-500 text-[11px]">
+                            <p>El cargador no ha adjuntado prueba documental o mandato de carga a esta solicitud comercial.</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Parámetros de la Carga */}
                   <div className="grid grid-cols-2 gap-3">

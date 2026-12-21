@@ -1,0 +1,222 @@
+import type { Config, Context } from '@netlify/functions';
+import { getPool } from '../../db/index.js';
+
+export const config: Config = {
+  path: ['/api/broker-fixtures', '/api/broker-fixtures/*'],
+};
+
+export default async (request: Request, _context: Context) => {
+  // CORS Preflight
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role, x-api-key, Accept-Language',
+      },
+    });
+  }
+
+  const pool = getPool();
+  const url = new URL(request.url);
+  const apiOrigin = process.env.DATABRIDGE_API_URL || process.env.DATABRIDGE_ORIGIN || process.env.DATA_BRIDGE_PROXY_ORIGIN || 'https://calm-shortbread-55bcfc.netlify.app';
+  const apiKey = process.env.DATABRIDGE_API_KEY || '';
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+  };
+  if (apiKey) headers['x-api-key'] = apiKey;
+
+  // --------------------------------------------------------------------------
+  // GET /api/broker-fixtures
+  // --------------------------------------------------------------------------
+  if (request.method === 'GET') {
+    const upstreamUrl = `${apiOrigin}/api/broker-fixtures${url.search}`;
+    let upstreamData: any = null;
+
+    try {
+      const bridgeRes = await fetch(upstreamUrl, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(3500),
+      });
+      if (bridgeRes.ok) {
+        upstreamData = await bridgeRes.json().catch(() => null);
+      }
+    } catch (err) {
+      console.warn('[broker-fixtures] Notice fetching upstream DataBridge fixtures:', err);
+    }
+
+    let fixtures: any[] = [];
+    if (upstreamData && Array.isArray(upstreamData.fixtures)) {
+      fixtures = upstreamData.fixtures;
+    } else if (Array.isArray(upstreamData)) {
+      fixtures = upstreamData;
+    }
+
+    // Fallback or enrichment from local Neon database
+    try {
+      if (fixtures.length === 0) {
+        const localRes = await pool.query('SELECT * FROM broker_fixtures ORDER BY id DESC LIMIT 100;');
+        if (localRes.rows && localRes.rows.length > 0) {
+          fixtures = localRes.rows;
+        }
+      }
+    } catch (_) {}
+
+    // RESILIENT ENRICHMENT: Reconcile linked cargo_inquiries where owner quoted
+    // Guarantees that operations like Fixture #249 display the owner's quote even if DataBridge has a stale status
+    try {
+      const enrichedFixtures = await Promise.all(
+        fixtures.map(async (f: any) => {
+          const fixId = String(f.id || '');
+          const chartererCargoId = String(f.charterer_cargo_id || f.cargo_inquiry_id || f.inquiry_id || '');
+
+          if (!fixId && !chartererCargoId) return f;
+
+          try {
+            const inqRes = await pool.query(`
+              SELECT 
+                ci.id,
+                ci.status,
+                ci.counter_offer_rate,
+                ci.counter_offer_notes,
+                ci.counter_offer_at,
+                ci.vetting_snapshot_json,
+                p.imo_number,
+                vm.vessel_name
+              FROM cargo_inquiries ci
+              LEFT JOIN owner_vessel_positions p ON ci.position_id = p.id
+              LEFT JOIN vessels_master vm ON p.imo_number = vm.imo_number
+              WHERE (ci.broker_fixture_id::text = $1 AND $1 <> '')
+                 OR ci.vetting_snapshot_json->>'brokerFixtureId' = $1
+                 OR ci.id::text = $1
+                 OR (ci.id::text = $2 AND $2 <> '')
+              ORDER BY ci.created_at DESC
+              LIMIT 1;
+            `, [fixId, chartererCargoId]);
+
+            if (inqRes.rows.length > 0) {
+              const inq = inqRes.rows[0];
+              const snapshot = inq.vetting_snapshot_json || {};
+              const ownerDec = snapshot.ownerDecision || {};
+
+              const isOwnerQuoted =
+                inq.status === 'QUOTED_TO_BROKER' ||
+                ownerDec.decision === 'QUOTED_TO_BROKER' ||
+                inq.counter_offer_rate != null ||
+                ownerDec.quoteFreightUsd != null;
+
+              if (isOwnerQuoted) {
+                const rate = inq.counter_offer_rate ?? ownerDec.quoteFreightUsd ?? null;
+                const notes = inq.counter_offer_notes || ownerDec.notes || 'Cotización formal recibida del armador.';
+                const vesselName = ownerDec.vesselName || inq.vessel_name || f.linked_vessel_name || f.vessel_name || 'TBN';
+                const vesselImo = ownerDec.selectedImo || inq.imo_number || f.linked_vessel_imo || f.vessel_imo || null;
+                const quotedAt = inq.counter_offer_at || ownerDec.decidedAt || new Date().toISOString();
+
+                return {
+                  ...f,
+                  blind_status: 'owner_quoted',
+                  owner_confirmation_status: 'OWNER_QUOTED',
+                  owner_quoted_rate_usd: f.owner_quoted_rate_usd ?? (rate != null ? Number(rate) : null),
+                  owner_quote_notes: f.owner_quote_notes || notes,
+                  linked_vessel_name: f.linked_vessel_name || vesselName,
+                  linked_vessel_imo: f.linked_vessel_imo || vesselImo,
+                  ownerQuote: {
+                    rate: rate != null ? Number(rate) : null,
+                    vesselName,
+                    vesselImo,
+                    notes,
+                    quotedAt,
+                    status: 'QUOTED_TO_BROKER',
+                  },
+                };
+              }
+            }
+          } catch (_) {}
+
+          return f;
+        })
+      );
+      fixtures = enrichedFixtures;
+    } catch (enrichErr) {
+      console.warn('[broker-fixtures] Error enriching fixtures with owner quotes:', enrichErr);
+    }
+
+    return Response.json({
+      success: true,
+      fixtures,
+      count: fixtures.length,
+    }, {
+      headers: {
+        ...headers,
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // POST / PATCH / DELETE: Proxy to upstream DataBridge & update local table
+  // --------------------------------------------------------------------------
+  try {
+    const rawBody = await request.text();
+    let bodyJson: any = {};
+    try {
+      bodyJson = JSON.parse(rawBody);
+    } catch (_) {}
+
+    const upstreamUrl = `${apiOrigin}/api/broker-fixtures${url.search}`;
+    const bridgeRes = await fetch(upstreamUrl, {
+      method: request.method,
+      headers,
+      body: rawBody || undefined,
+      signal: AbortSignal.timeout(4000),
+    });
+
+    const bridgeData = await bridgeRes.json().catch(() => ({ success: bridgeRes.ok }));
+
+    // Sync to local broker_fixtures table if present
+    if (bodyJson.id && request.method === 'PATCH') {
+      try {
+        await pool.query(`
+          UPDATE broker_fixtures
+          SET 
+            owner_quoted_rate_usd = COALESCE($1, owner_quoted_rate_usd),
+            owner_quote_notes = COALESCE($2, owner_quote_notes),
+            linked_vessel_name = COALESCE($3, linked_vessel_name),
+            linked_vessel_imo = COALESCE($4, linked_vessel_imo),
+            blind_status = COALESCE($5, blind_status),
+            status = COALESCE($6, status)
+          WHERE id::text = $7::text;
+        `, [
+          bodyJson.owner_quoted_rate_usd ?? null,
+          bodyJson.owner_quote_notes ?? null,
+          bodyJson.linked_vessel_name ?? null,
+          bodyJson.linked_vessel_imo ?? null,
+          bodyJson.blind_status ?? null,
+          bodyJson.status ?? null,
+          String(bodyJson.id),
+        ]);
+      } catch (_) {}
+    }
+
+    return Response.json(bridgeData, {
+      status: bridgeRes.status || 200,
+      headers: {
+        ...headers,
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (proxyErr: any) {
+    console.warn('[broker-fixtures] Proxy error:', proxyErr);
+    return Response.json({
+      success: false,
+      error: proxyErr?.message || 'Error communicating with DataBridge broker-fixtures service',
+    }, {
+      status: 502,
+      headers,
+    });
+  }
+};

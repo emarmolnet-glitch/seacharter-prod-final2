@@ -3019,7 +3019,15 @@ Departamento de Fletamentos
                                     </span>
                                     <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs shadow-2xs">
                                       {resp.quoteFreightUsd
-                                        ? `$${Number(resp.quoteFreightUsd).toLocaleString()} USD`
+                                        ? (() => {
+                                            const val = Number(resp.quoteFreightUsd);
+                                            const formatted = Number.isFinite(val)
+                                              ? val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                              : resp.quoteFreightUsd;
+                                            const basis = String(resp.rateBasis || resp.rate_basis || inq.rateBasis || inq.rate_basis || '').toUpperCase();
+                                            const unit = basis.includes('LUMP') ? 'USD (Lumpsum)' : 'USD/MT';
+                                            return `$${formatted} ${unit}`;
+                                          })()
                                         : (lang === 'en' ? 'Firm quotation registered' : 'Cotización en firme registrada')}
                                     </span>
                                   </div>
