@@ -2791,8 +2791,8 @@ Departamento de Fletamentos
                   )}
                 </div>
               ) : (
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden pb-12">
-                  <div className="overflow-x-auto">
+                <div className="w-full bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden pb-12">
+                  <div className="w-full overflow-x-auto">
                     <table className="w-full text-left text-xs text-slate-600 border-collapse">
                       <thead>
                         <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">

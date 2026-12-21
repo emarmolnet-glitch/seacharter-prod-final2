@@ -8251,9 +8251,9 @@ export default function BrokerDeskWorkspace() {
       {/* =========================================================================
           CABECERA & BARRA SUPERIOR DE KPIS COMPACTA (1 SOLA FRANJA)
           ========================================================================= */}
-      <header className="shrink-0 bg-white border-b border-slate-200 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs" aria-label="Cabecera y KPIs del Broker">
+      <header className="shrink-0 bg-white border-b border-slate-200 px-2 xl:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs" aria-label="Cabecera y KPIs del Broker">
         {/* Lado Izquierdo: Branding & Selector de 2 Pestañas de Trabajo */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-lg bg-sky-700 text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
             <i className="fa-solid fa-compass"></i>
           </div>
@@ -8270,7 +8270,7 @@ export default function BrokerDeskWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceTab('market_matching')}
-              className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 xl:px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 workspaceTab === 'market_matching'
                   ? 'bg-sky-700 text-white shadow-xs font-black'
                   : 'text-slate-600 hover:text-slate-900'
@@ -8283,7 +8283,7 @@ export default function BrokerDeskWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceTab('pipeline')}
-              className={`px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 xl:px-2.5 py-1 text-xs font-bold rounded-md transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 workspaceTab === 'pipeline'
                   ? 'bg-indigo-700 text-white shadow-xs font-black'
                   : 'text-slate-600 hover:text-slate-900'
@@ -8306,9 +8306,9 @@ export default function BrokerDeskWorkspace() {
         </div>
 
         {/* Centro: KPIs Compactos en Franja Estilizada */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5" aria-label="KPIs del Broker">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5" aria-label="KPIs del Broker">
           {/* KPI 1: Operaciones Activas */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Operaciones en negociación activa">
+          <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Operaciones en negociación activa">
             <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center text-[10px]">
               <i className="fa-solid fa-handshake"></i>
             </div>
@@ -8320,7 +8320,7 @@ export default function BrokerDeskWorkspace() {
 
           {/* KPI 2: Por Caducar (<24h) */}
           <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shrink-0 shadow-2xs transition-all ${
+            className={`flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg border shrink-0 shadow-2xs transition-all ${
               liveKpis.expiringSoonCount > 0
                 ? 'bg-amber-50/90 border-amber-300 text-amber-900'
                 : 'bg-slate-50 border-slate-200 text-slate-700'
@@ -8351,7 +8351,7 @@ export default function BrokerDeskWorkspace() {
           </div>
 
           {/* KPI 3: Comisión en Pipeline */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Comisión bruta estimada en Pipeline">
+          <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Comisión bruta estimada en Pipeline">
             <div className="w-5 h-5 rounded-md bg-sky-100 text-sky-700 flex items-center justify-center text-[10px]">
               <i className="fa-solid fa-file-invoice-dollar"></i>
             </div>
@@ -8362,7 +8362,7 @@ export default function BrokerDeskWorkspace() {
           </div>
 
           {/* KPI 4: Comisión Cerrada (Fixed) */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50/80 border border-emerald-200 text-emerald-900 shrink-0 shadow-2xs" title="Total consolidado de comisiones cerradas">
+          <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg bg-emerald-50/80 border border-emerald-200 text-emerald-900 shrink-0 shadow-2xs" title="Total consolidado de comisiones cerradas">
             <div className="w-5 h-5 rounded-md bg-emerald-200 text-emerald-800 flex items-center justify-center text-[10px]">
               <i className="fa-solid fa-award"></i>
             </div>
@@ -8382,7 +8382,7 @@ export default function BrokerDeskWorkspace() {
           <button
             type="button"
             onClick={() => setIsChecklistDecisionOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg border font-bold text-xs transition shadow-2xs cursor-pointer whitespace-nowrap shrink-0 ${
               isChecklistDecisionOpen
                 ? 'border-sky-500 bg-sky-50 text-sky-800'
                 : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
@@ -8412,7 +8412,7 @@ export default function BrokerDeskWorkspace() {
             type="button"
             onClick={handleRefreshAll}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2 xl:px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition shadow-2xs cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             title="Refrescar datos de DataBridge"
           >
             <i className={`fa-solid fa-arrows-rotate text-[11px] text-sky-600 ${isRefreshing ? 'animate-spin' : ''}`}></i>
