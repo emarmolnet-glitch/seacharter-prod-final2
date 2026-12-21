@@ -180,10 +180,17 @@
 
     if (baseFetch && !window.__coreNetworkGuardInstalled) {
         window.fetch = function resilientFetch(input, init) {
+            const method = String(init?.method || (typeof input === 'object' && input?.method) || 'GET').toUpperCase();
+            // Mutaciones no idempotentes (POST, PATCH, DELETE) o peticiones con retries: 0 quedan blindadas sin reintentos automáticos
+            const isNonIdempotent = method === 'POST' || method === 'PATCH' || method === 'DELETE';
+            const normalizedInit = isNonIdempotent || init?.retries === 0
+                ? Object.assign({}, init, { retries: 0 })
+                : init;
+
             const service = resolveServiceForRequest(input);
             return service
-                ? guardedFetch(service, input, init, { fetchImpl: baseFetch, cooldownMs: DEFAULT_COOLDOWN_MS })
-                : baseFetch(input, init);
+                ? guardedFetch(service, input, normalizedInit, { fetchImpl: baseFetch, cooldownMs: DEFAULT_COOLDOWN_MS })
+                : baseFetch(input, normalizedInit);
         };
         window.__coreNetworkGuardInstalled = true;
     }
