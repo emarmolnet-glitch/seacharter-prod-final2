@@ -22,6 +22,8 @@ import {
   dispatchWorkflowEmail,
 } from '../services/recapWorkflowService.mjs';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
+import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -2845,7 +2847,40 @@ Departamento de Fletamentos
                       </div>
 
                       {/* Cuerpo en 2 Columnas con Scroll */}
-                      <div className="flex-1 overflow-y-auto p-6">
+                      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                        {/* Checklist de Estado del Expediente Comercial (Cargador / Fletador) */}
+                        {(() => {
+                          const currentWorkflow = inquiryWorkflowsMap[inq.id];
+                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                            cargoMandate: inq,
+                            viewerRole: 'SHIPPER',
+                            workflowStage: currentWorkflow?.workflow_stage || inq.status,
+                            routeScope: inq,
+                          });
+
+                          return (
+                            <NegotiationStatusChecklist
+                              role="SHIPPER"
+                              inquiry={inq}
+                              workflow={currentWorkflow}
+                              mandateProof={mp}
+                              onDownloadMandate={
+                                inq.mandate_proof_data || inq.mandateProofData
+                                  ? () => {
+                                      const dataUrl = inq.mandate_proof_data || inq.mandateProofData;
+                                      const a = document.createElement('a');
+                                      a.href = dataUrl;
+                                      a.download = inq.mandate_proof_name || inq.mandateProofName || 'Mandato_Carga.pdf';
+                                      document.body.appendChild(a);
+                                      a.click();
+                                      document.body.removeChild(a);
+                                    }
+                                  : null
+                              }
+                            />
+                          );
+                        })()}
+
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                           {/* Columna Izquierda (lg:col-span-7): 1. Datos de Carga & Prueba Documental + 3. Seguimiento */}
                           <div className="lg:col-span-7 space-y-5">

@@ -67,6 +67,7 @@ import {
 } from '../services/recapEditorBridge.js';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
+import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
 export { resolveMaritimeLegGeometry };
@@ -8709,6 +8710,48 @@ export default function BrokerDeskWorkspace() {
               )}
             </div>
           </div>
+
+          {/* CHECKLIST DETERMINISTA DE ESTADO DEL EXPEDIENTE (SINCRONIZADO CON VISTA ARMADOR / FLETADOR) */}
+          <div className="px-4 pb-4">
+            {(() => {
+              const activeFixture = drawerFixture || (selectedCargo ? fixtures.find(
+                (f) => String(f.charterer_cargo_id || f.cargo_inquiry_id) === String(selectedCargo.id) ||
+                       String(f.id) === String(selectedCargo.broker_fixture_id || selectedCargo.brokerFixtureId)
+              ) : null);
+
+              const activeInquiry = selectedCargo || (activeFixture ? (combinedCargoes?.find(
+                (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(activeFixture.id) ||
+                       String(c.id) === String(activeFixture.charterer_cargo_id || activeFixture.cargo_inquiry_id)
+              ) || openCargoes?.find(
+                (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(activeFixture.id) ||
+                       String(c.id) === String(activeFixture.charterer_cargo_id || activeFixture.cargo_inquiry_id)
+              )) : null);
+
+              const activeWorkflow = activeFixture ? pipelineWorkflowsMap[activeFixture.id] : null;
+              const checklistRole = decisionRole === 'owner' ? 'OWNER' : (decisionRole === 'charterer' ? 'SHIPPER' : 'BROKER');
+
+              if (!activeFixture && !activeInquiry) {
+                return (
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <i className="fa-solid fa-circle-info text-slate-400"></i>
+                    <span>
+                      Seleccione una carga en el Mercado o un expediente en el Pipeline para visualizar el estado exacto de la negociación comercial en tiempo real.
+                    </span>
+                  </div>
+                );
+              }
+
+              return (
+                <NegotiationStatusChecklist
+                  role={checklistRole}
+                  fixture={activeFixture}
+                  inquiry={activeInquiry}
+                  workflow={activeWorkflow}
+                  compact={false}
+                />
+              );
+            })()}
+          </div>
         </section>
       )}
 
@@ -11402,6 +11445,16 @@ export default function BrokerDeskWorkspace() {
 
                 {/* Cuerpo del Drawer (Scrollable en 2 columnas en desktop) */}
                 <div className="flex-1 min-h-0 overflow-y-auto p-4">
+                  {/* Checklist de Estado del Expediente Comercial (Doble Ciego & C/P) */}
+                  <NegotiationStatusChecklist
+                    role="BROKER"
+                    fixture={f}
+                    inquiry={linkedCargoInq}
+                    workflow={currentWorkflow}
+                    compact={true}
+                    className="mb-4"
+                  />
+
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                     {/* Columna Izquierda (xl:col-span-5 space-y-4): Banners, Resumen Comercial, Armador & Buque, Cambio de Fase, Acciones Operativas, Notas Privadas */}
                     <div className="xl:col-span-5 space-y-4">

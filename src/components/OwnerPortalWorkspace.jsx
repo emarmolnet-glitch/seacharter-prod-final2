@@ -24,6 +24,7 @@ import {
 } from '../services/recapWorkflowService.mjs';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
+import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -5551,7 +5552,28 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </div>
 
                       {/* Cuerpo en 2 Columnas con Scroll */}
-                      <div className="flex-1 overflow-y-auto p-6">
+                      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                        {/* Checklist de Estado del Expediente Comercial (Armador) */}
+                        {(() => {
+                          const currentWf = ownerWorkflowsMap[inq.id];
+                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                            cargoMandate: inq,
+                            viewerRole: 'OWNER',
+                            workflowStage: currentWf?.workflow_stage || inq.status,
+                            routeScope: inq,
+                          });
+
+                          return (
+                            <NegotiationStatusChecklist
+                              role="OWNER"
+                              inquiry={inq}
+                              workflow={currentWf}
+                              mandateProof={mp}
+                              onDownloadMandate={() => handleDownloadOwnerMandate(inq)}
+                            />
+                          );
+                        })()}
+
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                           {/* Columna Izquierda (lg:col-span-7): 1. Operativa y Buque + 3. Contacto Directo */}
                           <div className="lg:col-span-7 space-y-5">
