@@ -34720,11 +34720,37 @@ function createRouteAnchorElement(type) {
             CHR: Object.freeze({
                 roleKey: 'charterer',
                 collapsedByDefault: false,
-                sectionTitle: 'MÓDULOS CORE',
-                hidePortals: false,
-                hideOpciones: false,
+                sections: [
+                    {
+                        id: 'operational',
+                        title: 'OPERATIVA CARGADOR',
+                        items: [
+                            { id: 'inquiries', label: 'Mis Cargas & Respuestas', badgeId: 'shipper-badge-inquiries' },
+                            { id: 'kyc', label: 'Mi Expediente KYC', badgeId: 'shipper-badge-kyc' },
+                            { id: 'radar', label: 'Radar de Tonelaje (POL)', badgeId: 'shipper-badge-radar' },
+                            { id: 'recaps', label: 'Historial de Recaps', badgeId: 'shipper-badge-recaps' }
+                        ]
+                    },
+                    {
+                        id: 'core_and_market',
+                        title: 'MÓDULOS CORE & MERCADO',
+                        items: [
+                            { id: 'marketReport', label: 'Reporte de Mercado', customId: 'btn-market-report-nav' }
+                        ]
+                    }
+                ],
+                sectionTitle: 'MÓDULOS CORE & MERCADO',
+                hidePortals: true,
+                hideOpciones: true,
                 hideNewEstimation: false,
-                hideVisualCargoCard: false
+                hideVisualCargoCard: true,
+                footerAccesses: [
+                    'mobile-session-menu-btn',
+                    'sidebar-language-container',
+                    'sidebar-eye-comfort-container',
+                    'btn-toggle-databridge',
+                    'btn-open-land-charter'
+                ]
             }),
             BRK: Object.freeze({
                 roleKey: 'broker',
@@ -35081,6 +35107,116 @@ function createRouteAnchorElement(type) {
             }
         });
 
+        window.ShipperPortalBridge = {
+            currentSection: 'inquiries',
+            badges: {
+                totalInquiriesCount: 0,
+                unreadInquiriesCount: 0,
+                kycLevel: 0,
+                recapsCount: 0
+            },
+            setSection: function(sectionId) {
+                this.currentSection = sectionId;
+                if (document.getElementById('tracking-live-overlay')?.classList.contains('is-open')) {
+                    window.closeTrackingLive?.({ restoreNavigation: false });
+                }
+                if (typeof window.switchTab === 'function') {
+                    window.switchTab('SHIPPER');
+                }
+                try {
+                    window.dispatchEvent(new CustomEvent('seacharter:shipper-section-change', { detail: { section: sectionId } }));
+                } catch (_) {}
+                this.updateActiveItem();
+            },
+            updateBadges: function(badgesData) {
+                if (badgesData && typeof badgesData === 'object') {
+                    this.badges = { ...this.badges, ...badgesData };
+                    this.renderBadges();
+                }
+            },
+            updateActiveItem: function() {
+                const isShipperTab = window.currentView === 'SHIPPER';
+                const curr = this.currentSection || 'inquiries';
+                document.querySelectorAll('[data-shipper-section]').forEach(btn => {
+                    const isActive = isShipperTab && btn.dataset.shipperSection === curr;
+                    btn.classList.toggle('is-active', isActive);
+                    btn.classList.toggle('bg-blue-50', isActive);
+                    btn.classList.toggle('text-blue-700', isActive);
+                    btn.classList.toggle('font-bold', isActive);
+                    btn.setAttribute('aria-selected', String(isActive));
+                });
+            },
+            renderBadges: function() {
+                const bInq = document.getElementById('shipper-badge-inquiries');
+                if (bInq) {
+                    if (this.badges.unreadInquiriesCount > 0) {
+                        bInq.textContent = `+${this.badges.unreadInquiriesCount}`;
+                        bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0';
+                        bInq.style.display = 'inline-flex';
+                        bInq.classList.remove('hidden');
+                    } else if (this.badges.totalInquiriesCount > 0) {
+                        bInq.textContent = String(this.badges.totalInquiriesCount);
+                        bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold shrink-0';
+                        bInq.style.display = 'inline-flex';
+                        bInq.classList.remove('hidden');
+                    } else {
+                        bInq.textContent = '';
+                        bInq.className = 'sidebar-badge ml-auto hidden';
+                        bInq.style.display = 'none';
+                    }
+                }
+
+                const bKyc = document.getElementById('shipper-badge-kyc');
+                if (bKyc) {
+                    const lvl = Number(this.badges.kycLevel || 0);
+                    if (lvl >= 2) {
+                        bKyc.textContent = 'Nivel 2';
+                        bKyc.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0';
+                        bKyc.style.display = 'inline-flex';
+                        bKyc.classList.remove('hidden');
+                    } else if (lvl === 1) {
+                        bKyc.textContent = 'Nivel 1';
+                        bKyc.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300 shrink-0';
+                        bKyc.style.display = 'inline-flex';
+                        bKyc.classList.remove('hidden');
+                    } else {
+                        bKyc.textContent = 'Pendiente';
+                        bKyc.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0';
+                        bKyc.style.display = 'inline-flex';
+                        bKyc.classList.remove('hidden');
+                    }
+                }
+
+                const bRadar = document.getElementById('shipper-badge-radar');
+                if (bRadar) {
+                    bRadar.textContent = '';
+                    bRadar.className = 'sidebar-badge ml-auto hidden';
+                    bRadar.style.display = 'none';
+                }
+
+                const bRec = document.getElementById('shipper-badge-recaps');
+                if (bRec) {
+                    const count = this.badges.recapsCount || 0;
+                    if (count > 0) {
+                        bRec.textContent = String(count);
+                        bRec.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0';
+                        bRec.style.display = 'inline-flex';
+                        bRec.classList.remove('hidden');
+                    } else {
+                        bRec.textContent = '';
+                        bRec.className = 'sidebar-badge ml-auto hidden';
+                        bRec.style.display = 'none';
+                    }
+                }
+            }
+        };
+
+        window.addEventListener('seacharter:shipper-badges-sync', function(event) {
+            if (event && event.detail && window.ShipperPortalBridge) {
+                window.ShipperPortalBridge.updateBadges(event.detail);
+            }
+        });
+
         function renderPrimaryNavigation() {
             const tabs = document.getElementById('primary-module-tabs');
             const mobileMenu = document.getElementById('mobile-module-nav-menu');
@@ -35089,18 +35225,25 @@ function createRouteAnchorElement(type) {
                 ? window.getGlobalViewMode()
                 : (window?.globalViewMode || 'owner');
             const isOwnerRole = activeRoleMode === 'owner';
-            const activeRoleKey = isOwnerRole ? 'OWN' : (activeRoleMode === 'charterer' ? 'CHR' : 'BRK');
+            const isChartererRole = activeRoleMode === 'charterer';
+            const activeRoleKey = isOwnerRole ? 'OWN' : (isChartererRole ? 'CHR' : 'BRK');
             const roleConfig = (typeof ROLE_SIDEBAR_CONFIG !== 'undefined' && ROLE_SIDEBAR_CONFIG[activeRoleKey])
                 ? ROLE_SIDEBAR_CONFIG[activeRoleKey]
-                : { sectionTitle: isOwnerRole ? 'MÓDULOS TÉCNICOS' : 'Módulos Core' };
+                : { sectionTitle: isOwnerRole ? 'MÓDULOS TÉCNICOS' : (isChartererRole ? 'MÓDULOS CORE & MERCADO' : 'Módulos Core') };
 
             // Control de visibilidad del footer según rol:
             const optionsContainer = document.getElementById('advanced-modules-btn')?.closest('.tools-dropdown-container');
             if (optionsContainer) {
                 optionsContainer.style.display = isOwnerRole ? 'none' : '';
+                if (isChartererRole) {
+                    optionsContainer.style.display = 'none';
+                }
             }
             const cargoVisualCard = document.getElementById('cargo-visual-sidebar-card');
             if (cargoVisualCard && isOwnerRole) {
+                cargoVisualCard.style.setProperty('display', 'none', 'important');
+            }
+            if (cargoVisualCard && isChartererRole) {
                 cargoVisualCard.style.setProperty('display', 'none', 'important');
             }
 
@@ -35331,6 +35474,189 @@ function createRouteAnchorElement(type) {
                     tabs.appendChild(techNav);
 
                     window.OwnerPortalBridge?.updateActiveItem();
+                } else if (isChartererRole) {
+                    // =================================================================
+                    // BLOQUE 1 — OPERATIVA CARGADOR (4 ÍTEMS CON data-allow-charterer-60="true")
+                    // =================================================================
+                    const opHeader = document.createElement('div');
+                    opHeader.className = 'sidebar-section-kicker px-2 pt-1.5 pb-1 text-[10px] font-black uppercase text-slate-400 tracking-wider select-none';
+                    opHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">Operativa Cargador</span>`;
+                    tabs.appendChild(opHeader);
+
+                    const opNav = document.createElement('div');
+                    opNav.className = 'flex flex-col gap-1 w-full';
+
+                    const opItems = [
+                        {
+                            id: 'inquiries',
+                            label: 'Mis Cargas & Respuestas',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>',
+                            badgeId: 'shipper-badge-inquiries'
+                        },
+                        {
+                            id: 'kyc',
+                            label: 'Mi Expediente KYC',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>',
+                            badgeId: 'shipper-badge-kyc'
+                        },
+                        {
+                            id: 'radar',
+                            label: 'Radar de Tonelaje (POL)',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a10 10 0 0 1 10 10"></path><path d="M12 12l7-4"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+                            badgeId: 'shipper-badge-radar'
+                        },
+                        {
+                            id: 'recaps',
+                            label: 'Historial de Recaps',
+                            icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg>',
+                            badgeId: 'shipper-badge-recaps'
+                        }
+                    ];
+
+                    opItems.forEach(item => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.id = `shipper-nav-btn-${item.id}`;
+                        btn.dataset.shipperSection = item.id;
+                        btn.setAttribute('data-allow-charterer-60', 'true');
+                        btn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                        btn.setAttribute('title', item.label);
+                        btn.setAttribute('aria-label', item.label);
+
+                        let badgeMarkup = '';
+                        if (item.id === 'inquiries') {
+                            const unread = window.ShipperPortalBridge?.badges?.unreadInquiriesCount || 0;
+                            const total = window.ShipperPortalBridge?.badges?.totalInquiriesCount || 0;
+                            if (unread > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-600 text-white shrink-0">+${unread}</span>`;
+                            } else if (total > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-blue-100 text-blue-800 font-bold shrink-0">${total}</span>`;
+                            } else {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                            }
+                        } else if (item.id === 'kyc') {
+                            const lvl = Number(window.ShipperPortalBridge?.badges?.kycLevel || 0);
+                            if (lvl >= 2) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">Nivel 2</span>`;
+                            } else if (lvl === 1) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300 shrink-0">Nivel 1</span>`;
+                            } else {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">Pendiente</span>`;
+                            }
+                        } else if (item.id === 'radar') {
+                            badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                        } else if (item.id === 'recaps') {
+                            const count = window.ShipperPortalBridge?.badges?.recapsCount || 0;
+                            if (count > 0) {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-slate-200 text-slate-700 font-bold shrink-0">${count}</span>`;
+                            } else {
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto hidden" style="display:none;"></span>`;
+                            }
+                        }
+
+                        btn.innerHTML = `
+                            <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${item.icon}</div>
+                            <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex items-center justify-between flex-1">
+                                <span class="truncate">${item.label}</span>
+                                ${badgeMarkup}
+                            </span>
+                        `;
+                        btn.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            window.ShipperPortalBridge?.setSection(item.id);
+                        });
+                        opNav.appendChild(btn);
+                    });
+                    tabs.appendChild(opNav);
+
+                    // Separador entre Bloque 1 y Bloque 2
+                    const sep = document.createElement('div');
+                    sep.className = 'w-full h-px bg-slate-200 my-1.5 shrink-0';
+                    sep.setAttribute('aria-hidden', 'true');
+                    tabs.appendChild(sep);
+
+                    // =================================================================
+                    // BLOQUE 2 — MÓDULOS CORE & MERCADO (Acordeón + Reporte de Mercado)
+                    // =================================================================
+                    const coreHeader = document.createElement('div');
+                    coreHeader.className = 'sidebar-section-kicker px-2 pt-1 pb-1 text-[10px] font-black uppercase text-slate-400 tracking-wider select-none';
+                    coreHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">Módulos Core & Mercado</span>`;
+                    tabs.appendChild(coreHeader);
+
+                    const accordion = document.createElement('div');
+                    accordion.id = 'core-modules-accordion';
+                    accordion.className = 'core-modules-accordion';
+
+                    const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                    const storageKey = isMode60 ? 'seacharter_core_grid_collapsed_chr60' : 'seacharter_core_grid_collapsed';
+
+                    let isGridCollapsed = false;
+                    try {
+                        const savedState = localStorage.getItem(storageKey);
+                        if (isMode60) {
+                            isGridCollapsed = savedState === null ? true : savedState === 'true';
+                        } else {
+                            isGridCollapsed = savedState === 'true';
+                        }
+                    } catch (_) {}
+                    if (isGridCollapsed) {
+                        accordion.classList.add('is-collapsed');
+                    }
+
+                    const grid = document.createElement('div');
+                    grid.id = 'core-modules-grid';
+                    grid.className = 'core-modules-grid';
+
+                    modules.forEach(moduleConfig => {
+                        grid.appendChild(createModuleButton(moduleConfig, 'primary'));
+                    });
+                    grid.appendChild(masterBtn);
+                    grid.appendChild(stowageBtn);
+                    grid.appendChild(newEstimationBtn);
+
+                    const toggleBtn = document.createElement('button');
+                    toggleBtn.type = 'button';
+                    toggleBtn.id = 'btn-toggle-core-modules';
+                    toggleBtn.setAttribute('data-allow-charterer-60', 'true');
+                    toggleBtn.className = 'core-modules-toggle-btn w-full flex items-center justify-between py-1 px-1.5 rounded-lg text-slate-700 hover:bg-slate-200/60 transition cursor-pointer select-none';
+                    toggleBtn.setAttribute('aria-expanded', String(!isGridCollapsed));
+                    toggleBtn.setAttribute('aria-controls', 'core-modules-grid');
+                    toggleBtn.setAttribute('title', 'Plegar / Desplegar Módulos Core');
+
+                    const activeMod = PRIMARY_MODULES.find(m => m.id === (activeNavigationModuleId || 'map')) || PRIMARY_MODULES[0];
+                    const activeLabel = getLocalizedModuleLabel(activeMod.label);
+
+                    toggleBtn.innerHTML = `
+                        <div class="flex items-center gap-1 min-w-0">
+                            <span class="text-[10px] tracking-normal font-black uppercase text-slate-700 truncate">Módulos Core</span>
+                            <span class="text-[9px] font-bold text-slate-400 bg-slate-200 px-1 py-0.2 rounded">${grid.children.length}</span>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="core-modules-active-badge" class="core-modules-active-badge max-w-[64px] text-[9px] px-1 font-bold py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 truncate">${activeLabel}</span>
+                            <svg id="core-modules-chevron" class="w-3.5 h-3.5 text-slate-500 transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                            </svg>
+                        </div>
+                    `;
+
+                    toggleBtn.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        const willCollapse = !accordion.classList.contains('is-collapsed');
+                        accordion.classList.toggle('is-collapsed', willCollapse);
+                        toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                        try {
+                            localStorage.setItem(storageKey, String(willCollapse));
+                        } catch (_) {}
+                    });
+
+                    accordion.appendChild(toggleBtn);
+                    accordion.appendChild(grid);
+                    tabs.appendChild(accordion);
+
+                    // Reporte de Mercado
+                    tabs.appendChild(marketReportBtn);
+
+                    window.ShipperPortalBridge?.updateActiveItem();
                 } else {
                     // Contenedor acordeón Módulos Core
                     const accordion = document.createElement('div');
@@ -37146,6 +37472,10 @@ function createRouteAnchorElement(type) {
                 if (typeof window.mountShipperPortalWorkspace === 'function') {
                     window.mountShipperPortalWorkspace(targetView);
                 }
+                window.ShipperPortalBridge?.updateActiveItem();
+            } else {
+                window.OwnerPortalBridge?.updateActiveItem();
+                window.ShipperPortalBridge?.updateActiveItem();
             }
             if (tabId === 'BROKER' || tabId === 'broker' || tabId === 'broker-desk') {
                 window.currentView = 'BROKER';
@@ -87299,7 +87629,7 @@ window.actualizarGrabCapacityVisibility = function() {
 
                 window.globalViewMode = next;
                 try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
-                if (next === 'owner' && typeof toggleSidebarExpandCollapse === 'function') {
+                if ((next === 'owner' || next === 'charterer') && typeof toggleSidebarExpandCollapse === 'function') {
                     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
                     toggleSidebarExpandCollapse(isDesktop);
                 }
@@ -87313,6 +87643,8 @@ window.actualizarGrabCapacityVisibility = function() {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                window.OwnerPortalBridge?.updateActiveItem();
+                window.ShipperPortalBridge?.updateActiveItem();
 
                 const MODE_TO_PORTAL = {
                     owner: 'OWNER',

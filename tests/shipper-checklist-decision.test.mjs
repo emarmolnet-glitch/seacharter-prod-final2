@@ -6,26 +6,26 @@ const shipperSource = readFileSync(new URL('../src/components/ShipperPortalWorks
 const ownerSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
 const brokerSource = readFileSync(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
 
-test('1. Botón Checklist & Decisión está ubicado en la cabecera del Portal del Cargador tras las pestañas', () => {
+test('1. Botón Checklist & Decisión está ubicado en la cabecera del Portal del Cargador junto a Publicar Carga y Campana', () => {
   // Test ID presente
   assert.match(shipperSource, /data-testid="shipper-checklist-decision-btn"/);
   // Texto y badge reactivo
   assert.match(shipperSource, /\{tPortal\('Checklist & Decisión', lang\)\}/);
   assert.match(shipperSource, /\{checklistPassedCount\}\/\{checklistTotalCount\} OK/);
-  // Posición: tras </nav> y antes de data-testid="shipper-bell-btn"
-  const navIndex = shipperSource.indexOf('</nav>');
+  // Posición en cabecera: Publicar Carga -> Checklist & Decisión -> Campana -> Refresco
   const btnIndex = shipperSource.indexOf('data-testid="shipper-checklist-decision-btn"');
   const bellIndex = shipperSource.indexOf('data-testid="shipper-bell-btn"');
   const publishBtnIndex = shipperSource.indexOf('+ Publicar Nueva Carga');
+  const refreshBtnIndex = shipperSource.indexOf('data-testid="shipper-refresh-btn"');
 
-  assert.ok(navIndex !== -1, 'nav element must exist');
   assert.ok(btnIndex !== -1, 'shipper-checklist-decision-btn must exist');
   assert.ok(bellIndex !== -1, 'shipper-bell-btn must exist');
   assert.ok(publishBtnIndex !== -1, 'Publicar Carga button must exist');
+  assert.ok(refreshBtnIndex !== -1, 'Refresh button must exist');
 
-  assert.ok(navIndex < btnIndex, 'Botón Checklist debe estar después de las pestañas </nav>');
+  assert.ok(publishBtnIndex < btnIndex, 'Publicar Carga debe estar antes del botón Checklist');
   assert.ok(btnIndex < bellIndex, 'Botón Checklist debe estar antes de la campana');
-  assert.ok(bellIndex < publishBtnIndex, 'Campana debe estar antes de Publicar Nueva Carga');
+  assert.ok(bellIndex < refreshBtnIndex, 'Campana debe estar antes de Refresco');
 });
 
 test('2. Subcabecera con carga activa, sin max-h rígido y con scroll vertical fluido', () => {

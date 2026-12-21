@@ -774,8 +774,9 @@ test('14. Historial de Recaps en Portal Cargador: pestaña solo lectura, sanitiz
   const tabBlockMatches = (currentShipperSource.match(/\{activeTab === 'recaps' && \(/g) || []).length;
   assert.equal(tabBlockMatches, 1, 'Debe existir un ÚNICO bloque {activeTab === "recaps" && ( en ShipperPortalWorkspace.jsx');
 
-  const tabButtonMatches = (currentShipperSource.match(/onClick=\{\(\) => setActiveTab\('recaps'\)\}/g) || []).length;
-  assert.equal(tabButtonMatches, 1, 'Debe existir un ÚNICO botón setActiveTab("recaps") en la barra de navegación');
+  const indexSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(indexSource, /shipper-nav-btn/, 'Debe existir la construcción de botones shipper-nav-btn en el sidebar de index.html');
+  assert.match(currentShipperSource, /seacharter:shipper-section-change/, 'Debe sincronizar activeTab mediante evento seacharter:shipper-section-change');
 
   // 2. Integración y fallback local
   assert.match(currentShipperSource, /getLocalBrokerRecaps/, 'Debe importar y usar getLocalBrokerRecaps como fallback');
