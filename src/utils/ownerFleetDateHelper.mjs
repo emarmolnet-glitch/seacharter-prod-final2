@@ -75,3 +75,25 @@ export function formatFleetOpenDate(dateStr, targetLang = 'es') {
 
   return str;
 }
+
+/**
+ * Formats a laycan date range in Spanish (or English if active)
+ * E.g., ('2026-12-06', '2026-12-15') -> 'Dom 06 Dic — Mar 15 Dic' (in ES)
+ */
+export function formatLaycanRange(startStr, endStr, targetLang = 'es') {
+  const isEs = targetLang === 'es' || targetLang === 'auto';
+  const startFmt = startStr ? formatFleetOpenDate(startStr, targetLang) : '';
+  const endFmt = endStr ? formatFleetOpenDate(endStr, targetLang) : '';
+
+  if (startFmt && endFmt) {
+    return `${startFmt} — ${endFmt}`;
+  }
+  if (startFmt) {
+    return `${startFmt} — ${isEs ? 'Abierto' : 'Open'}`;
+  }
+  if (endFmt) {
+    return `${isEs ? 'Inmediato' : 'Prompt'} — ${endFmt}`;
+  }
+  return isEs ? 'Inmediato — Abierto' : 'Prompt — Open';
+}
+
