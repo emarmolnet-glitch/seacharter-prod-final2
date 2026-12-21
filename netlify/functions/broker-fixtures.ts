@@ -1,5 +1,6 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
+import { buildSanitizedMandateProof } from './lib/mandateProofZeroLeak.mjs';
 
 export const config: Config = {
   path: ['/api/broker-fixtures', '/api/broker-fixtures/*'],
@@ -66,8 +67,8 @@ export default async (request: Request, _context: Context) => {
       }
     } catch (_) {}
 
-    // RESILIENT ENRICHMENT: Reconcile linked cargo_inquiries where owner quoted
-    // Guarantees that operations like Fixture #249 display the owner's quote even if DataBridge has a stale status
+    // RESILIENT ENRICHMENT: Reconcile linked cargo_inquiries where owner quoted & propagate charterer mandate proof
+    // Guarantees that operations like Fixture #249 display the owner's quote and verified mandate status
     try {
       const enrichedFixtures = await Promise.all(
         fixtures.map(async (f: any) => {
@@ -76,6 +77,9 @@ export default async (request: Request, _context: Context) => {
 
           if (!fixId && !chartererCargoId) return f;
 
+          let enriched = { ...f };
+
+          // 1. Owner quote reconciliation
           try {
             const inqRes = await pool.query(`
               SELECT 
@@ -116,14 +120,14 @@ export default async (request: Request, _context: Context) => {
                 const vesselImo = ownerDec.selectedImo || inq.imo_number || f.linked_vessel_imo || f.vessel_imo || null;
                 const quotedAt = inq.counter_offer_at || ownerDec.decidedAt || new Date().toISOString();
 
-                return {
-                  ...f,
+                enriched = {
+                  ...enriched,
                   blind_status: 'owner_quoted',
                   owner_confirmation_status: 'OWNER_QUOTED',
-                  owner_quoted_rate_usd: f.owner_quoted_rate_usd ?? (rate != null ? Number(rate) : null),
-                  owner_quote_notes: f.owner_quote_notes || notes,
-                  linked_vessel_name: f.linked_vessel_name || vesselName,
-                  linked_vessel_imo: f.linked_vessel_imo || vesselImo,
+                  owner_quoted_rate_usd: enriched.owner_quoted_rate_usd ?? (rate != null ? Number(rate) : null),
+                  owner_quote_notes: enriched.owner_quote_notes || notes,
+                  linked_vessel_name: enriched.linked_vessel_name || vesselName,
+                  linked_vessel_imo: enriched.linked_vessel_imo || vesselImo,
                   ownerQuote: {
                     rate: rate != null ? Number(rate) : null,
                     vesselName,
@@ -137,7 +141,92 @@ export default async (request: Request, _context: Context) => {
             }
           } catch (_) {}
 
-          return f;
+          // 2. Mandate proof reconciliation for charterer_cargo_id
+          try {
+            let mandateRow: any = null;
+
+            if (chartererCargoId) {
+              const cargoInqRes = await pool.query(`
+                SELECT 
+                  id,
+                  (mandate_proof_data IS NOT NULL AND length(mandate_proof_data) > 0) AS has_mandate_proof,
+                  mandate_proof_name,
+                  mandate_status,
+                  mandate_doc_sha256,
+                  created_at
+                FROM cargo_inquiries
+                WHERE id::text = $1
+                LIMIT 1;
+              `, [chartererCargoId]);
+              if (cargoInqRes.rows.length > 0) {
+                mandateRow = cargoInqRes.rows[0];
+              }
+            }
+
+            if (!mandateRow && fixId) {
+              const fixInqRes = await pool.query(`
+                SELECT 
+                  id,
+                  (mandate_proof_data IS NOT NULL AND length(mandate_proof_data) > 0) AS has_mandate_proof,
+                  mandate_proof_name,
+                  mandate_status,
+                  mandate_doc_sha256,
+                  created_at
+                FROM cargo_inquiries
+                WHERE (broker_fixture_id::text = $1 OR vetting_snapshot_json->>'brokerFixtureId' = $1)
+                  AND (mandate_proof_data IS NOT NULL OR mandate_proof_name IS NOT NULL OR mandate_doc_sha256 IS NOT NULL)
+                ORDER BY (mandate_proof_data IS NOT NULL) DESC, created_at DESC
+                LIMIT 1;
+              `, [fixId]);
+              if (fixInqRes.rows.length > 0) {
+                mandateRow = fixInqRes.rows[0];
+              }
+            }
+
+            if (mandateRow) {
+              const hasMandateProof = Boolean(mandateRow.has_mandate_proof);
+              const mandateStatus = mandateRow.mandate_status || (hasMandateProof ? 'UPLOADED' : null);
+              const mandateDocSha256 = mandateRow.mandate_doc_sha256 || null;
+
+              const sanitizedMandateProof = buildSanitizedMandateProof({
+                cargoMandate: {
+                  id: mandateRow.id || chartererCargoId,
+                  has_mandate_proof: hasMandateProof,
+                  mandate_proof_name: mandateRow.mandate_proof_name,
+                  mandate_status: mandateStatus,
+                  mandate_doc_sha256: mandateDocSha256,
+                  created_at: mandateRow.created_at,
+                  uploadedAt: mandateRow.created_at,
+                },
+                viewerRole: 'BROKER',
+                workflowStage: enriched.status,
+                routeScope: {
+                  polName: enriched.load_port,
+                  podName: enriched.discharge_port,
+                  cargoQtyMt: enriched.cargo_quantity_mt,
+                },
+              });
+
+              enriched = {
+                ...enriched,
+                has_mandate_proof: hasMandateProof,
+                mandate_status: mandateStatus,
+                mandate_doc_sha256: mandateDocSha256,
+                mandateProof: sanitizedMandateProof,
+              };
+            } else if (enriched.mandateProof) {
+              enriched = {
+                ...enriched,
+                has_mandate_proof: enriched.has_mandate_proof ?? Boolean(enriched.mandateProof.hasMandate),
+                mandate_status: enriched.mandate_status ?? enriched.mandateProof.status ?? null,
+                mandate_doc_sha256: enriched.mandate_doc_sha256 ?? enriched.mandateProof.custodyHash ?? null,
+              };
+            }
+          } catch (mandateErr) {
+            console.warn('[broker-fixtures] Error enriching fixture with mandate proof:', mandateErr);
+          }
+
+          return enriched;
         })
       );
       fixtures = enrichedFixtures;
