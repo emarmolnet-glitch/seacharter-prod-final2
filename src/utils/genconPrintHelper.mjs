@@ -67,6 +67,60 @@ export function normalizeDateToYMD(rawDate) {
   return '';
 }
 
+export function stabilizeGenconHtml(rawHtml, workflow = {}, inquiry = {}) {
+  if (!rawHtml || typeof rawHtml !== 'string') return rawHtml || '';
+  let html = rawHtml;
+
+  // 1. Estandarizar siempre en inglés con London (UK) por defecto si dice Madrid
+  html = html.replace(/Madrid\s*\((España|Spain)\)/gi, 'London (UK)');
+
+  // 2. Si dice Charterers TBA pero tenemos el fletador real en el expediente, rellenar con datos reales
+  const chJson = workflow.charterer_details_json || {};
+  const fnJson = workflow.final_recap_json || {};
+  const fcJson = workflow.fixtureContext || {};
+  const realCharterer =
+    chJson.companyName ||
+    chJson.charterer_company_name ||
+    fnJson.chartererCompanyName ||
+    fnJson.chartererName ||
+    workflow.charterer_company_name ||
+    workflow.charterer_name ||
+    workflow.chartererName ||
+    fcJson.charterer_name ||
+    fcJson.chartererName ||
+    fcJson.company_name ||
+    inquiry.chartererName ||
+    inquiry.charterer_name ||
+    inquiry.companyName ||
+    '';
+
+  if (realCharterer && String(realCharterer).trim() && String(realCharterer).trim() !== 'Charterers TBA') {
+    html = html.replace(/Charterers\s+TBA/g, String(realCharterer).trim());
+  }
+
+  // 3. Si dice Owners TBA pero tenemos el armador real en el expediente, rellenar con datos reales
+  const owJson = workflow.owner_proposal_json || {};
+  const realOwner =
+    owJson.ownerLegalName ||
+    owJson.owner_company_name ||
+    fnJson.ownerCompanyName ||
+    fnJson.ownerLegalName ||
+    fnJson.ownerName ||
+    workflow.owner_company_name ||
+    workflow.owner_name ||
+    workflow.ownerName ||
+    fcJson.linked_owner_name ||
+    fcJson.owner_name ||
+    inquiry.ownerContactSnapshot?.company ||
+    '';
+
+  if (realOwner && String(realOwner).trim() && String(realOwner).trim() !== 'Owners TBA') {
+    html = html.replace(/Owners\s+TBA/g, String(realOwner).trim());
+  }
+
+  return html;
+}
+
 export function buildFormalSignatureBlock({ ownerName = 'Owners TBA', chartererName = 'Charterers TBA', cpRef = 'CP-STANDARD' } = {}) {
   return `
     <div class="cp-formal-signatures-block" style="page-break-inside: avoid; margin-top: 24px; padding-top: 16px; border-top: 2px solid #000000; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; color: #000000;">
@@ -159,8 +213,10 @@ export function replaceSignaturePageCleanly(html, sigBlock) {
   return result;
 }
 
-export function printCleanGenconDocument({ html = '', text = '', title = 'BIMCO GENCON 94 Charter Party', sealInfo = null, ownerName = '', chartererName = '', cpRef = '' } = {}) {
+export function printCleanGenconDocument({ html = '', text = '', title = 'BIMCO GENCON 94 Charter Party', sealInfo = null, ownerName = '', chartererName = '', cpRef = '', workflow = null, inquiry = null } = {}) {
   let docHtml = html || (typeof document !== 'undefined' && document.getElementById('gc-print-view')?.innerHTML) || (text ? `<pre style="font-family: monospace; font-size: 8.5pt; white-space: pre-wrap; padding: 12px;">${text.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>` : '');
+
+  docHtml = stabilizeGenconHtml(docHtml, workflow || sealInfo?.workflow || {}, inquiry || {});
 
   // Extract owner/charterer/cpRef from DOM if not passed
   if (typeof document !== 'undefined') {

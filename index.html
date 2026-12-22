@@ -767,19 +767,33 @@
 
             const readSessionReference = function() {
                 try {
-                    return normalizeReference(globalObject.sessionStorage?.getItem(SESSION_KEY));
-                } catch (_error) {
-                    return '';
-                }
+                    const candidateKeys = [
+                        SESSION_KEY,
+                        'active_contract_ref',
+                        'active_project_ref',
+                        'current_fixture_ref',
+                        'seacharter_active_contract_ref',
+                        'seacharter_active_project_ref'
+                    ];
+                    for (const key of candidateKeys) {
+                        const val = normalizeReference(globalObject.sessionStorage?.getItem(key));
+                        if (val && val !== '—' && val !== '-') return val;
+                    }
+                } catch (_error) {}
+                return '';
             };
 
             const writeSessionReference = function(reference) {
                 const normalized = normalizeReference(reference);
                 if (!normalized) return;
+                if (globalObject) {
+                    globalObject.currentFixtureRef = normalized;
+                }
                 try {
-                    const current = readSessionReference();
-                    if (current === normalized) return;
                     globalObject.sessionStorage?.setItem(SESSION_KEY, normalized);
+                    globalObject.sessionStorage?.setItem('active_contract_ref', normalized);
+                    globalObject.sessionStorage?.setItem('active_project_ref', normalized);
+                    globalObject.sessionStorage?.setItem('current_fixture_ref', normalized);
                 } catch (_error) {}
             };
 
@@ -862,43 +876,66 @@
                 } catch (_error) {}
             };
 
-            const generateVoyageRef = function() {
-                return globalObject.FixtureReferenceService?.create() || '';
+            const generateVoyageRef = function(force = false) {
+                return globalObject.FixtureReferenceService?.create(force) || '';
             };
-            const generateNextVoyageRef = generateVoyageRef;
+            const generateNextVoyageRef = function() {
+                return generateVoyageRef(true);
+            };
             const getCurrentReference = function() {
-                return activeCachedReference || readUrlReference() || readSessionReference() || '';
+                if (activeCachedReference) return activeCachedReference;
+                const fromUrl = readUrlReference();
+                if (fromUrl) return fromUrl;
+                if (globalObject.currentFixtureRef && normalizeReference(globalObject.currentFixtureRef)) {
+                    return normalizeReference(globalObject.currentFixtureRef);
+                }
+                if (globalObject.activeProjectRef && normalizeReference(globalObject.activeProjectRef)) {
+                    return normalizeReference(globalObject.activeProjectRef);
+                }
+                if (globalObject.State?.activeReference && normalizeReference(globalObject.State.activeReference)) {
+                    return normalizeReference(globalObject.State.activeReference);
+                }
+                if (globalObject.State?.activeProjectRef && normalizeReference(globalObject.State.activeProjectRef)) {
+                    return normalizeReference(globalObject.State.activeProjectRef);
+                }
+                const fromSession = readSessionReference();
+                if (fromSession) return fromSession;
+                try {
+                    const raw = globalObject.localStorage?.getItem(SHARED_STORAGE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        const ref = normalizeReference(parsed?.reference);
+                        if (ref && ref !== '—' && ref !== '-') return ref;
+                    }
+                } catch (_) {}
+                return '';
             };
             let fallbackGenerationAttempts = 0;
             const MAX_FALLBACK_ATTEMPTS = 3;
             const getActiveContractRef = function() {
-                if (activeCachedReference) {
-                    return activeCachedReference;
-                }
-                const fromUrl = readUrlReference();
-                if (fromUrl) {
-                    activeCachedReference = fromUrl;
-                    writeSessionReference(fromUrl);
-                    writeSharedActiveSession(fromUrl);
-                    return fromUrl;
-                }
-                const fromSession = readSessionReference();
-                if (fromSession) {
-                    activeCachedReference = fromSession;
-                    writeUrlReference(fromSession);
-                    writeSharedActiveSession(fromSession);
-                    return fromSession;
+                const current = getCurrentReference();
+                if (current) {
+                    activeCachedReference = current;
+                    globalObject.currentFixtureRef = current;
+                    writeSessionReference(current);
+                    writeUrlReference(current);
+                    writeSharedActiveSession(current);
+                    return current;
                 }
                 if (fallbackGenerationAttempts >= MAX_FALLBACK_ATTEMPTS) {
                     return '';
                 }
                 fallbackGenerationAttempts++;
-                const newRef = generateVoyageRef();
-                activeCachedReference = newRef;
-                writeSessionReference(newRef);
-                writeUrlReference(newRef);
-                writeSharedActiveSession(newRef);
-                return newRef;
+                const newRef = generateVoyageRef(true);
+                if (newRef) {
+                    activeCachedReference = newRef;
+                    globalObject.currentFixtureRef = newRef;
+                    writeSessionReference(newRef);
+                    writeUrlReference(newRef);
+                    writeSharedActiveSession(newRef);
+                    return newRef;
+                }
+                return '';
             };
             const setActiveContractRef = function(reference) {
                 const normalized = normalizeReference(reference);
@@ -909,9 +946,11 @@
                 const currentRef = getCurrentReference();
                 if (currentRef === normalized) {
                     activeCachedReference = normalized;
+                    globalObject.currentFixtureRef = normalized;
                     return normalized;
                 }
                 activeCachedReference = normalized;
+                globalObject.currentFixtureRef = normalized;
                 writeSessionReference(normalized);
                 writeUrlReference(normalized);
                 writeSharedActiveSession(normalized);
@@ -16113,7 +16152,7 @@
                         </div>
                         <div>
                             <label class="font-bold">Lugar Firma</label>
-                            <input type="text" id="gc-place" class="w-full border rounded px-2 py-1" value="Madrid (España)" oninput="syncGencon()">
+                            <input type="text" id="gc-place" class="w-full border rounded px-2 py-1" value="London (UK)" oninput="syncGencon()">
                         </div>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -55246,7 +55285,9 @@ function scheduleReactiveEngine() {
         window.setContractFreightFromEditor = setContractFreightFromEditor;
 
         function syncGencon() {
-            const u = (cls, val) => document.querySelectorAll(cls).forEach(el => el.textContent = val);
+            const printView = document.getElementById('gc-print-view');
+            if (!printView) return;
+            const u = (cls, val) => printView.querySelectorAll(cls).forEach(el => el.textContent = val);
             const getVal = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
             
             const formatDateTime = (dId, tId, fallbackDate = '', fallbackTime = '') => {
@@ -55458,6 +55499,7 @@ function scheduleReactiveEngine() {
             }
             State.activeProjectRef = activeReference;
             window.activeProjectRef = activeReference;
+            window.currentFixtureRef = activeReference;
             ['quick-ref', 'gc-ref', 'asb-ref', 'tracking-live-contract-ref'].forEach((id) => {
                 const input = document.getElementById(id);
                 if (input && input.value !== activeReference) input.value = activeReference;
@@ -55647,6 +55689,7 @@ function scheduleReactiveEngine() {
                 const urlRef = (params.get('ref') || params.get('project_ref') || params.get('contract_ref') || '').trim();
                 if (urlRef) {
                     window.activeProjectRef = urlRef;
+                    window.currentFixtureRef = urlRef;
                     State.activeProjectRef = urlRef;
                     syncActiveContractReference(urlRef);
                     if (typeof window.setActiveProjectRef === 'function') {
@@ -55660,9 +55703,30 @@ function scheduleReactiveEngine() {
                 }
             } catch (_) {}
 
-            // Al cargar la aplicación (en el inicio), si la URL no contiene un parámetro de referencia previo,
-            // el sistema DEBE IGNORAR la caché guardada y generar inmediatamente una referencia nueva.
-            // El input del Header debe mostrar inmediatamente este nuevo ID generado.
+            // Si ya existe una referencia en sesión/window, preservarla en lugar de regenerar aleatoriamente
+            const existingRef = (window.currentFixtureRef && String(window.currentFixtureRef).trim())
+                || (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '')
+                || (window.activeProjectRef && String(window.activeProjectRef).trim())
+                || (State.activeProjectRef && String(State.activeProjectRef).trim())
+                || (typeof window.sessionStorage !== 'undefined' ? (window.sessionStorage.getItem('active_contract_ref') || window.sessionStorage.getItem('active_project_ref') || window.sessionStorage.getItem('current_fixture_ref')) : '')
+                || '';
+
+            if (existingRef && String(existingRef).trim() && String(existingRef).trim() !== '—' && String(existingRef).trim() !== '-') {
+                const cleanRef = String(existingRef).trim().toUpperCase();
+                window.activeProjectRef = cleanRef;
+                window.currentFixtureRef = cleanRef;
+                State.activeProjectRef = cleanRef;
+                syncActiveContractReference(cleanRef);
+                if (typeof window.setActiveProjectRef === 'function') {
+                    window.setActiveProjectRef(cleanRef);
+                }
+                const quickRefEl = document.getElementById('quick-ref');
+                if (quickRefEl && quickRefEl.value !== cleanRef) {
+                    quickRefEl.value = cleanRef;
+                }
+                return;
+            }
+
             const newRef = typeof window.generateRandomProjectRef === 'function'
                 ? window.generateRandomProjectRef()
                 : (typeof window.generateNewProjectRef === 'function'
@@ -55670,6 +55734,7 @@ function scheduleReactiveEngine() {
                     : generateVoyageRefFallback());
 
             window.activeProjectRef = newRef;
+            window.currentFixtureRef = newRef;
             State.activeProjectRef = newRef;
             syncActiveContractReference(newRef);
             if (typeof window.setActiveProjectRef === 'function') {

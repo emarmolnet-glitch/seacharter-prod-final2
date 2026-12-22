@@ -65,7 +65,7 @@ import {
   openWorkflowInGenconEditor,
   getActiveCpWorkflow,
 } from '../services/recapEditorBridge.js';
-import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
@@ -1960,6 +1960,31 @@ export default function BrokerDeskWorkspace() {
   useEffect(() => {
     if (drawerFixture) {
       setDrawerNotes(drawerFixture.notes || '');
+
+      // Solo actualiza el badge EXPEDIENTE del header cuando el usuario abra explícitamente una operación concreta con referencia en BD
+      const rawRef =
+        drawerFixture.charter_party_number ||
+        drawerFixture.fixture_ref ||
+        drawerFixture.fixture_reference ||
+        drawerFixture.ref_code ||
+        drawerFixture.reference ||
+        drawerFixture.cp_reference ||
+        drawerFixture.contract_ref ||
+        drawerFixture.project_ref ||
+        null;
+      if (rawRef) {
+        const opRef = String(rawRef).trim().toUpperCase();
+        if (opRef && opRef !== '—' && opRef !== '-' && typeof window !== 'undefined') {
+          const cur = (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '') || window.currentFixtureRef || window.activeProjectRef || '';
+          if (cur !== opRef) {
+            window.currentFixtureRef = opRef;
+            window.ContractRefManager?.setActiveContractRef?.(opRef);
+            if (typeof window.setActiveProjectRef === 'function') {
+              window.setActiveProjectRef(opRef);
+            }
+          }
+        }
+      }
     }
   }, [drawerFixture?.id]);
 
@@ -16972,9 +16997,10 @@ export default function BrokerDeskWorkspace() {
                     {activeWf?.charter_party_json?.editorState?.renderedHtml || activeWf?.charter_party_json?.renderedHtml ? (
                       <div className="p-4 bg-white text-slate-900 border border-slate-300 rounded-xl overflow-y-auto max-h-[540px] shadow-inner flex-1 text-xs">
                         <div
-                          className="gencon-rendered-container w-full"
+                          className="gencon-rendered-container w-full notranslate"
+                          translate="no"
                           dangerouslySetInnerHTML={{
-                            __html: activeWf?.charter_party_json?.editorState?.renderedHtml || activeWf?.charter_party_json?.renderedHtml
+                            __html: stabilizeGenconHtml(activeWf?.charter_party_json?.editorState?.renderedHtml || activeWf?.charter_party_json?.renderedHtml, activeWf, drawerFixture)
                           }}
                         />
                       </div>

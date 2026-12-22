@@ -24,7 +24,7 @@ import {
   partyVerifyCp,
   dispatchWorkflowEmail,
 } from '../services/recapWorkflowService.mjs';
-import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -760,6 +760,76 @@ export function OwnerPortalWorkspace() {
       fetchWorkflowForOwnerInquiry(inq || selectedInquiryId);
     }
   }, [selectedInquiryId, inquiries, fetchWorkflowForOwnerInquiry]);
+
+  // Sincronizar badge EXPEDIENTE con la referencia real del expediente abierto si difiere
+  useEffect(() => {
+    if (!selectedInquiry) return;
+    const currentWf = ownerWorkflowsMap?.[selectedInquiry.id] || selectedInquiry.workflow;
+    const rawRef =
+      currentWf?.charter_party_number ||
+      currentWf?.charter_party_json?.editorState?.ref ||
+      selectedInquiry.charter_party_number ||
+      selectedInquiry.fixture_ref ||
+      selectedInquiry.fixture_reference ||
+      selectedInquiry.ref_code ||
+      selectedInquiry.reference ||
+      selectedInquiry.cp_reference ||
+      selectedInquiry.contract_ref ||
+      selectedInquiry.project_ref ||
+      null;
+    if (!rawRef) return;
+    const opRef = String(rawRef).trim().toUpperCase();
+    if (opRef && opRef !== '—' && opRef !== '-' && typeof window !== 'undefined') {
+      const cur = (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '') || window.currentFixtureRef || window.activeProjectRef || '';
+      if (cur !== opRef) {
+        window.currentFixtureRef = opRef;
+        window.ContractRefManager?.setActiveContractRef?.(opRef);
+        if (typeof window.setActiveProjectRef === 'function') {
+          window.setActiveProjectRef(opRef);
+        }
+      }
+    }
+  }, [selectedInquiry, ownerWorkflowsMap]);
+
+  // Al volver a la vista Armador, mantener sincronizado el header con el expediente si sigue abierto
+  useEffect(() => {
+    const handleNavSync = (e) => {
+      const view = e?.detail?.view || window.currentView || '';
+      if ((view === 'OWNER' || view === 'owner' || view === 'portal-armador') && selectedInquiry) {
+        const currentWf = ownerWorkflowsMap?.[selectedInquiry.id] || selectedInquiry.workflow;
+        const rawRef =
+          currentWf?.charter_party_number ||
+          currentWf?.charter_party_json?.editorState?.ref ||
+          selectedInquiry.charter_party_number ||
+          selectedInquiry.fixture_ref ||
+          selectedInquiry.fixture_reference ||
+          selectedInquiry.ref_code ||
+          selectedInquiry.reference ||
+          selectedInquiry.cp_reference ||
+          selectedInquiry.contract_ref ||
+          selectedInquiry.project_ref ||
+          null;
+        if (!rawRef) return;
+        const opRef = String(rawRef).trim().toUpperCase();
+        if (opRef && opRef !== '—' && opRef !== '-' && typeof window !== 'undefined') {
+          const cur = (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '') || window.currentFixtureRef || window.activeProjectRef || '';
+          if (cur !== opRef) {
+            window.currentFixtureRef = opRef;
+            window.ContractRefManager?.setActiveContractRef?.(opRef);
+            if (typeof window.setActiveProjectRef === 'function') {
+              window.setActiveProjectRef(opRef);
+            }
+          }
+        }
+      }
+    };
+    window.addEventListener('navigation:view-change', handleNavSync);
+    window.addEventListener('globalviewmodechange', handleNavSync);
+    return () => {
+      window.removeEventListener('navigation:view-change', handleNavSync);
+      window.removeEventListener('globalviewmodechange', handleNavSync);
+    };
+  }, [selectedInquiry, ownerWorkflowsMap]);
 
   useEffect(() => {
     if (activeTab === 'recaps' || activeTab === 'vetting') {
@@ -6246,9 +6316,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                         {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
                                           <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                             <div
-                                              className="gencon-rendered-container w-full"
+                                              className="gencon-rendered-container w-full notranslate"
+                                              translate="no"
                                               dangerouslySetInnerHTML={{
-                                                __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
                                               }}
                                             />
                                           </div>
@@ -6368,9 +6439,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                         {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
                                           <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                             <div
-                                              className="gencon-rendered-container w-full"
+                                              className="gencon-rendered-container w-full notranslate"
+                                              translate="no"
                                               dangerouslySetInnerHTML={{
-                                                __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
                                               }}
                                             />
                                           </div>
