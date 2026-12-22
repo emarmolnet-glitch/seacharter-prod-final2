@@ -69,6 +69,7 @@ export const EN_DICT = {
   "🏢": "🏢",
   "💡": "💡",
   "💼 Vista Ejecutiva": "💼 Executive View",
+  "🧭 Diagnóstico 360°": "🧭 360° Diagnosis",
   "📖 Diccionario Marítimo": "📖 Maritime Dictionary",
   "📝 Póliza ASBATANKVOY": "📝 ASBATANKVOY Charter Party",
   "📦 Mis Cargas & Respuestas": "📦 My Cargoes & Quotes",
