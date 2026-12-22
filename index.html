@@ -4955,36 +4955,35 @@
             width: 100%;
             max-width: none;
             margin: 0;
-            display: grid;
-            grid-template-columns: minmax(0, 2fr) minmax(360px, 0.95fr);
-            gap: 1.5rem;
-            align-items: start;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            align-items: stretch;
             align-content: start;
         }
 
         #view-estimator .estimator-inputs-column,
         #view-estimator .estimator-results-rail {
             min-width: 0;
-            align-self: start;
+            width: 100%;
+            align-self: stretch;
             margin-top: 0 !important;
+            position: static !important;
+            max-height: none !important;
+            overflow: visible !important;
         }
 
         #view-estimator .estimator-commercial-close {
-            grid-column: 1 / -1;
             min-width: 0;
             width: 100%;
         }
 
         #view-estimator .estimator-results-rail {
-            position: sticky;
-            top: 0;
-            max-height: calc(100vh - 3rem);
-            max-height: calc(100svh - 3rem);
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            padding-right: 0.25rem;
-            padding-bottom: 0.25rem;
-            scrollbar-gutter: stable;
+            position: static;
+            max-height: none;
+            overflow: visible;
+            padding-right: 0;
+            padding-bottom: 0;
         }
 
         #view-estimator .estimator-results-rail.space-y-6 > :not([hidden]) ~ :not([hidden]) {
@@ -8084,7 +8083,7 @@
         }
 
         #view-estimator .estimator-dashboard-grid {
-            grid-template-columns: minmax(0, 2fr) minmax(320px, 0.95fr);
+            width: 100%;
         }
 
         #web-databridge-container {
@@ -8147,8 +8146,8 @@
             }
 
             #view-estimator .estimator-dashboard-grid {
-                grid-template-columns: 1fr !important;
-                gap: 1rem;
+                width: 100% !important;
+                gap: 0.75rem !important;
             }
         }
 
@@ -12503,13 +12502,19 @@
                             <span>Volver al Modo Armador</span>
                         </button>
                     </div>
-                    <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center ml-auto">
-                        <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">
-                            💼 Vista Ejecutiva
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button id="btn-collapse-all-tech-modules" type="button" onclick="collapseAllTechnicalModules()" class="hidden px-3.5 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition shadow-xs items-center gap-1.5 cursor-pointer border border-slate-300" title="Contraer todos los módulos del Modo Técnico">
+                            <i class="fa-solid fa-angles-up text-[11px]"></i>
+                            <span data-i18n="btn_collapse_all_modules">Contraer todos</span>
                         </button>
-                        <button id="btn-mode-tech" onclick="setCalculatorMode('tech')" class="px-5 py-2 rounded-md text-sm font-bold text-slate-500 hover:text-slate-800 transition-all">
-                            ⚙️ Modo Técnico
-                        </button>
+                        <div class="bg-slate-200 p-1 rounded-lg inline-flex items-center">
+                            <button id="btn-mode-exec" onclick="setCalculatorMode('exec')" class="px-5 py-2 rounded-md text-sm font-bold bg-white text-blue-700 shadow-sm transition-all">
+                                💼 Vista Ejecutiva
+                            </button>
+                            <button id="btn-mode-tech" onclick="setCalculatorMode('tech')" class="px-5 py-2 rounded-md text-sm font-bold text-slate-500 hover:text-slate-800 transition-all">
+                                ⚙️ Modo Técnico
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -12626,11 +12631,9 @@
             </div>
 
             <div id="technical-workspace" class="w-full hidden">
-            <div class="estimator-dashboard-grid">
+            <div class="estimator-dashboard-grid flex flex-col gap-3 w-full">
                 
-                <!-- COLUMNA IZQUIERDA (Inputs Operativos) -->
-                <div class="estimator-inputs-column space-y-6">
-                    <!-- 1. Derrota y Puertos -->
+                <!-- 1. Derrota y Puertos -->
                     <div class="collapsible-section bg-slate-900 border border-slate-700 rounded-xl p-5 shadow-lg" data-collapsible-section data-default-open="false">
                         <div class="collapsible-section-header flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
                             <h2 id="route-header-title" class="text-sm font-bold text-blue-400 uppercase"><i class="fa-solid fa-route mr-2"></i> 1. Derrota y Puertos Geográficos</h2>
@@ -13480,7 +13483,7 @@
                     </div>
 
                     <!-- 4. Ajustes Inteligentes (Optimización de Cálculo) -->
-                    <div class="collapsible-section bg-white border border-slate-300 rounded-xl p-5 shadow-lg mt-6 text-[#212529]" data-collapsible-section data-default-open="false">
+                    <div class="collapsible-section bg-white border border-slate-300 rounded-xl p-5 shadow-lg text-[#212529]" data-collapsible-section data-default-open="false">
                         <div class="collapsible-section-header mb-4 border-b border-slate-200 pb-2">
                         <h2 class="text-sm font-bold text-[#1E3A8A] uppercase">
                             <i class="fa-solid fa-gears mr-2"></i> 4. Ajustes Inteligentes de ETA y Tiempos / Smart Calculations
@@ -13669,7 +13672,7 @@
                     </div>
 
                     <!-- 5. Acciones de Auditoría y Reportes -->
-                    <div class="collapsible-section bg-white border border-slate-300 rounded-xl p-5 shadow-lg mt-6 text-[#212529]" data-collapsible-section data-default-open="false">
+                    <div class="collapsible-section bg-white border border-slate-300 rounded-xl p-5 shadow-lg text-[#212529]" data-collapsible-section data-default-open="false">
                         <div class="collapsible-section-header mb-4 border-b border-slate-200 pb-2">
                             <h2 class="text-sm font-bold text-[#1E3A8A] uppercase">
                                 <i class="fa-solid fa-clipboard-check mr-2"></i> 5. Acciones de Auditoría y Reportes
@@ -13701,12 +13704,7 @@
                         </div>
                     </div>
 
-                </div>
-
-                <!-- COLUMNA DERECHA (Finanzas y KPIs) -->
-                <div class="estimator-results-rail space-y-6">
-                    
-                    <!-- Resumen de Costes y Tiempos -->
+                    <!-- 6. RESUMEN DE OPERACIÓN -->
                     <div class="collapsible-section bg-slate-900 border border-slate-700 rounded-xl p-5 shadow-lg" data-collapsible-section data-default-open="false">
                         <div class="collapsible-section-header mb-3 border-b border-slate-800 pb-2">
                             <h2 id="summary-header-title" data-i18n="calc_summary_title" class="text-sm font-bold text-slate-300 uppercase"><i class="fa-solid fa-chart-pie mr-2"></i> 6. RESUMEN DE OPERACIÓN</h2>
@@ -14616,7 +14614,7 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 gap-3 lg:grid-cols-3" aria-label="Referencias de mercado marítimo">
+                            <div class="grid grid-cols-1 gap-3 md:grid-cols-3" aria-label="Referencias de mercado marítimo">
                                 <article class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-slate-200 border-l-2 border-l-green-600 bg-white p-4 shadow-sm">
                                     <span class="grid h-9 w-9 place-items-center rounded-lg border border-green-600 text-green-700"><i class="fa-solid fa-bolt" aria-hidden="true"></i></span>
                                     <div class="min-w-0">
@@ -14821,7 +14819,7 @@
                             <span class="broker-mode-feedback-message">Modo Broker aplicado con éxito. Delta de margen actualizado.</span>
                         </div>
 
-                        <p class="mb-4 max-w-3xl text-xs font-semibold leading-relaxed text-slate-600">Compara la petición del armador con tu contraoferta y mide el ahorro potencial sin cruzar el coste operativo mínimo del viaje.</p>
+                        <p class="mb-4 text-xs font-semibold leading-relaxed text-slate-600">Compara la petición del armador con tu contraoferta y mide el ahorro potencial sin cruzar el coste operativo mínimo del viaje.</p>
 
                         <div class="mb-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm" aria-label="Parámetros del buque sincronizados con la negociación">
                             <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -14949,7 +14947,6 @@
                             </div>
                         </div>
                     </div>
-                </div>
             </div>
             </div>
         </div>
@@ -87483,6 +87480,7 @@ window.actualizarGrabCapacityVisibility = function() {
             const techWork = document.getElementById('technical-workspace');
             const btnExec = document.getElementById('btn-mode-exec');
             const btnTech = document.getElementById('btn-mode-tech');
+            const btnCollapseAll = document.getElementById('btn-collapse-all-tech-modules');
 
             if (!execDash || !techWork) return;
 
@@ -87494,6 +87492,10 @@ window.actualizarGrabCapacityVisibility = function() {
                 btnExec.classList.remove('text-slate-500');
                 btnTech.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
                 btnTech.classList.add('text-slate-500');
+                if (btnCollapseAll) {
+                    btnCollapseAll.classList.add('hidden');
+                    btnCollapseAll.classList.remove('inline-flex');
+                }
             } else {
                 execDash.classList.add('hidden');
                 execDash.classList.remove('flex');
@@ -87502,6 +87504,10 @@ window.actualizarGrabCapacityVisibility = function() {
                 btnTech.classList.remove('text-slate-500');
                 btnExec.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
                 btnExec.classList.add('text-slate-500');
+                if (btnCollapseAll) {
+                    btnCollapseAll.classList.remove('hidden');
+                    btnCollapseAll.classList.add('inline-flex');
+                }
 
                 const sec10 = document.getElementById('charterer-negotiation-simulator');
                 if (sec10 && sec10.dataset.userManuallyOpened !== 'true' && sec10.collapsibleSection) {
@@ -87514,6 +87520,33 @@ window.actualizarGrabCapacityVisibility = function() {
                 const activeModeTarget = mode === 'exec' ? execDash : techWork;
                 window.applyStaticEnglishToDom(activeModeTarget);
             }
+        };
+
+        window.collapseAllTechnicalModules = function() {
+            const techWork = document.getElementById('technical-workspace');
+            if (!techWork) return;
+            const sections = techWork.querySelectorAll('.collapsible-section, [data-collapsible-section]');
+            sections.forEach(function(sec) {
+                if (sec.collapsibleSection) {
+                    sec.collapsibleSection.isOpen = false;
+                    sec.collapsibleSection.update();
+                } else if (sec.__collapsibleSection) {
+                    sec.__collapsibleSection.isOpen = false;
+                    sec.__collapsibleSection.update();
+                } else {
+                    sec.classList.add('is-collapsed');
+                    const collapse = sec.querySelector('.collapsible-section__collapse');
+                    if (collapse) {
+                        collapse.classList.add('is-collapsed');
+                        collapse.setAttribute('aria-hidden', 'true');
+                    }
+                    const toggle = sec.querySelector('.collapsible-section__toggle');
+                    if (toggle) {
+                        toggle.setAttribute('aria-expanded', 'false');
+                    }
+                }
+                delete sec.dataset.userManuallyOpened;
+            });
         };
     </script>
 
