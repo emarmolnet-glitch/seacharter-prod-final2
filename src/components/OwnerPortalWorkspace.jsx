@@ -5421,14 +5421,15 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     )}
 
         {/* ----------------------------------------------------------------------- */}
-        {/* PESTAÑA 2: CONSULTAS & VETTING (MADRE)                                  */}
+        {/* PESTAÑA 2: Consultas & Vetting / CONSULTAS & VETTING (MADRE)            */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'vetting' && (
           <div
-            className="flex-1 overflow-y-auto p-6 min-h-0"
+            className="flex-1 overflow-y-auto min-h-0"
             style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}
           >
-            <div className="w-full max-w-none px-4 lg:px-6 space-y-6 min-w-0">
+            {!selectedInquiry ? (
+              <div className="w-full max-w-none p-6 px-4 lg:px-6 space-y-6 min-w-0">
                 {/* Header info & filters */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                 <div>
@@ -5702,9 +5703,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   </div>
                 </div>
               )}
-
-              {/* Modal Centrado Amplio a 2 Columnas */}
-              {selectedInquiry && (() => {
+              </div>
+            ) : (
+              (() => {
                 const inq = selectedInquiry;
                 const vetting = inq.vettingSnapshot || {};
                 const isPending = inq.status === 'PENDING';
@@ -5722,15 +5723,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 const isBlocked = isChartererBlocked(inq);
 
                 return (
-                  <div className="fixed inset-0 z-[9990] pt-16 pb-6 px-4 sm:px-8 flex items-center justify-center">
-                    {/* Backdrop */}
-                    <div
-                      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-                      onClick={() => setSelectedInquiryId(null)}
-                    />
-
-                    {/* Caja Central Amplia */}
-                    <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="relative w-[95vw] max-w-7xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="relative w-full min-h-full min-w-0 overflow-x-hidden px-4 md:px-6 py-4">
+                    {/* Panel de Detalle en Flujo dentro del Workspace */}
+                    <div className="w-full bg-white rounded-2xl shadow-xl border border-slate-200 flex flex-col overflow-hidden">
                       {/* Cabecera Fija Siempre Visible */}
                       <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-4 shrink-0">
                         <div className="flex items-center gap-3 min-w-0">
@@ -5814,8 +5809,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         </div>
                       </div>
 
-                      {/* Cuerpo en 2 Columnas con Scroll */}
-                      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                      {/* Cuerpo en 2 Columnas con Scroll Natural */}
+                      <div className="p-6 space-y-5">
                         {/* Checklist de Estado del Expediente Comercial (Armador) */}
                         {(() => {
                           const currentWf = ownerWorkflowsMap[inq.id];
@@ -6821,13 +6816,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     </div>
                   </div>
                 );
-              })()}
-            </div>
+              })()
+            )}
           </div>
         )}
 
         {/* ----------------------------------------------------------------------- */}
-        {/* PESTAÑA 3: ESTIMADOR & VIAJES (TCE + LAYTIME & SOF POR ORGANIZACIÓN)    */}
+        {/* PESTAÑA 3: Estimador & Viajes / ESTIMADOR & VIAJES                     */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'voyages' && (
           <div className="flex-1 overflow-y-auto p-6 min-h-0 pb-32" style={{ backgroundColor: '#0B3040', paddingBottom: '8rem' }}>

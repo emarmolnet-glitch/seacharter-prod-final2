@@ -2725,7 +2725,9 @@ Departamento de Fletamentos
         {/* =============================================================== */}
         {activeTab === 'inquiries' && (
           <div className="w-full max-w-none px-4 lg:px-6 space-y-6 min-w-0" aria-label={tPortal('Mis Cargas & Respuestas', lang)}>
-              {/* 3 KPIs Resumen Compactos */}
+            {!selectedShipperInquiry ? (
+              <>
+                {/* 3 KPIs Resumen Compactos */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -3014,59 +3016,53 @@ Departamento de Fletamentos
                   </div>
                 </div>
               )}
+            </>
+          ) : (
+            (() => {
+              const inq = selectedShipperInquiry;
+              const isUnread = unreadIds.has(inq.id);
+              const isQuoted = inq.status === 'QUOTED';
+              const isPending = inq.status === 'PENDING';
+              const isCounterOffer = inq.status === 'COUNTER_OFFER';
+              const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER';
+              const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED';
+              const isDeclined = inq.status === 'DECLINED';
+              const isRejected = inq.status === 'REJECTED';
+              const resp = inq.ownerResponse;
 
-              {/* Modal Centrado Amplio a 2 Columnas - Portal Cargador */}
-              {selectedShipperInquiry && (() => {
-                const inq = selectedShipperInquiry;
-                const isUnread = unreadIds.has(inq.id);
-                const isQuoted = inq.status === 'QUOTED';
-                const isPending = inq.status === 'PENDING';
-                const isCounterOffer = inq.status === 'COUNTER_OFFER';
-                const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER';
-                const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED';
-                const isDeclined = inq.status === 'DECLINED';
-                const isRejected = inq.status === 'REJECTED';
-                const resp = inq.ownerResponse;
+              const statusBadgeLabel = isQuoted
+                ? tPortal('Cotizadas', lang).toUpperCase()
+                : isPending
+                ? tPortal('Pendientes', lang).toUpperCase()
+                : isCounterOffer
+                ? tPortal('Contraoferta', lang).toUpperCase()
+                : isAcceptedPendingOwner
+                ? tPortal('Oferta Aceptada', lang).toUpperCase()
+                : isContactUnlocked
+                ? tPortal('Contacto Abierto', lang).toUpperCase()
+                : isDeclined
+                ? tPortal('Descartada', lang).toUpperCase()
+                : tPortal('Rechazadas', lang).toUpperCase();
 
-                const statusBadgeLabel = isQuoted
-                  ? tPortal('Cotizadas', lang).toUpperCase()
-                  : isPending
-                  ? tPortal('Pendientes', lang).toUpperCase()
-                  : isCounterOffer
-                  ? tPortal('Contraoferta', lang).toUpperCase()
-                  : isAcceptedPendingOwner
-                  ? tPortal('Oferta Aceptada', lang).toUpperCase()
-                  : isContactUnlocked
-                  ? tPortal('Contacto Abierto', lang).toUpperCase()
-                  : isDeclined
-                  ? tPortal('Descartada', lang).toUpperCase()
-                  : tPortal('Rechazadas', lang).toUpperCase();
+              const statusBadgeColor = isQuoted
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : isPending
+                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                : isCounterOffer
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : isAcceptedPendingOwner
+                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                : isContactUnlocked
+                ? '!bg-emerald-600 !text-white border-emerald-700 shadow-2xs'
+                : isDeclined
+                ? 'bg-slate-100 text-slate-700 border-slate-300'
+                : 'bg-rose-50 text-rose-700 border-rose-200';
 
-                const statusBadgeColor = isQuoted
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : isPending
-                  ? 'bg-amber-50 text-amber-700 border-amber-200'
-                  : isCounterOffer
-                  ? 'bg-blue-50 text-blue-700 border-blue-200'
-                  : isAcceptedPendingOwner
-                  ? 'bg-purple-50 text-purple-700 border-purple-200'
-                  : isContactUnlocked
-                  ? '!bg-emerald-600 !text-white border-emerald-700 shadow-2xs'
-                  : isDeclined
-                  ? 'bg-slate-100 text-slate-700 border-slate-300'
-                  : 'bg-rose-50 text-rose-700 border-rose-200';
-
-                return (
-                  <div className="fixed inset-0 z-[9990] pt-16 pb-6 px-4 sm:px-8 flex items-center justify-center">
-                    {/* Backdrop */}
-                    <div
-                      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
-                      onClick={() => setSelectedShipperInquiryId(null)}
-                    />
-
-                    {/* Caja Central Amplia */}
-                    <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="relative w-[95vw] max-w-7xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
-                      {/* Cabecera Fija Siempre Visible */}
+              return (
+                <div className="relative w-full min-h-full min-w-0 overflow-x-hidden px-4 md:px-6 py-4">
+                  {/* Panel de Detalle en Flujo dentro del Workspace */}
+                  <div className="w-full bg-white rounded-2xl shadow-xl border border-slate-200 flex flex-col overflow-hidden">
+                    {/* Cabecera Fija Siempre Visible */}
                       <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-4 shrink-0">
                         <div className="flex items-center gap-3 min-w-0">
                           <button
@@ -3123,8 +3119,8 @@ Departamento de Fletamentos
                         </div>
                       </div>
 
-                      {/* Cuerpo en 2 Columnas con Scroll */}
-                      <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                      {/* Cuerpo en 2 Columnas con Scroll Natural */}
+                      <div className="p-6 space-y-5">
                         {/* Checklist de Estado del Expediente Comercial (Cargador / Fletador) */}
                         {(() => {
                           const currentWorkflow = inquiryWorkflowsMap[inq.id];
@@ -4040,7 +4036,8 @@ Departamento de Fletamentos
                     </div>
                   </div>
                 );
-              })()}
+              })()
+            )}
           </div>
         )}
 

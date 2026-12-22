@@ -11573,12 +11573,12 @@ export default function BrokerDeskWorkspace() {
 
             return (
               <aside
-                className="w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden shrink-0 min-h-0 z-20"
+                className="relative w-full min-h-full min-w-0 overflow-x-hidden flex-1 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20"
                 data-drawer-spec="w-full max-w-4xl lg:max-w-5xl"
                 aria-label="Panel de Gestión de Fixture"
               >
                 {/* Cabecera del Drawer */}
-                <div className="p-3 border-b border-slate-200 bg-slate-50/90 shrink-0 flex items-center justify-between">
+                <div className="p-3 px-4 md:px-6 border-b border-slate-200 bg-slate-50/90 shrink-0 flex items-center justify-between">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs shrink-0 font-bold">
                       <i className="fa-solid fa-sliders"></i>
@@ -11640,7 +11640,7 @@ export default function BrokerDeskWorkspace() {
                 </div>
 
                 {/* Cuerpo del Drawer (Scrollable en 2 columnas en desktop) */}
-                <div className="flex-1 min-h-0 overflow-y-auto p-4">
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
                   {/* Checklist de Estado del Expediente Comercial (Doble Ciego & C/P) */}
                   <NegotiationStatusChecklist
                     role="BROKER"
@@ -12883,7 +12883,7 @@ export default function BrokerDeskWorkspace() {
 
         return (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
