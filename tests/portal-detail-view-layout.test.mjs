@@ -60,10 +60,10 @@ test('2. ShipperPortalWorkspace (CHR): detail view is confined in-flow inside wo
 });
 
 test('3. BrokerDeskWorkspace (BRK): fixture drawer is confined in-flow inside workspace and secondary blocking modals use top z-index', () => {
-  // Ensure the drawer fixture uses in-flow layout with relative w-full min-h-full min-w-0 overflow-x-hidden
+  // Ensure the drawer fixture uses in-flow layout with relative w-full max-w-none flex-1 min-w-0
   assert.match(
     brokerWorkspaceSource,
-    /relative w-full min-h-full min-w-0 overflow-x-hidden flex-1 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20/,
+    /relative w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20 min-h-full overflow-x-hidden/,
     'BrokerDeskWorkspace must render drawer fixture in-flow within active workspace'
   );
 
@@ -79,10 +79,38 @@ test('3. BrokerDeskWorkspace (BRK): fixture drawer is confined in-flow inside wo
     'BrokerDeskWorkspace drawer body must have p-4 md:p-6 padding'
   );
 
-  // Secondary blocking modals (dossier cargo modal) must have z-[100] or higher
+  // Secondary blocking modals (dossier cargo modal) must use top z-[9999]
   assert.match(
     brokerWorkspaceSource,
-    /fixed inset-0 z-\[100\] flex items-center justify-center bg-slate-900\/60 backdrop-blur-xs/,
-    'BrokerDeskWorkspace blocking dossier modal must use z-[100] above sidebar layout'
+    /fixed inset-0 z-\[9999\] flex items-center justify-center bg-slate-900\/60 backdrop-blur-xs/,
+    'BrokerDeskWorkspace blocking dossier modal must use z-[9999] above sidebar and header'
   );
+});
+
+test('4. BrokerDeskWorkspace (BRK): Opción 3 (Híbrida) - grid 42% en Mercado/Buques Open y tabla CRM a 100% en Mi Cartera', () => {
+  // Grid 42% / 58% en Mercado & Cargas y Buques Open
+  assert.match(
+    brokerWorkspaceSource,
+    /lg:grid-cols-\[42%_minmax\(0,1fr\)\]/,
+    'BrokerDeskWorkspace must use lg:grid-cols-[42%_minmax(0,1fr)] layout for Mercado & Cargas / Buques Open'
+  );
+
+  // Modo tabla CRM a ancho completo en Mi Cartera
+  assert.match(
+    brokerWorkspaceSource,
+    /col1ActiveTab === 'contacts'/,
+    'BrokerDeskWorkspace must handle col1ActiveTab === contacts'
+  );
+
+  // Tabla CRM con columnas Empresa, País, Rol, Contacto / Email, Flota / Perfil, Acciones
+  assert.match(brokerWorkspaceSource, /<th[^>]*>Empresa<\/th>/i, 'Tabla CRM debe tener columna Empresa');
+  assert.match(brokerWorkspaceSource, /<th[^>]*>País<\/th>/i, 'Tabla CRM debe tener columna País');
+  assert.match(brokerWorkspaceSource, /<th[^>]*>Rol<\/th>/i, 'Tabla CRM debe tener columna Rol');
+  assert.match(brokerWorkspaceSource, /<th[^>]*>Contacto\s*\/\s*Email<\/th>/i, 'Tabla CRM debe tener columna Contacto / Email');
+  assert.match(brokerWorkspaceSource, /<th[^>]*>Flota\s*\/\s*Perfil<\/th>/i, 'Tabla CRM debe tener columna Flota / Perfil');
+  assert.match(brokerWorkspaceSource, /<th[^>]*>Acciones<\/th>/i, 'Tabla CRM debe tener columna Acciones');
+
+  // Filtros sin abreviaturas recortadas
+  assert.match(brokerWorkspaceSource, /Agentes Origen/, 'Filtro debe mostrar Agentes Origen sin abreviar');
+  assert.match(brokerWorkspaceSource, /Agentes Destino/, 'Filtro debe mostrar Agentes Destino sin abreviar');
 });
