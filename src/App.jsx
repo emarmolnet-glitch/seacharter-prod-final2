@@ -1192,15 +1192,12 @@ export function TopNav() {
             </button>
           )}
 
-          {/* Badge / Pill de modo de negocio activo */}
+          {/* Badge / Pill de modo de negocio activo (oculto para evitar redundancia visual con OWN | CHR | BRK) */}
           <div
             id="global-view-mode-badge"
-            className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-2xs h-8 select-none transition-all"
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              border: `1px solid ${activeViewMode === 'charterer' ? '#10B981' : activeViewMode === 'broker' ? '#0EA5E9' : '#6366F1'}`,
-              color: '#E2E8F0'
-            }}
+            className="hidden"
+            aria-hidden="true"
+            style={{ display: 'none' }}
           >
             <span
               id="global-view-mode-badge-dot"
@@ -1233,7 +1230,7 @@ export function TopNav() {
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('owner')}
               aria-pressed={activeViewMode === 'owner'}
-              title="Vista Armador (Shipowner)"
+              title="Vista Armador (OWN)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
               <span className="sr-only">Vista Armador</span>
@@ -1246,7 +1243,7 @@ export function TopNav() {
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('charterer')}
               aria-pressed={activeViewMode === 'charterer'}
-              title="Vista Fletador (Charterer)"
+              title="Vista Cargador / Fletador (CHR)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
               <span className="sr-only">Vista Fletador</span>
@@ -1259,7 +1256,7 @@ export function TopNav() {
               translate="no"
               onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('broker')}
               aria-pressed={activeViewMode === 'broker'}
-              title="Vista Broker (Shipbroker)"
+              title="Vista Broker (BRK)"
             >
               <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
               <span className="sr-only">Vista Broker</span>
