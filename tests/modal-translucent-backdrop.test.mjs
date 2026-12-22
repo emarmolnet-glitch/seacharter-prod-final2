@@ -7,6 +7,7 @@ const shipperWorkspace = readFileSync(new URL('../src/components/ShipperPortalWo
 const brokerWorkspace = readFileSync(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
 const ownerWorkspace = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
 const kycModal = readFileSync(new URL('../src/components/ShipperKycOnboardingModal.jsx', import.meta.url), 'utf8');
+const appNotificationHost = readFileSync(new URL('../src/components/AppNotificationHost.jsx', import.meta.url), 'utf8');
 
 test('1. index.html defines translucent backdrop with blur, padding margins, and shields sc-modal-header from grid', () => {
   // Translucent navy color rgba(11, 31, 58, 0.48) and blur(3px)
@@ -170,5 +171,41 @@ test('4. OwnerPortalWorkspace and ShipperKycOnboardingModal use max-w-4xl, sc-mo
     kycModal,
     /max-w-4xl[\s\S]*?max-h-\[calc\(100vh-116px\)\][\s\S]*?sc-modal-header[\s\S]*?sc-modal-close-btn ml-auto[\s\S]*?flex-1 min-h-0[\s\S]*?shrink-0[\s\S]*?border-t/,
     'ShipperKycOnboardingModal must carry max-w-4xl, sc-modal-header and sc-modal-close-btn ml-auto'
+  );
+});
+
+test('5. Global alert & confirmation overlays use translucent sc-modal-backdrop and data-modal-backdrop without solid white background', () => {
+  // AppNotificationHost global modal overlay must carry data-modal-backdrop="true" and sc-modal-backdrop
+  assert.match(
+    appNotificationHost,
+    /id="seacharter-modal-overlay"[\s\S]*?data-modal-backdrop="true"[\s\S]*?sc-modal-backdrop/,
+    'AppNotificationHost overlay must carry data-modal-backdrop="true" and sc-modal-backdrop'
+  );
+
+  // Overlay container must not have solid white background
+  assert.doesNotMatch(
+    appNotificationHost,
+    /id="seacharter-modal-overlay"[^>]*\bbg-white\b/,
+    'AppNotificationHost overlay container must not have bg-white'
+  );
+
+  // Inner card preserves crisp white background, corporate header, and Aceptar button
+  assert.match(
+    appNotificationHost,
+    /id="seacharter-modal-card"[\s\S]*?bg-white[\s\S]*?SEACHARTER CORE PRO[\s\S]*?Aceptar/,
+    'AppNotificationHost card must preserve bg-white, SEACHARTER CORE PRO header, and Aceptar button'
+  );
+
+  // index.html explicitly shields #seacharter-modal-overlay and sc-modal-backdrop from opaque white theme-light overrides
+  assert.match(
+    indexHtml,
+    /\.theme-light \.bg-slate-900\\\/40:not\(\.sc-modal-backdrop\):not\(\[data-modal-backdrop="true"\]\)/,
+    '.theme-light .bg-slate-900/40 must explicitly exclude .sc-modal-backdrop and [data-modal-backdrop="true"]'
+  );
+
+  assert.match(
+    indexHtml,
+    /#seacharter-modal-overlay[\s\S]*?background-color:\s*rgba\(11,\s*31,\s*58,\s*0\.48\)\s*!important;/,
+    '#seacharter-modal-overlay must be protected with rgba(11, 31, 58, 0.48) !important backdrop'
   );
 });

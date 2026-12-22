@@ -164,7 +164,8 @@ export default function AppNotificationHost() {
   return (
     <div
       id="seacharter-modal-overlay"
-      className="fixed inset-0 z-[10000] bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+      data-modal-backdrop="true"
+      className="sc-modal-backdrop fixed inset-0 z-[10000] bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="app-modal-title"

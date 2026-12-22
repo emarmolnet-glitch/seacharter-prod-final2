@@ -3399,6 +3399,7 @@
         }
 
         .theme-light .bg-slate-950:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/85:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-950\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-950\/70:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-950\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
@@ -3410,6 +3411,8 @@
         .theme-light .bg-slate-900\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-900\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-900\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/20:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-800:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-800\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
         .theme-light .bg-slate-800\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
@@ -3424,10 +3427,13 @@
         /* Modal Backdrop semitransparente con ligero blur - Blindado contra tema claro */
         .sc-modal-backdrop,
         [data-modal-backdrop="true"],
+        #seacharter-modal-overlay,
         body.theme-light .sc-modal-backdrop,
         body.theme-light [data-modal-backdrop="true"],
+        body.theme-light #seacharter-modal-overlay,
         .theme-light .sc-modal-backdrop,
-        .theme-light [data-modal-backdrop="true"] {
+        .theme-light [data-modal-backdrop="true"],
+        .theme-light #seacharter-modal-overlay {
             background-color: rgba(11, 31, 58, 0.48) !important;
             backdrop-filter: blur(3px) !important;
             -webkit-backdrop-filter: blur(3px) !important;
@@ -3439,6 +3445,16 @@
             padding-bottom: 3rem !important;
             padding-left: 1rem !important;
             padding-right: 1rem !important;
+        }
+
+        @media print {
+            .sc-modal-backdrop,
+            [data-modal-backdrop="true"] {
+                background-color: #FFFFFF !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                padding: 0 !important;
+            }
         }
 
         /* Modal Headers - Estricto Flexbox horizontal sin interferencia del grid global de header */
@@ -6620,12 +6636,12 @@
             border-color: #94A3B8 !important;
         }
 
-        .theme-light .bg-slate-950,
-        .theme-light .bg-slate-900,
-        .theme-light .bg-slate-800,
-        .theme-light .bg-indigo-950\/40,
-        .theme-light .bg-blue-950\/40,
-        .theme-light .bg-amber-950\/40 {
+        .theme-light .bg-slate-950:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-800:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-indigo-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-blue-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-amber-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]) {
             background-color: #FFFFFF !important;
             color: #212529 !important;
         }
@@ -88390,10 +88406,13 @@ window.actualizarGrabCapacityVisibility = function() {
     /* Final safeguard for semi-transparent modal backdrops across themes */
     body.theme-light .sc-modal-backdrop,
     body.theme-light [data-modal-backdrop="true"],
+    body.theme-light #seacharter-modal-overlay,
     .theme-light .sc-modal-backdrop,
     .theme-light [data-modal-backdrop="true"],
+    .theme-light #seacharter-modal-overlay,
     .sc-modal-backdrop,
-    [data-modal-backdrop="true"] {
+    [data-modal-backdrop="true"],
+    #seacharter-modal-overlay {
         background-color: rgba(11, 31, 58, 0.48) !important;
         backdrop-filter: blur(3px) !important;
         -webkit-backdrop-filter: blur(3px) !important;
