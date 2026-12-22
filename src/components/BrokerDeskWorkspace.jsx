@@ -1323,11 +1323,10 @@ const FIXTURE_STATUSES = [
 
 const CONTACT_ROLES = [
   { id: 'ALL', label: 'Todos' },
-  { id: 'FAVORITES', label: 'Favoritos ★' },
   { id: 'SHIPOWNER', label: 'Armadores' },
   { id: 'CHARTERER', label: 'Cargadores' },
-  { id: 'PORT_AGENT', label: 'Agentes' },
-  { id: 'CO_BROKER', label: 'Co-Brokers' },
+  { id: 'AGENT_ORIGIN', label: 'Agentes Origen' },
+  { id: 'AGENT_DESTINATION', label: 'Agentes Destino' },
 ];
 
 function formatCurrency(val) {
@@ -1390,11 +1389,18 @@ function formatWorkflowStageLabel(stage) {
 function getRoleBadge(role) {
   switch (role) {
     case 'SHIPOWNER':
+    case 'OWNER':
       return { label: 'Armador', style: 'bg-blue-50 text-blue-700 border-blue-200' };
     case 'CHARTERER':
       return { label: 'Cargador', style: 'bg-amber-50 text-amber-700 border-amber-200' };
+    case 'AGENT_ORIGIN':
+    case 'LOAD_AGENT':
+      return { label: 'Agente Origen', style: 'bg-purple-50 text-purple-700 border-purple-200' };
+    case 'AGENT_DESTINATION':
+    case 'DISCHARGE_AGENT':
+      return { label: 'Agente Destino', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
     case 'PORT_AGENT':
-      return { label: 'Agente', style: 'bg-purple-50 text-purple-700 border-purple-200' };
+      return { label: 'Agente Portuario', style: 'bg-purple-50 text-purple-700 border-purple-200' };
     case 'CO_BROKER':
       return { label: 'Co-Broker', style: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
     default:
@@ -2641,6 +2647,65 @@ export default function BrokerDeskWorkspace() {
   const [contactRoleFilter, setContactRoleFilter] = useState('ALL');
   const [contactSearchQuery, setContactSearchQuery] = useState('');
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+  const [contactPage, setContactPage] = useState(1);
+  const CONTACTS_PER_PAGE = 10;
+
+  const getRoleCount = useCallback((roleId) => {
+    if (roleId === 'ALL') return contactsCounts.total || contacts.length;
+    if (roleId === 'FAVORITES') return contactsCounts.favorites || contacts.filter((c) => c.is_favorite).length;
+    if (roleId === 'SHIPOWNER') return contactsCounts.shipowners || contacts.filter((c) => c.contact_role === 'SHIPOWNER' || c.contact_role === 'OWNER').length;
+    if (roleId === 'CHARTERER') return contactsCounts.charterers || contacts.filter((c) => c.contact_role === 'CHARTERER').length;
+    if (roleId === 'AGENT_ORIGIN') {
+      const orig = contacts.filter((c) => ['PORT_AGENT', 'AGENT_ORIGIN', 'LOAD_AGENT'].includes(c.contact_role));
+      return orig.length || contactsCounts.portAgents;
+    }
+    if (roleId === 'AGENT_DESTINATION') {
+      const dest = contacts.filter((c) => ['AGENT_DESTINATION', 'DISCHARGE_AGENT'].includes(c.contact_role) || (c.contact_role === 'PORT_AGENT' && /dest|pod|disch/i.test(Array.isArray(c.tags) ? c.tags.join(' ') : String(c.tags || ''))));
+      return dest.length || contactsCounts.portAgents;
+    }
+    if (roleId === 'CO_BROKER') return contactsCounts.coBrokers || contacts.filter((c) => c.contact_role === 'CO_BROKER').length;
+    return 0;
+  }, [contacts, contactsCounts]);
+
+  const filteredContacts = useMemo(() => {
+    let list = Array.isArray(contacts) ? contacts : [];
+
+    if (contactRoleFilter === 'FAVORITES') {
+      list = list.filter((c) => Boolean(c.is_favorite));
+    } else if (contactRoleFilter === 'SHIPOWNER') {
+      list = list.filter((c) => c.contact_role === 'SHIPOWNER' || c.contact_role === 'OWNER');
+    } else if (contactRoleFilter === 'CHARTERER') {
+      list = list.filter((c) => c.contact_role === 'CHARTERER');
+    } else if (contactRoleFilter === 'AGENT_ORIGIN') {
+      list = list.filter((c) => ['PORT_AGENT', 'AGENT_ORIGIN', 'LOAD_AGENT'].includes(c.contact_role));
+    } else if (contactRoleFilter === 'AGENT_DESTINATION') {
+      const destMatches = list.filter((c) => ['AGENT_DESTINATION', 'DISCHARGE_AGENT'].includes(c.contact_role) || (c.contact_role === 'PORT_AGENT' && /dest|pod|disch/i.test(Array.isArray(c.tags) ? c.tags.join(' ') : String(c.tags || ''))));
+      list = destMatches.length > 0 ? destMatches : list.filter((c) => ['PORT_AGENT', 'AGENT_ORIGIN', 'AGENT_DESTINATION'].includes(c.contact_role));
+    } else if (contactRoleFilter !== 'ALL') {
+      list = list.filter((c) => c.contact_role === contactRoleFilter);
+    }
+
+    if (contactSearchQuery && contactSearchQuery.trim()) {
+      const q = contactSearchQuery.trim().toLowerCase();
+      list = list.filter((c) => {
+        const name = String(c.custom_name || '').toLowerCase();
+        const email = String(c.resolved_email || c.email || '').toLowerCase();
+        const country = String(c.country_code || '').toLowerCase();
+        const phone = String(c.phone_whatsapp || '').toLowerCase();
+        const tags = Array.isArray(c.tags) ? c.tags.join(' ').toLowerCase() : String(c.tags || '').toLowerCase();
+        const notes = String(c.private_notes || '').toLowerCase();
+        return name.includes(q) || email.includes(q) || country.includes(q) || phone.includes(q) || tags.includes(q) || notes.includes(q);
+      });
+    }
+
+    return list;
+  }, [contacts, contactRoleFilter, contactSearchQuery]);
+
+  const totalContactsCount = filteredContacts.length;
+  const totalContactPages = Math.max(1, Math.ceil(totalContactsCount / CONTACTS_PER_PAGE));
+  const safeContactPage = Math.min(contactPage, totalContactPages);
+  const contactStartIndex = (safeContactPage - 1) * CONTACTS_PER_PAGE;
+  const paginatedContacts = filteredContacts.slice(contactStartIndex, contactStartIndex + CONTACTS_PER_PAGE);
 
   // State: Matching (Columna 2)
   const [matchingResults, setMatchingResults] = useState({
@@ -2878,9 +2943,16 @@ export default function BrokerDeskWorkspace() {
         const roleParam = overrideParams.role !== undefined ? overrideParams.role : contactRoleFilter;
         const searchParam = overrideParams.search !== undefined ? overrideParams.search : contactSearchQuery;
 
+        let apiRole = roleParam;
+        if (roleParam === 'ALL' || roleParam === 'FAVORITES') {
+          apiRole = undefined;
+        } else if (roleParam === 'AGENT_ORIGIN' || roleParam === 'AGENT_DESTINATION') {
+          apiRole = 'PORT_AGENT';
+        }
+
         const params = {
           brokerUserId,
-          role: roleParam !== 'ALL' && roleParam !== 'FAVORITES' ? roleParam : undefined,
+          role: apiRole,
           favoriteOnly: roleParam === 'FAVORITES' ? true : undefined,
           search: searchParam || undefined,
         };
@@ -8931,15 +9003,23 @@ export default function BrokerDeskWorkspace() {
       )}
 
       {/* =========================================================================
-          PESTAÑA 1: MERCADO & MATCHING (2 COLUMNAS HOLGADAS)
+          PESTAÑA 1: MERCADO & MATCHING (LAYOUT HÍBRIDO AUTO: ESTADO A 42%/58% Y ESTADO B CARTERA 100%)
           ========================================================================= */}
       {workspaceTab === 'market_matching' && (
-        <main className="flex-1 min-h-[680px] lg:min-h-[720px] flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+        <main
+          className={`flex-1 min-h-[680px] lg:min-h-[720px] gap-3 p-3 overflow-hidden w-full ${
+            col1ActiveTab === 'contacts'
+              ? 'flex flex-col'
+              : 'grid grid-cols-1 lg:grid-cols-[42%_minmax(0,1fr)]'
+          }`}
+        >
           {/* -----------------------------------------------------------------------
-              COLUMNA 1 (IZQUIERDA, lg:w-[360px] xl:w-[390px] shrink-0): MERCADO & CARGAS O MI CARTERA
+              COLUMNA 1 (IZQUIERDA, lg:w-[360px] xl:w-[390px] shrink-0 migrado a lg:grid-cols-[42%_minmax(0,1fr)] y 100% en Mi Cartera): MERCADO & CARGAS O MI CARTERA
               ----------------------------------------------------------------------- */}
           <section
-            className="w-full lg:w-[360px] xl:w-[390px] shrink-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+            className={`w-full min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0 ${
+              col1ActiveTab === 'contacts' ? 'flex-1' : ''
+            }`}
             aria-label="Cargas, Filtros y Cartera de Contactos"
           >
           {/* Pestañas Superiores de Columna 1 */}
@@ -9922,44 +10002,75 @@ export default function BrokerDeskWorkspace() {
             </div>
           )}
 
-          {/* VISTA 1B: MI CARTERA (CONTACTOS PRIVADOS Y FAVORITOS) */}
+          {/* VISTA 1B: MI CARTERA (TABLA CRM A ANCHO COMPLETO 100%) */}
           {col1ActiveTab === 'contacts' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* Barra de Búsqueda y Botón "+ Nuevo Contacto" */}
-              <div className="p-2.5 border-b border-slate-200 bg-white shrink-0 space-y-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="relative flex-1">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white">
+              {/* Barra de Filtros y Búsqueda Superior */}
+              <div className="p-3 border-b border-slate-200 bg-white shrink-0 space-y-2.5">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                  {/* Buscador Visible */}
+                  <div className="relative flex-1 max-w-md">
                     <input
                       type="text"
-                      placeholder="Buscar en cartera..."
+                      placeholder="Buscar por empresa, email, país, etiquetas..."
                       value={contactSearchQuery}
-                      onChange={(e) => setContactSearchQuery(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && loadContactsData()}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      onChange={(e) => {
+                        setContactSearchQuery(e.target.value);
+                        setContactPage(1);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setContactPage(1);
+                          loadContactsData();
+                        }
+                      }}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-sky-500 font-medium"
                     />
-                    <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[10px] text-slate-400"></i>
+                    <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-xs text-slate-400"></i>
+                    {contactSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setContactSearchQuery('');
+                          setContactPage(1);
+                        }}
+                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                      >
+                        <i className="fa-solid fa-xmark"></i>
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenNewContactModal}
-                    className="px-2 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
-                    title="Añadir nuevo contacto a Mi Cartera"
-                  >
-                    <i className="fa-solid fa-user-plus text-[10px]"></i>
-                    <span>+ Nuevo</span>
-                  </button>
+
+                  {/* Acciones y Botón + Nuevo Contacto */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContactPage(1);
+                        loadContactsData({ isManual: true });
+                      }}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition cursor-pointer text-xs"
+                      title="Refrescar contactos"
+                    >
+                      <i className={`fa-solid fa-rotate ${isLoadingContacts ? 'animate-spin text-sky-600' : ''}`}></i>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenNewContactModal}
+                      className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 shrink-0"
+                      title="Añadir nuevo contacto a Mi Cartera"
+                    >
+                      <i className="fa-solid fa-user-plus text-[11px]"></i>
+                      <span>+ Nuevo Contacto</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Mini-filtros pills por rol */}
-                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {/* Filtros por Rol sin abreviaturas recortadas */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   {CONTACT_ROLES.map((r) => {
                     const isSelected = contactRoleFilter === r.id;
-                    let countVal = contactsCounts.total;
-                    if (r.id === 'FAVORITES') countVal = contactsCounts.favorites;
-                    if (r.id === 'SHIPOWNER') countVal = contactsCounts.shipowners;
-                    if (r.id === 'CHARTERER') countVal = contactsCounts.charterers;
-                    if (r.id === 'PORT_AGENT') countVal = contactsCounts.portAgents;
-                    if (r.id === 'CO_BROKER') countVal = contactsCounts.coBrokers;
+                    const countVal = getRoleCount(r.id);
 
                     return (
                       <button
@@ -9967,17 +10078,18 @@ export default function BrokerDeskWorkspace() {
                         type="button"
                         onClick={() => {
                           setContactRoleFilter(r.id);
+                          setContactPage(1);
                           loadContactsData({ role: r.id });
                         }}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1 ${
+                        className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
                           isSelected
                             ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
                         <span>{r.label}</span>
                         <span
-                          className={`px-1 py-0.1 rounded-full text-[9px] font-black ${
+                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                             isSelected ? 'bg-indigo-900 text-white' : 'bg-slate-200 text-slate-700'
                           }`}
                         >
@@ -9989,208 +10101,306 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
-              {/* Lista de Tarjetas de Contacto */}
-              <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2">
+              {/* Contenedor de la Tabla CRM */}
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
                 {isLoadingContacts ? (
-                  <div className="p-8 text-center text-slate-500">
-                    <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-indigo-600"></i>
-                    <p className="font-semibold text-xs">Cargando contactos...</p>
+                  <div className="p-12 text-center text-slate-500">
+                    <i className="fa-solid fa-spinner animate-spin text-3xl mb-3 text-indigo-600"></i>
+                    <p className="font-semibold text-xs">Cargando cartera de contactos...</p>
                   </div>
-                ) : contacts.length === 0 ? (
-                  <div className="p-6 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
-                    <i className="fa-solid fa-address-book text-2xl mb-2 text-slate-300"></i>
-                    <p className="font-semibold text-xs">Sin contactos en esta vista</p>
-                    <p className="text-[10px] mt-1 text-slate-500">
-                      Guarda favoritos desde el Motor de Matching o pulsa &ldquo;+ Nuevo&rdquo; para registrar armadores, fletadores o agentes.
+                ) : filteredContacts.length === 0 ? (
+                  <div className="m-6 p-8 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50 text-slate-400">
+                    <i className="fa-solid fa-address-book text-3xl mb-2.5 text-slate-300"></i>
+                    <p className="font-semibold text-xs text-slate-700">Sin contactos en esta vista</p>
+                    <p className="text-[11px] mt-1 text-slate-500 max-w-md mx-auto">
+                      {contactSearchQuery
+                        ? 'No se encontraron contactos que coincidan con la búsqueda.'
+                        : 'No hay contactos registrados con este filtro. Pulsa "+ Nuevo Contacto" para registrar armadores, cargadores o agentes.'}
                     </p>
+                    {contactSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setContactSearchQuery('');
+                          setContactRoleFilter('ALL');
+                          setContactPage(1);
+                        }}
+                        className="mt-3 px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-sky-700 hover:text-sky-900 shadow-2xs cursor-pointer"
+                      >
+                        Limpiar Búsqueda
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  contacts.map((contact) => {
-                    const roleInfo = getRoleBadge(contact.contact_role);
-                    const cleanPhone = (contact.phone_whatsapp || '').replace(/[^0-9+]/g, '');
-                    const isDesk = contact.email_tier === 'DESK';
-                    const effectiveEmail = contact.resolved_email || contact.email || '';
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 text-[11px] font-black uppercase tracking-wider sticky top-0 z-10">
+                      <tr>
+                        <th className="py-2.5 px-3">Empresa</th>
+                        <th className="py-2.5 px-3 text-center w-16">País</th>
+                        <th className="py-2.5 px-3 w-36">Rol</th>
+                        <th className="py-2.5 px-3 min-w-[200px]">Contacto / Email</th>
+                        <th className="py-2.5 px-3 min-w-[180px]">Flota / Perfil</th>
+                        <th className="py-2.5 px-3 text-right min-w-[230px]">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {paginatedContacts.map((contact) => {
+                        const roleInfo = getRoleBadge(contact.contact_role);
+                        const cleanPhone = (contact.phone_whatsapp || '').replace(/[^0-9+]/g, '');
+                        const isDesk = contact.email_tier === 'DESK';
+                        const effectiveEmail = contact.resolved_email || contact.email || '';
+                        const isPending = pendingIds.has(String(contact.id || contact.company_id || contact.custom_name));
 
-                    return (
-                      <div
-                        key={contact.id}
-                        className="p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 shadow-2xs transition-all flex flex-col gap-2"
-                      >
-                        {/* Fila Superior: Nombre, Badge Rol, País y Estrella */}
-                        <div className="flex items-start justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
-                            <h4 className="font-black text-xs text-slate-900 leading-snug truncate" title={contact.custom_name}>
-                              {contact.custom_name}
-                            </h4>
-                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${roleInfo.style}`}>
-                              {roleInfo.label}
-                            </span>
-                            {contact.country_code && (
-                              <span className="px-1 py-0.2 rounded bg-slate-100 text-slate-700 font-mono font-bold text-[9px] border border-slate-200">
-                                {contact.country_code}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Botón Estrella Interactivo */}
-                          <button
-                            type="button"
-                            disabled={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))}
-                            aria-busy={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name)) ? 'true' : undefined}
-                            onClick={() => handleToggleFavoriteContact(contact)}
-                            className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
-                              pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))
-                                ? 'opacity-50 cursor-not-allowed'
-                                : 'cursor-pointer'
-                            }`}
-                            title={contact.is_favorite ? 'Quitar de Favoritos' : 'Marcar como Favorito'}
+                        return (
+                          <tr
+                            key={contact.id || contact.custom_name}
+                            className="hover:bg-slate-50/80 transition-colors group"
                           >
-                            <i
-                              className={`${
-                                contact.is_favorite
-                                  ? 'fa-solid fa-star text-amber-500'
-                                  : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
-                              } text-xs`}
-                            ></i>
-                          </button>
-                        </div>
-
-                        {/* Email y WhatsApp */}
-                        <div className="flex flex-col gap-1 text-[11px] text-slate-600">
-                          {effectiveEmail ? (
-                            <div className="flex items-center gap-1.5 truncate">
-                              <a
-                                href={`mailto:${effectiveEmail}`}
-                                className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate"
-                                title={effectiveEmail}
-                              >
-                                <i className="fa-regular fa-envelope text-[10px]"></i>
-                                <span className="truncate">{effectiveEmail}</span>
-                              </a>
-                              {isDesk && (
-                                <span className="px-1 py-0.1 rounded text-[8px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                  DESK
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 italic text-[10px]">Sin correo registrado</span>
-                          )}
-
-                          {contact.phone_whatsapp && (
-                            <div className="flex items-center gap-1 text-[10px]">
-                              <a
-                                href={`https://wa.me/${cleanPhone.replace('+', '')}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-1"
-                                title="Abrir WhatsApp"
-                              >
-                                <i className="fa-brands fa-whatsapp text-emerald-600 text-xs"></i>
-                                <span>{contact.phone_whatsapp}</span>
-                              </a>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Chips de Etiquetas (Tags) */}
-                        {contact.tags && (Array.isArray(contact.tags) ? contact.tags.length > 0 : String(contact.tags).trim()) && (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {(Array.isArray(contact.tags) ? contact.tags : String(contact.tags).split(',')).map((tag, idx) => {
-                              const tClean = String(tag).trim();
-                              if (!tClean) return null;
-                              return (
-                                <span
-                                  key={idx}
-                                  className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-medium"
+                            {/* Columna 1: Empresa */}
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => handleToggleFavoriteContact(contact)}
+                                  className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
+                                    isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                  }`}
+                                  title={contact.is_favorite ? 'Quitar de Favoritos' : 'Marcar como Favorito'}
                                 >
-                                  #{tClean}
+                                  <i
+                                    className={`${
+                                      contact.is_favorite
+                                        ? 'fa-solid fa-star text-amber-500'
+                                        : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
+                                    } text-xs`}
+                                  ></i>
+                                </button>
+                                <div>
+                                  <span className="font-bold text-xs text-slate-900 group-hover:text-indigo-900 transition-colors block">
+                                    {contact.custom_name}
+                                  </span>
+                                  {contact.private_notes && (
+                                    <div
+                                      className="text-[10px] text-amber-700 italic flex items-center gap-1 mt-0.5 max-w-xs truncate"
+                                      title={contact.private_notes}
+                                    >
+                                      <i className="fa-regular fa-note-sticky text-amber-600 text-[9px] shrink-0"></i>
+                                      <span className="truncate">&ldquo;{contact.private_notes}&rdquo;</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Columna 2: País */}
+                            <td className="py-2.5 px-3 text-center">
+                              {contact.country_code ? (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono font-bold text-[10px] border border-slate-200 uppercase">
+                                  {contact.country_code}
                                 </span>
-                              );
-                            })}
-                          </div>
-                        )}
+                              ) : (
+                                <span className="text-slate-300 text-[10px] font-mono">—</span>
+                              )}
+                            </td>
 
-                        {/* Notas privadas si existen */}
-                        {contact.private_notes && (
-                          <div
-                            className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-1.5 py-0.5 truncate"
-                            title={contact.private_notes}
-                          >
-                            <i className="fa-regular fa-note-sticky text-amber-600 shrink-0"></i>
-                            <span className="truncate italic">&ldquo;{contact.private_notes}&rdquo;</span>
-                          </div>
-                        )}
+                            {/* Columna 3: Rol */}
+                            <td className="py-2.5 px-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border inline-flex items-center gap-1 ${roleInfo.style}`}>
+                                {roleInfo.label}
+                              </span>
+                            </td>
 
-                        {/* Fila Inferior: Acciones Rápidas */}
-                        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px]">
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAddToPipeline({
-                                company_name: contact.custom_name,
-                                effective_email: effectiveEmail,
-                                company_id: contact.company_id,
-                              })}
-                              className="px-1.5 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold transition cursor-pointer"
-                              title="Añadir a Pipeline"
-                            >
-                              + Pipeline
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCircular({
-                                company_name: contact.custom_name,
-                                effective_email: effectiveEmail,
-                              })}
-                              className="px-1.5 py-0.5 rounded border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold transition cursor-pointer"
-                              title="Generar circular para este contacto"
-                            >
-                              Circular
-                            </button>
-                          </div>
+                            {/* Columna 4: Contacto / Email */}
+                            <td className="py-2.5 px-3">
+                              <div className="flex flex-col gap-0.5">
+                                {effectiveEmail ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <a
+                                      href={`mailto:${effectiveEmail}`}
+                                      className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate max-w-[220px]"
+                                      title={effectiveEmail}
+                                    >
+                                      <i className="fa-regular fa-envelope text-[10px] text-sky-600 shrink-0"></i>
+                                      <span className="truncate">{effectiveEmail}</span>
+                                    </a>
+                                    {isDesk && (
+                                      <span className="px-1 py-0.1 rounded text-[8px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+                                        DESK
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-400 italic text-[10px]">Sin correo registrado</span>
+                                )}
 
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditContactModal(contact)}
-                              className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
-                              title="Editar contacto"
-                            >
-                              <i className="fa-regular fa-pen-to-square"></i>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))}
-                              aria-busy={pendingIds.has(String(contact.id || contact.company_id || contact.custom_name)) ? 'true' : undefined}
-                              onClick={() => handleDeleteContact(contact)}
-                              className={`p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition ${
-                                pendingIds.has(String(contact.id || contact.company_id || contact.custom_name))
-                                  ? 'opacity-50 cursor-not-allowed'
-                                  : 'cursor-pointer'
-                              }`}
-                              title="Eliminar contacto"
-                            >
-                              <i className="fa-regular fa-trash-can"></i>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+                                {contact.phone_whatsapp && (
+                                  <div className="flex items-center gap-1 text-[10px]">
+                                    <a
+                                      href={`https://wa.me/${cleanPhone.replace('+', '')}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-emerald-700 hover:text-emerald-900 font-bold flex items-center gap-1"
+                                      title="Abrir WhatsApp"
+                                    >
+                                      <i className="fa-brands fa-whatsapp text-emerald-600 text-[11px]"></i>
+                                      <span>{contact.phone_whatsapp}</span>
+                                    </a>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Columna 5: Flota / Perfil */}
+                            <td className="py-2.5 px-3">
+                              <div className="space-y-1">
+                                {contact.linked_imos && Array.isArray(contact.linked_imos) && contact.linked_imos.length > 0 ? (
+                                  <div className="flex items-center gap-1 text-slate-700">
+                                    <i className="fa-solid fa-ship text-[10px] text-slate-500"></i>
+                                    <span className="font-semibold text-[11px]">
+                                      {contact.linked_imos.length} buque{contact.linked_imos.length > 1 ? 's' : ''} en flota
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] text-slate-600">
+                                    {contact.contact_role === 'SHIPOWNER' || contact.contact_role === 'OWNER'
+                                      ? 'Armador / Operador Flota'
+                                      : contact.contact_role === 'CHARTERER'
+                                      ? 'Cargador / Fletador Comercial'
+                                      : contact.contact_role === 'AGENT_ORIGIN' || contact.contact_role === 'PORT_AGENT'
+                                      ? 'Agencia Portuaria Origen & PDA'
+                                      : contact.contact_role === 'AGENT_DESTINATION'
+                                      ? 'Agencia Portuaria Destino & PDA'
+                                      : contact.profile_summary || 'Operativa Marítima'}
+                                  </div>
+                                )}
+
+                                {/* Chips de Etiquetas */}
+                                {contact.tags && (Array.isArray(contact.tags) ? contact.tags.length > 0 : String(contact.tags).trim()) && (
+                                  <div className="flex items-center gap-1 flex-wrap">
+                                    {(Array.isArray(contact.tags) ? contact.tags : String(contact.tags).split(',')).map((tag, idx) => {
+                                      const tClean = String(tag).trim();
+                                      if (!tClean) return null;
+                                      return (
+                                        <span
+                                          key={idx}
+                                          className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-medium"
+                                        >
+                                          #{tClean}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Columna 6: Acciones */}
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAddToPipeline({
+                                    company_name: contact.custom_name,
+                                    effective_email: effectiveEmail,
+                                    company_id: contact.company_id,
+                                  })}
+                                  className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[11px] transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                  title="Añadir a Pipeline"
+                                >
+                                  <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                                  <span>+ Pipeline</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCircular({
+                                    company_name: contact.custom_name,
+                                    effective_email: effectiveEmail,
+                                  })}
+                                  className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[11px] transition cursor-pointer flex items-center gap-1"
+                                  title="Generar circular para este contacto"
+                                >
+                                  <i className="fa-solid fa-envelope-open-text text-[9px]"></i>
+                                  <span>Circular</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditContactModal(contact)}
+                                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-[11px] transition cursor-pointer flex items-center gap-1"
+                                  title="Editar contacto"
+                                >
+                                  <i className="fa-regular fa-pen-to-square text-[10px]"></i>
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() => handleDeleteContact(contact)}
+                                  className={`px-2 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] transition flex items-center gap-1 ${
+                                    isPending ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                  }`}
+                                  title="Eliminar contacto"
+                                >
+                                  <i className="fa-regular fa-trash-can text-[10px]"></i>
+                                  <span>Borrar</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 )}
               </div>
+
+              {/* Paginación */}
+              {totalContactPages > 1 && (
+                <div className="p-2.5 px-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between text-xs text-slate-600 shrink-0">
+                  <div className="font-medium">
+                    Mostrando <span className="font-bold text-slate-900">{contactStartIndex + 1}</span> a{' '}
+                    <span className="font-bold text-slate-900">
+                      {Math.min(contactStartIndex + CONTACTS_PER_PAGE, totalContactsCount)}
+                    </span>{' '}
+                    de <span className="font-bold text-slate-900">{totalContactsCount}</span> contactos
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeContactPage === 1}
+                      onClick={() => setContactPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer flex items-center gap-1"
+                    >
+                      <i className="fa-solid fa-chevron-left text-[9px]"></i>
+                      <span>Anterior</span>
+                    </button>
+                    <span className="px-2.5 py-1 text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-lg">
+                      {safeContactPage} / {totalContactPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeContactPage >= totalContactPages}
+                      onClick={() => setContactPage((p) => Math.min(totalContactPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer flex items-center gap-1"
+                    >
+                      <span>Siguiente</span>
+                      <i className="fa-solid fa-chevron-right text-[9px]"></i>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
 
         {/* -----------------------------------------------------------------------
-            COLUMNA 2 (DERECHA, flex-1): MOTOR DE MATCHING & ACCIONES
+            COLUMNA 2 (DERECHA, ~58% minmax(0,1fr)): MOTOR DE MATCHING & ACCIONES
             ----------------------------------------------------------------------- */}
-        <section
-          className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
-          aria-label="Motor de Matching y Acciones Rápidas"
-        >
+        {col1ActiveTab !== 'contacts' && (
+          <section
+            className="w-full min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
+            aria-label="Motor de Matching y Acciones Rápidas"
+          >
           {/* Header Columna 2 */}
           <div className="p-3 border-b border-slate-200 bg-slate-50/70 shrink-0">
             <div className="flex items-center justify-between">
@@ -10989,6 +11199,7 @@ export default function BrokerDeskWorkspace() {
             )}
           </div>
         </section>
+        )}
 
         </main>
       )}
@@ -11174,9 +11385,8 @@ export default function BrokerDeskWorkspace() {
                           } : null
                         );
 
-                        const hasOwnerQuoted = Boolean(
+                        const hasOwnerQuoted = f.blind_status === 'owner_quoted' || Boolean(
                           ownerQuoteObj ||
-                          f.blind_status === 'owner_quoted' ||
                           f.owner_confirmation_status === 'OWNER_QUOTED' ||
                           f.status === 'QUOTED_TO_BROKER' ||
                           f.owner_quoted_rate_usd ||
@@ -11539,9 +11749,8 @@ export default function BrokerDeskWorkspace() {
               } : null
             );
 
-            const hasOwnerQuoted = Boolean(
+            const hasOwnerQuoted = f.blind_status === 'owner_quoted' || Boolean(
               ownerQuoteObj ||
-              f.blind_status === 'owner_quoted' ||
               f.owner_confirmation_status === 'OWNER_QUOTED' ||
               f.status === 'QUOTED_TO_BROKER' ||
               f.owner_quoted_rate_usd ||
@@ -11573,7 +11782,7 @@ export default function BrokerDeskWorkspace() {
 
             return (
               <aside
-                className="relative w-full min-h-full min-w-0 overflow-x-hidden flex-1 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20"
+                className="relative w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20 min-h-full overflow-x-hidden"
                 data-drawer-spec="w-full max-w-4xl lg:max-w-5xl"
                 aria-label="Panel de Gestión de Fixture"
               >
@@ -12883,7 +13092,7 @@ export default function BrokerDeskWorkspace() {
 
         return (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -15662,7 +15871,9 @@ export default function BrokerDeskWorkspace() {
                   >
                     <option value="SHIPOWNER">Armador (Shipowner)</option>
                     <option value="CHARTERER">Cargador / Fletador (Charterer)</option>
-                    <option value="PORT_AGENT">Agente Portuario (Port Agent)</option>
+                    <option value="AGENT_ORIGIN">Agente Origen (Port Agent - Carga)</option>
+                    <option value="AGENT_DESTINATION">Agente Destino (Port Agent - Descarga)</option>
+                    <option value="PORT_AGENT">Agente Portuario General</option>
                     <option value="CO_BROKER">Co-Broker</option>
                   </select>
                 </div>
