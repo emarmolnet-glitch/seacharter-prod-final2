@@ -7172,22 +7172,23 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* MODAL: ALTA DE BUQUE (IMO)                                                */}
       {/* ========================================================================= */}
       {showAddVesselModal && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4 max-h-[85vh] max-h-[calc(100vh-116px)] flex flex-col overflow-hidden">
+            <div data-modal-header="true" className="sc-modal-header flex items-center justify-between border-b border-slate-100 pb-3 w-full shrink-0">
               <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
                 <span>⚓ Alta de Buque por IMO</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAddVesselModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-600 font-bold"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleAddVessel} className="space-y-3.5 text-xs">
+            <form onSubmit={handleAddVessel} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 text-xs pr-1">
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Número IMO (7 dígitos)</label>
                 <input
@@ -7248,8 +7249,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 text-xs focus:ring-1 focus:ring-blue-500"
                 />
               </div>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="shrink-0 flex items-center justify-end gap-2 pt-3 border-t border-slate-100 bg-slate-50/90">
                 <button
                   type="button"
                   onClick={() => setShowAddVesselModal(false)}
@@ -7276,7 +7278,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* MODAL: INFORME VETTING MADRE COMPLETO (DATABRIDGE ZERO-LEAK)              */}
       {/* ========================================================================= */}
       {selectedVettingInquiry && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+        <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
           <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -7627,10 +7629,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* MODAL: RESULTADO COMPLETO DE ESTIMACIÓN CON CEREBRO.IA                   */}
       {/* ----------------------------------------------------------------------- */}
       {activeEstimationModal && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[85vh]">
+        <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full overflow-hidden flex flex-col max-h-[85vh] max-h-[calc(100vh-116px)]">
             {/* Header */}
-            <div className="p-5 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white">
+            <div data-modal-header="true" className="sc-modal-header p-5 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-indigo-50/70 via-slate-50 to-white w-full shrink-0">
               <div>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100/80 px-2 py-0.5 rounded-full uppercase tracking-wider">
@@ -7650,14 +7652,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <button
                 type="button"
                 onClick={() => setActiveEstimationModal(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             {/* Content Body */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+            <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1 min-h-0">
               {/* Veredicto Banner */}
               <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl flex items-center justify-between">
                 <div>
@@ -7825,8 +7827,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {activeMandateInquiry && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
@@ -7962,9 +7964,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* MODAL: AVISO A ARMADOR · RADAR PROXIMIDAD AL POL                          */}
       {/* ========================================================================= */}
       {activeContactVessel && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl p-6 shadow-2xl space-y-4 max-h-[90vh] max-h-[calc(100vh-116px)] flex flex-col overflow-hidden">
+            <div data-modal-header="true" className="sc-modal-header flex items-center justify-between border-b border-slate-100 pb-3 w-full shrink-0">
               <div>
                 <h3 className="text-lg font-black text-slate-900 uppercase flex items-center gap-2">
                   <span>📡 {tPortal('AVISO DE CARGA / DISPONIBILIDAD A ARMADOR', lang)}</span>
@@ -7979,7 +7981,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   setActiveContactVessel(null);
                   setContactCopied(false);
                 }}
-                className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer text-lg"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer text-lg"
               >
                 ✕
               </button>
@@ -8164,8 +8166,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {nominateVesselModalOpen && selectedInquiry && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
@@ -8467,8 +8469,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* ========================================================================= */}
       {ownerCorrectionModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >

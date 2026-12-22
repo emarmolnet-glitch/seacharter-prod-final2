@@ -279,15 +279,15 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
   const modalContent = (
     <div
       data-allow-charterer-60="true"
-      className="fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
-      style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+      data-modal-backdrop="true"
+      className="sc-modal-backdrop fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
     >
       <div
         data-allow-charterer-60="true"
-        className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-white border border-slate-200 rounded-3xl w-full max-w-4xl max-h-[calc(100vh-116px)] shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Cabecera Modal */}
-        <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+        <div data-modal-header="true" className="sc-modal-header bg-slate-50 border-b border-slate-200 px-6 py-4 flex items-center justify-between w-full shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xl">🛡️</span>
@@ -303,7 +303,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
             type="button"
             data-allow-charterer-60="true"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
+            className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg transition cursor-pointer"
           >
             ✕
           </button>
@@ -331,7 +331,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
         )}
 
         {/* CUERPO DEL MODAL */}
-        <div className="p-6 overflow-y-auto space-y-4 text-xs text-slate-700 flex-1">
+        <div className="p-6 overflow-y-auto space-y-4 text-xs text-slate-700 flex-1 min-h-0">
           {successResult ? (
             /* Vista de Éxito */
             <div className="text-center py-8 space-y-4">
@@ -867,7 +867,7 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
         {/* PIE DE ACCIONES DEL MODAL */}
         {!successResult && (
-          <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 flex items-center justify-between">
+          <div className="shrink-0 bg-slate-50/90 border-t border-slate-200 px-6 py-3.5 flex items-center justify-between">
             {step > 1 ? (
               <button
                 type="button"

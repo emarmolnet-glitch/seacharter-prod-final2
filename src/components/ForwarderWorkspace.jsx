@@ -5606,11 +5606,11 @@ export function ForwarderWorkspace() {
 
         {/* MODAL PRINCIPAL TEMA CLARO PANTALLA COMPLETA */}
         {isCargoModalOpen && !showExecutiveReport && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto print:hidden">
+          <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto print:hidden">
             <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-6xl h-[95vh] flex flex-col overflow-hidden text-slate-900">
-              <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+              <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
                 <h2 className="text-lg font-black text-slate-800 uppercase tracking-tight">Project Cargo Builder</h2>
-                <button onClick={() => setIsCargoModalOpen(false)} className="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition cursor-pointer flex items-center justify-center font-bold">✕</button>
+                <button onClick={() => setIsCargoModalOpen(false)} className="sc-modal-close-btn ml-auto shrink-0 w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition cursor-pointer flex items-center justify-center font-bold">✕</button>
               </div>
 
               <div className="flex-1 overflow-y-auto p-6 space-y-8 divide-y divide-slate-100">
@@ -7658,7 +7658,8 @@ export function ForwarderWorkspace() {
       {isDualTradingOpen && (
         <div
           id="modal-dual-trading"
-          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto animate-fadeIn print:hidden"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto animate-fadeIn print:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Simulador Dual Trading y Chartering"
@@ -7668,7 +7669,7 @@ export function ForwarderWorkspace() {
         >
           <div className="relative w-full max-w-6xl h-[92vh] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-slate-300">
             {/* Header del Modal con título y botón de cierre claro */}
-            <div className="px-6 py-3.5 bg-[#002060] text-white flex items-center justify-between shrink-0 shadow-md">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-3.5 bg-[#002060] text-white flex items-center justify-between w-full shrink-0 shadow-md">
               <div className="flex items-center gap-2.5">
                 <span className="text-xl" aria-hidden="true">⚖️</span>
                 <div>
@@ -7683,7 +7684,7 @@ export function ForwarderWorkspace() {
                 type="button"
                 id="btn-close-dual-trading"
                 onClick={() => setIsDualTradingOpen(false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
                 aria-label="Cerrar Simulador Dual Trading"
               >
                 <span className="text-base font-normal">✕</span>
@@ -7752,7 +7753,8 @@ export function ForwarderWorkspace() {
         return (
           <div
             id="modal-cbam"
-            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto animate-fadeIn print:hidden"
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto animate-fadeIn print:hidden"
             role="dialog"
             aria-modal="true"
             aria-label="Módulo CBAM"
