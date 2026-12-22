@@ -1540,7 +1540,12 @@ export default function ShipperPortalWorkspace() {
       : (lang === 'en'
           ? "Confirm offer acceptance under 'Subject to Recap / Stem'? The shipowner will receive an immediate notification and direct contact will be unlocked upon their confirmation."
           : "¿Confirmar aceptación de la oferta bajo 'Subject to Recap / Stem'? El armador recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.");
-    if (!(await maritimeConfirm(promptText))) return;
+    if (!(await maritimeConfirm(promptText, {
+      title: lang === 'en' ? 'Confirm offer acceptance' : 'Confirmar aceptación',
+      confirmText: lang === 'en' ? 'Confirm acceptance' : 'Confirmar aceptación',
+      cancelText: lang === 'en' ? 'Cancel' : 'Cancelar',
+      variant: 'success'
+    }))) return;
 
     setActionInProgressId(inq.id);
     try {
@@ -1898,7 +1903,7 @@ Departamento de Fletamentos
       title: 'Aceptar Fixture Recap',
       message: '¿Confirmas la aceptación formal y vinculante del Fixture Recap acordado?',
       confirmText: 'Aceptar Recap',
-      variant: 'primary'
+      variant: 'success'
     });
     if (!ok) return;
     setIsSubmittingWorkflowAction(true);

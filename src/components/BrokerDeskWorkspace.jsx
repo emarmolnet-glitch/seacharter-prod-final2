@@ -6572,7 +6572,7 @@ export default function BrokerDeskWorkspace() {
       title: 'Identificación y Acuerdo NDA',
       message: confirmPrompt,
       confirmText: 'Aceptar NDA y Revelar',
-      variant: 'primary'
+      variant: 'success'
     });
     if (!ok) return;
 
