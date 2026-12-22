@@ -1068,7 +1068,8 @@ export function openCounterOfferModal(initialOptions = {}) {
 
   const modalContainer = document.createElement('div');
   modalContainer.id = 'counter-offer-modal';
-  modalContainer.className = 'fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs';
+  modalContainer.setAttribute('data-modal-backdrop', 'true');
+  modalContainer.className = 'sc-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs';
   modalContainer.setAttribute('role', 'dialog');
   modalContainer.setAttribute('aria-modal', 'true');
   modalContainer.setAttribute('aria-labelledby', 'counter-offer-modal-title');

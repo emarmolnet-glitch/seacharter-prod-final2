@@ -1081,7 +1081,8 @@ export default function VoyageExecutiveReportModal({
   return (
     <div
       id="voyage-executive-report-modal"
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/60 p-3 pt-6 sm:p-5 sm:pt-10 backdrop-blur-sm print:p-0 print:bg-white print:static print:inset-auto print:overflow-visible"
+      data-modal-backdrop="true"
+      className="sc-modal-backdrop fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/60 p-3 pt-6 sm:p-5 sm:pt-10 backdrop-blur-sm print:p-0 print:bg-white print:static print:inset-auto print:overflow-visible"
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-modal-title"

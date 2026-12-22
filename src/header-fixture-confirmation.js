@@ -308,7 +308,8 @@ function ensureModalContainer() {
 
   modal = document.createElement("div");
   modal.id = "fixture-confirmation-modal-overlay";
-  modal.className = "fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[9999] hidden flex items-center justify-center p-4 transition-all duration-200 select-none";
+  modal.setAttribute("data-modal-backdrop", "true");
+  modal.className = "sc-modal-backdrop fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[9999] hidden flex items-center justify-center p-4 transition-all duration-200 select-none";
   modal.setAttribute("role", "dialog");
   modal.setAttribute("aria-modal", "true");
   modal.setAttribute("aria-labelledby", "fixture-modal-title");
