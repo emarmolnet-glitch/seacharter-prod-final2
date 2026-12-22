@@ -199,7 +199,7 @@ export function dismissToast(id) {
  * @param {string} options.message
  * @param {string} [options.confirmText='Confirmar']
  * @param {string} [options.cancelText='Cancelar']
- * @param {'primary'|'danger'} [options.variant='primary']
+ * @param {'primary'|'danger'|'success'|'confirm'} [options.variant='primary']
  * @returns {Promise<boolean>}
  */
 export function confirmApp(options = {}, maybeOpts = {}) {
@@ -207,12 +207,28 @@ export function confirmApp(options = {}, maybeOpts = {}) {
     ? { message: options, ...(maybeOpts || {}) }
     : (options || {});
 
+  const isDanger = opts.variant === 'danger' || opts.type === 'danger' || opts.type === 'error';
+  const isSuccess = opts.variant === 'success' || opts.type === 'success';
+
+  const defaultTitle = isDanger
+    ? 'Confirmar acción'
+    : isSuccess
+    ? 'Confirmar aceptación'
+    : 'Confirmación requerida';
+
+  const defaultConfirmText = isDanger
+    ? 'Eliminar'
+    : isSuccess
+    ? 'Confirmar'
+    : 'Confirmar';
+
   const {
-    title = 'Confirmación requerida',
+    title = defaultTitle,
     message = '',
-    confirmText = 'Confirmar',
+    confirmText = defaultConfirmText,
     cancelText = 'Cancelar',
-    variant = 'primary'
+    variant = (isDanger ? 'danger' : isSuccess ? 'success' : 'primary'),
+    type = (isDanger ? 'error' : isSuccess ? 'success' : 'confirm')
   } = opts;
 
   return new Promise((resolve) => {
@@ -237,6 +253,7 @@ export function confirmApp(options = {}, maybeOpts = {}) {
       confirmText,
       cancelText,
       variant,
+      type,
       resolve: handleResolve
     };
 
@@ -249,6 +266,9 @@ export function confirmApp(options = {}, maybeOpts = {}) {
     });
   });
 }
+
+export const showConfirm = confirmApp;
+export const appConfirm = confirmApp;
 
 export function subscribeToasts(listener) {
   toastListeners.add(listener);
@@ -274,7 +294,9 @@ if (typeof window !== 'undefined') {
     error: notifyError,
     warning: notifyWarning,
     info: notifyInfo,
-    confirm: confirmApp
+    confirm: confirmApp,
+    showConfirm,
+    appConfirm
   };
 }
 
@@ -285,6 +307,8 @@ export default {
   notifyWarning,
   notifyInfo,
   confirmApp,
+  showConfirm,
+  appConfirm,
   classifyAlertMessage,
   dismissToast,
   subscribeToasts,

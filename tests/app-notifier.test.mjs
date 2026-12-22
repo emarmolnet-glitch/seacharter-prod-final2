@@ -10,12 +10,15 @@ import {
   notifyWarning,
   notifyInfo,
   confirmApp,
+  showConfirm,
+  appConfirm,
   classifyAlertMessage,
   dismissToast,
   subscribeToasts,
   subscribeConfirm,
   _resetNotifierForTesting
 } from '../src/utils/appNotifier.mjs';
+import { maritimeConfirm } from '../src/utils/maritimeDialogs.mjs';
 
 test('1. classifyAlertMessage correctly categorizes message semantics', () => {
   // Error classifications
@@ -161,6 +164,75 @@ test('4. confirmApp returns Promise<boolean> and resolves correctly for true and
   });
   assert.equal(resultFalse, false, 'confirmApp should resolve to false when cancelled');
   confirmHandlerFalse();
+
+  // Test default confirmation does NOT use danger or Eliminar
+  let confirmHandlerDefault = subscribeConfirm(({ action, modal }) => {
+    if (action === 'open') {
+      assert.equal(modal.confirmText, 'Confirmar', 'Default confirm button must be Confirmar, NEVER Eliminar');
+      assert.notEqual(modal.variant, 'danger', 'Default confirm variant must NOT be danger');
+      modal.resolve(true);
+    }
+  });
+
+  const resultDefault = await confirmApp('¿Deseas continuar con la operación?');
+  assert.equal(resultDefault, true);
+  confirmHandlerDefault();
+
+  // Test backward-compatible aliases showConfirm and appConfirm
+  assert.equal(typeof showConfirm, 'function', 'showConfirm alias must be exported');
+  assert.equal(typeof appConfirm, 'function', 'appConfirm alias must be exported');
+});
+
+test('4b. Offer acceptance confirmation uses positive success variant and NEVER Eliminar or danger', async () => {
+  _resetNotifierForTesting();
+
+  // Test Spanish offer acceptance prompt with 'desbloqueará'
+  const spanishOfferPrompt = "¿Confirmar aceptación de la oferta bajo 'Subject to Recap / Stem'? El bróker recibirá notificación inmediata y al confirmar desbloqueará los datos de contacto directo.";
+  let handlerSpanish = subscribeConfirm(({ action, modal }) => {
+    if (action === 'open') {
+      assert.equal(modal.variant, 'success', 'Offer acceptance must carry success variant, not danger');
+      assert.notEqual(modal.confirmText, 'Eliminar', 'Confirm text must NEVER be Eliminar for offer acceptance');
+      assert.match(modal.confirmText, /Confirmar|Aceptar/, 'Confirm text must be Confirmar or Aceptar');
+      modal.resolve(true);
+    }
+  });
+
+  const okSpanish = await maritimeConfirm(spanishOfferPrompt, {
+    title: 'Confirmar aceptación',
+    confirmText: 'Confirmar aceptación',
+    variant: 'success'
+  });
+  assert.equal(okSpanish, true);
+  handlerSpanish();
+
+  // Test Spanish offer acceptance prompt passed without explicit options (string only)
+  let handlerSpanishString = subscribeConfirm(({ action, modal }) => {
+    if (action === 'open') {
+      assert.equal(modal.variant, 'success', 'Automatic detection must treat acceptance as success');
+      assert.notEqual(modal.variant, 'danger', 'Must not trigger danger even with word containing bloquear');
+      assert.notEqual(modal.confirmText, 'Eliminar', 'Must not default to Eliminar');
+      modal.resolve(true);
+    }
+  });
+
+  const okSpanishString = await maritimeConfirm(spanishOfferPrompt);
+  assert.equal(okSpanishString, true);
+  handlerSpanishString();
+
+  // Test English offer acceptance prompt with 'unlock'
+  const englishOfferPrompt = "Confirm offer acceptance under 'Subject to Recap / Stem'? The broker will be notified and will identify and unlock direct contacts upon confirmation.";
+  let handlerEnglish = subscribeConfirm(({ action, modal }) => {
+    if (action === 'open') {
+      assert.equal(modal.variant, 'success', 'English offer acceptance must carry success variant');
+      assert.notEqual(modal.variant, 'danger', 'English offer acceptance must not carry danger variant');
+      assert.notEqual(modal.confirmText, 'Eliminar', 'English offer acceptance must not use Eliminar');
+      modal.resolve(true);
+    }
+  });
+
+  const okEnglish = await maritimeConfirm(englishOfferPrompt);
+  assert.equal(okEnglish, true);
+  handlerEnglish();
 });
 
 test('5. Static assertion: OwnerPortalWorkspace, ShipperPortalWorkspace and BrokerDeskWorkspace contain NO direct alert() or window.confirm()', () => {
@@ -262,6 +334,24 @@ test('7. Static UI assertion: AppNotificationHost renders centered modal, light 
   assert.ok(
     code.includes('rounded-2xl shadow-2xl max-w-lg w-full p-6'),
     'Modal card must use corporate rounded-2xl shadow-2xl max-w-lg w-full p-6'
+  );
+
+  // Solid action button assertions (theme-light contrast immunity)
+  assert.ok(
+    code.includes('id="btn-confirm-modal-confirm"') && code.includes('data-solid-action="true"'),
+    'Confirm button must carry data-solid-action="true" to preserve solid background in theme-light'
+  );
+  assert.ok(
+    code.includes('id="btn-modal-accept"') && code.includes('data-solid-action="true"'),
+    'Accept button must carry data-solid-action="true" to preserve solid background in theme-light'
+  );
+  assert.ok(
+    code.includes('sc-btn-solid-emerald'),
+    'AppNotificationHost must provide sc-btn-solid-emerald for positive confirmation'
+  );
+  assert.ok(
+    code.includes('sc-btn-solid-rose'),
+    'AppNotificationHost must provide sc-btn-solid-rose for danger confirmation'
   );
 });
 

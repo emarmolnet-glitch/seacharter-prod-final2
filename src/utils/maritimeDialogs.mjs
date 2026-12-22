@@ -353,17 +353,47 @@ export function maritimeAlert(msg, fallback) {
 
 /**
  * Maritime confirm wrapper. Safe in browser and headless / SSR test environments.
+ * Supports string prompt, fallback string, or options object.
  */
-export function maritimeConfirm(msg, fallback) {
-  const effectiveMsg = msg != null ? msg : fallback;
-  const translated = translateMaritimeMessage(effectiveMsg, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effectiveMsg || ''));
-  const isDanger = /(eliminar|borrar|bloquear|descartar|delete|remove|block)/i.test(translated);
+export function maritimeConfirm(msg, fallbackOrOpts) {
+  let options = {};
+  let effectiveMsg = msg;
+  let fallback = null;
+
+  if (typeof msg === 'object' && msg !== null) {
+    options = msg;
+    effectiveMsg = options.message;
+  } else if (typeof fallbackOrOpts === 'object' && fallbackOrOpts !== null) {
+    options = fallbackOrOpts;
+  } else if (typeof fallbackOrOpts === 'string') {
+    fallback = fallbackOrOpts;
+  }
+
+  const effectiveText = effectiveMsg != null ? effectiveMsg : fallback;
+  const translated = translateMaritimeMessage(effectiveText, getActiveLanguage()) || (fallback != null ? String(fallback) : String(effectiveText || ''));
+
+  // Check explicit variant/type first
+  const isExplicitDanger = options.variant === 'danger' || options.type === 'danger' || options.type === 'error';
+  const isExplicitSuccess = options.variant === 'success' || options.type === 'success';
+
+  // Check if text is truly destructive (excluding positive unlock/unblock/acceptance terms)
+  const hasPositiveTerms = /(desbloquear|unblock|unlock|aceptar|aceptaci[oó]n|accept|approval|aprobar|autorizar|revelar)/i.test(translated);
+  const hasDestructiveTerms = /(?<!des)bloquear|\b(eliminar|borrar|descartar)\b|(?<!un)block|\b(delete|remove|discard)\b/i.test(translated);
+
+  const isDanger = isExplicitDanger || (!options.variant && !hasPositiveTerms && hasDestructiveTerms);
+  const isSuccess = isExplicitSuccess || (!options.variant && !isDanger && hasPositiveTerms);
+
+  const variant = options.variant || (isDanger ? 'danger' : isSuccess ? 'success' : 'primary');
+  const defaultTitle = isDanger ? 'Confirmar acción' : isSuccess ? 'Confirmar aceptación' : 'Confirmación requerida';
+  const defaultConfirmText = isDanger ? 'Eliminar' : isSuccess ? 'Confirmar aceptación' : 'Confirmar';
+
   return confirmApp({
-    title: isDanger ? 'Confirmar acción' : 'Confirmación requerida',
+    title: options.title || defaultTitle,
     message: translated,
-    confirmText: isDanger ? 'Eliminar' : 'Confirmar',
-    cancelText: 'Cancelar',
-    variant: isDanger ? 'danger' : 'primary'
+    confirmText: options.confirmText || defaultConfirmText,
+    cancelText: options.cancelText || 'Cancelar',
+    variant,
+    ...options
   });
 }
 

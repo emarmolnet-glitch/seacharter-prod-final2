@@ -19,6 +19,12 @@ const TYPE_CONFIG = {
     iconClass: 'fa-triangle-exclamation',
     acceptBtn: 'bg-rose-600 hover:bg-rose-700'
   },
+  danger: {
+    borderTop: 'border-t-rose-600',
+    iconBox: 'bg-rose-50 text-rose-700 border border-rose-200',
+    iconClass: 'fa-triangle-exclamation',
+    acceptBtn: 'bg-rose-600 hover:bg-rose-700'
+  },
   warning: {
     borderTop: 'border-t-amber-500',
     iconBox: 'bg-amber-50 text-amber-800 border border-amber-200',
@@ -26,6 +32,12 @@ const TYPE_CONFIG = {
     acceptBtn: 'bg-amber-600 hover:bg-amber-700'
   },
   info: {
+    borderTop: 'border-t-indigo-600',
+    iconBox: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+    iconClass: 'fa-circle-info',
+    acceptBtn: 'bg-indigo-600 hover:bg-indigo-700'
+  },
+  confirm: {
     borderTop: 'border-t-indigo-600',
     iconBox: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
     iconClass: 'fa-circle-info',
@@ -158,7 +170,9 @@ export default function AppNotificationHost() {
     return null;
   }
 
-  const rawType = activeDialog.type || (activeDialog.variant === 'danger' ? 'error' : 'info');
+  const isDanger = activeDialog.variant === 'danger' || activeDialog.type === 'danger' || activeDialog.type === 'error';
+  const isSuccess = activeDialog.variant === 'success' || activeDialog.type === 'success';
+  const rawType = activeDialog.type || (isDanger ? 'error' : isSuccess ? 'success' : (activeDialog.isConfirm ? 'confirm' : 'info'));
   const config = TYPE_CONFIG[rawType] || TYPE_CONFIG.info;
 
   return (
@@ -221,21 +235,32 @@ export default function AppNotificationHost() {
               <button
                 type="button"
                 id="btn-confirm-modal-confirm"
+                data-solid-action="true"
                 onClick={handleConfirmar}
-                className={`px-3.5 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer transition-colors ${
-                  activeDialog.variant === 'danger'
-                    ? 'bg-rose-600 hover:bg-rose-700'
+                style={{
+                  color: '#ffffff',
+                  backgroundColor: isDanger ? '#e11d48' : isSuccess ? '#059669' : '#4f46e5'
+                }}
+                className={`px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer transition-colors shadow-xs ${
+                  isDanger
+                    ? 'sc-btn-solid-rose bg-rose-600 hover:bg-rose-700'
+                    : isSuccess
+                    ? 'sc-btn-solid-emerald bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-indigo-600 hover:bg-indigo-700'
                 }`}
               >
-                {activeDialog.confirmText || 'Confirmar'}
+                {activeDialog.confirmText || (isDanger ? 'Eliminar' : 'Confirmar')}
               </button>
             </>
           ) : (
             <button
               type="button"
               id="btn-modal-accept"
+              data-solid-action="true"
               onClick={handleAceptar}
+              style={{
+                color: '#ffffff'
+              }}
               className={`px-5 py-2.5 rounded-xl text-white text-xs font-bold cursor-pointer transition-colors shadow-xs ${config.acceptBtn}`}
             >
               Aceptar

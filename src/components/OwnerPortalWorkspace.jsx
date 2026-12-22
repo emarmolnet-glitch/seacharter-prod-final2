@@ -2363,7 +2363,12 @@ export function OwnerPortalWorkspace() {
     const promptText = lang === 'en'
       ? "Authorize mutual direct contact? Both parties will immediately unlock full company names, email addresses, phone numbers, and fixture recap dossiers."
       : "¿Confirmar autorización de contacto directo? Ambas partes recibirán acceso inmediato a sus datos de contacto reales y expedientes de fixture.";
-    if (!(await maritimeConfirm(promptText))) return;
+    if (!(await maritimeConfirm(promptText, {
+      title: lang === 'en' ? 'Authorize Direct Contact' : 'Confirmar autorización de contacto',
+      confirmText: lang === 'en' ? 'Authorize and Unlock' : 'Autorizar y desbloquear',
+      cancelText: lang === 'en' ? 'Cancel' : 'Cancelar',
+      variant: 'success'
+    }))) return;
 
     setActionInProgressId(inqId);
     try {
