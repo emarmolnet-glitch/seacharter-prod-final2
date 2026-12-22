@@ -1184,6 +1184,7 @@
     <script type="module" src="./src/cargo-visual-module.js"></script>
     <script type="module" src="./src/counter-offer-generator.js"></script>
     <script type="module" src="./src/utils/maritimeTranslateGuard.mjs"></script>
+    <script type="module" src="./src/diagnostic-360-entry.js"></script>
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
@@ -12514,6 +12515,9 @@
                             <button id="btn-mode-tech" onclick="setCalculatorMode('tech')" class="px-5 py-2 rounded-md text-sm font-bold text-slate-500 hover:text-slate-800 transition-all">
                                 ⚙️ Modo Técnico
                             </button>
+                            <button id="btn-calc-view-diag360" onclick="setCalculatorMode('diag360')" class="px-5 py-2 rounded-md text-sm font-bold text-slate-500 hover:text-slate-800 transition-all">
+                                🧭 Diagnóstico 360°
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -12629,6 +12633,9 @@
                     </div>
                 </div>
             </div>
+
+            <!-- DIAGNÓSTICO 360° -->
+            <div id="diagnostic-360-dashboard" class="flex-col gap-4 hidden w-full max-w-none mb-6" aria-label="Diagnóstico 360° de la Operación"></div>
 
             <div id="technical-workspace" class="w-full hidden">
             <div class="estimator-dashboard-grid flex flex-col gap-3 w-full">
@@ -50165,6 +50172,9 @@ function scheduleReactiveEngine() {
             } else if (typeof renderStressTestScenario === 'function') {
                 renderStressTestScenario(State);
             }
+            if (typeof updateDiagnostic360View === 'function') {
+                updateDiagnostic360View();
+            }
             notifyPendingDraftRecalculation();
             } finally {
                 isRunningEngine = false;
@@ -87478,8 +87488,10 @@ window.actualizarGrabCapacityVisibility = function() {
         window.setCalculatorMode = function(mode) {
             const execDash = document.getElementById('executive-dashboard');
             const techWork = document.getElementById('technical-workspace');
+            const diagDash = document.getElementById('diagnostic-360-dashboard');
             const btnExec = document.getElementById('btn-mode-exec');
             const btnTech = document.getElementById('btn-mode-tech');
+            const btnDiag = document.getElementById('btn-calc-view-diag360');
             const btnCollapseAll = document.getElementById('btn-collapse-all-tech-modules');
 
             if (!execDash || !techWork) return;
@@ -87488,22 +87500,61 @@ window.actualizarGrabCapacityVisibility = function() {
                 execDash.classList.remove('hidden');
                 execDash.classList.add('flex');
                 techWork.classList.add('hidden');
+                if (diagDash) {
+                    diagDash.classList.add('hidden');
+                    diagDash.classList.remove('flex');
+                }
                 btnExec.classList.add('bg-white', 'text-blue-700', 'shadow-sm');
                 btnExec.classList.remove('text-slate-500');
+                btnTech.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
+                btnTech.classList.add('text-slate-500');
+                if (btnDiag) {
+                    btnDiag.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
+                    btnDiag.classList.add('text-slate-500');
+                }
+                if (btnCollapseAll) {
+                    btnCollapseAll.classList.add('hidden');
+                    btnCollapseAll.classList.remove('inline-flex');
+                }
+            } else if (mode === 'diag360') {
+                execDash.classList.add('hidden');
+                execDash.classList.remove('flex');
+                techWork.classList.add('hidden');
+                if (diagDash) {
+                    diagDash.classList.remove('hidden');
+                    diagDash.classList.add('flex');
+                }
+                if (btnDiag) {
+                    btnDiag.classList.add('bg-white', 'text-blue-700', 'shadow-sm');
+                    btnDiag.classList.remove('text-slate-500');
+                }
+                btnExec.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
+                btnExec.classList.add('text-slate-500');
                 btnTech.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
                 btnTech.classList.add('text-slate-500');
                 if (btnCollapseAll) {
                     btnCollapseAll.classList.add('hidden');
                     btnCollapseAll.classList.remove('inline-flex');
                 }
+                if (typeof window.updateDiagnostic360View === 'function') {
+                    window.updateDiagnostic360View();
+                }
             } else {
                 execDash.classList.add('hidden');
                 execDash.classList.remove('flex');
+                if (diagDash) {
+                    diagDash.classList.add('hidden');
+                    diagDash.classList.remove('flex');
+                }
                 techWork.classList.remove('hidden');
                 btnTech.classList.add('bg-white', 'text-blue-700', 'shadow-sm');
                 btnTech.classList.remove('text-slate-500');
                 btnExec.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
                 btnExec.classList.add('text-slate-500');
+                if (btnDiag) {
+                    btnDiag.classList.remove('bg-white', 'text-blue-700', 'shadow-sm');
+                    btnDiag.classList.add('text-slate-500');
+                }
                 if (btnCollapseAll) {
                     btnCollapseAll.classList.remove('hidden');
                     btnCollapseAll.classList.add('inline-flex');
@@ -87517,8 +87568,8 @@ window.actualizarGrabCapacityVisibility = function() {
             }
 
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
-                const activeModeTarget = mode === 'exec' ? execDash : techWork;
-                window.applyStaticEnglishToDom(activeModeTarget);
+                const activeModeTarget = mode === 'exec' ? execDash : (mode === 'diag360' ? diagDash : techWork);
+                if (activeModeTarget) window.applyStaticEnglishToDom(activeModeTarget);
             }
         };
 
@@ -87800,6 +87851,12 @@ window.actualizarGrabCapacityVisibility = function() {
             window.getGlobalViewMode = () => normalizeMode(window.globalViewMode);
             window.setGlobalViewMode = setGlobalViewMode;
             window.applyGlobalViewModePresentation = applyGlobalViewModePresentation;
+
+            window.addEventListener('globalviewmodechange', () => {
+                if (typeof window.updateDiagnostic360View === 'function') {
+                    window.updateDiagnostic360View();
+                }
+            });
 
             if (document.readyState === 'loading') {
                 document.addEventListener('DOMContentLoaded', applyGlobalViewModePresentation, { once: true });
