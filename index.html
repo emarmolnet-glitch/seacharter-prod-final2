@@ -2031,12 +2031,34 @@
 
         body.route-map-fullscreen header,
         body.route-map-fullscreen .module-tabs-wrapper,
-        body.route-map-fullscreen #session-actions {
+        body.route-map-fullscreen #session-actions,
+        body.route-map-fullscreen footer.app-footer {
             display: none !important;
         }
 
+        body.route-map-fullscreen #view-map {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            min-height: 100vh !important;
+            max-height: 100vh !important;
+            z-index: 9999 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
         body.route-map-fullscreen .map-command-shell {
-            min-height: 100vh;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 100% !important;
+            max-height: 100% !important;
+        }
+
+        body.route-map-fullscreen #bottom-metrics-container,
+        body.route-map-fullscreen .map-route-summary-overlay {
+            bottom: max(24px, env(safe-area-inset-bottom, 18px)) !important;
+            z-index: 10000 !important;
         }
 
         #web-databridge-container.web-databridge-fullscreen {
@@ -3424,7 +3446,7 @@
             background-color: transparent !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
@@ -3435,7 +3457,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
@@ -6533,7 +6555,7 @@
         }
 
         /* Final theme-light normalization: keep all interactive panels and report tables light. */
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
@@ -6545,7 +6567,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
@@ -6602,7 +6624,7 @@
             border-color: #94A3B8 !important;
         }
 
-        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
+        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light .btn-light-action:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
             background-color: #FFFFFF !important;
             color: #002060 !important;
@@ -6610,7 +6632,7 @@
             background-image: none !important;
         }
 
-        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
+        .theme-light button:not(.tab-btn):not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light .btn-light-action:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
             background-color: #F8F9FA !important;
             color: #002060 !important;
@@ -11450,6 +11472,40 @@
             display: none !important;
         }
 
+        /* Desacoplamiento: cuando las 5 tarjetas inferiores se mantienen visibles de forma independiente, prevalecen con display grid */
+        #view-map #bottom-metrics-container:not(.hidden),
+        #view-map #map-route-summary:not(.hidden) {
+            display: grid !important;
+            opacity: 1 !important;
+            pointer-events: auto !important;
+        }
+
+        /* Margen limpio y centrado de las 5 tarjetas inferiores sobre el footer (bottom: 52px) */
+        #bottom-metrics-container,
+        .map-route-summary-overlay {
+            position: absolute !important;
+            bottom: 52px !important;
+            left: 50% !important;
+            right: auto !important;
+            transform: translateX(-50%) !important;
+            width: min(860px, calc(100vw - 36px)) !important;
+            z-index: 40 !important;
+            gap: 0.5rem !important;
+            pointer-events: none !important;
+        }
+
+        #bottom-metrics-container > div,
+        .map-route-summary-overlay > div {
+            pointer-events: auto !important;
+        }
+
+        /* Retiro visual estricto de botones flotantes duplicados en el globo 3D */
+        #btn-show-route-congestion,
+        #btn-map-toggle-input {
+            display: none !important;
+            pointer-events: none !important;
+        }
+
         /* Sincronización de tarjetas meteorológicas (POL / POD) al unísono con el panel geográfico */
         #maritime-weather-panel-root {
             transition: all 0.3s ease-in-out;
@@ -12395,14 +12451,14 @@
                         <i class="fa-solid fa-arrow-left text-[11px]"></i>
                         <span>Volver al Panel Broker</span>
                     </button>
-                    <button id="btn-map-toggle-input" onclick="toggleRouteInputPanel()" class="map-icon-button" title="Mostrar input geográfico" aria-label="Mostrar input geográfico" aria-expanded="false" aria-controls="map-input-overlay">
+                    <button id="btn-map-toggle-input" onclick="toggleRouteInputPanel()" class="map-icon-button" title="Mostrar input geográfico" aria-label="Mostrar input geográfico" aria-expanded="false" aria-controls="map-input-overlay" style="display: none !important; pointer-events: none !important;">
                         <i class="fa-solid fa-sliders"></i>
                     </button>
                     <button id="btn-map-fullscreen" onclick="toggleRouteMapFullscreen()" class="map-icon-button" title="Pantalla completa" aria-label="Pantalla completa">
                         <i class="fa-solid fa-expand"></i>
                     </button>
                 </div>
-                <!-- DISPARADOR MINIMALISTA FLOTANTE ('>') ANCLADO AL LATERAL PARA DESPLEGAR PANEL -->
+                <!-- DISPARADOR MINIMALISTA FLOTANTE ('>') ANCLADO AL LATERAL PARA DESPLEGAR PANEL (Preservado en DOM pero retirado visualmente) -->
                 <button
                     id="btn-show-route-congestion"
                     type="button"
@@ -12410,6 +12466,7 @@
                     class="floating-route-trigger inline-flex items-center justify-center w-8 h-9 bg-slate-900/90 hover:bg-slate-800 text-teal-400 rounded-r-md shadow-lg border-y border-r border-slate-700/80 text-xs font-bold transition-all duration-300 cursor-pointer backdrop-blur-md z-45 focus:outline-none focus:ring-2 focus:ring-teal-400"
                     title="Mostrar Ruta y Congestión"
                     aria-label="Mostrar Ruta y Congestión"
+                    style="display: none !important; pointer-events: none !important;"
                 >
                     <i class="fa-solid fa-chevron-right text-xs transition-transform duration-200 hover:scale-125" aria-hidden="true"></i>
                     <span class="sr-only">Mostrar Ruta y Congestión</span>
@@ -24254,7 +24311,10 @@ async function runOnDemandMapRouteWorkflow(button) {
         if (typeof syncCalculatorAndMatching === 'function') syncCalculatorAndMatching('calculator');
         stopRouteGlobeRotation();
         if (typeof setRouteInputPanelOpen === 'function') {
-            setRouteInputPanelOpen(false);
+            setRouteInputPanelOpen(false, { keepBottomMetrics: true });
+        }
+        if (typeof activateOperationalMapHUD === 'function') {
+            activateOperationalMapHUD({ autoShowHud: true });
         }
         window.SeaAssistantAlerts?.evaluateCurrentContext?.();
 
@@ -36327,6 +36387,9 @@ function createRouteAnchorElement(type) {
             if (typeof syncCoreModulesActiveBadge === 'function') {
                 syncCoreModulesActiveBadge(tabId);
             }
+            if (typeof syncFooterMapDockVisibility === 'function') {
+                syncFooterMapDockVisibility(tabId);
+            }
         }
 
         function restoreActiveViewNavigation(event) {
@@ -37599,6 +37662,9 @@ function createRouteAnchorElement(type) {
             if (tabId === 'multimodal') {
                 window.initSeaCharterMultimodalModule?.();
             }
+            if (typeof syncFooterMapDockVisibility === 'function') {
+                syncFooterMapDockVisibility(tabId);
+            }
             return true;
         }
 
@@ -38050,6 +38116,7 @@ function createRouteAnchorElement(type) {
         let isGeoInputOpen = false;
 
         function setRouteInputPanelOpen(nextOpen) {
+            const options = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
             const shell = document.getElementById('map-command-shell');
             if (!shell) return;
             isGeoInputOpen = typeof nextOpen === 'boolean' ? nextOpen : !isGeoInputOpen;
@@ -38078,12 +38145,20 @@ function createRouteAnchorElement(type) {
                 congestionCard.classList.toggle('is-collapsed', !isGeoInputOpen);
             }
 
+            const keepMetrics = options.keepBottomMetrics === true;
             const bottomMetrics = document.getElementById('bottom-metrics-container') || document.getElementById('map-route-summary');
             if (bottomMetrics) {
-                bottomMetrics.classList.toggle('hidden', !isGeoInputOpen);
-                bottomMetrics.classList.toggle('opacity-0', !isGeoInputOpen);
-                bottomMetrics.classList.toggle('pointer-events-none', !isGeoInputOpen);
-                bottomMetrics.setAttribute('aria-hidden', String(!isGeoInputOpen));
+                if (keepMetrics) {
+                    bottomMetrics.classList.remove('hidden');
+                    bottomMetrics.classList.remove('opacity-0');
+                    bottomMetrics.classList.remove('pointer-events-none');
+                    bottomMetrics.setAttribute('aria-hidden', 'false');
+                } else {
+                    bottomMetrics.classList.toggle('hidden', !isGeoInputOpen);
+                    bottomMetrics.classList.toggle('opacity-0', !isGeoInputOpen);
+                    bottomMetrics.classList.toggle('pointer-events-none', !isGeoInputOpen);
+                    bottomMetrics.setAttribute('aria-hidden', String(!isGeoInputOpen));
+                }
             }
 
             const weatherRoot = document.getElementById('maritime-weather-panel-root');
@@ -38099,6 +38174,8 @@ function createRouteAnchorElement(type) {
             if (btnShowRoute) {
                 btnShowRoute.classList.toggle('hidden', isGeoInputOpen);
                 btnShowRoute.classList.toggle('inline-flex', !isGeoInputOpen);
+                btnShowRoute.style.setProperty('display', 'none', 'important');
+                btnShowRoute.style.setProperty('pointer-events', 'none', 'important');
             }
 
             const externalToggle = document.getElementById('btn-map-toggle-input');
@@ -38106,6 +38183,8 @@ function createRouteAnchorElement(type) {
                 externalToggle.setAttribute('aria-expanded', String(isGeoInputOpen));
                 externalToggle.setAttribute('aria-label', isGeoInputOpen ? 'Ocultar input geográfico' : 'Mostrar input geográfico');
                 externalToggle.setAttribute('title', isGeoInputOpen ? 'Ocultar input geográfico' : 'Mostrar input geográfico');
+                externalToggle.style.setProperty('display', 'none', 'important');
+                externalToggle.style.setProperty('pointer-events', 'none', 'important');
             }
 
             const collapseToggle = document.getElementById('btn-map-collapse-input');
@@ -38119,6 +38198,10 @@ function createRouteAnchorElement(type) {
                     icon.classList.toggle('fa-chevron-right', !isGeoInputOpen);
                     icon.classList.toggle('rotate-180', !isGeoInputOpen);
                 }
+            }
+
+            if (typeof syncFooterMapDockState === 'function') {
+                syncFooterMapDockState();
             }
 
             window.isGeoPanelOpen = isGeoInputOpen;
@@ -38155,26 +38238,110 @@ function createRouteAnchorElement(type) {
                 weatherRoot.classList.toggle('weather-panel-collapsed', !isPanelCurrentlyOpen);
                 weatherRoot.setAttribute('aria-hidden', String(!isPanelCurrentlyOpen));
             }
+            if (typeof syncFooterMapDockState === 'function') {
+                syncFooterMapDockState();
+            }
         }
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', syncInitialBottomMetricsState, { once: true });
+            document.addEventListener('DOMContentLoaded', () => {
+                syncInitialBottomMetricsState();
+                if (typeof syncFooterMapDockVisibility === 'function') syncFooterMapDockVisibility();
+                if (typeof syncFooterMapDockState === 'function') syncFooterMapDockState();
+            }, { once: true });
         } else {
             syncInitialBottomMetricsState();
+            if (typeof syncFooterMapDockVisibility === 'function') syncFooterMapDockVisibility();
+            if (typeof syncFooterMapDockState === 'function') syncFooterMapDockState();
         }
 
-        function toggleRouteInputPanel(forceCollapsed) {
+        function toggleRouteInputPanel(forceCollapsed, options = {}) {
             const nextOpen = typeof forceCollapsed === 'boolean'
                 ? !forceCollapsed
                 : !isGeoInputOpen;
-            setRouteInputPanelOpen(nextOpen);
+            // Desacoplar la flecha <: al colapsar el formulario izquierdo de forma independiente, mantiene visibles las 5 tarjetas inferiores
+            const keepMetrics = options.keepBottomMetrics ?? true;
+            setRouteInputPanelOpen(nextOpen, { keepBottomMetrics: keepMetrics });
             scheduleRouteMapRedraw(180);
+            if (typeof syncFooterMapDockState === 'function') {
+                syncFooterMapDockState();
+            }
         }
         window.toggleRouteInputPanel = toggleRouteInputPanel;
+
+        function toggleFooterMapInputs() {
+            const bottomMetrics = document.getElementById('bottom-metrics-container') || document.getElementById('map-route-summary');
+
+            if (!isGeoInputOpen) {
+                // Si isGeoInputOpen === false (tanto en Mapa Limpio como con solo tarjetas visibles tras estimar o tras pulsar <):
+                // abre en 1 clic INPUT GEOGRÁFICO manteniendo visibles las 5 tarjetas inferiores
+                setRouteInputPanelOpen(true, { keepBottomMetrics: true });
+                if (bottomMetrics) {
+                    bottomMetrics.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+                    bottomMetrics.setAttribute('aria-hidden', 'false');
+                }
+            } else {
+                // Si isGeoInputOpen === true:
+                // cierra TODO el HUD (Mapa Limpio: cierra INPUT GEOGRÁFICO, paneles laterales y las 5 tarjetas inferiores)
+                setRouteInputPanelOpen(false, { keepBottomMetrics: false });
+                if (bottomMetrics) {
+                    bottomMetrics.classList.add('hidden', 'opacity-0', 'pointer-events-none');
+                    bottomMetrics.setAttribute('aria-hidden', 'true');
+                }
+            }
+
+            if (typeof syncFooterMapDockState === 'function') {
+                syncFooterMapDockState();
+            }
+            scheduleRouteMapRedraw(180);
+        }
+        window.toggleFooterMapInputs = toggleFooterMapInputs;
+
+        function syncFooterMapDockState() {
+            const toggleBtn = document.getElementById('footer-map-inputs-toggle');
+            if (!toggleBtn) return;
+            const bottomMetrics = document.getElementById('bottom-metrics-container') || document.getElementById('map-route-summary');
+            const isMetricsVisible = bottomMetrics && !bottomMetrics.classList.contains('hidden') && !bottomMetrics.classList.contains('opacity-0');
+            const isActive = Boolean(isGeoInputOpen || isMetricsVisible);
+
+            toggleBtn.setAttribute('aria-pressed', String(isActive));
+            toggleBtn.classList.toggle('is-active', isActive);
+        }
+        window.syncFooterMapDockState = syncFooterMapDockState;
+
+        function activateOperationalMapHUD() {
+            const bottomMetrics = document.getElementById('bottom-metrics-container') || document.getElementById('map-route-summary');
+            if (bottomMetrics) {
+                bottomMetrics.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+                bottomMetrics.setAttribute('aria-hidden', 'false');
+            }
+            if (typeof syncFooterMapDockState === 'function') {
+                syncFooterMapDockState();
+            }
+        }
+        window.activateOperationalMapHUD = activateOperationalMapHUD;
+
+        function syncFooterMapDockVisibility(activeTab) {
+            const dockGroup = document.getElementById('footer-map-dock-group');
+            if (!dockGroup) return;
+            const currentTab = activeTab || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : '') || (typeof getMountedContentModuleId === 'function' ? getMountedContentModuleId() : '') || 'map';
+            const mapView = document.getElementById('view-map');
+            const isMapVisible = currentTab === 'map' || (mapView && !mapView.classList.contains('hidden') && currentTab !== 'estimator' && currentTab !== 'decisiones' && currentTab !== 'dossiers' && currentTab !== 'OWNER' && currentTab !== 'owner' && currentTab !== 'SHIPPER' && currentTab !== 'shipper' && currentTab !== 'BROKER' && currentTab !== 'broker' && currentTab !== 'ais' && currentTab !== 'FORWARDERS' && currentTab !== 'forwarders' && currentTab !== 'multimodal' && currentTab !== 'auditor');
+
+            if (isMapVisible) {
+                dockGroup.classList.remove('hidden');
+                dockGroup.style.display = 'inline-flex';
+                dockGroup.setAttribute('aria-hidden', 'false');
+            } else {
+                dockGroup.classList.add('hidden');
+                dockGroup.style.display = 'none';
+                dockGroup.setAttribute('aria-hidden', 'true');
+            }
+        }
+        window.syncFooterMapDockVisibility = syncFooterMapDockVisibility;
 
         function toggleRouteMapFullscreen() {
             const entering = !document.body.classList.contains('route-map-fullscreen');
             document.body.classList.toggle('route-map-fullscreen', entering);
-            setRouteInputPanelOpen(!entering);
             const icon = document.querySelector('#btn-map-fullscreen i');
             if (icon) {
                 icon.classList.toggle('fa-expand', !entering);
@@ -41538,6 +41705,9 @@ function createRouteAnchorElement(type) {
                 }
                 calculationSucceeded = true;
                 setSection2ValidationPending(false);
+                if (typeof activateOperationalMapHUD === 'function') {
+                    activateOperationalMapHUD({ autoShowHud: true });
+                }
                 if (typeof window !== 'undefined') {
                     if (window.BrokerModeManager) {
                         window.BrokerModeManager.setHasBaseCalculation(true);
@@ -83856,6 +84026,22 @@ window.actualizarGrabCapacityVisibility = function() {
     <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] px-4 py-2 text-center text-xs no-print shrink-0 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2 z-50 w-full" style="background-color: #0B1F3A; border-top: 1px solid #1E293B;">
         <div class="footer-left text-center sm:text-left text-[#E2E8F0] truncate" style="color: #E2E8F0;">&copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0;">SeaCharter Core PRO</span>. All rights reserved.</div>
         <div class="footer-center flex justify-center items-center my-0.5 sm:my-0">
+            <div id="footer-map-dock-group" class="footer-map-dock-group hidden items-center" aria-hidden="true" style="display: none;">
+                <button
+                    id="footer-map-inputs-toggle"
+                    type="button"
+                    class="footer-dock-pill footer-map-inputs-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer shadow-sm select-none focus:outline-none focus:ring-1 focus:ring-sky-400"
+                    aria-label="Alternar Inputs & Ruta"
+                    aria-controls="map-left-panels-container bottom-metrics-container"
+                    aria-pressed="false"
+                    title="Inputs & Ruta"
+                    onclick="toggleFooterMapInputs()"
+                >
+                    <i class="fa-solid fa-route text-xs text-slate-300" aria-hidden="true"></i>
+                    <span class="footer-map-inputs-text font-sans tracking-tight text-[#CBD5E1] whitespace-nowrap">Inputs & Ruta</span>
+                </button>
+                <span class="footer-dock-divider mx-2 text-slate-600 select-none text-xs" aria-hidden="true">|</span>
+            </div>
             <button
                 id="footer-cerebro-toggle"
                 type="button"
