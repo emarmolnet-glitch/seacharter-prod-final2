@@ -16,10 +16,21 @@ function getInitialProjectRef() {
     // 1. Check URL parameters (?ref=... or ?project_ref=...) without modifying the URL
     const params = new URLSearchParams(window.location.search || '');
     const urlRef = (params.get('ref') || params.get('project_ref') || params.get('contract_ref') || '').trim();
-    if (urlRef) return urlRef;
+    if (urlRef) return urlRef.toUpperCase();
   } catch (_) {}
 
-  // Si no hay parámetro ?ref= explícito en la URL, IGNORAR la caché guardada y generar inmediatamente una nueva referencia limpia
+  // 2. Comprobar jerarquía de persistencia en sesión/window
+  const existing = (window.currentFixtureRef && String(window.currentFixtureRef).trim())
+    || (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '')
+    || (window.activeProjectRef && String(window.activeProjectRef).trim())
+    || (window.State?.activeProjectRef && String(window.State.activeProjectRef).trim())
+    || (typeof window.sessionStorage !== 'undefined' ? (window.sessionStorage.getItem('active_contract_ref') || window.sessionStorage.getItem('active_project_ref') || window.sessionStorage.getItem('current_fixture_ref')) : '')
+    || '';
+
+  if (existing && String(existing).trim() && String(existing).trim() !== '—' && String(existing).trim() !== '-') {
+    return String(existing).trim().toUpperCase();
+  }
+
   return generateRandomProjectRef();
 }
 
@@ -153,6 +164,18 @@ export function ProjectProvider({ children, initialRef = '' }) {
 
     if (urlRef) {
       setActiveProjectRef(urlRef);
+      return;
+    }
+
+    const existing = (window.currentFixtureRef && String(window.currentFixtureRef).trim())
+      || (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '')
+      || (window.activeProjectRef && String(window.activeProjectRef).trim())
+      || (window.State?.activeProjectRef && String(window.State.activeProjectRef).trim())
+      || (typeof window.sessionStorage !== 'undefined' ? (window.sessionStorage.getItem('active_contract_ref') || window.sessionStorage.getItem('active_project_ref') || window.sessionStorage.getItem('current_fixture_ref')) : '')
+      || '';
+
+    if (existing && String(existing).trim() && String(existing).trim() !== '—' && String(existing).trim() !== '-') {
+      setActiveProjectRef(String(existing).trim().toUpperCase());
       return;
     }
 

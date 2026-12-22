@@ -22,7 +22,7 @@ import {
   partyVerifyCp,
   dispatchWorkflowEmail,
 } from '../services/recapWorkflowService.mjs';
-import { printCleanGenconDocument, downloadCpDraftEmlOrPdf } from '../utils/genconPrintHelper.mjs';
+import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { formatFleetOpenDate, formatLaycanRange } from '../utils/ownerFleetDateHelper.mjs';
@@ -357,6 +357,76 @@ export default function ShipperPortalWorkspace() {
       fetchWorkflowForInquiry(selectedShipperInquiryId);
     }
   }, [selectedShipperInquiryId, fetchWorkflowForInquiry]);
+
+  // Sincronizar badge EXPEDIENTE con la referencia real del expediente abierto si difiere
+  useEffect(() => {
+    if (!selectedShipperInquiry) return;
+    const currentWf = inquiryWorkflowsMap?.[selectedShipperInquiry.id] || selectedShipperInquiry.workflow;
+    const rawRef =
+      currentWf?.charter_party_number ||
+      currentWf?.charter_party_json?.editorState?.ref ||
+      selectedShipperInquiry.charter_party_number ||
+      selectedShipperInquiry.fixture_ref ||
+      selectedShipperInquiry.fixture_reference ||
+      selectedShipperInquiry.ref_code ||
+      selectedShipperInquiry.reference ||
+      selectedShipperInquiry.cp_reference ||
+      selectedShipperInquiry.contract_ref ||
+      selectedShipperInquiry.project_ref ||
+      null;
+    if (!rawRef) return;
+    const opRef = String(rawRef).trim().toUpperCase();
+    if (opRef && opRef !== '—' && opRef !== '-' && typeof window !== 'undefined') {
+      const cur = (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '') || window.currentFixtureRef || window.activeProjectRef || '';
+      if (cur !== opRef) {
+        window.currentFixtureRef = opRef;
+        window.ContractRefManager?.setActiveContractRef?.(opRef);
+        if (typeof window.setActiveProjectRef === 'function') {
+          window.setActiveProjectRef(opRef);
+        }
+      }
+    }
+  }, [selectedShipperInquiry, inquiryWorkflowsMap]);
+
+  // Al volver a la vista Cargador, mantener sincronizado el header con el expediente si sigue abierto
+  useEffect(() => {
+    const handleNavSync = (e) => {
+      const view = e?.detail?.view || window.currentView || '';
+      if ((view === 'SHIPPER' || view === 'shipper' || view === 'portal-cargador') && selectedShipperInquiry) {
+        const currentWf = inquiryWorkflowsMap?.[selectedShipperInquiry.id] || selectedShipperInquiry.workflow;
+        const rawRef =
+          currentWf?.charter_party_number ||
+          currentWf?.charter_party_json?.editorState?.ref ||
+          selectedShipperInquiry.charter_party_number ||
+          selectedShipperInquiry.fixture_ref ||
+          selectedShipperInquiry.fixture_reference ||
+          selectedShipperInquiry.ref_code ||
+          selectedShipperInquiry.reference ||
+          selectedShipperInquiry.cp_reference ||
+          selectedShipperInquiry.contract_ref ||
+          selectedShipperInquiry.project_ref ||
+          null;
+        if (!rawRef) return;
+        const opRef = String(rawRef).trim().toUpperCase();
+        if (opRef && opRef !== '—' && opRef !== '-' && typeof window !== 'undefined') {
+          const cur = (typeof window.ContractRefManager?.getCurrentReference === 'function' ? window.ContractRefManager.getCurrentReference() : '') || window.currentFixtureRef || window.activeProjectRef || '';
+          if (cur !== opRef) {
+            window.currentFixtureRef = opRef;
+            window.ContractRefManager?.setActiveContractRef?.(opRef);
+            if (typeof window.setActiveProjectRef === 'function') {
+              window.setActiveProjectRef(opRef);
+            }
+          }
+        }
+      }
+    };
+    window.addEventListener('navigation:view-change', handleNavSync);
+    window.addEventListener('globalviewmodechange', handleNavSync);
+    return () => {
+      window.removeEventListener('navigation:view-change', handleNavSync);
+      window.removeEventListener('globalviewmodechange', handleNavSync);
+    };
+  }, [selectedShipperInquiry, inquiryWorkflowsMap]);
 
   // Sincronización en tiempo real del workflow ante eventos de cambio o foco
   useEffect(() => {
@@ -3822,9 +3892,10 @@ Departamento de Fletamentos
                                             {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
                                               <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                                 <div
-                                                  className="gencon-rendered-container w-full"
+                                                  className="gencon-rendered-container w-full notranslate"
+                                                  translate="no"
                                                   dangerouslySetInnerHTML={{
-                                                    __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                    __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
                                                   }}
                                                 />
                                               </div>
@@ -3909,9 +3980,10 @@ Departamento de Fletamentos
                                             {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
                                               <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                                 <div
-                                                  className="gencon-rendered-container w-full"
+                                                  className="gencon-rendered-container w-full notranslate"
+                                                  translate="no"
                                                   dangerouslySetInnerHTML={{
-                                                    __html: currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml
+                                                    __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
                                                   }}
                                                 />
                                               </div>

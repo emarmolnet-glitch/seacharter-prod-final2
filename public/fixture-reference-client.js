@@ -44,12 +44,24 @@
         }
     }
 
-    function create() {
+    function create(force = false) {
         if (circuitBroken || retryCount >= maxRetries) {
             return '';
         }
+
+        const existingRef = (root.currentFixtureRef && String(root.currentFixtureRef).trim())
+            || (typeof root.ContractRefManager?.getCurrentReference === 'function' ? root.ContractRefManager.getCurrentReference() : '')
+            || (root.activeProjectRef && String(root.activeProjectRef).trim())
+            || (root.State?.activeReference && String(root.State.activeReference).trim())
+            || (typeof root.sessionStorage !== 'undefined' ? (root.sessionStorage.getItem('active_contract_ref') || root.sessionStorage.getItem('active_project_ref') || root.sessionStorage.getItem('current_fixture_ref')) : '')
+            || '';
+
+        if (!force && existingRef && String(existingRef).trim() && String(existingRef).trim() !== '—' && String(existingRef).trim() !== '-') {
+            return String(existingRef).trim().toUpperCase();
+        }
+
         if (!pending) {
-            const initialReference = root.State?.activeReference || root.activeProjectRef || '';
+            const initialReference = (!force && existingRef) ? existingRef : (root.State?.activeReference || root.activeProjectRef || '');
             // UUID is only an internal idempotency key, never a commercial reference.
             const uuid = (root.crypto && typeof root.crypto.randomUUID === 'function')
                 ? root.crypto.randomUUID()
@@ -57,12 +69,21 @@
 
             pending = ensure(uuid).then(reference => {
                 if (!reference) return '';
-                const currentReference = root.State?.activeReference || root.activeProjectRef || '';
-                if (currentReference && currentReference !== initialReference) return reference;
+                const currentReference = (root.currentFixtureRef && String(root.currentFixtureRef).trim())
+                    || (typeof root.ContractRefManager?.getCurrentReference === 'function' ? root.ContractRefManager.getCurrentReference() : '')
+                    || root.State?.activeReference
+                    || root.activeProjectRef
+                    || '';
+
+                if (!force && currentReference && String(currentReference).trim() && String(currentReference).trim() !== '—' && String(currentReference).trim() !== '-') {
+                    return currentReference;
+                }
+
                 const manager = root.ContractRefManager;
                 manager?.setActiveContractRef?.(reference);
                 if (root.State) Object.assign(root.State, { estimationId: reference, activeReference: reference, activeProjectRef: reference });
                 root.activeProjectRef = reference;
+                root.currentFixtureRef = reference;
                 const input = root.document?.getElementById('quick-ref');
                 if (input) input.value = reference;
                 root.dispatchEvent?.(new CustomEvent('contract-reference:changed', { detail: { reference, activeProjectRef: reference } }));

@@ -259,6 +259,75 @@ test('breaks infinite loop: calling setActiveContractRef with identical referenc
   assert.equal(dispatchedEvents.length, initialEventCount + 1);
 });
 
+test('changing roles (CHR -> OWN -> BRK -> OWN) preserves active reference without generating random numbers', () => {
+  const activeOpRef = 'RDM/2026-3992';
+  let createCallCount = 0;
+
+  const { api, window, session } = loadUtility({
+    href: 'https://example.test/app?ref=' + encodeURIComponent(activeOpRef),
+    sessionReference: activeOpRef,
+  });
+
+  // Track if FixtureReferenceService.create is ever called unexpectedly
+  const originalCreate = window.FixtureReferenceService.create;
+  window.FixtureReferenceService.create = (force = false) => {
+    createCallCount++;
+    return originalCreate(force);
+  };
+
+  // Verify initial state
+  assert.equal(api.getActiveContractRef(), activeOpRef);
+  assert.equal(createCallCount, 0);
+
+  // Simulate role transitions: CHR -> OWN -> BRK -> OWN
+  const roles = ['charterer', 'owner', 'broker', 'owner'];
+  for (const role of roles) {
+    window.globalViewMode = role;
+    window.dispatchEvent(new window.CustomEvent('globalviewmodechange', { detail: { mode: role } }));
+
+    // Each role transition queries active reference
+    const currentRef = api.getActiveContractRef();
+    assert.equal(currentRef, activeOpRef, `Reference should stay ${activeOpRef} when in role ${role}`);
+
+    // window.currentFixtureRef must stay intact
+    assert.equal(window.currentFixtureRef, activeOpRef);
+    assert.equal(session.get('active_contract_ref'), activeOpRef);
+  }
+
+  // Ensure NO random reference creation was triggered
+  assert.equal(createCallCount, 0, 'No random reference creation should be triggered during role transitions');
+
+  // Verify that only an explicit createNewReference(true) creates a new reference
+  const newRef = api.createNewReference(true);
+  assert.equal(createCallCount, 1, 'Explicit new reference must invoke creation');
+  assert.notEqual(newRef, activeOpRef);
+  assert.match(newRef, /^RDM\/2026-\d{4}$/);
+});
+
+test('persistence hierarchy respects window.currentFixtureRef and sessionStorage without URL param', () => {
+  let createCallCount = 0;
+  const { api, window } = loadUtility({
+    href: 'https://example.test/app', // Clean URL without ?ref=
+    sessionReference: 'RDM/2026-7788',
+  });
+
+  window.FixtureReferenceService.create = (force = false) => {
+    createCallCount++;
+    return 'RDM/2026-9999';
+  };
+
+  // With clean URL but existing session ref, it MUST NOT generate a new random ref
+  const refFromSession = api.getActiveContractRef();
+  assert.equal(refFromSession, 'RDM/2026-7788');
+  assert.equal(createCallCount, 0);
+
+  // When window.currentFixtureRef is set from an opened operation
+  window.currentFixtureRef = 'RDM/2026-5555';
+  api.setActiveContractRef('RDM/2026-5555');
+  assert.equal(api.getActiveContractRef(), 'RDM/2026-5555');
+  assert.equal(createCallCount, 0);
+});
+
 
 
 

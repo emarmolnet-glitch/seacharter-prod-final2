@@ -188,8 +188,37 @@ export function getCustomCpDocumentHtml(workflow = null) {
   const wf = workflow || getActiveCpWorkflow() || {};
   const ow = wf.owner_proposal_json || {};
   const ch = wf.charterer_details_json || {};
-  const ownerName = ow.ownerLegalName || clone.querySelector('.lbl-own-name')?.textContent || 'Owners TBA';
-  const chartererName = ch.companyName || clone.querySelector('.lbl-chr-name')?.textContent || 'Charterers TBA';
+  const fn = wf.final_recap_json || {};
+  const fc = wf.fixtureContext || {};
+
+  const ownerName =
+    ow.ownerLegalName ||
+    ow.owner_company_name ||
+    fn.ownerCompanyName ||
+    fn.ownerLegalName ||
+    fn.ownerName ||
+    wf.owner_company_name ||
+    wf.owner_name ||
+    fc.linked_owner_name ||
+    fc.owner_name ||
+    clone.querySelector('.lbl-own-name')?.textContent?.trim() ||
+    'Owners TBA';
+
+  const chartererName =
+    ch.companyName ||
+    ch.charterer_company_name ||
+    fn.chartererCompanyName ||
+    fn.chartererName ||
+    wf.charterer_company_name ||
+    wf.charterer_name ||
+    fc.charterer_name ||
+    fc.chartererName ||
+    fc.company_name ||
+    wf.inquiry?.chartererName ||
+    wf.inquiry?.charterer_name ||
+    clone.querySelector('.lbl-chr-name')?.textContent?.trim() ||
+    'Charterers TBA';
+
   const cpRef = wf.charter_party_number || clone.querySelector('.lbl-ref')?.textContent || 'CP-STANDARD';
 
   const sigBlock = buildFormalSignatureBlock({ ownerName, chartererName, cpRef });
@@ -295,13 +324,24 @@ export function populateGenconEditorFromWorkflow(workflow, options = {}) {
       });
     }
 
-    // Date & Place
+    // Date & Place: Always English BIMCO London standard by default
     const todayStr = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric' }).format(new Date());
     setVal('gc-date', todayStr);
-    setVal('gc-place', brDraft.lawArbitration?.includes('London') ? 'London (UK)' : 'Madrid (Spain)');
+    setVal('gc-place', brDraft.place || savedState?.place || (brDraft.lawArbitration?.includes('Madrid') ? 'Madrid (Spain)' : 'London (UK)'));
 
     // Owners (Box 3)
-    const ownerName = owProp.ownerLegalName || owProp.owner_company_name || fc.linked_owner_name || 'Owners TBA';
+    const ownerName =
+      owProp.ownerLegalName ||
+      owProp.owner_company_name ||
+      finalRecap.ownerCompanyName ||
+      finalRecap.ownerLegalName ||
+      finalRecap.ownerName ||
+      workflow.owner_company_name ||
+      workflow.owner_name ||
+      workflow.ownerName ||
+      fc.linked_owner_name ||
+      fc.owner_name ||
+      'Owners TBA';
     const ownerDetails = [
       owProp.ownerAddress || '',
       owProp.ownerTaxId ? `VAT: ${owProp.ownerTaxId}` : '',
@@ -312,7 +352,20 @@ export function populateGenconEditorFromWorkflow(workflow, options = {}) {
     setVal('gc-owner-addr', ownerDetails);
 
     // Charterers (Box 4)
-    const chartName = chDetails.companyName || chDetails.charterer_company_name || 'Charterers TBA';
+    const chartName =
+      chDetails.companyName ||
+      chDetails.charterer_company_name ||
+      finalRecap.chartererCompanyName ||
+      finalRecap.chartererName ||
+      workflow.charterer_company_name ||
+      workflow.charterer_name ||
+      workflow.chartererName ||
+      fc.charterer_name ||
+      fc.chartererName ||
+      fc.company_name ||
+      workflow.inquiry?.chartererName ||
+      workflow.inquiry?.charterer_name ||
+      'Charterers TBA';
     const chartDetails = [
       chDetails.fiscalAddress || chDetails.address || '',
       chDetails.vatNumber ? `VAT/Tax ID: ${chDetails.vatNumber}` : '',
