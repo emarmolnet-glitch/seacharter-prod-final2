@@ -1107,6 +1107,135 @@ footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill.is-active,
   color: #F8FAFC !important;
 }
 
+/* Disparador contextual en el footer para Mapa: Inputs & Ruta - Estilo Cápsula Header Oscuro */
+html body footer.app-footer #footer-map-inputs-toggle.footer-dock-pill,
+body.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill,
+.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill,
+footer.app-footer #footer-map-inputs-toggle.footer-dock-pill,
+#footer-map-inputs-toggle.footer-dock-pill,
+.footer-map-inputs-pill,
+.footer-dock-pill {
+  background: rgba(255, 255, 255, 0.06) !important;
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  background-image: none !important;
+  border: 1px solid rgba(148, 163, 184, 0.35) !important;
+  color: #CBD5E1 !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  transition: all 180ms ease !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+html body footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:hover,
+body.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:hover,
+.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:hover,
+footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:hover,
+#footer-map-inputs-toggle.footer-dock-pill:hover,
+.footer-map-inputs-pill:hover,
+.footer-dock-pill:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  background-image: none !important;
+  border-color: rgba(148, 163, 184, 0.58) !important;
+  color: #F8FAFC !important;
+}
+
+html body footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:active,
+body.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:active,
+.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:active,
+footer.app-footer #footer-map-inputs-toggle.footer-dock-pill:active,
+#footer-map-inputs-toggle.footer-dock-pill:active,
+.footer-map-inputs-pill:active,
+.footer-dock-pill:active {
+  background: rgba(255, 255, 255, 0.05) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  transform: scale(0.98);
+}
+
+html body footer.app-footer #footer-map-inputs-toggle.footer-dock-pill[aria-pressed="true"],
+html body footer.app-footer #footer-map-inputs-toggle.footer-dock-pill.is-active,
+body.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill[aria-pressed="true"],
+body.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill.is-active,
+.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill[aria-pressed="true"],
+.theme-light footer.app-footer #footer-map-inputs-toggle.footer-dock-pill.is-active,
+footer.app-footer #footer-map-inputs-toggle.footer-dock-pill[aria-pressed="true"],
+footer.app-footer #footer-map-inputs-toggle.footer-dock-pill.is-active,
+#footer-map-inputs-toggle.footer-dock-pill[aria-pressed="true"],
+#footer-map-inputs-toggle.footer-dock-pill.is-active,
+.footer-map-inputs-pill[aria-pressed="true"],
+.footer-map-inputs-pill.is-active,
+.footer-dock-pill[aria-pressed="true"],
+.footer-dock-pill.is-active {
+  background: rgba(56, 189, 248, 0.16) !important;
+  background-color: rgba(56, 189, 248, 0.16) !important;
+  background-image: none !important;
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  color: #F8FAFC !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25) !important;
+}
+
+.footer-map-inputs-pill .footer-map-inputs-text {
+  color: #CBD5E1 !important;
+  white-space: nowrap !important;
+}
+
+.footer-map-inputs-pill:hover .footer-map-inputs-text {
+  color: #F8FAFC !important;
+}
+
+.footer-map-inputs-pill[aria-pressed="true"] .footer-map-inputs-text,
+.footer-map-inputs-pill.is-active .footer-map-inputs-text {
+  color: #F8FAFC !important;
+}
+
+.footer-dock-divider {
+  display: inline-block;
+  color: rgba(148, 163, 184, 0.4) !important;
+  font-weight: 300;
+  user-select: none;
+}
+
+#footer-map-dock-group.hidden {
+  display: none !important;
+}
+
+#footer-map-dock-group:not(.hidden) {
+  display: inline-flex !important;
+  align-items: center;
+}
+
+/* Margen limpio y centrado de las 5 tarjetas inferiores sobre el footer (bottom: 52px) */
+#bottom-metrics-container,
+.map-route-summary-overlay {
+  position: absolute !important;
+  bottom: 52px !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  width: min(860px, calc(100vw - 36px)) !important;
+  z-index: 40 !important;
+  gap: 0.5rem !important;
+  pointer-events: none !important;
+}
+
+#bottom-metrics-container > div,
+.map-route-summary-overlay > div {
+  pointer-events: auto !important;
+}
+
+body.route-map-fullscreen #bottom-metrics-container,
+body.route-map-fullscreen .map-route-summary-overlay {
+  bottom: max(24px, env(safe-area-inset-bottom, 18px)) !important;
+  z-index: 10000 !important;
+}
+
+/* Retiro visual estricto de botones duplicados en el globo 3D */
+#btn-show-route-congestion,
+#btn-map-toggle-input {
+  display: none !important;
+  pointer-events: none !important;
+}
+
 .sca-attachments-tray {
   display: flex;
   flex-wrap: wrap;
