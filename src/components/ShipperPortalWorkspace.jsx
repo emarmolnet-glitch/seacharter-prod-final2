@@ -4942,13 +4942,14 @@ Departamento de Fletamentos
       {isNewCargoModalOpen && (
         <div
           data-allow-charterer-60="true"
-          className="fixed inset-0 z-[99980] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[99980] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
           <div
             data-allow-charterer-60="true"
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[88vh] max-h-[calc(100vh-116px)] flex flex-col overflow-hidden"
           >
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-100 flex items-center justify-between w-full shrink-0">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 uppercase">
                   📦 {tPortal('PUBLICAR REQUERIMIENTO DE CARGA', lang)}
@@ -4961,14 +4962,14 @@ Departamento de Fletamentos
                 type="button"
                 data-allow-charterer-60="true"
                 onClick={() => setIsNewCargoModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 font-bold text-base cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleQuickPublishSubmit} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-6 space-y-4 text-sm overflow-y-auto flex-1">
+            <form onSubmit={handleQuickPublishSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-6 space-y-4 text-sm overflow-y-auto flex-1 min-h-0">
                 {cargoSubmitError && (
                   <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl font-semibold text-xs sm:text-sm">
                     {cargoSubmitError}
@@ -5297,7 +5298,7 @@ Departamento de Fletamentos
             </div>
 
             {/* Botones de pie siempre visibles */}
-            <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs shrink-0">
+            <div className="shrink-0 px-6 py-3.5 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between gap-3 text-xs">
               <button
                 type="button"
                 data-allow-charterer-60="true"
@@ -5357,7 +5358,11 @@ Departamento de Fletamentos
       {/* 6. MODAL GLOBAL "MEJORA TU PLAN" (PLAN 60 €) VIA CREATEPORTAL       */}
       {/* ------------------------------------------------------------------- */}
       {upgradeModal.isOpen && typeof document !== 'undefined' && createPortal(
-        <div id="plan-upgrade-modal-root" className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs select-none">
+        <div
+          id="plan-upgrade-modal-root"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-100 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs select-none"
+        >
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col text-slate-800">
             {/* Header del Modal */}
             <div className="p-6 bg-linear-to-r from-blue-900 to-indigo-900 text-white flex items-start justify-between">
@@ -5493,14 +5498,15 @@ Departamento de Fletamentos
       {activeBlindSpecVessel && typeof document !== 'undefined' && createPortal(
         <div
           data-allow-charterer-60="true"
-          className="fixed inset-0 z-[99990] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[99990] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
           <div
             data-allow-charterer-60="true"
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden text-sm sm:text-base text-slate-800"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden text-sm sm:text-base text-slate-800"
           >
             {/* Cabecera */}
-            <div className="px-6 py-4 border-b border-slate-100 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-100 bg-slate-50 flex items-start justify-between gap-3 w-full shrink-0">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-base sm:text-lg font-black text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
@@ -5544,7 +5550,7 @@ Departamento de Fletamentos
                 type="button"
                 data-allow-charterer-60="true"
                 onClick={() => setActiveBlindSpecVessel(null)}
-                className="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer p-1"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer p-1"
               >
                 ✕
               </button>
@@ -5754,7 +5760,7 @@ Departamento de Fletamentos
             </div>
 
             {/* PIE DEL MODAL */}
-            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-3 shrink-0">
+            <div className="shrink-0 px-6 py-3.5 border-t border-slate-200 bg-slate-50/90 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setActiveBlindSpecVessel(null)}
@@ -5794,14 +5800,14 @@ Departamento de Fletamentos
       {/* ========================================================================= */}
       {chartererDetailsModalOpen && selectedShipperInquiry && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
           <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="bg-white border border-slate-200 rounded-3xl w-[95vw] max-w-7xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-indigo-50/40 shrink-0">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-indigo-50/40 w-full shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-lg shrink-0">
                   <i className="fa-solid fa-file-contract"></i>
@@ -5823,7 +5829,7 @@ Departamento de Fletamentos
               <button
                 type="button"
                 onClick={() => setChartererDetailsModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-700 flex items-center justify-center transition cursor-pointer"
               >
                 ✕
               </button>
@@ -6059,8 +6065,8 @@ Departamento de Fletamentos
       {/* ========================================================================= */}
       {recapAdjustModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
@@ -6107,8 +6113,8 @@ Departamento de Fletamentos
       {/* ========================================================================= */}
       {cpCorrectionModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
-          style={{ backgroundColor: 'rgba(15, 23, 42, 0.70)' }}
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >

@@ -3398,27 +3398,70 @@
             color: #212529 !important;
         }
 
-        .theme-light .bg-slate-950,
-        .theme-light .bg-slate-950\/80,
-        .theme-light .bg-slate-950\/70,
-        .theme-light .bg-slate-950\/60,
-        .theme-light .bg-slate-950\/50,
-        .theme-light .bg-slate-950\/40,
-        .theme-light .bg-slate-950\/30,
-        .theme-light .bg-slate-900,
-        .theme-light .bg-slate-900\/80,
-        .theme-light .bg-slate-900\/60,
-        .theme-light .bg-slate-900\/50,
-        .theme-light .bg-slate-900\/40,
-        .theme-light .bg-slate-800,
-        .theme-light .bg-slate-800\/80,
-        .theme-light .bg-slate-800\/60,
-        .theme-light .bg-slate-800\/40,
-        .theme-light .bg-indigo-950\/40,
-        .theme-light .bg-blue-950\/40,
-        .theme-light .bg-amber-950\/40 {
+        .theme-light .bg-slate-950:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/70:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-950\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-900\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-800:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-800\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-800\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-slate-800\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-indigo-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-blue-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
+        .theme-light .bg-amber-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]) {
             background-color: #FFFFFF !important;
             color: #212529 !important;
+        }
+
+        /* Modal Backdrop semitransparente con ligero blur - Blindado contra tema claro */
+        .sc-modal-backdrop,
+        [data-modal-backdrop="true"],
+        body.theme-light .sc-modal-backdrop,
+        body.theme-light [data-modal-backdrop="true"],
+        .theme-light .sc-modal-backdrop,
+        .theme-light [data-modal-backdrop="true"] {
+            background-color: rgba(11, 31, 58, 0.48) !important;
+            backdrop-filter: blur(3px) !important;
+            -webkit-backdrop-filter: blur(3px) !important;
+        }
+
+        .sc-modal-backdrop,
+        [data-modal-backdrop="true"] {
+            padding-top: 4rem !important;
+            padding-bottom: 3rem !important;
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
+        }
+
+        /* Modal Headers - Estricto Flexbox horizontal sin interferencia del grid global de header */
+        header.sc-modal-header,
+        .sc-modal-header,
+        [data-modal-header="true"] {
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            width: 100% !important;
+            gap: 1rem !important;
+            position: static !important;
+            box-shadow: none !important;
+            grid-template-columns: none !important;
+            z-index: auto !important;
+            flex-shrink: 0 !important;
+            float: none !important;
+        }
+
+        .sc-modal-close-btn {
+            margin-left: auto !important;
+            flex-shrink: 0 !important;
         }
 
         .theme-light .border-slate-800,
@@ -3847,7 +3890,7 @@
         }
 
         /* Header / Navbar adaptation */
-        header {
+        header:not(.sc-modal-header):not([data-modal-header="true"]) {
             background-color: #FFFFFF !important;
             border-bottom: 1px solid #E2E8F0 !important;
             box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05) !important;
@@ -7097,7 +7140,7 @@
             box-shadow: var(--panel-shadow) !important;
         }
 
-        header {
+        header:not(.sc-modal-header):not([data-modal-header="true"]) {
             background: #FFFFFF !important;
             border-color: #CBD5E1 !important;
             box-shadow: 0 4px 10px -6px rgba(15, 23, 42, 0.3) !important;
@@ -7820,7 +7863,7 @@
         }
 
         @media (max-width: 1279px) {
-            header:not(.drag-handle):not(.madre-header) {
+            header:not(.drag-handle):not(.madre-header):not(.sc-modal-header):not([data-modal-header="true"]) {
                 grid-template-columns: 1fr !important;
                 justify-items: center !important;
                 max-height: 100svh !important;
@@ -7863,7 +7906,7 @@
         }
 
         @media (min-width: 768px) and (max-width: 1024px) {
-            header:not(.drag-handle):not(.madre-header) {
+            header:not(.drag-handle):not(.madre-header):not(.sc-modal-header):not([data-modal-header="true"]) {
                 grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) !important;
                 justify-items: stretch !important;
                 overflow-y: visible !important;
@@ -8077,7 +8120,7 @@
             overflow-wrap: anywhere;
         }
 
-        header:not(.drag-handle):not(.madre-header) {
+        header:not(.drag-handle):not(.madre-header):not(.sc-modal-header):not([data-modal-header="true"]) {
             max-width: 100vw !important;
         }
 
@@ -15709,7 +15752,7 @@
                                 </article>
 
                                 <!-- Modal de ventas -->
-                                <div id="carrier-sales-modal" class="fcl-sales-modal fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="carrier-sales-modal-title" aria-hidden="true">
+                                <div id="carrier-sales-modal" data-modal-backdrop="true" class="sc-modal-backdrop fcl-sales-modal fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="carrier-sales-modal-title" aria-hidden="true">
                                     <div class="fcl-sales-dialog bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
                                         <h4 id="carrier-sales-modal-title" class="text-base font-bold text-slate-800">Confirmar venta aplicada</h4>
                                         <p class="text-xs text-slate-500">Se generará una oferta PDF para cliente sin mostrar costes de naviera.</p>
@@ -20400,7 +20443,7 @@
     </div>
 
     <!-- Modal Light UI: Desbloquea DataBridge Inteligencia Operativa (Plan Cargador PRO) -->
-    <div id="databridge-charterer-pro-modal" class="hidden fixed inset-0 z-[220] flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs select-none" role="dialog" aria-modal="true" aria-labelledby="databridge-pro-modal-title">
+    <div id="databridge-charterer-pro-modal" data-modal-backdrop="true" class="sc-modal-backdrop hidden fixed inset-0 z-[220] flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs select-none" role="dialog" aria-modal="true" aria-labelledby="databridge-pro-modal-title">
         <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col text-slate-800">
             <!-- Header (Light UI) -->
             <div class="px-6 py-5 border-b border-slate-100 flex items-start justify-between bg-slate-50/80">
@@ -88342,6 +88385,39 @@ window.actualizarGrabCapacityVisibility = function() {
     [data-solid-action="true"] span,
     [data-solid-action="true"] * {
         color: #ffffff !important;
+    }
+
+    /* Final safeguard for semi-transparent modal backdrops across themes */
+    body.theme-light .sc-modal-backdrop,
+    body.theme-light [data-modal-backdrop="true"],
+    .theme-light .sc-modal-backdrop,
+    .theme-light [data-modal-backdrop="true"],
+    .sc-modal-backdrop,
+    [data-modal-backdrop="true"] {
+        background-color: rgba(11, 31, 58, 0.48) !important;
+        backdrop-filter: blur(3px) !important;
+        -webkit-backdrop-filter: blur(3px) !important;
+    }
+
+    header.sc-modal-header,
+    .sc-modal-header,
+    [data-modal-header="true"] {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+        gap: 1rem !important;
+        position: static !important;
+        box-shadow: none !important;
+        grid-template-columns: none !important;
+        z-index: auto !important;
+        flex-shrink: 0 !important;
+    }
+
+    .sc-modal-close-btn {
+        margin-left: auto !important;
+        flex-shrink: 0 !important;
     }
   </style>
 

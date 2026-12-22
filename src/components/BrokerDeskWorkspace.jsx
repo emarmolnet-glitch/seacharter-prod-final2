@@ -13092,7 +13092,8 @@ export default function BrokerDeskWorkspace() {
 
         return (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -13101,10 +13102,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-sm shadow-2xs">
                   <i className="fa-solid fa-crown text-amber-700"></i>
@@ -13132,7 +13132,7 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setDossierModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -13381,7 +13381,7 @@ export default function BrokerDeskWorkspace() {
               </div>
             </div>
 
-            <footer className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+            <footer className="shrink-0 px-6 py-3.5 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between">
               <span className="text-[10px] text-slate-500 font-medium">
                 Expediente confidencial auditado en SeaCharter Core PRO
               </span>
@@ -13403,7 +13403,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {linkedBlindModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -13412,10 +13413,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-amber-50 to-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-sm shadow-2xs">
                   <i className="fa-solid fa-user-secret text-amber-700"></i>
@@ -13430,13 +13430,14 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setLinkedBlindModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
             </header>
 
-            <form onSubmit={handleSubmitLinkedBlindOffer} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+            <form onSubmit={handleSubmitLinkedBlindOffer} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-6 overflow-y-auto space-y-4 flex-1 min-h-0 text-xs">
               {/* Resumen de la Carga Activa */}
               {linkedBlindFormData.activeCargo && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
@@ -13601,11 +13602,13 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+              </div>
+
+              <footer className="shrink-0 border-t border-slate-200 bg-slate-50/90 px-6 py-3.5 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setLinkedBlindModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-bold transition cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 text-xs font-bold transition cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -13617,7 +13620,7 @@ export default function BrokerDeskWorkspace() {
                   <i className="fa-solid fa-paper-plane text-[11px]"></i>
                   <span>Solicitar Cotización al Armador</span>
                 </button>
-              </div>
+              </footer>
             </form>
           </div>
         </div>
@@ -13628,7 +13631,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {reviewVesselModalOpen && reviewVesselFixture && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -13640,7 +13644,7 @@ export default function BrokerDeskWorkspace() {
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
           >
-            <header className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-ship text-indigo-700"></i>
                 <div>
@@ -13653,7 +13657,7 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setReviewVesselModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -13783,7 +13787,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {pipelineModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -13792,10 +13797,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-plus text-sky-700"></i>
                 <h3 className="font-black text-sm text-slate-900">Añadir Operación a Pipeline</h3>
@@ -13803,13 +13807,14 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setPipelineModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
             </header>
 
-            <form onSubmit={handleSubmitPipelineForm} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+            <form onSubmit={handleSubmitPipelineForm} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-6 overflow-y-auto space-y-4 flex-1 min-h-0 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -14149,11 +14154,13 @@ export default function BrokerDeskWorkspace() {
                 />
               </div>
 
-              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+              </div>
+
+              <footer className="shrink-0 border-t border-slate-200 bg-slate-50/90 px-6 py-3.5 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setPipelineModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -14174,7 +14181,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {editFixtureModalOpen && editingFixture && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -14183,10 +14191,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div>
                 <h3 className="font-black text-sm text-slate-900">
                   Editar Fixture #{editingFixture.id}
@@ -14198,13 +14205,14 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setEditFixtureModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
             </header>
 
-            <form onSubmit={handleSubmitEditFixture} className="p-5 overflow-y-auto space-y-3.5 flex-1 text-xs">
+            <form onSubmit={handleSubmitEditFixture} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-6 overflow-y-auto space-y-4 flex-1 min-h-0 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
@@ -14401,11 +14409,13 @@ export default function BrokerDeskWorkspace() {
                 />
               </div>
 
-              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+              </div>
+
+              <footer className="shrink-0 border-t border-slate-200 bg-slate-50/90 px-6 py-3.5 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setEditFixtureModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -14426,7 +14436,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {brokerOrderModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -14439,10 +14450,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
                   <i className="fa-solid fa-file-signature"></i>
@@ -14458,13 +14468,14 @@ export default function BrokerDeskWorkspace() {
                   setPolSuggestions([]);
                   setPodSuggestions([]);
                 }}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
             </header>
 
-            <form onSubmit={handleSubmitBrokerOrder} className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+            <form onSubmit={handleSubmitBrokerOrder} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4 text-xs">
               {/* Fila 1: POL y País POL */}
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="col-span-2 relative">
@@ -14864,11 +14875,13 @@ export default function BrokerDeskWorkspace() {
                 </p>
               </div>
 
-              <footer className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+              </div>
+
+              <footer className="shrink-0 border-t border-slate-200 bg-slate-50/90 px-6 py-3.5 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setBrokerOrderModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -14890,7 +14903,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {circularModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -14901,7 +14915,7 @@ export default function BrokerDeskWorkspace() {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div>
                 <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
                   <i className="fa-solid fa-bullhorn text-teal-700"></i>
@@ -14916,7 +14930,7 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setCircularModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -15451,7 +15465,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {pdaRequestModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -15813,7 +15828,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {contactModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -15825,7 +15841,7 @@ export default function BrokerDeskWorkspace() {
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
           >
-            <header className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <i className="fa-solid fa-address-book text-indigo-700"></i>
                 <h3 className="font-black text-sm text-slate-900">
@@ -15835,7 +15851,7 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setContactModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -16000,7 +16016,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {openPositionModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -16011,10 +16028,9 @@ export default function BrokerDeskWorkspace() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            style={{ maxHeight: '92vh' }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center text-sm font-black">
                   <i className="fa-solid fa-ship"></i>
@@ -16027,13 +16043,14 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setOpenPositionModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
             </div>
 
-            <form onSubmit={handleSubmitOpenPosition} className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3.5">
+            <form onSubmit={handleSubmitOpenPosition} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
@@ -16192,7 +16209,9 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              </div>
+
+              <footer className="shrink-0 border-t border-slate-200 bg-slate-50/90 px-6 py-3.5 flex items-center justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setOpenPositionModalOpen(false)}
@@ -16207,7 +16226,7 @@ export default function BrokerDeskWorkspace() {
                   <i className="fa-solid fa-floppy-disk text-[11px]"></i>
                   <span>Guardar Barco Open</span>
                 </button>
-              </div>
+              </footer>
             </form>
           </div>
         </div>
@@ -16218,7 +16237,8 @@ export default function BrokerDeskWorkspace() {
           ========================================================================= */}
       {importPositionListModalOpen && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -16230,7 +16250,7 @@ export default function BrokerDeskWorkspace() {
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
           >
-            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+            <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center text-sm font-black">
                   <i className="fa-solid fa-file-import"></i>
@@ -16243,7 +16263,7 @@ export default function BrokerDeskWorkspace() {
               <button
                 type="button"
                 onClick={() => setImportPositionListModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -16336,7 +16356,8 @@ export default function BrokerDeskWorkspace() {
 
         return (
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -16348,7 +16369,7 @@ export default function BrokerDeskWorkspace() {
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
             >
-              <header className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
                 <div className="flex items-center gap-2">
                   <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs ${
                     recapModalMode === 'final' ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'
@@ -16367,7 +16388,7 @@ export default function BrokerDeskWorkspace() {
                 <button
                   type="button"
                   onClick={() => setRecapModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                  className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
                   title="Cerrar modal"
                 >
                   <i className="fa-solid fa-xmark text-sm"></i>
@@ -16574,7 +16595,8 @@ export default function BrokerDeskWorkspace() {
 
         return (
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -16586,7 +16608,7 @@ export default function BrokerDeskWorkspace() {
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
             >
-              <header className="px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-indigo-50 to-slate-50 flex items-center justify-between shrink-0">
+              <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-indigo-50 to-slate-50 flex items-center justify-between w-full shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-sm font-bold shadow-2xs">
                     <i className="fa-solid fa-paper-plane text-indigo-600"></i>
@@ -16603,7 +16625,7 @@ export default function BrokerDeskWorkspace() {
                 <button
                   type="button"
                   onClick={() => setBrokerDraftRecapModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                  className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
                 >
                   <i className="fa-solid fa-xmark text-sm"></i>
                 </button>
@@ -16824,7 +16846,8 @@ export default function BrokerDeskWorkspace() {
 
         return (
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -16836,7 +16859,7 @@ export default function BrokerDeskWorkspace() {
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
             >
-              <header className="px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-purple-50 to-slate-50 flex items-center justify-between shrink-0">
+              <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-purple-50 to-slate-50 flex items-center justify-between w-full shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center text-sm font-bold shadow-2xs">
                     <i className="fa-solid fa-ship text-purple-700"></i>
@@ -16853,7 +16876,7 @@ export default function BrokerDeskWorkspace() {
                 <button
                   type="button"
                   onClick={() => setBrokerConsolidateModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                  className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
                 >
                   <i className="fa-solid fa-xmark text-sm"></i>
                 </button>
@@ -17078,7 +17101,8 @@ export default function BrokerDeskWorkspace() {
 
         return (
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
             role="dialog"
             aria-modal="true"
             onClick={(e) => {
@@ -17090,7 +17114,7 @@ export default function BrokerDeskWorkspace() {
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-[95vw] max-w-7xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             style={{ maxHeight: '92vh' }}
             >
-              <header className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+              <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center text-sm font-bold shadow-2xs">
                     <i className="fa-solid fa-file-contract text-blue-700"></i>
@@ -17110,7 +17134,7 @@ export default function BrokerDeskWorkspace() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 ml-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -17137,7 +17161,7 @@ export default function BrokerDeskWorkspace() {
                   <button
                     type="button"
                     onClick={() => setBrokerCpViewModalOpen(false)}
-                    className="text-slate-400 hover:text-slate-700 cursor-pointer p-1"
+                    className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
                   >
                     <i className="fa-solid fa-xmark text-sm"></i>
                   </button>
