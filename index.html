@@ -11718,8 +11718,8 @@
                 <span>FAQ</span>
             </button>
 
-            <!-- Badge / Pill de modo de negocio activo -->
-            <div id="global-view-mode-badge" class="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-2xs h-8 select-none transition-all" style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid #6366F1; color: #E2E8F0;">
+            <!-- Badge / Pill de modo de negocio activo (oculto para evitar redundancia visual con OWN | CHR | BRK) -->
+            <div id="global-view-mode-badge" class="hidden" aria-hidden="true" style="display: none !important;">
                 <span id="global-view-mode-badge-dot" class="w-2 h-2 rounded-full transition-colors" style="background-color: #6366F1;"></span>
                 <span id="global-view-mode-badge-text" class="tracking-wide">Armador</span>
             </div>
@@ -11733,7 +11733,7 @@
                     translate="no"
                     onclick="setGlobalViewMode('owner')"
                     aria-pressed="true"
-                    title="Vista Armador (Shipowner)"
+                    title="Vista Armador (OWN)"
                 >
                     <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
                     <span class="sr-only">Vista Armador</span>
@@ -11745,7 +11745,7 @@
                     translate="no"
                     onclick="setGlobalViewMode('charterer')"
                     aria-pressed="false"
-                    title="Vista Fletador (Charterer)"
+                    title="Vista Cargador / Fletador (CHR)"
                 >
                     <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
                     <span class="sr-only">Vista Fletador</span>
@@ -11757,7 +11757,7 @@
                     translate="no"
                     onclick="setGlobalViewMode('broker')"
                     aria-pressed="false"
-                    title="Vista Broker (Shipbroker)"
+                    title="Vista Broker (BRK)"
                 >
                     <span aria-hidden="true" class="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
                     <span class="sr-only">Vista Broker</span>
@@ -37130,15 +37130,15 @@ function createRouteAnchorElement(type) {
                 } else {
                     if (btnOwn) {
                         btnOwn.removeAttribute('data-role-locked');
-                        btnOwn.setAttribute('title', 'Vista Armador (Shipowner)');
+                        btnOwn.setAttribute('title', 'Vista Armador (OWN)');
                     }
                     if (btnChr) {
                         btnChr.removeAttribute('data-role-locked');
-                        btnChr.setAttribute('title', 'Vista Fletador (Charterer)');
+                        btnChr.setAttribute('title', 'Vista Cargador / Fletador (CHR)');
                     }
                     if (btnBrk) {
                         btnBrk.removeAttribute('data-role-locked');
-                        btnBrk.setAttribute('title', 'Vista Broker (Intermediario)');
+                        btnBrk.setAttribute('title', 'Vista Broker (BRK)');
                     }
                     if (tabOwn) tabOwn.removeAttribute('data-role-locked');
                     if (tabShipper) tabShipper.removeAttribute('data-role-locked');
