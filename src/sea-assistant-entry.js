@@ -3013,6 +3013,7 @@ const fileInput = root.querySelector("#sca-file-input");
     root.remove();
     return;
   }
+  const footerToggle = document.querySelector("#footer-cerebro-toggle");
   const aiAlertsStore = createAiAlertsStore(toggleButton);
   window.SeaAssistantAlerts = aiAlertsStore;
   monitorActiveModule(aiAlertsStore, status);
@@ -3315,9 +3316,10 @@ const fileInput = root.querySelector("#sca-file-input");
     });
   }
 
+  const FOOTER_CLEARANCE = 48; // Margen de seguridad sobre el footer
   const clampPosition = (x, y) => ({
     x: Math.min(Math.max(0, x), Math.max(0, window.innerWidth - panel.offsetWidth)),
-    y: Math.min(Math.max(0, y), Math.max(0, window.innerHeight - panel.offsetHeight)),
+    y: Math.min(Math.max(0, y), Math.max(0, window.innerHeight - panel.offsetHeight - FOOTER_CLEARANCE)),
   });
 
   const applyPosition = () => {
@@ -3338,6 +3340,10 @@ const fileInput = root.querySelector("#sca-file-input");
     panel.hidden = !open;
     toggleButton.setAttribute("aria-expanded", String(open));
     toggleButton.setAttribute("aria-label", open ? "Ocultar Asistente SeaCharter" : "Abrir Asistente SeaCharter");
+    if (footerToggle) {
+      footerToggle.setAttribute("aria-expanded", String(open));
+      footerToggle.classList.toggle("is-active", Boolean(open));
+    }
     const chevron = toggleButton.querySelector(".sca-toggle-chevron");
     if (chevron) {
       if (open) {
@@ -3378,7 +3384,11 @@ const fileInput = root.querySelector("#sca-file-input");
     } else {
       if (recognitionStateRef.current.isListening || recognitionStateRef.current.isStarting) stopRecognition();
       cancelSpeech();
-      toggleButton.focus();
+      if (footerToggle) {
+        footerToggle.focus();
+      } else {
+        toggleButton.focus();
+      }
     }
   };
 
@@ -3402,35 +3412,22 @@ const fileInput = root.querySelector("#sca-file-input");
     syncStopControl();
   };
 
-  let hoverOpenTimer = null;
-
-  toggleButton.addEventListener("mouseenter", () => {
-    if (!panel.hidden) return;
-    hoverOpenTimer = setTimeout(() => {
-      setOpen(true);
-    }, 120);
-  });
-
-  toggleButton.addEventListener("mouseleave", () => {
-    if (hoverOpenTimer) {
-      clearTimeout(hoverOpenTimer);
-      hoverOpenTimer = null;
-    }
-  });
-
   toggleButton.addEventListener("click", () => {
-    if (hoverOpenTimer) {
-      clearTimeout(hoverOpenTimer);
-      hoverOpenTimer = null;
-    }
     setOpen(panel.hidden);
   });
+
+  if (footerToggle) {
+    footerToggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      setOpen(panel.hidden);
+    });
+  }
 
   document.addEventListener("click", (event) => {
     if (panel.hidden) return;
     const target = event.target;
     if (!(target instanceof Node)) return;
-    if (panel.contains(target) || toggleButton.contains(target)) return;
+    if (panel.contains(target) || toggleButton.contains(target) || (footerToggle && footerToggle.contains(target))) return;
     if (target.closest?.(".dossier-modal, .swal2-container, #dossier-save-modal, .modal, .pac-container")) return;
     setOpen(false);
   });

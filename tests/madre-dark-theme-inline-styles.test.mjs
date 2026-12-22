@@ -9,14 +9,14 @@ test('1. GlobalMadreDrawer Header contains approved floating light styling and C
   // Check aside element with light styling and floating bottom-right positioning
   assert.match(
     globalMadreDrawerSource,
-    /fixed bottom-4 right-4 z-\[(?:60|9999)\] w-\[450px\] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden/,
+    /fixed bottom-4 right-4 z-\[(?:60|9999)\] w-\[(?:450px|min\(620px,calc\(100vw-120px\)\))\] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden/,
     'Aside must be positioned as a floating widget on the bottom-right with light styling'
   );
 
   // Check title span
   assert.match(
     globalMadreDrawerSource,
-    /<span className="font-bold text-(?:sm tracking-wide truncate text-(?:slate|gray)-800|base text-white|sm text-gray-800 tracking-wide truncate|sm text-gray-800)">MADRE<\/span>/,
+    /<span className="font-bold text-(?:sm tracking-wide truncate text-(?:slate|gray)-800|base text-white|sm text-gray-800 tracking-wide truncate|sm text-gray-800)(?: whitespace-nowrap shrink-0)?">MADRE<\/span>/,
     'Title span MADRE must exist with text-gray-800'
   );
 
@@ -219,11 +219,11 @@ test('8. Floating Widget: Draggable wrapper, conditional rendering, and clean he
   );
 });
 
-test('9. Width & Floating Dimensions: w-[450px] shadow-2xl rounded-xl with non-overlapping header', () => {
+test('9. Width & Floating Dimensions: generous width shadow-2xl rounded-xl with non-overlapping header', () => {
   assert.match(
     globalMadreDrawerSource,
-    /w-\[450px\]/,
-    'Aside must contain w-[450px]'
+    /w-\[(?:450px|min\(620px,calc\(100vw-120px\)\))\]/,
+    'Aside must contain generous width'
   );
   assert.match(
     globalMadreDrawerSource,

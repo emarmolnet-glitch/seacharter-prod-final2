@@ -261,14 +261,14 @@ test('7. GlobalMadreDrawer: Estructura del Header y Botones de Acción', () => {
   // Comprobar aside flotante tema claro
   assert.match(
     globalMadreDrawerSource,
-    /<aside[^>]*w-\[450px\][^>]*bg-white/,
-    'Aside de GlobalMadreDrawer debe tener ancho w-[450px] y bg-white'
+    /<aside[^>]*w-\[(?:450px|min\(620px,calc\(100vw-120px\)\))\][^>]*bg-white/,
+    'Aside de GlobalMadreDrawer debe tener ancho y bg-white'
   );
 
   // Comprobar título MADRE
   assert.match(
     globalMadreDrawerSource,
-    /<span className="font-bold text-(?:sm tracking-wide truncate text-(?:slate|gray)-800|base text-white|sm text-(?:slate|gray)-800)">MADRE<\/span>/,
+    /<span className="font-bold text-(?:sm tracking-wide truncate text-(?:slate|gray)-800|base text-white|sm text-(?:slate|gray)-800)(?: whitespace-nowrap shrink-0)?">MADRE<\/span>/,
     'Título MADRE debe existir'
   );
 

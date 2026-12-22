@@ -53,11 +53,12 @@ test("3. RTL styling: mirrored alignment in RTL mode", () => {
   assert.match(indexHtml, /left:\s*0\s*!important/);
 });
 
-test("4. JS behavior: click toggle, hover open with tolerance, outside click close, and chevron swap", () => {
-  // Hover and mouseenter handling with tolerance
-  assert.match(assistantJs, /toggleButton\.addEventListener\("mouseenter"/);
-  assert.match(assistantJs, /toggleButton\.addEventListener\("mouseleave"/);
-  assert.match(assistantJs, /toggleButton\.addEventListener\("click"/);
+test("4. JS behavior: click toggle (zero hover), footer pill integration, outside click close, and chevron swap", () => {
+  // Strict zero hover: mouseenter/mouseover listeners removed
+  assert.doesNotMatch(assistantJs, /toggleButton\.addEventListener\("mouseenter"/, "Must not have mouseenter listener");
+  assert.doesNotMatch(assistantJs, /toggleButton\.addEventListener\("mouseover"/, "Must not have mouseover listener");
+  assert.match(assistantJs, /toggleButton\.addEventListener\("click"/, "Must retain click toggle on toggleButton");
+  assert.match(assistantJs, /footerToggle\.addEventListener\("click"/, "Must support click toggle on footerToggle");
 
   // Chevron swap between left (<) and right (>)
   assert.match(assistantJs, /chevron\.classList\.remove\("fa-chevron-left"\)/);

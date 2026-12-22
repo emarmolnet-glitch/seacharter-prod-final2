@@ -3424,7 +3424,7 @@
             background-color: transparent !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
@@ -3435,7 +3435,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
@@ -6533,7 +6533,7 @@
         }
 
         /* Final theme-light normalization: keep all interactive panels and report tables light. */
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
@@ -6545,7 +6545,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
@@ -7798,15 +7798,15 @@
         }
 
         @media (max-width: 1279px) {
-            header {
+            header:not(.drag-handle):not(.madre-header) {
                 grid-template-columns: 1fr !important;
                 justify-items: center !important;
                 max-height: 100svh !important;
                 overflow-y: auto !important;
             }
 
-            header > .flex.items-center.gap-3,
-            header > .header-actions-right {
+            header:not(.drag-handle):not(.madre-header) > .flex.items-center.gap-3,
+            header:not(.drag-handle):not(.madre-header) > .header-actions-right {
                 justify-self: center !important;
             }
 
@@ -7841,7 +7841,7 @@
         }
 
         @media (min-width: 768px) and (max-width: 1024px) {
-            header {
+            header:not(.drag-handle):not(.madre-header) {
                 grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr) !important;
                 justify-items: stretch !important;
                 overflow-y: visible !important;
@@ -8055,7 +8055,7 @@
             overflow-wrap: anywhere;
         }
 
-        header {
+        header:not(.drag-handle):not(.madre-header) {
             max-width: 100vw !important;
         }
 
@@ -17944,7 +17944,7 @@
             <div id="broker-desk-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
-        <!-- PESTAÑA / FLECHITA LATERAL DEL ASISTENTE IA -->
+        <!-- PESTAÑA / FLECHITA LATERAL DEL ASISTENTE IA (Retirada visualmente, preservada para compatibilidad de referencias) -->
         <button
             id="sea-assistant-toggle"
             type="button"
@@ -17953,6 +17953,9 @@
             aria-label="Abrir Asistente SeaCharter"
             aria-expanded="false"
             aria-controls="sea-assistant-panel"
+            style="display: none !important; opacity: 0; pointer-events: none; visibility: hidden;"
+            tabindex="-1"
+            aria-hidden="true"
         >
             <i class="fa-solid fa-chevron-left sca-toggle-chevron" aria-hidden="true"></i>
             <span class="sea-assistant-alert-badge" hidden aria-live="polite"></span>
@@ -83850,9 +83853,23 @@ window.actualizarGrabCapacityVisibility = function() {
 
     <!-- SUBTLE FOOTER -->
     <!-- Control release version marker -->
-    <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] px-4 py-2.5 text-center text-xs no-print shrink-0 flex flex-col sm:flex-row justify-between items-center z-50" style="background-color: #0B1F3A; border-top: 1px solid #1E293B;">
-        <div class="footer-left text-[#E2E8F0]" style="color: #E2E8F0;">&copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0;">SeaCharter Core PRO</span>. All rights reserved.</div>
-        <div class="footer-right footer-tech-text text-[10px] text-[#94A3B8] mt-1 sm:mt-0" style="color: #94A3B8;">Enterprise Logistics & Voyage Estimation Suite <span class="footer-version ml-1 text-[9px] px-1.5 py-0.5 rounded font-mono" style="background-color: rgba(255, 255, 255, 0.1); color: #94A3B8;">v1.0.1</span></div>
+    <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] px-4 py-2 text-center text-xs no-print shrink-0 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2 z-50 w-full" style="background-color: #0B1F3A; border-top: 1px solid #1E293B;">
+        <div class="footer-left text-center sm:text-left text-[#E2E8F0] truncate" style="color: #E2E8F0;">&copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0;">SeaCharter Core PRO</span>. All rights reserved.</div>
+        <div class="footer-center flex justify-center items-center my-0.5 sm:my-0">
+            <button
+                id="footer-cerebro-toggle"
+                type="button"
+                class="footer-cerebro-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-all cursor-pointer shadow-sm select-none focus:outline-none focus:ring-1 focus:ring-sky-400"
+                aria-label="Abrir Cerebro.ia / Asistente Core"
+                aria-controls="sea-assistant-panel"
+                aria-expanded="false"
+                title="Abrir Cerebro.ia / Asistente Core"
+            >
+                <span class="footer-cerebro-dot text-[#38BDF8] text-[11px] leading-none select-none transition-colors whitespace-nowrap">●</span>
+                <span class="footer-cerebro-text font-sans tracking-tight text-[#CBD5E1] whitespace-nowrap">Cerebro.ia</span>
+            </button>
+        </div>
+        <div class="footer-right footer-tech-text text-[10px] text-[#94A3B8] text-center sm:text-right truncate mt-1 sm:mt-0" style="color: #94A3B8;">Enterprise Logistics & Voyage Estimation Suite <span class="footer-version ml-1 text-[9px] px-1.5 py-0.5 rounded font-mono" style="background-color: rgba(255, 255, 255, 0.1); color: #94A3B8;">v1.0.1</span></div>
     </footer>
 
     <!-- Módulo de cumplimiento CBAM (importación ES module; expuesto a la calculadora vía window) -->
