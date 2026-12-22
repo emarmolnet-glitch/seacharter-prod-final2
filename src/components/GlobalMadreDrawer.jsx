@@ -1886,6 +1886,7 @@ export function GlobalMadreDrawer({
     return typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
   });
   const [isMadreOpen, setIsMadreOpen] = useState(isOpen);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [internalIsMuted, setInternalIsMuted] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [activeAuditContext, setActiveAuditContext] = useState(null);
@@ -2699,37 +2700,75 @@ export function GlobalMadreDrawer({
     <Draggable nodeRef={nodeRef} handle=".drag-handle" cancel="button, .madre-header-controls">
       <aside
         ref={nodeRef}
-        className={`fixed bottom-4 right-4 z-[9999] w-[450px] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${currentLang === 'en' ? 'notranslate' : ''}`}
-        style={isRtl ? { left: '1rem', right: 'auto' } : undefined}
+        className={`fixed bottom-4 right-4 z-[9999] w-[min(620px,calc(100vw-120px))] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${isExpanded ? 'sm:w-[min(780px,calc(100vw-60px))]' : ''} ${currentLang === 'en' ? 'notranslate' : ''}`}
+        style={{
+          bottom: '44px',
+          width: isExpanded ? 'min(780px, calc(100vw - 60px))' : 'min(620px, calc(100vw - 120px))',
+          height: isExpanded ? 'min(82vh, 760px)' : 'min(74vh, 680px)',
+          minHeight: '520px',
+          maxHeight: 'calc(100vh - 60px)',
+          ...(isRtl ? { left: '1rem', right: 'auto' } : {})
+        }}
         translate={currentLang === 'en' ? 'no' : undefined}
       >
         {/* HEADER A PRUEBA DE CONFLICTOS CSS */}
-        <header className="drag-handle cursor-move bg-white border-b border-gray-100 p-3 flex justify-between items-center select-none w-full overflow-hidden gap-4">
+        <header
+          className="drag-handle cursor-move bg-white border-b border-gray-100 p-3 flex justify-between items-center select-none w-full overflow-visible gap-2"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', maxWidth: 'none', position: 'static', boxSizing: 'border-box' }}
+        >
           
-          <div className="flex flex-row items-center gap-2 shrink-0 pointer-events-none">
+          <div className="flex flex-row items-center gap-2 shrink-0">
             <img src="/MADRE.png" alt="MADRE" className="w-6 h-6 rounded-full shadow-sm shrink-0" />
-            <span className="font-bold text-sm text-gray-800">MADRE</span>
-            <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-full">Cerebro Central</span>
-          </div>
-
-          <div className="madre-header-controls flex flex-row items-center justify-end gap-1.5 shrink-0">
+            <span className="font-bold text-sm text-gray-800 whitespace-nowrap shrink-0">MADRE</span>
+            <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-full hidden sm:inline-block whitespace-nowrap shrink-0">Cerebro Central</span>
             <button 
               type="button" 
               id="btn-madre-scan-screen"
               onClick={handleScan} 
-              className="text-gray-600 hover:bg-gray-100 border border-gray-200 rounded-md px-2 py-1 text-xs font-semibold flex flex-row items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="text-gray-600 hover:bg-gray-100 border border-gray-200 rounded-md px-2.5 py-1 text-xs font-semibold flex flex-row items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ml-1"
               title="Escanear Pantalla"
+              aria-label="Escanear Pantalla"
             >
               <span className="text-emerald-600 font-bold text-sm">⚡</span>
-              <span className="hidden sm:inline-block">Escanear</span>
+              <span className="whitespace-nowrap">Escanear</span>
             </button>
-            <button type="button" onClick={toggleMute} className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" title={isMuted ? 'Activar voz' : 'Silenciar voz'}>
+          </div>
+
+          <div className="madre-header-controls flex flex-row items-center justify-end gap-1.5 shrink-0" style={{ marginLeft: 'auto' }}>
+            <button 
+              type="button" 
+              onClick={toggleMute} 
+              className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" 
+              title={isMuted ? 'Activar voz' : 'Silenciar voz'}
+              aria-label={isMuted ? 'Activar voz' : 'Silenciar voz'}
+            >
               {isMuted ? '🔇' : '🔊'}
             </button>
-            <button type="button" onClick={handleReset} className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" title="Reiniciar">
+            <button 
+              type="button" 
+              onClick={() => setIsExpanded(!isExpanded)} 
+              className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-xs font-bold cursor-pointer shrink-0" 
+              title={isExpanded ? 'Restaurar tamaño' : 'Expandir panel'}
+              aria-label={isExpanded ? 'Restaurar tamaño' : 'Expandir panel'}
+            >
+              {isExpanded ? '🗗' : '⛶'}
+            </button>
+            <button 
+              type="button" 
+              onClick={handleReset} 
+              className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" 
+              title="Reiniciar"
+              aria-label="Reiniciar"
+            >
               🔄
             </button>
-            <button type="button" onClick={handleClose} className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors font-bold text-sm cursor-pointer shrink-0" title="Cerrar">
+            <button 
+              type="button" 
+              onClick={handleClose} 
+              className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors font-bold text-sm cursor-pointer shrink-0" 
+              title="Cerrar"
+              aria-label="Cerrar"
+            >
               ✕
             </button>
           </div>
@@ -2755,7 +2794,7 @@ export function GlobalMadreDrawer({
         )}
 
         {/* CUERPO DEL CHAT LIMPIO */}
-        <div className="overflow-y-auto max-h-[60vh] min-h-[300px] bg-gray-50 p-4 flex flex-col gap-3">
+        <div className="flex-1 min-h-0 overflow-y-auto max-h-[60vh] bg-gray-50 p-4 flex flex-col gap-3">
           {messages.map((m) => (
             <div key={m.id} className={`flex flex-col w-full ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
               <div className={`text-xs max-w-[90%] sm:max-w-[88%] leading-relaxed font-medium p-3 rounded-xl shadow-sm border ${m.sender === 'user' ? 'bg-blue-50 border border-blue-100 text-gray-800 whitespace-pre-wrap' : m.isError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border border-gray-200 text-gray-800'}`}>
@@ -2787,7 +2826,7 @@ export function GlobalMadreDrawer({
             🎙️
           </button>
           <form onSubmit={handleSubmit} className="flex gap-2 flex-1">
-            <input ref={inputRef} type="text" value={inputValue} onChange={(e) => setInputValue(e.target.value)} disabled={isLoading} placeholder="Comando a MADRE..." className="bg-white border border-gray-200 text-gray-800 placeholder-gray-400 rounded-lg p-2 w-full text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all" />
+            <input ref={inputRef} type="text" value={inputValue} onChange={(e) => setInputValue(e.target.value)} disabled={isLoading} placeholder={currentLang === 'en' ? 'Comment to MADRE...' : 'Comenta a MADRE...'} className="bg-white border border-gray-200 text-gray-800 placeholder-gray-400 rounded-lg p-2 w-full text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all" />
             <button type="submit" onClick={handleAudioUnlock} disabled={isLoading || !inputValue.trim()} className="px-4 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 shrink-0 cursor-pointer">
               Enviar
             </button>

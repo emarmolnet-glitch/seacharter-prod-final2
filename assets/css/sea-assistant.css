@@ -25,7 +25,7 @@
 .sca-panel {
   position: fixed;
   right: max(24px, env(safe-area-inset-right));
-  bottom: max(130px, calc(env(safe-area-inset-bottom) + 100px));
+  bottom: max(48px, calc(env(safe-area-inset-bottom) + 44px));
   z-index: 2147483501;
   width: min(410px, calc(100vw - 32px));
   height: min(640px, calc(100vh - 120px));
@@ -41,9 +41,14 @@
   transition: opacity 180ms ease, transform 180ms ease, visibility 180ms ease;
 }
 
-/* Pestaña / Flechita Lateral del Asistente IA */
+/* Pestaña / Flechita Lateral del Asistente IA (Oculta visualmente en favor del disparador central del footer) */
 .sea-assistant-fab,
 #sea-assistant-toggle {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden !important;
+  /* Legacy placement reference: right: 1.5rem; bottom: 4rem; */
   position: fixed;
   right: 0;
   bottom: 112px;
@@ -979,7 +984,7 @@
 
   .sca-panel {
     right: 12px;
-    bottom: max(100px, calc(env(safe-area-inset-bottom) + 80px));
+    bottom: max(48px, calc(env(safe-area-inset-bottom) + 44px));
     width: calc(100vw - 24px);
     height: min(680px, calc(100dvh - 96px));
     min-height: 360px;
@@ -1004,6 +1009,104 @@
 }
 
 /* --- ESTILOS PARA ADJUNTAR ARCHIVOS EN EL CHAT --- */
+/* Blindaje de la cabecera de MADRE contra reglas globales de header */
+.drag-handle,
+aside header.drag-handle,
+.madre-header {
+  display: flex !important;
+  flex-direction: row !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  width: 100% !important;
+  max-width: none !important;
+  grid-template-columns: none !important;
+  box-sizing: border-box !important;
+}
+
+/* Disparador centrado en el footer para Cerebro.ia / Asistente Core: Estilo Cápsula Header Oscuro */
+html body footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill,
+body.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill,
+.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill,
+footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill,
+#footer-cerebro-toggle.footer-cerebro-pill,
+.footer-cerebro-pill {
+  background: rgba(255, 255, 255, 0.06) !important;
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  background-image: none !important;
+  border: 1px solid rgba(148, 163, 184, 0.35) !important;
+  color: #CBD5E1 !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  transition: all 180ms ease !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+html body footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:hover,
+body.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:hover,
+.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:hover,
+footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:hover,
+#footer-cerebro-toggle.footer-cerebro-pill:hover,
+.footer-cerebro-pill:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  background-image: none !important;
+  border-color: rgba(148, 163, 184, 0.58) !important;
+  color: #F8FAFC !important;
+}
+
+html body footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:active,
+body.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:active,
+.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:active,
+footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill:active,
+#footer-cerebro-toggle.footer-cerebro-pill:active,
+.footer-cerebro-pill:active {
+  background: rgba(255, 255, 255, 0.05) !important;
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  transform: scale(0.98);
+}
+
+html body footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill[aria-expanded="true"],
+html body footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill.is-active,
+body.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill[aria-expanded="true"],
+body.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill.is-active,
+.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill[aria-expanded="true"],
+.theme-light footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill.is-active,
+footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill[aria-expanded="true"],
+footer.app-footer #footer-cerebro-toggle.footer-cerebro-pill.is-active,
+#footer-cerebro-toggle.footer-cerebro-pill[aria-expanded="true"],
+#footer-cerebro-toggle.footer-cerebro-pill.is-active,
+.footer-cerebro-pill[aria-expanded="true"],
+.footer-cerebro-pill.is-active {
+  background: rgba(56, 189, 248, 0.16) !important;
+  background-color: rgba(56, 189, 248, 0.16) !important;
+  background-image: none !important;
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  color: #F8FAFC !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25) !important;
+}
+
+.footer-cerebro-pill .footer-cerebro-dot {
+  color: #38BDF8 !important;
+  text-shadow: 0 0 6px rgba(56, 189, 248, 0.7) !important;
+  white-space: nowrap !important;
+}
+
+.footer-cerebro-pill .footer-cerebro-text {
+  color: #E2E8F0 !important;
+  white-space: nowrap !important;
+}
+
+.footer-cerebro-pill[aria-expanded="true"] .footer-cerebro-dot,
+.footer-cerebro-pill.is-active .footer-cerebro-dot {
+  color: #38BDF8 !important;
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.9) !important;
+}
+
+.footer-cerebro-pill[aria-expanded="true"] .footer-cerebro-text,
+.footer-cerebro-pill.is-active .footer-cerebro-text {
+  color: #F8FAFC !important;
+}
+
 .sca-attachments-tray {
   display: flex;
   flex-wrap: wrap;
