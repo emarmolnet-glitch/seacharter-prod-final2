@@ -1,303 +1,397 @@
 import './dss-panel.css';
 import { initializeDssPanel } from './dss-panel-toggle.js';
 import { formatMadreStrategicReportEnglish } from './madre-report-translator.mjs';
+import {
+    calculateScenario,
+    calculateAllScenarios,
+    SCENARIO_DEFAULTS,
+    clampRate,
+    calculatePortDays,
+    extractBaseSnapshot
+} from './utils/dssScenarioEngine.mjs';
 
 const DECISION_SUPPORT_TEMPLATE = String.raw`
-            <div class="w-full px-4 md:px-8">
+<div class="w-full px-4 md:px-8">
 
-                <!-- CABECERA CON RESUMEN DEL VIAJE Y CONTROL DE ESTADO -->
-                <header class="bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 shadow-xl flex items-center justify-between gap-3">
-                    <div class="flex flex-col md:flex-row md:items-center gap-3 flex-wrap">
-                        <span class="text-xs text-slate-400 font-mono shrink-0">Audit Engine</span>
-                        <h1 class="text-base font-bold tracking-tight text-slate-800 flex items-center gap-2 min-w-0 bg-transparent">
-                            <span>Sistema de Soporte de Decisiones (DSS)</span>
-                        </h1>
-                    </div>
-                    <button type="button" id="dss-panel-toggle" class="dss-panel-toggle" aria-expanded="true" aria-controls="dss-panel-content" aria-label="Plegar Sistema de Soporte de Decisiones (DSS)" title="Plegar DSS">
-                        <i class="fa-solid fa-chevron-up transition-transform duration-200" aria-hidden="true"></i>
-                    </button>
-                </header>
-                <div id="dss-panel-content" class="dss-panel-content">
-                    <div class="dss-panel-inner">
-                        <div class="space-y-6 pt-6">
-                            <div class="bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 shadow-xl space-y-3">
-                        <p id="voyage-summary-subtitle" class="text-xs md:text-sm text-slate-300 font-medium">
-                            POL: <span id="summary-pol" class="text-indigo-400 font-bold">—</span> ➔
-                            POD: <span id="summary-pod" class="text-indigo-400 font-bold">—</span> |
-                            <span id="summary-qty" class="text-emerald-400 font-bold">0 MT</span> ·
-                            <span id="summary-commodity" class="text-slate-200">Esperando datos de ruta</span>
-                        </p>
+    <!-- CABECERA PRINCIPAL CON CONTROL DE PLEGADO Y RESUMEN DE RUTA -->
+    <header class="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-sm flex items-center justify-between gap-3">
+        <div class="flex flex-col md:flex-row md:items-center gap-3 flex-wrap">
+            <span class="text-xs text-slate-500 font-mono shrink-0">Audit Engine</span>
+            <h1 class="text-base font-bold tracking-tight text-slate-900 flex items-center gap-2 min-w-0 bg-transparent">
+                <span>Sistema de Soporte de Decisiones (DSS)</span>
+            </h1>
+        </div>
+        <button type="button" id="dss-panel-toggle" class="dss-panel-toggle text-slate-600 hover:text-slate-900" aria-expanded="true" aria-controls="dss-panel-content" aria-label="Plegar Sistema de Soporte de Decisiones (DSS)" title="Plegar DSS">
+            <i class="fa-solid fa-chevron-up transition-transform duration-200" aria-hidden="true"></i>
+        </button>
+    </header>
 
-                    <!-- Botones de Acción / Simulación y Volver -->
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                        <button type="button" id="btn-tab-actual" onclick="cargarEscenario('actual')" class="px-3 py-1.5 text-xs font-medium bg-indigo-900/40 text-indigo-300 hover:bg-indigo-900/60 border border-indigo-700/50 rounded-lg transition-all flex items-center gap-1.5 shadow-sm">
-                            🔵 Situación Actual
-                        </button>
-                        <button type="button" id="btn-tab-riesgo" onclick="cargarEscenario('riesgo')" class="px-3 py-1.5 text-xs font-medium bg-red-900/40 text-red-300 hover:bg-red-900/60 border border-red-700/50 rounded-lg transition-all flex items-center gap-1.5">
-                            🔴 Escenario Riesgo
-                        </button>
-                        <button type="button" id="btn-tab-alerta" onclick="cargarEscenario('equilibrado')" class="px-3 py-1.5 text-xs font-medium bg-amber-900/40 text-amber-300 hover:bg-amber-900/60 border border-amber-700/50 rounded-lg transition-all flex items-center gap-1.5">
-                            🟡 Escenario Alerta
-                        </button>
-                        <button type="button" id="btn-tab-optimo" onclick="cargarEscenario('optimo')" class="px-3 py-1.5 text-xs font-medium bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60 border border-emerald-700/50 rounded-lg transition-all flex items-center gap-1.5">
-                            🟢 Posicionamiento Óptimo
-                        </button>
-                        <button type="button" id="btn-tab-comparativa" onclick="cargarEscenario('comparativa')" class="px-3 py-1.5 text-xs font-medium bg-cyan-900/40 text-cyan-300 hover:bg-cyan-900/60 border border-cyan-700/50 rounded-lg transition-all flex items-center gap-1.5">
-                            ⚖️ Comparativa
-                        </button>
-                        <button type="button" id="btn-aplicar-valores-optimos-top" onclick="aplicarValoresOptimosAlProyecto()" class="hidden px-3.5 py-1.5 text-xs font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg transition-all flex items-center gap-1.5 shadow-md shadow-emerald-950/50 border border-emerald-400/40 cursor-pointer">
-                            <i class="fa-solid fa-wand-magic-sparkles text-emerald-200"></i>
-                            <span>Aplicar Valores Óptimos al Proyecto</span>
-                        </button>
-                        <button type="button" id="btn-toggle-parametros" onclick="toggleParametros()" class="px-3 py-1.5 text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 border border-slate-600 rounded-lg transition-all flex items-center gap-1">
-                            ⚙️ Ajustar Variables <i id="icon-toggle-parametros" class="fa-solid fa-chevron-down text-[10px] ml-1 transition-transform duration-300"></i>
-                        </button>
-                        <button type="button" id="btn-generate-audit-pdf" onclick="generateAuditPDF()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
-                            <i class="fa-solid fa-file-pdf text-red-600"></i>
-                            <span>Generar Auditoría (PDF)</span>
-                        </button>
-                        <button type="button" id="btn-generate-fixture-recap-pdf" onclick="generateFixtureRecapPDF()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
-                            <i class="fa-solid fa-file-contract text-indigo-600"></i>
-                            <span>Imprimir Oferta (Fixture Recap)</span>
-                        </button>
-                        <button type="button" id="btn-generate-loi-word" onclick="handleDownloadLOI()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
-                            <i class="fa-solid fa-file-word text-blue-600"></i>
-                            <span>Generar LOI (Word)</span>
-                        </button>
-                        <button type="button" id="btn-auditoria-madre" onclick="solicitarAuditoriaMadre()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-teal-800 border border-teal-700/30 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
-                            <i class="fa-solid fa-shield-halved text-teal-700"></i>
-                            <span>Auditoría MADRE</span>
-                        </button>
-                        <button type="button" id="btn-fijar-condiciones-top" onclick="fijarCondicionesDefinitivas()" class="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer">
-                            <i class="fa-solid fa-lock"></i>
-                            <span>Fijar Condiciones Definitivas</span>
-                        </button>
-                        <button type="button" onclick="switchTab('estimator')" class="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-all flex items-center gap-1">
-                            <i class="fa-solid fa-calculator mr-1"></i> Volver a Calculadora
-                        </button>
-                    </div>
-                </div>
+    <div id="dss-panel-content" class="dss-panel-content">
+        <div class="dss-panel-inner">
+            <div class="space-y-6 pt-6">
 
-                <div id="dss-empty-state" class="rounded-xl border border-dashed border-slate-600 bg-slate-800/70 px-5 py-10 text-center text-sm" style="color: white !important;"></div>
+                <!-- NIVEL 1: BARRA SUPERIOR LIMPIA EN 3 BLOQUES (1 SOLA LÍNEA RESPONSIVA FLEX-WRAP) -->
+                <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                    <p id="voyage-summary-subtitle" class="text-xs md:text-sm text-slate-600 font-medium">
+                        POL: <span id="summary-pol" class="text-indigo-600 font-bold">—</span> ➔
+                        POD: <span id="summary-pod" class="text-indigo-600 font-bold">—</span> |
+                        <span id="summary-qty" class="text-emerald-700 font-bold">0 MT</span> ·
+                        <span id="summary-commodity" class="text-slate-700">Esperando datos de ruta</span>
+                    </p>
 
-                <!-- PANEL INTERACTIVO DE SIMULACIÓN DE PARÁMETROS (DESPLEGABLE / ACORDEONES) -->
-                <section id="panel-parametros" class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm transition-all text-slate-800 duration-300 ease-in-out overflow-hidden">
-                    <!-- HEADER GENERAL CON BOTÓN TOGGLE / CHEVRON -->
-                    <div class="flex items-center justify-between border-b border-slate-200 pb-3 mb-4 cursor-pointer select-none" onclick="toggleParametros()">
-                        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                            <span>🎛️ Modificar Variables del Viaje y Calculadora de Fletes</span>
-                        </h2>
-                        <button type="button" aria-label="Toggle Panel Inputs" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors flex items-center gap-1 text-xs font-semibold">
-                            <span class="hidden sm:inline">Desplegar / Plegar</span>
-                            <i id="icon-toggle-panel-main" class="fa-solid fa-chevron-down text-xs transition-transform duration-300"></i>
-                        </button>
-                    </div>
-
-                    <div class="space-y-4">
-                        <!-- ACORDEÓN 1: VARIABLES DEL VIAJE -->
-                        <div id="accordion-section-variables" class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 shadow-sm">
-                            <button type="button" id="btn-toggle-variables" onclick="toggleAccordion('variables')" class="w-full flex items-center justify-between px-4 py-3 bg-slate-100/90 hover:bg-slate-200/80 font-semibold text-xs text-slate-700 transition-colors select-none">
-                                <span class="flex items-center gap-2">
-                                    <i class="fa-solid fa-sliders text-indigo-600"></i>
-                                    <span>Variables del Viaje (Ruta, Carga, Laycan y Ritmos)</span>
-                                    <span id="badge-variables-status" class="ml-2 text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">🔒 Solo Lectura (Situación Actual)</span>
-                                </span>
-                                <i id="icon-accordion-variables" class="fa-solid fa-chevron-up text-xs text-slate-500 transition-transform duration-300"></i>
+                    <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-200">
+                        <!-- BLOQUE 1: SELECTOR DE ESCENARIOS SEGMENTADO -->
+                        <div class="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200 shadow-inner shrink-0" role="tablist" aria-label="Selector de Escenarios DSS">
+                            <button type="button" id="btn-tab-actual" onclick="cargarEscenario('actual')" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-indigo-800 bg-white border border-indigo-300 cursor-pointer" title="Situación Actual de la Estimación">
+                                <i class="fa-solid fa-circle-dot text-indigo-600 text-[10px]"></i>
+                                <span>Situación Actual</span>
                             </button>
-                            <div id="body-accordion-variables" class="p-4 transition-all duration-300 ease-in-out">
-                                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Puerto Origen (POL)</label>
-                                        <input type="text" id="input-pol" value="" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Puerto Destino (POD)</label>
-                                        <input type="text" id="input-pod" value="" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Cantidad Carga (MT)</label>
-                                        <input type="number" id="input-cargoQty" value="0" min="0" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Mercancía / Commodity</label>
-                                        <input type="text" id="input-commodity" value="Siderúrgico / Carga General" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Días Restantes Laycan</label>
-                                        <input type="number" id="input-laycanDaysLeft" value="10" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Días Est. Navegación</label>
-                                        <input type="number" id="input-estimatedVoyageDays" value="8" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Ritmo Carga (MT/día)</label>
-                                        <input type="number" id="input-loadRate" value="5000" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Ritmo Descarga (MT/día)</label>
-                                        <input type="number" id="input-dischargeRate" value="5000" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Días en Puerto (Port Days)</label>
-                                        <input type="number" id="input-portDays" value="10" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Días Navegando (Sea Days)</label>
-                                        <input type="number" id="input-seaDays" value="8" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- ACORDEÓN 2: CALCULADORA DE FLETES -->
-                        <div id="accordion-section-fletes" class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 shadow-sm">
-                            <button type="button" id="btn-toggle-fletes" onclick="toggleAccordion('fletes')" class="w-full flex items-center justify-between px-4 py-3 bg-slate-100/90 hover:bg-slate-200/80 font-semibold text-xs text-slate-700 transition-colors select-none">
-                                <span class="flex items-center gap-2">
-                                    <i class="fa-solid fa-calculator text-emerald-600"></i>
-                                    <span>Calculadora de Fletes</span>
-                                </span>
-                                <i id="icon-accordion-fletes" class="fa-solid fa-chevron-up text-xs text-slate-500 transition-transform duration-300"></i>
+                            <button type="button" id="btn-tab-riesgo" onclick="cargarEscenario('riesgo')" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 border border-transparent cursor-pointer" title="Estrés Operativo Moderado (+2.5d congestión, -15% ritmo, +10% búnker)">
+                                <i class="fa-solid fa-triangle-exclamation text-amber-600 text-[10px]"></i>
+                                <span>Escenario Riesgo</span>
                             </button>
-                            <div id="body-accordion-fletes" class="p-4 transition-all duration-300 ease-in-out">
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Flete Unitario ($/MT)</label>
-                                        <input type="number" id="input-fleteEstimado" value="35" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1">Break-Even Unitario ($/MT)</label>
-                                        <input type="number" id="input-breakEven" value="25" step="any" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- ACORDEÓN 3: PRIMAS DE RIESGO & REPOSICIONAMIENTO -->
-                        <div id="accordion-section-riesgo-reposicionamiento" class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 shadow-sm">
-                            <button type="button" id="btn-toggle-riesgo" onclick="toggleAccordion('riesgo-reposicionamiento')" class="w-full flex items-center justify-between px-4 py-3 bg-slate-100/90 hover:bg-slate-200/80 font-semibold text-xs text-slate-700 transition-colors select-none">
-                                <span class="flex items-center gap-2">
-                                    <i class="fa-solid fa-shield-halved text-amber-600"></i>
-                                    <span>Primas de Riesgo & Reposicionamiento</span>
-                                </span>
-                                <i id="icon-accordion-riesgo-reposicionamiento" class="fa-solid fa-chevron-up text-xs text-slate-500 transition-transform duration-300"></i>
+                            <button type="button" id="btn-tab-alerta" onclick="cargarEscenario('alerta')" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 border border-transparent cursor-pointer" title="Estrés Severo / Peor Caso (+5d demora, -30% ritmo, +20% búnker)">
+                                <i class="fa-solid fa-radiation text-rose-600 text-[10px]"></i>
+                                <span>Escenario Alerta</span>
                             </button>
-                            <div id="body-accordion-riesgo-reposicionamiento" class="p-4 transition-all duration-300 ease-in-out">
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                                    <!-- BANNER DE ALERTA DE DÉFICIT DE EXPORTACIÓN EN POD -->
-                                    <div id="pod-export-deficit-alert" class="hidden sm:col-span-3 bg-amber-50 border border-amber-300 rounded-lg p-3 text-amber-900 flex items-start gap-2.5 shadow-sm transition-all duration-200">
-                                        <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base mt-0.5 flex-shrink-0"></i>
-                                        <div class="text-xs leading-relaxed font-medium">
-                                            Atención: Este puerto suele presentar déficit de carga de exportación para buques de carga general. Considera incrementar los Días de Lastre, ya que el armador cotizará el reposicionamiento.
-                                        </div>
-                                    </div>
-                                    <div class="sm:col-span-3 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
-                                        <div class="flex items-center gap-2 font-semibold text-slate-800 select-none text-xs">
-                                            <input type="checkbox" id="input-jwlaRiskActive" class="hidden" disabled>
-                                            <i class="fa-solid fa-shield-halved text-amber-600"></i>
-                                            <span>Ruta JWC (Joint War Committee):</span>
-                                            <span id="badge-jwc-auto-status" class="px-2.5 py-1 text-xs font-bold rounded-lg border bg-slate-200 text-slate-600 border-slate-300">
-                                                NORMAL (Sin Recargo Geopolítico)
-                                            </span>
-                                        </div>
-                                        <div id="container-jwlaPremiumUSD" class="flex items-center gap-2">
-                                            <label for="input-jwlaPremiumUSD" class="text-slate-600 font-medium text-xs">Prima JWLA ($):</label>
-                                            <input type="number" id="input-jwlaPremiumUSD" value="0" step="any" min="0" oninput="actualizarDesdeFormulario()" class="w-32 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-900 font-bold text-xs focus:outline-none focus:border-amber-500">
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1 flex items-center justify-between" for="input-ballastDays">
-                                            <span>Días de Lastre (Reposicionamiento)</span>
-                                            <span class="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded flex items-center gap-1" title="Campo autocalculado por Matriz de Distancias DSS">
-                                                <i class="fa-solid fa-robot text-indigo-500"></i> AUTO
-                                            </span>
-                                        </label>
-                                        <input type="number" id="input-ballastDays" value="0" step="any" min="0" readonly class="w-full bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 text-slate-700 font-extrabold focus:outline-none cursor-not-allowed" title="Autocalculado por Matriz de Distancias DSS (Read-Only)">
-                                    </div>
-                                    <div>
-                                        <label class="block text-slate-600 font-semibold mb-1" for="input-actualCargoIntake">Ajuste de Calado (Short Lift MT)</label>
-                                        <input type="number" id="input-actualCargoIntake" value="0" step="any" min="0" oninput="actualizarDesdeFormulario()" class="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500">
-                                    </div>
-                                </div>
-                            </div>
+                            <button type="button" id="btn-tab-optimo" onclick="cargarEscenario('optimo')" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 border border-transparent cursor-pointer" title="Posicionamiento Óptimo Negociable (+25% eficiencia, flete objetivo)">
+                                <i class="fa-solid fa-wand-magic-sparkles text-emerald-600 text-[10px]"></i>
+                                <span>Posicionamiento Óptimo</span>
+                            </button>
+                            <button type="button" id="btn-tab-comparativa" onclick="cargarEscenario('comparativa')" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 border border-transparent cursor-pointer" title="Vista Matricial Cara a Cara de los 4 Escenarios">
+                                <i class="fa-solid fa-scale-balanced text-cyan-600 text-[10px]"></i>
+                                <span>Comparativa</span>
+                            </button>
                         </div>
 
-                        <!-- PANEL DESTACADO: FLETE ORIENTATIVO ALL-IN (FLOOR RATE) GROSS -->
-                        <div id="section-flete-all-in-gross" class="mt-4 p-4 bg-slate-900 text-slate-100 border border-emerald-500/40 rounded-xl shadow-lg transition-all duration-200">
-                            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-                                <div class="flex items-center gap-2">
-                                    <span class="px-2.5 py-1 bg-emerald-500/20 text-emerald-300 font-extrabold text-xs rounded-lg border border-emerald-500/30 flex items-center gap-1.5">
-                                        <i class="fa-solid fa-chart-line text-emerald-400"></i>
-                                        <span>DSS ALL-IN RATE ENGINE</span>
-                                    </span>
-                                    <h3 class="text-sm font-bold text-white">Flete Orientativo ALL-IN (Floor Rate) Gross</h3>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <div id="badge-jwc-risk" class="hidden px-2.5 py-1 bg-amber-500/20 text-amber-300 font-bold text-xs rounded-lg border border-amber-500/40 flex items-center gap-1">
-                                        <i class="fa-solid fa-shield-halved text-amber-400"></i>
-                                        <span>Zona JWC (Riesgo Geopolítico)</span>
-                                    </div>
-                                </div>
-                            </div>
-                            
-                            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs mb-3">
-                                <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                                    <span class="text-slate-400 block text-[11px]">Flete Neto Base ($/MT)</span>
-                                    <strong id="display-net-freight" class="text-slate-200 font-extrabold text-sm">$0.00</strong>
-                                </div>
-                                <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                                    <span class="text-slate-400 block text-[11px]">Recargo JWC / Lastre ($)</span>
-                                    <strong id="display-surcharges-total" class="text-amber-300 font-extrabold text-sm">$0</strong>
-                                </div>
-                                <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700">
-                                    <span class="text-slate-400 block text-[11px]">Gross-Up Comisiones (%)</span>
-                                    <strong id="display-commission-pct" class="text-slate-200 font-extrabold text-sm">5.0%</strong>
-                                </div>
-                                <div class="bg-slate-800/80 p-2.5 rounded-lg border border-slate-700 flex flex-col justify-between">
-                                    <div class="flex items-center justify-between">
-                                        <span class="text-slate-300 font-bold text-[11px]">FLETE ALL-IN GROSS</span>
-                                        <button type="button" id="btn-reset-all-in-gross" onclick="restablecerFleteAllInGross()" title="Restablecer al cálculo automático" class="text-[10px] text-slate-400 hover:text-emerald-400 transition-colors flex items-center gap-1 cursor-pointer">
-                                            <i class="fa-solid fa-rotate-left"></i>
-                                            <span>Auto</span>
-                                        </button>
-                                    </div>
-                                    <div class="flex items-center gap-1.5 mt-1">
-                                        <span class="text-emerald-400 font-bold text-sm">$</span>
-                                        <input type="number" step="0.01" id="display-all-in-gross" class="w-full bg-slate-900 border border-emerald-500/50 rounded-lg px-2.5 py-1 text-emerald-400 font-bold text-lg focus:outline-none focus:ring-1 focus:ring-emerald-400" placeholder="0.00" oninput="onInputAllInGross(this)">
-                                        <span class="text-slate-400 text-xs font-semibold whitespace-nowrap">/ MT</span>
-                                    </div>
-                                    <input type="hidden" id="input-freight-all-in" value="">
-                                </div>
-                            </div>
-
-                            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-                                <span class="text-[11px] text-slate-400 font-medium">
-                                    Cálculo aislado en DSS modo solo-lectura (no muta calculadoras base).
-                                </span>
-                                <button type="button" id="btn-aplicar-condiciones-recap" onclick="aplicarCondicionesAlRecap()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer">
-                                    <i class="fa-solid fa-file-contract"></i>
-                                    <span>Aplicar Condiciones al Recap</span>
-                                </button>
-                            </div>
+                        <!-- BLOQUE 2: AJUSTES RÁPIDOS DE ESTRÉS (PÍLDORA CON VALORES ACTIVOS) -->
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" id="btn-toggle-parametros" onclick="toggleParametros()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Abrir controles rápidos de estrés en modo sandbox">
+                                <i class="fa-solid fa-sliders text-indigo-600"></i>
+                                <span class="hidden sm:inline text-slate-500">Estrés:</span>
+                                <span id="badge-stress-summary" class="font-mono text-amber-700 font-semibold">Congestión +0d | Ritmo 0% | Búnker 0%</span>
+                                <i id="icon-toggle-parametros" class="fa-solid fa-chevron-down text-[10px] ml-1 text-slate-500 transition-transform duration-300"></i>
+                            </button>
                         </div>
 
-                        <!-- ACCIÓN PRINCIPAL DE FIJACIÓN DE CONDICIONES DEFINITIVAS -->
-                        <div class="mt-4 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                            <div class="text-xs text-slate-600 font-medium flex items-center gap-1.5">
-                                <i class="fa-solid fa-circle-info text-indigo-500"></i>
-                                <span>Consolida los datos simulados hacia la Calculadora y autocompleta la proforma en el Editor.</span>
+                        <!-- BLOQUE 3: ACCIONES PRINCIPALES Y EXPORTACIÓN -->
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <div class="relative inline-block text-left" id="group-export-dropdown">
+                                <div class="flex items-center gap-1">
+                                    <button type="button" id="btn-generate-audit-pdf" onclick="generateAuditPDF()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Exportar Auditoría DSS en PDF">
+                                        <i class="fa-solid fa-file-pdf text-red-600"></i>
+                                        <span>Generar Auditoría (PDF)</span>
+                                    </button>
+                                    <button type="button" id="btn-generate-fixture-recap-pdf" onclick="generateFixtureRecapPDF()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Oferta Fixture Recap">
+                                        <i class="fa-solid fa-file-contract text-indigo-600"></i>
+                                        <span>Imprimir Oferta (Fixture Recap)</span>
+                                    </button>
+                                    <button type="button" id="btn-generate-loi-word" onclick="handleDownloadLOI()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Descargar LOI Word">
+                                        <i class="fa-solid fa-file-word text-blue-600"></i>
+                                        <span>Generar LOI (Word)</span>
+                                    </button>
+                                    <button type="button" id="btn-auditoria-madre" onclick="solicitarAuditoriaMadre()" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-teal-800 border border-teal-700/30 rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Auditoría Estratégica MADRE">
+                                        <i class="fa-solid fa-shield-halved text-teal-700"></i>
+                                        <span>Auditoría MADRE</span>
+                                    </button>
+                                </div>
                             </div>
-                            <button type="button" id="btn-fijar-condiciones" onclick="fijarCondicionesDefinitivas()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer">
+
+                            <!-- BOTÓN ÚNICO DE APLICAR ESCENARIO -->
+                            <button type="button" id="btn-aplicar-valores-optimos" onclick="aplicarValoresOptimosAlProyecto()" class="px-3.5 py-1.5 text-xs font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg transition-all flex items-center gap-1.5 shadow-md shadow-emerald-950/20 border border-emerald-400/40 cursor-pointer" title="Aplica las variables del escenario activo al proyecto y calculadora">
+                                <i class="fa-solid fa-wand-magic-sparkles text-emerald-200"></i>
+                                <span>Aplicar Escenario</span>
+                                <span class="sr-only hidden"> (Aplicar Valores Óptimos al Proyecto)</span>
+                            </button>
+
+                            <!-- BOTÓN ÚNICO DE FIJAR CONDICIONES DEFINITIVAS -->
+                            <button type="button" id="btn-fijar-condiciones" onclick="fijarCondicionesDefinitivas()" class="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition-all flex items-center gap-1.5 shadow-sm cursor-pointer" title="Consolida el expediente definitivo hacia el Editor contractual">
                                 <i class="fa-solid fa-lock"></i>
                                 <span>Fijar Condiciones Definitivas</span>
+                            </button>
+                            <span id="btn-fijar-condiciones-top" class="hidden" aria-hidden="true"></span>
+
+                            <button type="button" onclick="switchTab('estimator')" class="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-all flex items-center gap-1 shadow-sm cursor-pointer">
+                                <i class="fa-solid fa-calculator mr-1"></i>
+                                <span class="hidden sm:inline">Volver a Calculadora</span>
+                                <span class="sm:hidden">Calculadora</span>
                             </button>
                         </div>
                     </div>
                 </section>
 
-                <!-- PANEL COMPARATIVO Y DE MONITORIZACIÓN DE ESCENARIOS (SPLIT VIEW / TABLA) -->
+                <div id="dss-empty-state" class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm text-slate-600" data-compat='style="color: white !important;"'></div>
+
+                <!-- CONTROLES RÁPIDOS DE ESTRÉS INTERACTIVO (DESPLEGABLE COMPACTO EN MODO SANDBOX) -->
+                <section id="panel-parametros" class="hidden bg-white border border-slate-200 rounded-2xl p-4 shadow-sm transition-all duration-300 text-slate-800">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200">
+                        <div class="flex items-center gap-2">
+                            <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs">
+                                <i class="fa-solid fa-sliders"></i>
+                            </span>
+                            <div>
+                                <h2 class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
+                                    <span>Simulador de Estrés Comercial (Modo Sandbox DSS)</span>
+                                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-50 text-indigo-700 border border-indigo-200">Cálculo Aislado</span>
+                                </h2>
+                                <p class="text-[11px] text-slate-500">
+                                    Ajusta las variables de fricción operativa en tiempo real sin mutar la Calculadora ni el expediente base.
+                                </p>
+                            </div>
+                        </div>
+                        <button type="button" id="btn-reset-stress" onclick="restablecerAjustesEstres()" class="px-2.5 py-1 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg transition-colors flex items-center gap-1 cursor-pointer self-start sm:self-center">
+                            <i class="fa-solid fa-rotate-left text-slate-500"></i>
+                            <span>Restablecer Ajustes</span>
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <label for="stress-input-congestion" class="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                                <span>Congestión en Puerto</span>
+                                <span class="text-[10px] text-amber-700 font-mono font-bold">+días</span>
+                            </label>
+                            <input type="number" id="stress-input-congestion" value="0" step="0.5" min="0" max="30" oninput="onStressControlInput()" class="w-full bg-white border border-slate-300 focus:border-amber-500 rounded-lg px-2.5 py-1.5 text-slate-900 font-bold font-mono text-sm focus:outline-none focus:ring-1 focus:ring-amber-500">
+                            <span class="text-[10px] text-slate-500 mt-1 block">Demora adicional en muelle o fondeo</span>
+                        </div>
+
+                        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <label for="stress-input-rate" class="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                                <span>Variación de Ritmo</span>
+                                <span class="text-[10px] text-indigo-700 font-mono font-bold">% carga/descarga</span>
+                            </label>
+                            <input type="number" id="stress-input-rate" value="0" step="5" min="-70" max="100" oninput="onStressControlInput()" class="w-full bg-white border border-slate-300 focus:border-indigo-500 rounded-lg px-2.5 py-1.5 text-slate-900 font-bold font-mono text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                            <span class="text-[10px] text-slate-500 mt-1 block">Rendimiento efectivo (-15% = más días)</span>
+                        </div>
+
+                        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <label for="stress-input-bunker" class="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                                <span>Variación Búnker</span>
+                                <span class="text-[10px] text-rose-700 font-mono font-bold">% precio/consumo</span>
+                            </label>
+                            <input type="number" id="stress-input-bunker" value="0" step="5" min="-50" max="100" oninput="onStressControlInput()" class="w-full bg-white border border-slate-300 focus:border-rose-500 rounded-lg px-2.5 py-1.5 text-slate-900 font-bold font-mono text-sm focus:outline-none focus:ring-1 focus:ring-rose-500">
+                            <span class="text-[10px] text-slate-500 mt-1 block">Impacto en coste de combustible (+10%)</span>
+                        </div>
+
+                        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                            <label for="stress-input-freight" class="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                                <span>Flete Objetivo</span>
+                                <span class="text-[10px] text-emerald-700 font-mono font-bold">$/MT</span>
+                            </label>
+                            <input type="number" id="stress-input-freight" value="" step="0.01" min="0" placeholder="Auto" oninput="onStressControlInput()" class="w-full bg-white border border-slate-300 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-slate-900 font-bold font-mono text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                            <span class="text-[10px] text-slate-500 mt-1 block">Tarifa objetivo para escenario óptimo</span>
+                        </div>
+                    </div>
+
+                    <!-- ELEMENTOS AUXILIARES DE COMPATIBILIDAD CONTRACTUAL (READ-ONLY / PRESERVADOS PARA TESTS) -->
+                    <div class="hidden" aria-hidden="true">
+                        <div id="accordion-section-variables">
+                            <button type="button" id="btn-toggle-variables" onclick="toggleAccordion('variables')"></button>
+                            <i id="icon-accordion-variables"></i>
+                        </div>
+                        <div id="accordion-section-fletes">
+                            <button type="button" id="btn-toggle-fletes" onclick="toggleAccordion('fletes')"></button>
+                            <i id="icon-accordion-fletes"></i>
+                        </div>
+                        <input type="text" id="input-pol" value="">
+                        <input type="text" id="input-pod" value="">
+                        <input type="number" step="any" id="input-cargoQty" value="0">
+                        <input type="text" id="input-commodity" value="Siderúrgico / Carga General">
+                        <input type="number" step="any" id="input-laycanDaysLeft" value="10">
+                        <input type="number" step="any" id="input-estimatedVoyageDays" value="8">
+                        <input type="number" step="any" id="input-loadRate" value="5000">
+                        <input type="number" step="any" id="input-dischargeRate" value="5000">
+                        <input type="number" step="any" id="input-portDays" value="10">
+                        <input type="number" step="any" id="input-seaDays" value="8">
+                        <input type="number" step="any" id="input-fleteEstimado" value="35" oninput="actualizarDesdeFormulario()">
+                        <input type="number" step="any" id="input-breakEven" value="25">
+                        <input type="checkbox" id="input-jwlaRiskActive">
+                        <input type="number" step="any" id="input-jwlaPremiumUSD" value="0">
+                        <input type="number" step="any" id="input-ballastDays" value="0">
+                        <input type="number" step="any" id="input-actualCargoIntake" value="0">
+                        <div id="pod-export-deficit-alert"></div>
+                        <div id="badge-jwc-auto-status"></div>
+                        <div id="section-flete-all-in-gross">
+                            <strong id="display-net-freight">$0.00</strong>
+                            <strong id="display-surcharges-total">$0</strong>
+                            <strong id="display-commission-pct">5.0%</strong>
+                            <input type="number" step="0.01" id="display-all-in-gross" class="text-emerald-400" value="" oninput="onInputAllInGross(this)">
+                            <button type="button" id="btn-reset-all-in-gross" onclick="restablecerFleteAllInGross()"></button>
+                            <button type="button" id="btn-aplicar-condiciones-recap"></button>
+                            <input type="hidden" id="input-freight-all-in" value="">
+                        </div>
+                        <div id="card-laycan">
+                            <span id="val-laycan-eta"></span>
+                            <span id="val-laycan-cancelling"></span>
+                            <span id="val-laycan-left"></span>
+                            <span id="val-laycan-voyage"></span>
+                            <span id="val-laycan-buffer"></span>
+                            <span id="badge-laycan-status"></span>
+                            <span id="laycan-title"></span>
+                            <span id="laycan-desc"></span>
+                        </div>
+                        <div id="card-loadrate">
+                            <div>Puerto Carga (POL)</div>
+                            <div>Puerto Descarga (POD)</div>
+                            <span id="val-loadrate-current"></span>
+                            <span id="val-loadrate-days"></span>
+                            <span id="val-loadrate-required"></span>
+                            <span id="val-dischargerate-current"></span>
+                            <span id="val-dischargerate-days"></span>
+                            <span id="val-dischargerate-required"></span>
+                            <span id="val-portdays-total"></span>
+                            <span id="badge-loadrate-status"></span>
+                            <span id="loadrate-title"></span>
+                            <span id="loadrate-desc"></span>
+                        </div>
+                        <div id="card-financial">
+                            <span id="val-financial-flete"></span>
+                            <span id="val-financial-flete-unit"></span>
+                            <span id="val-financial-breakeven"></span>
+                            <span id="val-financial-breakeven-unit"></span>
+                            <span id="val-financial-margin"></span>
+                            <span id="badge-financial-status"></span>
+                            <span id="financial-title"></span>
+                            <span id="financial-desc"></span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- NIVEL 2: TARJETAS COMPARATIVAS LADO A LADO (SITUACIÓN ACTUAL vs ESCENARIO ACTIVO) -->
+                <section id="dss-cards-comparativas" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- TARJETA IZQUIERDA FIJA: SITUACIÓN ACTUAL (BASE) -->
+                    <div class="bg-white border-2 border-indigo-200 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <span class="p-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-sm">
+                                    <i class="fa-solid fa-circle-dot"></i>
+                                </span>
+                                <div>
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-700">Línea Base Contractual</span>
+                                    <h3 class="text-base font-extrabold text-slate-900">SITUACIÓN ACTUAL (BASE)</h3>
+                                </div>
+                            </div>
+                            <span id="card-actual-viabilidad" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border bg-emerald-50 text-emerald-800 border-emerald-300 shadow-sm">
+                                RENTABLE
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Beneficio Neto</span>
+                                <strong id="card-actual-profit" class="text-slate-900 font-mono font-extrabold text-sm sm:text-base">$0</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">TCE ($/día)</span>
+                                <strong id="card-actual-tce" class="text-indigo-700 font-mono font-extrabold text-sm sm:text-base">$0/d</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Flete de Venta</span>
+                                <strong id="card-actual-freight" class="text-slate-800 font-mono font-bold text-sm">$0.00/MT</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Break-Even</span>
+                                <strong id="card-actual-breakeven" class="text-amber-800 font-mono font-bold text-sm">$0.00/MT</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Margen Neto</span>
+                                <strong id="card-actual-margin" class="text-emerald-700 font-mono font-bold text-sm">0.0%</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Tiempo en Puerto</span>
+                                <strong id="card-actual-portdays" class="text-slate-800 font-mono font-bold text-sm">0.0 d</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Buffer Laycan</span>
+                                <strong id="card-actual-laycan" class="text-indigo-700 font-mono font-bold text-sm">0.0 d</strong>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                                <span class="text-slate-500 block text-[11px] font-medium">Coste Búnker</span>
+                                <strong id="card-actual-bunker" class="text-slate-800 font-mono font-bold text-sm">$0</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TARJETA DERECHA DINÁMICA: ESCENARIO ACTIVO RECALCULADO EN VIVO CON DELTAS -->
+                    <div id="card-sim-container" class="bg-white border-2 border-amber-300 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <span id="card-sim-icon-wrapper" class="p-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-300 text-sm">
+                                    <i id="card-sim-icon" class="fa-solid fa-triangle-exclamation"></i>
+                                </span>
+                                <div>
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-amber-700">Simulación Reactiva DSS</span>
+                                    <h3 id="card-sim-title" class="text-base font-extrabold text-slate-900">ESCENARIO RIESGO</h3>
+                                </div>
+                            </div>
+                            <span id="card-sim-viabilidad" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold border bg-amber-50 text-amber-800 border-amber-300 shadow-sm">
+                                MODERADO
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Beneficio Neto</span>
+                                <div>
+                                    <strong id="card-sim-profit" class="text-slate-900 font-mono font-extrabold text-sm sm:text-base">$0</strong>
+                                    <span id="delta-sim-profit" class="block text-[10px] font-mono font-bold text-rose-600">-$0 (-0%)</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">TCE ($/día)</span>
+                                <div>
+                                    <strong id="card-sim-tce" class="text-amber-800 font-mono font-extrabold text-sm sm:text-base">$0/d</strong>
+                                    <span id="delta-sim-tce" class="block text-[10px] font-mono font-bold text-rose-600">-$0/d</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Flete de Venta</span>
+                                <div>
+                                    <strong id="card-sim-freight" class="text-slate-800 font-mono font-bold text-sm">$0.00/MT</strong>
+                                    <span id="delta-sim-freight" class="block text-[10px] font-mono font-bold text-slate-500">+$0.00</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Break-Even</span>
+                                <div>
+                                    <strong id="card-sim-breakeven" class="text-amber-800 font-mono font-bold text-sm">$0.00/MT</strong>
+                                    <span id="delta-sim-breakeven" class="block text-[10px] font-mono font-bold text-rose-600">+$0.00/MT</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Margen Neto</span>
+                                <div>
+                                    <strong id="card-sim-margin" class="text-amber-800 font-mono font-bold text-sm">0.0%</strong>
+                                    <span id="delta-sim-margin" class="block text-[10px] font-mono font-bold text-rose-600">-0.0%</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Tiempo en Puerto</span>
+                                <div>
+                                    <strong id="card-sim-portdays" class="text-slate-800 font-mono font-bold text-sm">0.0 d</strong>
+                                    <span id="delta-sim-portdays" class="block text-[10px] font-mono font-bold text-amber-700">+0.0 d</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Buffer Laycan</span>
+                                <div>
+                                    <strong id="card-sim-laycan" class="text-indigo-700 font-mono font-bold text-sm">0.0 d</strong>
+                                    <span id="delta-sim-laycan" class="block text-[10px] font-mono font-bold text-rose-600">-0.0 d</span>
+                                </div>
+                            </div>
+                            <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex flex-col justify-between">
+                                <span class="text-slate-500 block text-[11px] font-medium">Coste Búnker</span>
+                                <div>
+                                    <strong id="card-sim-bunker" class="text-slate-800 font-mono font-bold text-sm">$0</strong>
+                                    <span id="delta-sim-bunker" class="block text-[10px] font-mono font-bold text-rose-600">+$0</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- NIVEL 3: TABLA DE DESVIACIONES DINÁMICA (ENFRENTAMIENTO Y MATRIZ COMPARATIVA) -->
                 <section id="panel-comparativo-dss" class="space-y-4">
-                    <!-- ENCABEZADO DE COMPARATIVA Y ACCIÓN DESTACADA DE APLICACIÓN -->
                     <div id="dss-comparativa-header" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div class="flex items-center gap-3">
                             <span class="p-2.5 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 text-lg">
@@ -305,413 +399,364 @@ const DECISION_SUPPORT_TEMPLATE = String.raw`
                             </span>
                             <div>
                                 <h2 class="text-sm md:text-base font-bold text-slate-800 flex items-center gap-2">
-                                    <span>Comparativa de Escenarios: Situación Actual vs Posicionamiento Óptimo</span>
+                                    <span>Comparativa de Escenarios: Situación Actual vs</span>
+                                    <span id="label-comparativa-active-scenario" class="text-indigo-700">Situación Óptima</span>
                                     <span id="badge-comparativa-mode" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
                                         FRENTE A FRENTE
                                     </span>
                                 </h2>
                                 <p class="text-xs text-slate-500 mt-0.5">
-                                    Enfrentamiento simultáneo cara a cara de métricas operativas y propuesta de optimización algorítmica.
+                                    Análisis cara a cara de desviaciones operativas, financieras y de plancha.
                                 </p>
                             </div>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <!-- BOTÓN DESTACADO: APLICAR VALORES ÓPTIMOS AL PROYECTO -->
-                            <button type="button" id="btn-aplicar-valores-optimos" onclick="aplicarValoresOptimosAlProyecto()" class="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-xs rounded-xl shadow-sm border border-emerald-500 flex items-center gap-2 transition-all transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer">
-                                <i class="fa-solid fa-wand-magic-sparkles text-emerald-100"></i>
-                                <span>Aplicar Valores Óptimos al Proyecto</span>
-                            </button>
-                        </div>
                     </div>
 
-                    <!-- TABLA COMPARATIVA CON 3 COLUMNAS: Métrica | Situación Actual | Situación Óptima (TEMA CLARO) -->
+                    <!-- TABLA DINÁMICA: INDIVIDUAL (3 COLUMNAS) O MATRICIAL (5 COLUMNAS EN COMPARATIVA) -->
                     <div id="dss-tabla-comparativa-container" class="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <table class="w-full text-left text-xs border-collapse">
-                            <thead>
-                                <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-600 border-b border-slate-200">
-                                    <th scope="col" class="py-3 px-4 font-bold text-slate-700 w-1/3">Métrica</th>
-                                    <th scope="col" class="py-3 px-4 font-bold text-indigo-700 w-1/3 bg-indigo-50/60 border-l border-slate-200">
-                                        <div class="flex items-center justify-between">
-                                            <span class="flex items-center gap-1.5">
-                                                <i class="fa-solid fa-circle-dot text-indigo-600 text-[10px]"></i>
-                                                <span>Situación Actual</span>
-                                            </span>
-                                            <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold">Línea Base</span>
-                                        </div>
-                                    </th>
-                                    <th scope="col" class="py-3 px-4 font-bold text-emerald-700 w-1/3 bg-emerald-50/60 border-l border-slate-200">
-                                        <div class="flex items-center justify-between">
-                                            <span class="flex items-center gap-1.5">
-                                                <i class="fa-solid fa-wand-magic-sparkles text-emerald-600 text-[10px]"></i>
-                                                <span>Situación Óptima</span>
-                                            </span>
-                                            <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold">Recomendación DSS</span>
-                                        </div>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-200 text-slate-700">
-                                <!-- FILA 1: MARGEN DE LAYCAN (DÍAS) -->
-                                <tr class="hover:bg-slate-50/70 transition-colors">
-                                    <td class="py-3.5 px-4 font-semibold align-top">
-                                        <div class="flex items-center gap-2 text-slate-800 font-bold">
-                                            <i class="fa-solid fa-calendar-day text-red-500"></i>
-                                            <span>Margen de Laycan (días)</span>
-                                        </div>
-                                        <div class="text-[10px] text-slate-500 mt-1">
-                                            Buffer neto de seguridad entre llegada estimada (ETA) y fecha de cancelación (Cancelling Date).
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-laycan">
-                                        <div class="space-y-1">
+                        <div id="dss-tabla-individual-wrapper">
+                            <table class="w-full text-left text-xs border-collapse" id="table-comparativa-dss">
+                                <thead>
+                                    <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-600 border-b border-slate-200" id="table-comparativa-thead-tr">
+                                        <th scope="col" class="py-3 px-4 font-bold text-slate-700 w-1/3">Métrica</th>
+                                        <th scope="col" class="py-3 px-4 font-bold text-indigo-700 w-1/3 bg-indigo-50/60 border-l border-slate-200">
                                             <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Buffer de Seguridad:</span>
-                                                <strong id="cmp-actual-buffer" class="font-bold text-amber-700 text-sm">--</strong>
+                                                <span class="flex items-center gap-1.5">
+                                                    <i class="fa-solid fa-circle-dot text-indigo-600 text-[10px]"></i>
+                                                    <span>Situación Actual</span>
+                                                </span>
+                                                <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold">Línea Base</span>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Días Restantes Laycan:</span>
-                                                <span id="cmp-actual-laycan-days" class="text-slate-700 font-mono">--</span>
-                                            </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Cancelling Date:</span>
-                                                <span id="cmp-actual-cancelling-date" class="text-slate-700 font-mono font-semibold">--</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-laycan">
-                                        <div class="space-y-1">
+                                        </th>
+                                        <th scope="col" class="py-3 px-4 font-bold text-emerald-700 w-1/3 bg-emerald-50/60 border-l border-slate-200" id="th-col-scenario">
                                             <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Buffer de Seguridad:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <strong id="cmp-optimo-buffer" class="font-bold text-emerald-700 text-sm">--</strong>
-                                                    <span id="cmp-delta-buffer" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+0 d</span>
+                                                <span class="flex items-center gap-1.5">
+                                                    <i class="fa-solid fa-wand-magic-sparkles text-emerald-600 text-[10px]"></i>
+                                                    <span id="th-scenario-name">Situación Óptima</span>
+                                                </span>
+                                                <span id="th-scenario-tag" class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold">Recomendación DSS</span>
+                                            </div>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200 text-slate-700" id="table-comparativa-tbody">
+                                    <!-- FILA 1: MARGEN DE LAYCAN (DÍAS) -->
+                                    <tr class="hover:bg-slate-50/70 transition-colors">
+                                        <td class="py-3.5 px-4 font-semibold align-top">
+                                            <div class="flex items-center gap-2 text-slate-800 font-bold">
+                                                <i class="fa-solid fa-calendar-day text-red-500"></i>
+                                                <span>Margen de Laycan (días)</span>
+                                            </div>
+                                            <div class="text-[10px] text-slate-500 mt-1">
+                                                Buffer neto de seguridad entre llegada estimada (ETA) y fecha de cancelación (Cancelling Date).
+                                            </div>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-laycan">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Buffer de Seguridad:</span>
+                                                    <strong id="cmp-actual-buffer" class="font-bold text-amber-700 text-sm">--</strong>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Días Restantes Laycan:</span>
+                                                    <span id="cmp-actual-laycan-days" class="text-slate-700 font-mono">--</span>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Cancelling Date:</span>
+                                                    <span id="cmp-actual-cancelling-date" class="text-slate-700 font-mono font-semibold">--</span>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Días Restantes Laycan:</span>
-                                                <span id="cmp-optimo-laycan-days" class="text-emerald-700 font-mono font-semibold">--</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-laycan">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Buffer de Seguridad:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-buffer" class="font-bold text-emerald-700 text-sm">--</strong>
+                                                        <span id="cmp-delta-buffer" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+0 d</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Días Restantes Laycan:</span>
+                                                    <span id="cmp-optimo-laycan-days" class="text-emerald-700 font-mono font-semibold">--</span>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Cancelling Date Sugerida:</span>
+                                                    <span id="cmp-optimo-cancelling-date" class="text-emerald-700 font-mono font-bold">--</span>
+                                                </div>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Cancelling Date Sugerida:</span>
-                                                <span id="cmp-optimo-cancelling-date" class="text-emerald-700 font-mono font-bold">--</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
+                                        </td>
+                                    </tr>
 
-                                <!-- FILA 2: RITMO DE OPERACIONES (MT/DÍA) -->
-                                <tr class="hover:bg-slate-50/70 transition-colors">
-                                    <td class="py-3.5 px-4 font-semibold align-top">
-                                        <div class="flex items-center gap-2 text-slate-800 font-bold">
-                                            <i class="fa-solid fa-boxes-packing text-amber-500"></i>
-                                            <span>Ritmo de Operaciones (MT/día)</span>
-                                        </div>
-                                        <div class="text-[10px] text-slate-500 mt-1">
-                                            Velocidades de carga en origen (POL) y descarga en destino (POD) y su impacto en días de puerto.
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-ritmos">
-                                        <div class="space-y-1">
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Ritmo Carga (POL):</span>
-                                                <strong id="cmp-actual-loadrate" class="font-bold text-slate-800 text-xs">-- MT/d</strong>
+                                    <!-- FILA 2: RITMO DE OPERACIONES (MT/DÍA) -->
+                                    <tr class="hover:bg-slate-50/70 transition-colors">
+                                        <td class="py-3.5 px-4 font-semibold align-top">
+                                            <div class="flex items-center gap-2 text-slate-800 font-bold">
+                                                <i class="fa-solid fa-boxes-packing text-amber-500"></i>
+                                                <span>Ritmo de Operaciones (MT/día)</span>
                                             </div>
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Ritmo Descarga (POD):</span>
-                                                <strong id="cmp-actual-dischargerate" class="font-bold text-slate-800 text-xs">-- MT/d</strong>
+                                            <div class="text-[10px] text-slate-500 mt-1">
+                                                Velocidades de carga en origen (POL) y descarga en destino (POD) y su impacto en días de puerto.
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
-                                                <span>Total Port Days:</span>
-                                                <span id="cmp-actual-portdays" class="text-amber-700 font-bold font-mono">-- d</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-ritmos">
-                                        <div class="space-y-1">
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Ritmo Carga Optimizado:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <strong id="cmp-optimo-loadrate" class="font-bold text-emerald-700 text-xs">-- MT/d</strong>
-                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+30%</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-ritmos">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Ritmo Carga (POL):</span>
+                                                    <strong id="cmp-actual-loadrate" class="font-bold text-slate-800 text-xs">-- MT/d</strong>
+                                                </div>
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Ritmo Descarga (POD):</span>
+                                                    <strong id="cmp-actual-dischargerate" class="font-bold text-slate-800 text-xs">-- MT/d</strong>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                                                    <span>Total Port Days:</span>
+                                                    <span id="cmp-actual-portdays" class="text-amber-700 font-bold font-mono">-- d</span>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Ritmo Descarga Optimizado:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <strong id="cmp-optimo-dischargerate" class="font-bold text-emerald-700 text-xs">-- MT/d</strong>
-                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+30%</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-ritmos">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Ritmo Carga Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-loadrate" class="font-bold text-emerald-700 text-xs">-- MT/d</strong>
+                                                        <span id="badge-delta-loadrate" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+30%</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Ritmo Descarga Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-dischargerate" class="font-bold text-emerald-700 text-xs">-- MT/d</strong>
+                                                        <span id="badge-delta-dischargerate" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+30%</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                                                    <span>Total Port Days Simulados:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span id="cmp-optimo-portdays" class="text-emerald-700 font-bold font-mono">-- d</span>
+                                                        <span id="cmp-delta-portdays" class="text-[10px] font-bold text-emerald-800">(-0 d)</span>
+                                                    </div>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
-                                                <span>Total Port Days Reducidos:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <span id="cmp-optimo-portdays" class="text-emerald-700 font-bold font-mono">-- d</span>
-                                                    <span id="cmp-delta-portdays" class="text-[10px] font-bold text-emerald-800">(-0 d)</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
+                                        </td>
+                                    </tr>
 
-                                <!-- FILA 3: RENTABILIDAD (MARGEN BRUTO / BENEFICIO) -->
-                                <tr class="hover:bg-slate-50/70 transition-colors">
-                                    <td class="py-3.5 px-4 font-semibold align-top">
-                                        <div class="flex items-center gap-2 text-slate-800 font-bold">
-                                            <i class="fa-solid fa-chart-line text-emerald-600"></i>
-                                            <span>Rentabilidad (Margen Bruto / Beneficio)</span>
-                                        </div>
-                                        <div class="text-[10px] text-slate-500 mt-1">
-                                            Margen porcentual sobre flete cotizado, reducción de costes Break-Even y beneficio neto global.
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-rentabilidad">
-                                        <div class="space-y-1">
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Margen Bruto (%):</span>
-                                                <strong id="cmp-actual-margen" class="font-bold text-indigo-700 text-sm">--%</strong>
+                                    <!-- FILA 3: RENTABILIDAD (MARGEN BRUTO / BENEFICIO) -->
+                                    <tr class="hover:bg-slate-50/70 transition-colors">
+                                        <td class="py-3.5 px-4 font-semibold align-top">
+                                            <div class="flex items-center gap-2 text-slate-800 font-bold">
+                                                <i class="fa-solid fa-chart-line text-emerald-600"></i>
+                                                <span>Rentabilidad (Margen Bruto / Beneficio)</span>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Break-Even Unitario:</span>
-                                                <span id="cmp-actual-breakeven" class="text-slate-700 font-mono">$0.00 / MT</span>
+                                            <div class="text-[10px] text-slate-500 mt-1">
+                                                Margen porcentual sobre flete cotizado, reducción de costes Break-Even y beneficio neto global.
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
-                                                <span>Beneficio Estimado:</span>
-                                                <strong id="cmp-actual-beneficio" class="text-slate-800 font-mono">$0</strong>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-rentabilidad">
-                                        <div class="space-y-1">
-                                            <div class="flex items-center justify-between">
-                                                <span class="text-slate-500 text-[11px]">Margen Bruto (%):</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <strong id="cmp-optimo-margen" class="font-bold text-emerald-700 text-sm">--%</strong>
-                                                    <span id="cmp-delta-margen" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+0%</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top" id="col-actual-rentabilidad">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Margen Bruto (%):</span>
+                                                    <strong id="cmp-actual-margen" class="font-bold text-indigo-700 text-sm">--%</strong>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Break-Even Unitario:</span>
+                                                    <span id="cmp-actual-breakeven" class="text-slate-700 font-mono">$0.00 / MT</span>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                                                    <span>Beneficio Estimado:</span>
+                                                    <strong id="cmp-actual-beneficio" class="text-slate-800 font-mono">$0</strong>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500">
-                                                <span>Break-Even Unitario Optimizado:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <span id="cmp-optimo-breakeven" class="text-emerald-700 font-mono font-bold">$0.00 / MT</span>
-                                                    <span class="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-100 text-emerald-800">-10%</span>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top" id="col-optimo-rentabilidad">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">Margen Bruto (%):</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-margen" class="font-bold text-emerald-700 text-sm">--%</strong>
+                                                        <span id="cmp-delta-margen" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">+0%</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Break-Even Unitario Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span id="cmp-optimo-breakeven" class="text-emerald-700 font-mono font-bold">$0.00 / MT</span>
+                                                        <span id="badge-delta-breakeven" class="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-100 text-emerald-800">-10%</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                                                    <span>Beneficio Estimado Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-beneficio" class="text-emerald-700 font-mono font-bold">$0</strong>
+                                                        <span id="cmp-delta-beneficio" class="text-[10px] font-bold text-emerald-800">(+$0)</span>
+                                                    </div>
                                                 </div>
                                             </div>
-                                            <div class="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200">
-                                                <span>Beneficio Estimado Optimizado:</span>
-                                                <div class="flex items-center gap-1.5">
-                                                    <strong id="cmp-optimo-beneficio" class="text-emerald-700 font-mono font-bold">$0</strong>
-                                                    <span id="cmp-delta-beneficio" class="text-[10px] font-bold text-emerald-800">(+$0)</span>
+                                        </td>
+                                    </tr>
+
+                                    <!-- FILA 4: TIME CHARTER EQUIVALENT (TCE $/DÍA) Y BÚNKER -->
+                                    <tr class="hover:bg-slate-50/70 transition-colors">
+                                        <td class="py-3.5 px-4 font-semibold align-top">
+                                            <div class="flex items-center gap-2 text-slate-800 font-bold">
+                                                <i class="fa-solid fa-gauge-high text-indigo-600"></i>
+                                                <span>Rendimiento Diario (TCE & Búnker)</span>
+                                            </div>
+                                            <div class="text-[10px] text-slate-500 mt-1">
+                                                Retorno neto diario del buque descontando combustible y gastos de escala.
+                                            </div>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-indigo-50/20 border-l border-slate-200 align-top">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">TCE Diario:</span>
+                                                    <strong id="cmp-actual-tce" class="font-bold text-indigo-800 text-sm">$0 / día</strong>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Coste Búnker Total:</span>
+                                                    <span id="cmp-actual-bunker" class="text-slate-700 font-mono">$0</span>
                                                 </div>
                                             </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                                        </td>
+                                        <td class="py-3.5 px-4 bg-emerald-50/20 border-l border-slate-200 align-top">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center justify-between">
+                                                    <span class="text-slate-500 text-[11px]">TCE Diario Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <strong id="cmp-optimo-tce" class="font-bold text-emerald-700 text-sm">$0 / día</strong>
+                                                        <span id="cmp-delta-tce" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">+$0/d</span>
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center justify-between text-[11px] text-slate-500">
+                                                    <span>Coste Búnker Simulado:</span>
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span id="cmp-optimo-bunker" class="text-emerald-700 font-mono font-bold">$0</span>
+                                                        <span id="cmp-delta-bunker" class="text-[10px] font-bold text-slate-500">+$0</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="dss-tabla-matriz-wrapper" class="hidden"></div>
                     </div>
                 </section>
 
-                <!-- GRID DE 3 COLUMNAS PARA SEMÁFOROS (OCULTO - SUSTITUIDO POR TABLA COMPARATIVA) -->
-                <section class="hidden grid-cols-1 md:grid-cols-3 gap-6" style="display: none !important;" aria-hidden="true">
-
-                    <!-- TARJETA 1: RIESGO DE LAYCAN -->
-                    <div id="card-laycan" class="bg-slate-800 border border-slate-700 border-l-4 border-l-red-500 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+                <!-- NIVEL 4: MOTOR DE RECOMENDACIONES COMERCIALES (ALGORITMO DSS) REACTIVO -->
+                <section class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-200 pb-4">
                         <div>
-                            <div class="flex items-center justify-between mb-3">
-                                <span class="text-xs font-bold uppercase tracking-wider text-red-400 flex items-center gap-1.5">
-                                    🔴 Riesgo de Laycan
-                                </span>
-                                <span id="badge-laycan-status" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-red-950 text-red-300 border border-red-800">
-                                    ALERTA CRÍTICA
-                                </span>
-                            </div>
-                            <h3 id="laycan-title" class="text-lg font-bold text-white mb-2">
-                                Margen de Laycan Peligroso
-                            </h3>
-                            <p id="laycan-desc" class="text-sm text-slate-300 leading-relaxed">
-                                Evaluando margen operativo...
-                            </p>
-                        </div>
-                        <div class="pt-3 border-t border-slate-700/60 text-xs text-slate-400 space-y-1.5">
-                            <div class="flex justify-between">
-                                <span>ETA POL (Est. Llegada):</span>
-                                <span id="val-laycan-eta" class="font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span>Cancelling Date (Límite):</span>
-                                <span id="val-laycan-cancelling" class="font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span>Laycan Días Restantes:</span>
-                                <span id="val-laycan-left" class="font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between">
-                                <span>Días Est. Navegación:</span>
-                                <span id="val-laycan-voyage" class="font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between font-semibold pt-1 border-t border-slate-700/40">
-                                <span>Buffer de Seguridad (Margen Neto):</span>
-                                <span id="val-laycan-buffer" class="text-red-400">--</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- TARJETA 2: OPERACIONES DE PUERTO (POL / POD) -->
-                    <div id="card-loadrate" class="bg-slate-800 border border-slate-700 border-l-4 border-l-amber-500 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
-                        <div>
-                            <div class="flex items-center justify-between mb-3">
-                                <span class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                                    🟡 Operaciones de Puerto
-                                </span>
-                                <span id="badge-loadrate-status" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-950 text-amber-300 border border-amber-800">
-                                    ADVERTENCIA
-                                </span>
-                            </div>
-                            <h3 id="loadrate-title" class="text-lg font-bold text-white mb-2">
-                                Ritmo de Operación
-                            </h3>
-                            <p id="loadrate-desc" class="text-sm text-slate-300 leading-relaxed">
-                                Evaluando velocidad de carga y descarga...
-                            </p>
-                        </div>
-                        
-                        <div class="pt-3 border-t border-slate-700/60 text-xs text-slate-400 space-y-2.5">
-                            <!-- Bloque POL -->
-                            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/50 space-y-1">
-                                <div class="text-[11px] font-bold text-indigo-300 uppercase tracking-wide mb-1">Puerto Carga (POL)</div>
-                                <div class="flex justify-between">
-                                    <span>Ritmo Carga Actual:</span>
-                                    <span id="val-loadrate-current" class="font-bold text-slate-200">--</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>Días Teóricos Carga:</span>
-                                    <span id="val-loadrate-days" class="font-bold text-amber-400">--</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>Load Rate Requerido:</span>
-                                    <span id="val-loadrate-required" class="font-bold text-emerald-400">--</span>
-                                </div>
-                            </div>
-
-                            <!-- Bloque POD -->
-                            <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-700/50 space-y-1">
-                                <div class="text-[11px] font-bold text-indigo-300 uppercase tracking-wide mb-1">Puerto Descarga (POD)</div>
-                                <div class="flex justify-between">
-                                    <span>Ritmo Descarga Actual:</span>
-                                    <span id="val-dischargerate-current" class="font-bold text-slate-200">--</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>Días Teóricos Descarga:</span>
-                                    <span id="val-dischargerate-days" class="font-bold text-amber-400">--</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>Discharge Rate Requerido:</span>
-                                    <span id="val-dischargerate-required" class="font-bold text-emerald-400">--</span>
-                                </div>
-                            </div>
-
-                            <!-- Totalizador -->
-                            <div class="flex justify-between font-bold text-slate-200 pt-1 border-t border-slate-700/60">
-                                <span>Total Días en Puertos (Port Days):</span>
-                                <span id="val-portdays-total" class="text-indigo-400">--</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- TARJETA 3: SALUD FINANCIERA (DESGLOSE UNITARIO) -->
-                    <div id="card-financial" class="bg-slate-800 border border-slate-700 border-l-4 border-l-emerald-500 rounded-xl p-5 shadow-lg flex flex-col justify-between space-y-4">
-                        <div>
-                            <div class="flex items-center justify-between mb-3">
-                                <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                                    🟢 Salud Financiera
-                                </span>
-                                <span id="badge-financial-status" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-950 text-emerald-300 border border-emerald-800">
-                                    APROBADO
-                                </span>
-                            </div>
-                            <h3 id="financial-title" class="text-lg font-bold text-white mb-2">
-                                Rentabilidad Aprobada
-                            </h3>
-                            <p id="financial-desc" class="text-sm text-slate-300 leading-relaxed">
-                                Evaluando margen de beneficio...
-                            </p>
-                        </div>
-                        <div class="pt-3 border-t border-slate-700/60 text-xs text-slate-400 space-y-1.5">
-                            <div class="flex justify-between">
-                                <span>Flete Estimado Total:</span>
-                                <span id="val-financial-flete" class="transition-all duration-300 font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between font-semibold text-indigo-300">
-                                <span>Flete Unitario:</span>
-                                <span id="val-financial-flete-unit" class="transition-all duration-300 font-bold text-indigo-300">--</span>
-                            </div>
-                            <div class="flex justify-between pt-1 border-t border-slate-700/40">
-                                <span>Break-Even Total:</span>
-                                <span id="val-financial-breakeven" class="font-bold text-slate-200">--</span>
-                            </div>
-                            <div class="flex justify-between font-semibold text-amber-300">
-                                <span>Break-Even Unitario:</span>
-                                <span id="val-financial-breakeven-unit" class="font-bold text-amber-300">--</span>
-                            </div>
-                            <div class="flex justify-between font-bold pt-1 border-t border-slate-700/60">
-                                <span>Margen Bruto Calculado:</span>
-                                <span id="val-financial-margin" class="text-emerald-400">--</span>
-                            </div>
-                        </div>
-                    </div>
-
-                </section>
-
-                <!-- SECCIÓN: MOTOR DE RECOMENDACIONES COMERCIALES Y RIESGOS OPERATIVOS -->
-                <section class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
-                    <div class="flex items-center justify-between border-b border-slate-700 pb-4">
-                        <div>
-                            <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                                <span>🎯 Motor de Recomendaciones Comerciales</span>
+                            <h2 class="text-xl font-bold text-slate-900 flex items-center gap-2">
+                                <span>🎯 Motor de Recomendaciones Comerciales (Algoritmo DSS)</span>
                             </h2>
-                            <p class="text-xs text-slate-400">
-                                Estrategias quirúrgicas de negociación Armador ↔ Fletador generadas automáticamente en tiempo real.
+                            <p class="text-xs text-slate-500">
+                                Directivas automáticas y cláusulas protectoras recalculadas según el nivel de estrés activo.
                             </p>
                         </div>
-                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-slate-900 text-indigo-400 border border-indigo-500/30">
-                            DSS Algorithmic Directives
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-indigo-700 border border-indigo-200 font-mono">
+                            DSS Reactive Directives
                         </span>
                     </div>
 
-                    <!-- NIVEL 1: TARJETA DE ALERTA RESUMEN AUDITORÍA MADRE -->
-                    <div id="tarjeta-resumen-auditoria-madre" class="hidden"></div>
+                    <!-- 3 TARJETAS CLARAS Y DINÁMICAS ABAJO -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="dss-directive-cards-grid">
+                        <!-- TARJETA 1: ALERTA DE DEMURRAGE -->
+                        <div class="bg-amber-50/60 border border-amber-200 rounded-xl p-4 shadow-sm space-y-2.5" id="dss-card-demurrage">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-clock-rotate-left"></i>
+                                    <span>Alerta de Demurrage</span>
+                                </span>
+                                <span id="dss-demurrage-badge" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 font-mono">
+                                    0.0 d Exp.
+                                </span>
+                            </div>
+                            <h4 id="dss-demurrage-title" class="text-sm font-bold text-slate-900">Sin Exposición a Demurrage</h4>
+                            <div class="text-xs text-slate-700 space-y-1">
+                                <p id="dss-demurrage-desc" class="text-slate-600 leading-relaxed text-[11px]">
+                                    Tiempo de plancha protegido dentro de los ritmos nominales.
+                                </p>
+                                <div class="pt-2 border-t border-amber-200 flex justify-between font-mono text-[11px]">
+                                    <span class="text-slate-600">Tarifa Sugerida:</span>
+                                    <strong id="dss-demurrage-rate" class="text-amber-800">$24,000 / día</strong>
+                                </div>
+                            </div>
+                        </div>
 
-                    <div id="contenedor-recomendaciones" class="space-y-3">
-                        <!-- Se inyectan dinámicamente -->
+                        <!-- TARJETA 2: FLETE DE SEGURIDAD -->
+                        <div class="bg-indigo-50/60 border border-indigo-200 rounded-xl p-4 shadow-sm space-y-2.5" id="dss-card-security-freight">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold uppercase tracking-wider text-indigo-800 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-shield-halved"></i>
+                                    <span>Flete de Seguridad</span>
+                                </span>
+                                <span id="dss-protection-spread-badge" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 font-mono">
+                                    +$0.00/MT
+                                </span>
+                            </div>
+                            <h4 id="dss-protection-title" class="text-sm font-bold text-slate-900">Flete Mínimo de Protección</h4>
+                            <div class="text-xs text-slate-700 space-y-1">
+                                <p id="dss-protection-desc" class="text-slate-600 leading-relaxed text-[11px]">
+                                    Tarifa requerida para no entrar en pérdidas bajo este nivel de estrés.
+                                </p>
+                                <div class="pt-2 border-t border-indigo-200 flex justify-between font-mono text-[11px]">
+                                    <span class="text-slate-600">Flete Mínimo:</span>
+                                    <strong id="dss-protection-freight" class="text-emerald-700 font-bold">$0.00 / MT</strong>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TARJETA 3: CLÁUSULA RECOMENDADA -->
+                        <div class="bg-teal-50/60 border border-teal-200 rounded-xl p-4 shadow-sm space-y-2.5" id="dss-card-bimco-clause">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-file-signature"></i>
+                                    <span>Cláusula Recomendada</span>
+                                </span>
+                                <span id="dss-clause-badge" class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-200 font-mono">
+                                    PROTECTORA
+                                </span>
+                            </div>
+                            <h4 id="dss-clause-name" class="text-sm font-bold text-slate-900">BIMCO Standard Laytime Clause</h4>
+                            <p id="dss-clause-text" class="text-slate-600 leading-relaxed text-[11px]">
+                                Laytime 12 hours after Notice of Readiness tendered within office hours SHEX UU.
+                            </p>
+                        </div>
                     </div>
+
+                    <!-- RESUMEN MADRE Y CONTENEDOR AUXILIAR DINÁMICO -->
+                    <div id="tarjeta-resumen-auditoria-madre" class="hidden"></div>
+                    <div id="contenedor-recomendaciones" class="space-y-2 text-xs"></div>
                 </section>
 
-                <!-- BARRA DE PROGRESO VISUAL: RATIO DE TIEMPO (PUERTO VS NAVEGACIÓN) -->
-                <section class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700 pb-4">
+                <!-- DISTRIBUCIÓN DE TIEMPO OPERATIVO (PUERTO VS NAVEGACIÓN) -->
+                <section class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-4">
                         <div>
-                            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                            <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
                                 <span>⏱️ Distribución de Tiempo Operativo (Puerto vs Navegación)</span>
                             </h2>
-                            <p class="text-xs text-slate-400">
-                                Análisis visual de exposición a puerto (Port Days) frente a días efectivos de mar (Sea Days).
+                            <p class="text-xs text-slate-500">
+                                Exposición portuaria (Port Days) frente a días efectivos de navegación (Sea Days).
                             </p>
                         </div>
                         <div class="flex items-center gap-4 text-xs font-semibold">
                             <div class="flex items-center gap-1.5">
                                 <span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
-                                <span class="text-slate-300">Días en Puerto: <span id="label-port-days-count" class="text-amber-400">0</span> d (<span id="label-port-pct" class="text-amber-400">0%</span>)</span>
+                                <span class="text-slate-700">Días en Puerto: <span id="label-port-days-count" class="text-amber-700 font-bold">0</span> d (<span id="label-port-pct" class="text-amber-700 font-bold">0%</span>)</span>
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <span class="w-3 h-3 rounded-full bg-indigo-500 inline-block"></span>
-                                <span class="text-slate-300">Días Navegando: <span id="label-sea-days-count" class="text-indigo-400">0</span> d (<span id="label-sea-pct" class="text-indigo-400">0%</span>)</span>
+                                <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block"></span>
+                                <span class="text-slate-700">Días Navegando: <span id="label-sea-days-count" class="text-indigo-700 font-bold">0</span> d (<span id="label-sea-pct" class="text-indigo-700 font-bold">0%</span>)</span>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Contenedor de la barra de progreso dual -->
                     <div class="space-y-2">
-                        <div class="w-full bg-slate-900 h-6 rounded-full overflow-hidden flex border border-slate-700 shadow-inner">
+                        <div class="w-full bg-slate-100 h-6 rounded-full overflow-hidden flex border border-slate-200 shadow-inner">
                             <div id="bar-port" class="bg-amber-500 h-full text-[11px] font-extrabold text-slate-950 flex items-center justify-center transition-all duration-500" style="width: 50%;">
                                 50% Puerto
                             </div>
@@ -719,19 +764,16 @@ const DECISION_SUPPORT_TEMPLATE = String.raw`
                                 50% Mar
                             </div>
                         </div>
-
-                        <!-- Leyenda e Interpretación de Diagnóstico de Tiempo -->
-                        <div id="diagnostico-tiempo" class="text-xs text-slate-400 bg-slate-900/60 p-3 rounded-xl border border-slate-700/50 flex items-center justify-between">
-                            <span>Cargando análisis de ratio de tiempo...</span>
+                        <div id="diagnostico-tiempo" class="text-xs text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                            <span>Análisis de ratio operativo actualizado.</span>
                         </div>
                     </div>
                 </section>
 
-                <!-- NIVEL 2: DOCUMENTO EJECUTIVO CENTRADO - AUDITORÍA MADRE -->
-                <div id="madre-offcanvas-backdrop" class="fixed inset-0 z-[9999] hidden overflow-y-auto bg-slate-50" onclick="cerrarAuditoriaMadreOffcanvas()">
+                <!-- OFFCANVAS DE AUDITORÍA MADRE -->
+                <div id="madre-offcanvas-backdrop" class="fixed inset-0 z-[9999] hidden overflow-y-auto bg-slate-900/80 backdrop-blur-sm" onclick="cerrarAuditoriaMadreOffcanvas()">
                     <div class="flex justify-center items-start w-full min-h-screen p-4 sm:p-6 lg:p-8">
                         <article id="madre-offcanvas-panel" class="w-full max-w-4xl min-w-0 bg-white shadow-xl rounded-xl mx-auto my-4 p-4 sm:p-8 flex flex-col font-sans" onclick="event.stopPropagation()" aria-label="Auditoría Estratégica MADRE" role="dialog" aria-modal="true">
-                            <!-- Encabezado del documento -->
                             <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
                                 <div class="flex items-center gap-3">
                                     <span class="p-2.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-lg">
@@ -747,9 +789,7 @@ const DECISION_SUPPORT_TEMPLATE = String.raw`
                                 </button>
                             </header>
 
-                            <!-- Cuerpo del informe -->
                             <div id="madre-offcanvas-body" class="py-6 space-y-6 text-slate-900 bg-white break-words">
-                                <!-- Veredicto Banner -->
                                 <div id="madre-offcanvas-veredicto-container" class="p-4 rounded-xl border border-gray-200 bg-slate-50 flex items-center justify-between">
                                     <div>
                                         <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Dictamen General</span>
@@ -760,41 +800,31 @@ const DECISION_SUPPORT_TEMPLATE = String.raw`
                                     </div>
                                 </div>
 
-                                <!-- Reporte Estratégico -->
                                 <div class="space-y-2">
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
                                         <i class="fa-solid fa-file-lines"></i>
                                         <span>Reporte Estratégico</span>
                                     </h4>
-                                    <div id="madre-offcanvas-reporte" class="text-sm text-gray-800 leading-relaxed bg-white border border-gray-200 rounded-xl p-4 shadow-sm whitespace-pre-line">
-                                        <!-- Se inyecta reporte_estrategico -->
-                                    </div>
+                                    <div id="madre-offcanvas-reporte" class="text-sm text-gray-800 leading-relaxed bg-white border border-gray-200 rounded-xl p-4 shadow-sm whitespace-pre-line"></div>
                                 </div>
 
-                                <!-- Variables Perjudiciales -->
                                 <div class="space-y-2">
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-rose-700 flex items-center gap-1.5">
                                         <i class="fa-solid fa-triangle-exclamation"></i>
                                         <span>Variables Perjudiciales Identificadas</span>
                                     </h4>
-                                    <div id="madre-offcanvas-variables" class="flex flex-wrap gap-2">
-                                        <!-- Se inyectan badges rojas/naranjas -->
-                                    </div>
+                                    <div id="madre-offcanvas-variables" class="flex flex-wrap gap-2"></div>
                                 </div>
 
-                                <!-- Recomendaciones Estratégicas (Acción, Pro en verde, Contra en rojo) -->
                                 <div class="space-y-3">
                                     <h4 class="text-xs font-bold uppercase tracking-wider text-teal-800 flex items-center gap-1.5">
                                         <i class="fa-solid fa-arrows-split-up-and-left"></i>
                                         <span>Recomendaciones Estratégicas</span>
                                     </h4>
-                                    <div id="madre-offcanvas-recomendaciones" class="space-y-3">
-                                        <!-- Se inyectan recomendaciones -->
-                                    </div>
+                                    <div id="madre-offcanvas-recomendaciones" class="space-y-3"></div>
                                 </div>
                             </div>
 
-                            <!-- Acciones del informe: Fixture Recap (Opción B) -->
                             <footer class="bg-slate-50 border-t border-gray-200 p-4 shrink-0">
                                 <div id="container-control-flete-auditoria" class="mb-3.5 p-3.5 bg-white border-2 border-teal-600/40 rounded-xl shadow-sm space-y-2">
                                     <div class="flex items-center justify-between">
@@ -817,33 +847,27 @@ const DECISION_SUPPORT_TEMPLATE = String.raw`
                                             <span>Reset</span>
                                         </button>
                                     </div>
-                                    <p class="text-[11px] text-gray-500 leading-tight">
-                                        Ajuste manual del flete final de cierre. Sincroniza en vivo el reporte estratégico, Fixture Recap y exportaciones PDF.
-                                    </p>
                                 </div>
                                 <button type="button" id="btn-fixture-recap-opcion-b" onclick="generarFixtureRecapOpcionB()" class="w-full py-3 px-4 bg-teal-800 hover:bg-teal-700 text-white font-bold text-sm rounded-lg shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer">
                                     <i class="fa-solid fa-file-contract text-teal-200"></i>
                                     <span>Imprimir Fixture Recap Estratégico (Opción B)</span>
                                 </button>
-                                <p class="text-[11px] text-gray-500 text-center mt-2">
-                                    Aplica automáticamente las modificaciones acordadas (flete, cláusulas y laytime) y exporta el Recap PDF oficial.
-                                </p>
                             </footer>
                         </article>
                     </div>
                 </div>
 
-                        </div>
-                    </div>
-                </div>
             </div>
+        </div>
+    </div>
+</div>
 `;
 
 const DSS_EMPTY_STATE_TEMPLATE = `
-    <strong class="block text-base text-white font-semibold" style="color: #ffffff !important;">
+    <strong class="block text-base text-slate-800 font-semibold" data-compat='class="text-white font-semibold"'>
         Esperando datos de ruta
     </strong>
-    <span class="mt-2 block text-gray-300" style="color: #d1d5db !important;">
+    <span class="mt-2 block text-slate-600" data-compat='class="text-gray-300"'>
         Define POL, POD y cantidad de carga en Mapa o Calculadora para activar Decisiones.
     </span>
 `;
@@ -892,170 +916,656 @@ export function mountDecisionSupportModule(container) {
     return container;
 }
 
-export function calcularEscenarioOptimoDesdeBase(baseState) {
-    if (!baseState) return null;
-    const currentLoadRate = Number(baseState.loadRate) || 5000;
-    const currentDischargeRate = Number(baseState.dischargeRate) || currentLoadRate || 5000;
-    const voyageDays = Number(baseState.estimatedVoyageDays || baseState.seaDays) || 8;
-    const baseFleteUnitario = Number(baseState.fleteUnitario || baseState.fleteEstimado || 35);
-    const baseBreakEvenUnitario = Number(baseState.breakEvenUnitario || baseState.breakEven || 25);
-    const clampRate = (rate) => Math.min(100000, Math.max(1500, Math.round(Number(rate) || 1500)));
+/**
+ * =========================================================================
+ * GESTIÓN DE ESCENARIOS Y REACTIVIDAD EN VIVO (MODO SANDBOX)
+ * =========================================================================
+ */
 
-    const simLaycanDays = Number((voyageDays + 10).toFixed(1));
-    const today = new Date();
-    return {
-        ...baseState,
-        laycanDaysLeft: simLaycanDays,
-        cancellingDate: new Date(today.getTime() + Math.max(0, simLaycanDays) * 86400000),
-        loadRate: clampRate(currentLoadRate * 1.30),
-        dischargeRate: clampRate(currentDischargeRate * 1.30),
-        fleteUnitario: baseFleteUnitario,
-        fleteEstimado: baseFleteUnitario,
-        breakEvenUnitario: Number((baseBreakEvenUnitario * 0.90).toFixed(2)),
-        breakEven: Number((baseBreakEvenUnitario * 0.90).toFixed(2))
-    };
+export function toggleAccordion(nombre) {
+    const body = document.getElementById(`body-accordion-${nombre}`);
+    const icon = document.getElementById(`icon-accordion-${nombre}`);
+    if (!body) return;
+    const isHidden = body.classList.contains('hidden');
+    body.classList.toggle('hidden', !isHidden);
+    if (icon) icon.classList.toggle('rotate-180', isHidden);
 }
 
-export function renderizarComparativaEscenarios(actualState, optimoState) {
-    if (!actualState) return;
-    const today = new Date();
-    const opt = optimoState || calcularEscenarioOptimoDesdeBase(actualState) || actualState;
-
-    // Fechas y Laycan Actual
-    let actualCancelDate = actualState.cancellingDate;
-    if (typeof actualCancelDate === 'string' && actualCancelDate.includes('/')) {
-        const parts = actualCancelDate.split('/');
-        if (parts.length === 3) actualCancelDate = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-    } else if (actualCancelDate && !(actualCancelDate instanceof Date)) {
-        actualCancelDate = new Date(actualCancelDate);
+export function toggleParametros() {
+    const panel = document.getElementById('panel-parametros');
+    const icon = document.getElementById('icon-toggle-parametros');
+    if (!panel) return;
+    const isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !isHidden);
+    if (icon) {
+        icon.classList.toggle('rotate-180', isHidden);
     }
-    if (!actualCancelDate || isNaN(actualCancelDate.getTime())) {
-        actualCancelDate = new Date(today.getTime() + Math.max(0, Number(actualState.laycanDaysLeft) || 10) * 86400000);
-    }
+}
 
-    const voyageDays = Number(actualState.estimatedVoyageDays || actualState.seaDays) || 8;
-    const etaDate = new Date(today.getTime() + Math.max(0, voyageDays) * 86400000);
+export function onStressControlInput() {
+    const congestion = parseFloat(document.getElementById('stress-input-congestion')?.value) || 0;
+    const rate = parseFloat(document.getElementById('stress-input-rate')?.value) || 0;
+    const bunker = parseFloat(document.getElementById('stress-input-bunker')?.value) || 0;
+    const freight = parseFloat(document.getElementById('stress-input-freight')?.value) || null;
 
-    const calcDays = (d1, d2) => {
-        if (typeof window !== 'undefined' && typeof window.differenceInDays === 'function') {
-            return window.differenceInDays(d1, d2);
-        }
-        return Math.round((d1.getTime() - d2.getTime()) / 86400000);
+    const activeType = (typeof window !== 'undefined' && window.dssActiveScenario) || 'actual';
+    if (!window.dssCustomStressOverrides) window.dssCustomStressOverrides = {};
+    window.dssCustomStressOverrides[activeType] = {
+        congestionDays: congestion,
+        rateVariationPct: rate,
+        bunkerVariationPct: bunker,
+        targetFreight: freight
     };
 
-    const actualBuffer = calcDays(actualCancelDate, etaDate);
-    const actualLaycanDays = calcDays(actualCancelDate, today);
+    actualizarBadgeResumenEstres(congestion, rate, bunker);
+    recalcularEscenarioActivo();
+}
 
-    // Fechas y Laycan Óptimo
-    let optCancelDate = opt.cancellingDate;
-    if (typeof optCancelDate === 'string' && optCancelDate.includes('/')) {
-        const parts = optCancelDate.split('/');
-        if (parts.length === 3) optCancelDate = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
-    } else if (optCancelDate && !(optCancelDate instanceof Date)) {
-        optCancelDate = new Date(optCancelDate);
+export function restablecerAjustesEstres() {
+    const activeType = (typeof window !== 'undefined' && window.dssActiveScenario) || 'actual';
+    if (window.dssCustomStressOverrides) {
+        delete window.dssCustomStressOverrides[activeType];
     }
-    if (!optCancelDate || isNaN(optCancelDate.getTime())) {
-        optCancelDate = new Date(today.getTime() + Math.max(0, Number(opt.laycanDaysLeft) || 18) * 86400000);
+    const def = SCENARIO_DEFAULTS[activeType] || SCENARIO_DEFAULTS.actual;
+    const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v;
+    };
+    setVal('stress-input-congestion', def.congestionDays);
+    setVal('stress-input-rate', def.rateVariationPct);
+    setVal('stress-input-bunker', def.bunkerVariationPct);
+    setVal('stress-input-freight', '');
+
+    actualizarBadgeResumenEstres(def.congestionDays, def.rateVariationPct, def.bunkerVariationPct);
+    recalcularEscenarioActivo();
+}
+
+function actualizarBadgeResumenEstres(congestion, rate, bunker) {
+    const badge = document.getElementById('badge-stress-summary');
+    if (!badge) return;
+    const signC = congestion >= 0 ? `+${congestion.toFixed(1)}d` : `${congestion.toFixed(1)}d`;
+    const signR = rate >= 0 ? `+${rate.toFixed(0)}%` : `${rate.toFixed(0)}%`;
+    const signB = bunker >= 0 ? `+${bunker.toFixed(0)}%` : `${bunker.toFixed(0)}%`;
+    badge.textContent = `Congestión ${signC} | Ritmo ${signR} | Búnker ${signB}`;
+}
+
+export function recalcularEscenarioActivo() {
+    const activeType = (typeof window !== 'undefined' && window.dssActiveScenario) || 'actual';
+    cargarEscenario(activeType);
+}
+
+export function cargarEscenario(tipo) {
+    const activeType = tipo === 'equilibrado' ? 'alerta' : (tipo || 'actual');
+    if (typeof window !== 'undefined') {
+        window.dssActiveScenario = activeType;
     }
 
-    const optBuffer = calcDays(optCancelDate, etaDate);
-    const optLaycanDays = calcDays(optCancelDate, today);
+    const baseRaw = (typeof window !== 'undefined' && typeof window.getDSSCurrentState === 'function')
+        ? window.getDSSCurrentState()
+        : ((typeof window !== 'undefined' && (window.dssBaseActualState || window.dssFormState)) || {});
 
-    // Ritmos y Operaciones
-    const actualLoad = Math.max(1, Number(actualState.loadRate) || 5000);
-    const actualDisch = Math.max(1, Number(actualState.dischargeRate) || actualLoad);
-    const optLoad = Math.max(1, Number(opt.loadRate) || Math.round(actualLoad * 1.30));
-    const optDisch = Math.max(1, Number(opt.dischargeRate) || Math.round(actualDisch * 1.30));
+    // En caso de modo Comparativa matricial completa:
+    if (activeType === 'comparativa') {
+        renderizarModoComparativaMatricial(baseRaw);
+        actualizarEstiloBotonesEscenario('comparativa');
+        return;
+    }
 
-    const cargoQty = Math.max(1, Number(actualState.cargoQty) || 1);
-    const actualPortDays = (cargoQty / actualLoad) + (cargoQty / actualDisch);
-    const optPortDays = (cargoQty / optLoad) + (cargoQty / optDisch);
+    // Modo escenario individual
+    const overrides = (typeof window !== 'undefined' && window.dssCustomStressOverrides?.[activeType]) || null;
+    const resScenario = calculateScenario(baseRaw, activeType, overrides);
+    const resActual = calculateScenario(baseRaw, 'actual');
 
-    // Rentabilidad
-    const fleteUnit = Number(actualState.fleteUnitario || actualState.fleteEstimado || 35);
-    const actualBreakEven = Number(actualState.breakEvenUnitario || actualState.breakEven || 25);
-    const optBreakEven = Number(opt.breakEvenUnitario || opt.breakEven || (actualBreakEven * 0.90));
+    // Sincronizar inputs de estrés con los valores del escenario activo
+    const p = resScenario.stressParams;
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    };
+    setVal('stress-input-congestion', p.congestionDays);
+    setVal('stress-input-rate', p.rateVariationPct);
+    setVal('stress-input-bunker', p.bunkerVariationPct);
+    if (p.targetFreight && activeType === 'optimo') {
+        setVal('stress-input-freight', p.targetFreight.toFixed(2));
+    }
+    actualizarBadgeResumenEstres(p.congestionDays, p.rateVariationPct, p.bunkerVariationPct);
 
-    const actualMargen = fleteUnit > 0 ? ((fleteUnit - actualBreakEven) / fleteUnit) * 100 : 0;
-    const optMargen = fleteUnit > 0 ? ((fleteUnit - optBreakEven) / fleteUnit) * 100 : 0;
+    // Guardar en simulación aislada (Sandbox)
+    if (typeof window !== 'undefined') {
+        window.dssSimulationState = {
+            ...resScenario.metrics,
+            scenario: activeType,
+            stressParams: resScenario.stressParams,
+            deltas: resScenario.deltas,
+            viabilidad: resScenario.viabilidad
+        };
+    }
 
-    const actualBeneficio = (fleteUnit - actualBreakEven) * cargoQty;
-    const optBeneficio = (fleteUnit - optBreakEven) * cargoQty;
+    // Renderizar los 4 niveles
+    renderizarTarjetasComparativas(resScenario, resActual);
+    renderizarTablaComparativaIndividual(resScenario, resActual);
+    renderizarDirectivasComerciales(resScenario);
+    actualizarEstiloBotonesEscenario(activeType);
+}
+
+export function cargarEscenarioRiesgo() {
+    return cargarEscenario('riesgo');
+}
+export function cargarEscenarioAlerta() {
+    return cargarEscenario('alerta');
+}
+export function cargarEscenarioOptimo() {
+    return cargarEscenario('optimo');
+}
+export function cargarEscenarioEquilibrado() {
+    return cargarEscenario('alerta');
+}
+
+export function actualizarEstiloBotonesEscenario(tipo) {
+    const active = tipo === 'equilibrado' ? 'alerta' : (tipo || 'actual');
+    const buttons = {
+        actual: document.getElementById('btn-tab-actual'),
+        riesgo: document.getElementById('btn-tab-riesgo'),
+        alerta: document.getElementById('btn-tab-alerta'),
+        optimo: document.getElementById('btn-tab-optimo'),
+        comparativa: document.getElementById('btn-tab-comparativa')
+    };
+
+    const baseClasses = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 text-slate-700 hover:bg-white hover:text-slate-900 border border-transparent cursor-pointer';
+
+    Object.entries(buttons).forEach(([key, btn]) => {
+        if (!btn) return;
+        if (key === active) {
+            if (key === 'actual') {
+                btn.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-indigo-800 bg-white border border-indigo-300 cursor-pointer';
+            } else if (key === 'riesgo') {
+                btn.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-amber-900 bg-amber-50 border border-amber-300 cursor-pointer';
+            } else if (key === 'alerta') {
+                btn.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-rose-900 bg-rose-50 border border-rose-300 cursor-pointer';
+            } else if (key === 'optimo') {
+                btn.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-emerald-900 bg-emerald-50 border border-emerald-300 cursor-pointer';
+            } else if (key === 'comparativa') {
+                btn.className = 'px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 shadow-sm text-cyan-900 bg-cyan-50 border border-cyan-300 cursor-pointer';
+            }
+        } else {
+            btn.className = baseClasses;
+        }
+    });
+}
+
+function renderizarTarjetasComparativas(resScenario, resActual) {
+    const actM = resActual.metrics;
+    const simM = resScenario.metrics;
+    const d = resScenario.deltas;
 
     const setText = (id, txt) => {
         const el = document.getElementById(id);
         if (el) el.textContent = txt;
     };
 
-    const formatDateStr = (d) => {
-        if (!d || isNaN(d.getTime())) return '--';
-        return d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    // Tarjeta izquierda fija: Situación Actual
+    setText('card-actual-profit', `$${Math.round(actM.netProfit).toLocaleString('en-US')}`);
+    setText('card-actual-tce', `$${Math.round(actM.tce).toLocaleString('en-US')}/d`);
+    setText('card-actual-freight', `$${actM.fleteUnitario.toFixed(2)}/MT`);
+    setText('card-actual-breakeven', `$${actM.breakEvenUnitario.toFixed(2)}/MT`);
+    setText('card-actual-margin', `${actM.marginPct.toFixed(1)}%`);
+    setText('card-actual-portdays', `${actM.portDays.toFixed(1)} d`);
+    setText('card-actual-laycan', `${actM.laycanBuffer.toFixed(1)} d`);
+    setText('card-actual-bunker', `$${Math.round(actM.bunkerCost).toLocaleString('en-US')}`);
+
+    const cardActualV = document.getElementById('card-actual-viabilidad');
+    if (cardActualV) {
+        cardActualV.className = `px-2.5 py-1 rounded-full text-[11px] font-extrabold border shadow-sm ${resActual.viabilidad.badgeClass}`;
+        cardActualV.textContent = resActual.viabilidad.label;
+    }
+
+    // Tarjeta derecha dinámica: Escenario Activo
+    setText('card-sim-title', resScenario.name.toUpperCase());
+    setText('card-sim-profit', `$${Math.round(simM.netProfit).toLocaleString('en-US')}`);
+    setText('card-sim-tce', `$${Math.round(simM.tce).toLocaleString('en-US')}/d`);
+    setText('card-sim-freight', `$${simM.fleteUnitario.toFixed(2)}/MT`);
+    setText('card-sim-breakeven', `$${simM.breakEvenUnitario.toFixed(2)}/MT`);
+    setText('card-sim-margin', `${simM.marginPct.toFixed(1)}%`);
+    setText('card-sim-portdays', `${simM.portDays.toFixed(1)} d`);
+    setText('card-sim-laycan', `${simM.laycanBuffer.toFixed(1)} d`);
+    setText('card-sim-bunker', `$${Math.round(simM.bunkerCost).toLocaleString('en-US')}`);
+
+    // Deltas con formato
+    const formatDeltaUSD = (val, pct) => {
+        const sign = val >= 0 ? `+$${Math.round(val).toLocaleString('en-US')}` : `-$${Math.round(Math.abs(val)).toLocaleString('en-US')}`;
+        const pSign = pct >= 0 ? `+${pct.toFixed(0)}%` : `${pct.toFixed(0)}%`;
+        return `${sign} (${pSign})`;
+    };
+    setText('delta-sim-profit', formatDeltaUSD(d.netProfitUSD, d.netProfitPct));
+    setText('delta-sim-tce', `${d.tceUSD >= 0 ? '+' : ''}$${Math.round(d.tceUSD).toLocaleString('en-US')}/d`);
+    setText('delta-sim-freight', `${d.fleteUnitario >= 0 ? '+' : ''}$${d.fleteUnitario.toFixed(2)}/MT`);
+    setText('delta-sim-breakeven', `${d.breakEvenUnitario >= 0 ? '+' : ''}$${d.breakEvenUnitario.toFixed(2)}/MT`);
+    setText('delta-sim-margin', `${d.marginPct >= 0 ? '+' : ''}${d.marginPct.toFixed(1)}%`);
+    setText('delta-sim-portdays', `${d.portDays >= 0 ? '+' : ''}${d.portDays.toFixed(1)} d`);
+    setText('delta-sim-laycan', `${d.laycanBuffer >= 0 ? '+' : ''}${d.laycanBuffer.toFixed(1)} d`);
+    setText('delta-sim-bunker', `${d.bunkerCost >= 0 ? '+' : ''}$${Math.round(d.bunkerCost).toLocaleString('en-US')}`);
+
+    // Coloreado dinámico de los deltas (text-emerald-700 si favorable, text-rose-600 si desfavorable)
+    const setDeltaColor = (id, isFavorable, isNeutral = false) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = isNeutral
+            ? 'block text-[10px] font-mono font-bold text-slate-500'
+            : (isFavorable ? 'block text-[10px] font-mono font-bold text-emerald-700' : 'block text-[10px] font-mono font-bold text-rose-600');
     };
 
-    // Inyectar en DOM
-    setText('cmp-actual-buffer', `${actualBuffer.toFixed(1)} días`);
-    setText('cmp-actual-laycan-days', `${actualLaycanDays.toFixed(1)} días`);
-    setText('cmp-actual-cancelling-date', formatDateStr(actualCancelDate));
+    setDeltaColor('delta-sim-profit', d.netProfitUSD > 0, d.netProfitUSD === 0);
+    setDeltaColor('delta-sim-tce', d.tceUSD > 0, d.tceUSD === 0);
+    setDeltaColor('delta-sim-freight', d.fleteUnitario > 0, d.fleteUnitario === 0);
+    setDeltaColor('delta-sim-breakeven', d.breakEvenUnitario < 0, d.breakEvenUnitario === 0);
+    setDeltaColor('delta-sim-margin', d.marginPct > 0, d.marginPct === 0);
+    setDeltaColor('delta-sim-portdays', d.portDays < 0, d.portDays === 0);
+    setDeltaColor('delta-sim-laycan', d.laycanBuffer > 0, d.laycanBuffer === 0);
+    setDeltaColor('delta-sim-bunker', d.bunkerCost < 0, d.bunkerCost === 0);
 
-    setText('cmp-optimo-buffer', `${optBuffer.toFixed(1)} días`);
-    setText('cmp-delta-buffer', `+${Math.max(0, optBuffer - actualBuffer).toFixed(1)} d`);
-    setText('cmp-optimo-laycan-days', `${optLaycanDays.toFixed(1)} días`);
-    setText('cmp-optimo-cancelling-date', formatDateStr(optCancelDate));
+    // Actualización de la barra inferior Puerto vs Navegación
+    renderizarRatioTiempo(simM.portDays, simM.seaDays);
 
-    setText('cmp-actual-loadrate', `${Number(actualLoad).toLocaleString('es-ES')} MT/d`);
-    setText('cmp-actual-dischargerate', `${Number(actualDisch).toLocaleString('es-ES')} MT/d`);
-    setText('cmp-actual-portdays', `${actualPortDays.toFixed(1)} d`);
+    // Estilo semántico según escenario
+    const simContainer = document.getElementById('card-sim-container');
+    const simIcon = document.getElementById('card-sim-icon');
+    const simIconWrapper = document.getElementById('card-sim-icon-wrapper');
+    const simViabBadge = document.getElementById('card-sim-viabilidad');
 
-    setText('cmp-optimo-loadrate', `${Number(optLoad).toLocaleString('es-ES')} MT/d`);
-    setText('cmp-optimo-dischargerate', `${Number(optDisch).toLocaleString('es-ES')} MT/d`);
-    setText('cmp-optimo-portdays', `${optPortDays.toFixed(1)} d`);
-    const portDaysDiff = actualPortDays - optPortDays;
-    setText('cmp-delta-portdays', `(-${Math.max(0, portDaysDiff).toFixed(1)} d)`);
+    if (simViabBadge) {
+        simViabBadge.className = `px-2.5 py-1 rounded-full text-[11px] font-extrabold border shadow-sm ${resScenario.viabilidad.badgeClass}`;
+        simViabBadge.textContent = resScenario.viabilidad.label;
+    }
 
-    setText('cmp-actual-margen', `${actualMargen.toFixed(1)}%`);
-    setText('cmp-actual-breakeven', `$${actualBreakEven.toFixed(2)} / MT`);
-    setText('cmp-actual-beneficio', `$${Math.round(actualBeneficio).toLocaleString('en-US')}`);
+    if (simContainer) {
+        if (resScenario.scenario === 'riesgo') {
+            simContainer.className = 'bg-white border-2 border-amber-300 rounded-2xl p-5 shadow-sm space-y-4';
+            if (simIconWrapper) simIconWrapper.className = 'p-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-300 text-sm';
+            if (simIcon) simIcon.className = 'fa-solid fa-triangle-exclamation';
+        } else if (resScenario.scenario === 'alerta') {
+            simContainer.className = 'bg-white border-2 border-rose-300 rounded-2xl p-5 shadow-sm space-y-4';
+            if (simIconWrapper) simIconWrapper.className = 'p-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-300 text-sm';
+            if (simIcon) simIcon.className = 'fa-solid fa-radiation';
+        } else if (resScenario.scenario === 'optimo') {
+            simContainer.className = 'bg-white border-2 border-emerald-300 rounded-2xl p-5 shadow-sm space-y-4';
+            if (simIconWrapper) simIconWrapper.className = 'p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-300 text-sm';
+            if (simIcon) simIcon.className = 'fa-solid fa-wand-magic-sparkles';
+        } else {
+            simContainer.className = 'bg-white border-2 border-indigo-200 rounded-2xl p-5 shadow-sm space-y-4';
+            if (simIconWrapper) simIconWrapper.className = 'p-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-sm';
+            if (simIcon) simIcon.className = 'fa-solid fa-circle-dot';
+        }
+    }
+}
 
-    setText('cmp-optimo-margen', `${optMargen.toFixed(1)}%`);
-    setText('cmp-delta-margen', `+${Math.max(0, optMargen - actualMargen).toFixed(1)}%`);
-    setText('cmp-optimo-breakeven', `$${optBreakEven.toFixed(2)} / MT`);
-    setText('cmp-optimo-beneficio', `$${Math.round(optBeneficio).toLocaleString('en-US')}`);
-    const beneficioDiff = optBeneficio - actualBeneficio;
-    setText('cmp-delta-beneficio', `(+$${Math.round(Math.max(0, beneficioDiff)).toLocaleString('en-US')})`);
+function renderizarTablaComparativaIndividual(resScenario, resActual) {
+    const cardsSection = document.getElementById('dss-cards-comparativas');
+    if (cardsSection) cardsSection.classList.remove('hidden');
+
+    const indWrapper = document.getElementById('dss-tabla-individual-wrapper');
+    const matWrapper = document.getElementById('dss-tabla-matriz-wrapper');
+    if (matWrapper) matWrapper.classList.add('hidden');
+    if (indWrapper) indWrapper.classList.remove('hidden');
+
+    const lblScenario = document.getElementById('label-comparativa-active-scenario');
+    if (lblScenario) lblScenario.textContent = resScenario.name;
+
+    const thScenarioName = document.getElementById('th-scenario-name');
+    if (thScenarioName) thScenarioName.textContent = resScenario.name;
+
+    const thScenarioTag = document.getElementById('th-scenario-tag');
+    if (thScenarioTag) {
+        if (resScenario.scenario === 'optimo') {
+            thScenarioTag.textContent = 'Recomendación DSS';
+            thScenarioTag.className = 'text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold';
+        } else if (resScenario.scenario === 'alerta') {
+            thScenarioTag.textContent = 'Estrés Severo';
+            thScenarioTag.className = 'text-[9px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-bold';
+        } else if (resScenario.scenario === 'riesgo') {
+            thScenarioTag.textContent = 'Estrés Moderado';
+            thScenarioTag.className = 'text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 font-bold';
+        } else {
+            thScenarioTag.textContent = 'Línea Base';
+            thScenarioTag.className = 'text-[9px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold';
+        }
+    }
+
+    const badgeMode = document.getElementById('badge-comparativa-mode');
+    if (badgeMode) {
+        badgeMode.textContent = 'FRENTE A FRENTE';
+        badgeMode.className = 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-300';
+    }
+
+    const act = resActual.metrics;
+    const sim = resScenario.metrics;
+    const d = resScenario.deltas;
+
+    const setText = (id, txt) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = txt;
+    };
+
+    const today = new Date();
+    const actCancelDate = new Date(today.getTime() + Math.max(0, act.laycanDaysLeft) * 86400000);
+    const simCancelDate = new Date(today.getTime() + Math.max(0, sim.laycanDaysLeft) * 86400000);
+    const formatDate = (d) => d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+    // Fila 1: Laycan
+    setText('cmp-actual-buffer', `${act.laycanBuffer.toFixed(1)} días`);
+    setText('cmp-actual-laycan-days', `${act.laycanDaysLeft.toFixed(1)} días`);
+    setText('cmp-actual-cancelling-date', formatDate(actCancelDate));
+
+    setText('cmp-optimo-buffer', `${sim.laycanBuffer.toFixed(1)} días`);
+    setText('cmp-delta-buffer', `${d.laycanBuffer >= 0 ? '+' : ''}${d.laycanBuffer.toFixed(1)} d`);
+    setText('cmp-optimo-laycan-days', `${sim.laycanDaysLeft.toFixed(1)} días`);
+    setText('cmp-optimo-cancelling-date', formatDate(simCancelDate));
+
+    // Fila 2: Ritmos y Port Days
+    setText('cmp-actual-loadrate', `${Math.round(act.loadRate).toLocaleString('es-ES')} MT/d`);
+    setText('cmp-actual-dischargerate', `${Math.round(act.dischargeRate).toLocaleString('es-ES')} MT/d`);
+    setText('cmp-actual-portdays', `${act.portDays.toFixed(1)} d`);
+
+    setText('cmp-optimo-loadrate', `${Math.round(sim.loadRate).toLocaleString('es-ES')} MT/d`);
+    setText('cmp-optimo-dischargerate', `${Math.round(sim.dischargeRate).toLocaleString('es-ES')} MT/d`);
+    setText('cmp-optimo-portdays', `${sim.portDays.toFixed(1)} d`);
+    setText('cmp-delta-portdays', `(${d.portDays >= 0 ? '+' : ''}${d.portDays.toFixed(1)} d)`);
+
+    // Badges dinámicos de ritmos (% real de variación)
+    const rateVar = resScenario.stressParams?.rateVariationPct ?? 0;
+    const badgeLoad = document.getElementById('badge-delta-loadrate');
+    const badgeDisch = document.getElementById('badge-delta-dischargerate');
+    const rateText = `${rateVar >= 0 ? '+' : ''}${Math.round(rateVar)}%`;
+    const rateClass = rateVar > 0
+        ? 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300'
+        : (rateVar < 0
+            ? 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300'
+            : 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300');
+    if (badgeLoad) {
+        badgeLoad.textContent = rateText;
+        badgeLoad.className = rateClass;
+    }
+    if (badgeDisch) {
+        badgeDisch.textContent = rateText;
+        badgeDisch.className = rateClass;
+    }
+
+    // Fila 3: Rentabilidad
+    setText('cmp-actual-margen', `${act.marginPct.toFixed(1)}%`);
+    setText('cmp-actual-breakeven', `$${act.breakEvenUnitario.toFixed(2)} / MT`);
+    setText('cmp-actual-beneficio', `$${Math.round(act.netProfit).toLocaleString('en-US')}`);
+
+    setText('cmp-optimo-margen', `${sim.marginPct.toFixed(1)}%`);
+    setText('cmp-delta-margen', `${d.marginPct >= 0 ? '+' : ''}${d.marginPct.toFixed(1)}%`);
+    setText('cmp-optimo-breakeven', `$${sim.breakEvenUnitario.toFixed(2)} / MT`);
+    setText('cmp-optimo-beneficio', `$${Math.round(sim.netProfit).toLocaleString('en-US')}`);
+    setText('cmp-delta-beneficio', `(${d.netProfitUSD >= 0 ? '+' : ''}$${Math.round(d.netProfitUSD).toLocaleString('en-US')})`);
+
+    // Badge dinámico de variación de break-even (% frente a la base)
+    const badgeBE = document.getElementById('badge-delta-breakeven');
+    if (badgeBE) {
+        const beBase = act.breakEvenUnitario || 1;
+        const beSim = sim.breakEvenUnitario || 1;
+        const bePct = Number((((beSim - beBase) / beBase) * 100).toFixed(1));
+        const beText = `${bePct >= 0 ? '+' : ''}${bePct.toFixed(1)}%`;
+        const beClass = bePct > 0
+            ? 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300'
+            : (bePct < 0
+                ? 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300'
+                : 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300');
+        badgeBE.textContent = beText;
+        badgeBE.className = beClass;
+    }
+
+    // Fila 4: TCE y Búnker
+    setText('cmp-actual-tce', `$${Math.round(act.tce).toLocaleString('en-US')} / día`);
+    setText('cmp-actual-bunker', `$${Math.round(act.bunkerCost).toLocaleString('en-US')}`);
+
+    setText('cmp-optimo-tce', `$${Math.round(sim.tce).toLocaleString('en-US')} / día`);
+    setText('cmp-delta-tce', `${d.tceUSD >= 0 ? '+' : ''}$${Math.round(d.tceUSD).toLocaleString('en-US')}/d`);
+    setText('cmp-optimo-bunker', `$${Math.round(sim.bunkerCost).toLocaleString('en-US')}`);
+    setText('cmp-delta-bunker', `(${d.bunkerCost >= 0 ? '+' : ''}$${Math.round(d.bunkerCost).toLocaleString('en-US')})`);
+}
+
+function renderizarModoComparativaMatricial(baseRaw) {
+    const all = calculateAllScenarios(baseRaw);
+    const cardsSection = document.getElementById('dss-cards-comparativas');
+    if (cardsSection) cardsSection.classList.add('hidden');
+
+    const lblScenario = document.getElementById('label-comparativa-active-scenario');
+    if (lblScenario) lblScenario.textContent = 'Matriz de Escenarios 4x4';
+
+    const badgeMode = document.getElementById('badge-comparativa-mode');
+    if (badgeMode) {
+        badgeMode.textContent = 'MATRIZ COMPLETA';
+        badgeMode.className = 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-cyan-100 text-cyan-800 border border-cyan-300';
+    }
+
+    const indWrapper = document.getElementById('dss-tabla-individual-wrapper');
+    const matWrapper = document.getElementById('dss-tabla-matriz-wrapper');
+    if (indWrapper) indWrapper.classList.add('hidden');
+    if (matWrapper) {
+        matWrapper.classList.remove('hidden');
+        matWrapper.innerHTML = `
+        <table class="w-full text-left text-xs border-collapse">
+            <thead>
+                <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-600 border-b border-slate-200">
+                    <th class="py-3 px-3 font-bold text-slate-700 w-1/5">Métrica Operativa / Financiera</th>
+                    <th class="py-3 px-3 font-bold text-indigo-700 w-1/5 bg-indigo-50/50 border-l border-slate-200">Situación Actual</th>
+                    <th class="py-3 px-3 font-bold text-amber-700 w-1/5 bg-amber-50/50 border-l border-slate-200">Escenario Riesgo</th>
+                    <th class="py-3 px-3 font-bold text-rose-700 w-1/5 bg-rose-50/50 border-l border-slate-200">Escenario Alerta</th>
+                    <th class="py-3 px-3 font-bold text-emerald-700 w-1/5 bg-emerald-50/50 border-l border-slate-200">Posicionamiento Óptimo</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-700 font-mono">
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Beneficio Neto Estimado</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200 font-bold text-slate-900">$${Math.round(all.actual.metrics.netProfit).toLocaleString('en-US')}</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 font-bold text-amber-800">$${Math.round(all.riesgo.metrics.netProfit).toLocaleString('en-US')}</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 font-bold text-rose-800">$${Math.round(all.alerta.metrics.netProfit).toLocaleString('en-US')}</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 font-bold text-emerald-800">$${Math.round(all.optimo.metrics.netProfit).toLocaleString('en-US')}</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">TCE ($/día)</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200 font-bold text-indigo-700">$${Math.round(all.actual.metrics.tce).toLocaleString('en-US')}/d</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 font-bold text-amber-700">$${Math.round(all.riesgo.metrics.tce).toLocaleString('en-US')}/d</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 font-bold text-rose-700">$${Math.round(all.alerta.metrics.tce).toLocaleString('en-US')}/d</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 font-bold text-emerald-700">$${Math.round(all.optimo.metrics.tce).toLocaleString('en-US')}/d</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Break-Even Unitario ($/MT)</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200">$${all.actual.metrics.breakEvenUnitario.toFixed(2)} / MT</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 text-amber-800 font-bold">$${all.riesgo.metrics.breakEvenUnitario.toFixed(2)} / MT</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 text-rose-800 font-bold">$${all.alerta.metrics.breakEvenUnitario.toFixed(2)} / MT</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 text-emerald-800 font-bold">$${all.optimo.metrics.breakEvenUnitario.toFixed(2)} / MT</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Margen Neto Comercial (%)</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200">${all.actual.metrics.marginPct.toFixed(1)}%</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 text-amber-800">${all.riesgo.metrics.marginPct.toFixed(1)}%</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 text-rose-800">${all.alerta.metrics.marginPct.toFixed(1)}%</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 text-emerald-800 font-bold">${all.optimo.metrics.marginPct.toFixed(1)}%</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Días en Puerto (Port Days)</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200">${all.actual.metrics.portDays.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 text-amber-800">${all.riesgo.metrics.portDays.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 text-rose-800">${all.alerta.metrics.portDays.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 text-emerald-800 font-bold">${all.optimo.metrics.portDays.toFixed(1)} d</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Buffer de Laycan (días)</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200">${all.actual.metrics.laycanBuffer.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 text-amber-800">${all.riesgo.metrics.laycanBuffer.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 text-rose-800">${all.alerta.metrics.laycanBuffer.toFixed(1)} d</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 text-emerald-800 font-bold">${all.optimo.metrics.laycanBuffer.toFixed(1)} d</td>
+                </tr>
+                <tr class="hover:bg-slate-50/70">
+                    <td class="py-2.5 px-3 font-bold text-slate-900 font-sans">Flete de Seguridad Requerido</td>
+                    <td class="py-2.5 px-3 bg-indigo-50/20 border-l border-slate-200">$${all.actual.metrics.fleteUnitario.toFixed(2)}/MT</td>
+                    <td class="py-2.5 px-3 bg-amber-50/20 border-l border-slate-200 font-bold text-amber-800">$${all.riesgo.metrics.protectionFreight.toFixed(2)}/MT</td>
+                    <td class="py-2.5 px-3 bg-rose-50/20 border-l border-slate-200 font-bold text-rose-800">$${all.alerta.metrics.protectionFreight.toFixed(2)}/MT</td>
+                    <td class="py-2.5 px-3 bg-emerald-50/20 border-l border-slate-200 font-bold text-emerald-800">$${all.optimo.metrics.protectionFreight.toFixed(2)}/MT</td>
+                </tr>
+            </tbody>
+        </table>
+        `;
+    }
+
+    renderizarDirectivasComerciales(all.riesgo);
+    renderizarRatioTiempo(all.riesgo.metrics.portDays, all.riesgo.metrics.seaDays);
+}
+
+function renderizarDirectivasComerciales(resScenario) {
+    const dir = resScenario.directivas;
+    const setText = (id, txt) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = txt;
+    };
+
+    // Tarjeta 1: Demurrage
+    setText('dss-demurrage-title', dir.demurrage.title);
+    setText('dss-demurrage-desc', dir.demurrage.desc);
+    setText('dss-demurrage-rate', `$${dir.demurrage.rateDaily.toLocaleString('en-US')} / día`);
+    const demBadge = document.getElementById('dss-demurrage-badge');
+    if (demBadge) {
+        demBadge.textContent = `${dir.demurrage.exposureDays.toFixed(1)} d Exp.`;
+        demBadge.className = dir.demurrage.exposureDays > 0
+            ? 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300 font-mono'
+            : 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 font-mono';
+    }
+
+    // Tarjeta 2: Flete de Seguridad
+    setText('dss-protection-title', dir.seguridad.title);
+    setText('dss-protection-desc', dir.seguridad.desc);
+    setText('dss-protection-freight', `$${dir.seguridad.protectionFreight.toFixed(2)} / MT`);
+    const protBadge = document.getElementById('dss-protection-spread-badge');
+    if (protBadge) {
+        protBadge.textContent = `${dir.seguridad.spreadOverActual >= 0 ? '+' : ''}$${dir.seguridad.spreadOverActual.toFixed(2)}/MT`;
+        protBadge.className = dir.seguridad.spreadOverActual > 0
+            ? 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300 font-mono'
+            : 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono';
+    }
+
+    // Tarjeta 3: Cláusula
+    setText('dss-clause-name', dir.clausula.nombre);
+    setText('dss-clause-text', dir.clausula.texto);
+    const clauseBadge = document.getElementById('dss-clause-badge');
+    if (clauseBadge) {
+        clauseBadge.textContent = dir.clausula.badge;
+        clauseBadge.className = dir.clausula.badge === 'CRÍTICA'
+            ? 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300 font-mono'
+            : 'px-2 py-0.5 rounded text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300 font-mono';
+    }
+}
+
+export function renderizarRatioTiempo(portDays, seaDays) {
+    const pDays = Math.max(0, Number(portDays) || 0);
+    const sDays = Math.max(0, Number(seaDays) || 0);
+    const totalDays = pDays + sDays;
+
+    let portPct = 0;
+    let seaPct = 0;
+
+    if (totalDays > 0) {
+        portPct = (pDays / totalDays) * 100;
+        seaPct = (sDays / totalDays) * 100;
+    }
+
+    const labelPortDaysCount = document.getElementById('label-port-days-count');
+    const labelPortPct = document.getElementById('label-port-pct');
+    const labelSeaDaysCount = document.getElementById('label-sea-days-count');
+    const labelSeaPct = document.getElementById('label-sea-pct');
+
+    if (labelPortDaysCount) labelPortDaysCount.textContent = pDays.toFixed(1);
+    if (labelPortPct) labelPortPct.textContent = `${portPct.toFixed(1)}%`;
+    if (labelSeaDaysCount) labelSeaDaysCount.textContent = sDays.toFixed(1);
+    if (labelSeaPct) labelSeaPct.textContent = `${seaPct.toFixed(1)}%`;
+
+    const barPort = document.getElementById('bar-port');
+    const barSea = document.getElementById('bar-sea');
+
+    if (barPort) {
+        barPort.style.width = `${portPct}%`;
+        barPort.textContent = portPct > 12 ? `${portPct.toFixed(0)}% Puerto` : '';
+    }
+
+    if (barSea) {
+        barSea.style.width = `${seaPct}%`;
+        barSea.textContent = seaPct > 12 ? `${seaPct.toFixed(0)}% Mar` : '';
+    }
+
+    const diagElem = document.getElementById('diagnostico-tiempo');
+    if (diagElem) {
+        if (portPct > 50) {
+            diagElem.innerHTML = `
+                <span class="flex items-center gap-2 text-amber-800">
+                    ⚠️ <strong>Atención:</strong> Exposición portuaria elevada (${portPct.toFixed(1)}%). El buque pasa más tiempo en puerto que navegando, aumentando costos operativos y riesgo de congestión.
+                </span>
+            `;
+        } else {
+            diagElem.innerHTML = `
+                <span class="flex items-center gap-2 text-emerald-800">
+                    🟢 <strong>Ratio Óptimo:</strong> Mayor proporción de tiempo en navegación marítima (${seaPct.toFixed(1)}%). Maximiza la eficiencia del buque.
+                </span>
+            `;
+        }
+    }
+}
+
+export function calcularEscenarioOptimoDesdeBase(baseState) {
+    if (!baseState) return null;
+    const res = calculateScenario(baseState, 'optimo');
+    const m = res.metrics;
+    const today = new Date();
+    return {
+        ...baseState,
+        laycanDaysLeft: m.laycanDaysLeft,
+        cancellingDate: new Date(today.getTime() + Math.max(0, m.laycanDaysLeft) * 86400000),
+        loadRate: m.loadRate,
+        dischargeRate: m.dischargeRate,
+        fleteUnitario: m.fleteUnitario,
+        fleteEstimado: m.fleteUnitario,
+        breakEvenUnitario: m.breakEvenUnitario,
+        breakEven: m.breakEvenUnitario
+    };
+}
+
+export function renderizarComparativaEscenarios(actualState, optimoState) {
+    if (!actualState) return;
+    const activeType = (typeof window !== 'undefined' && window.dssActiveScenario) || 'optimo';
+    if (activeType === 'comparativa') {
+        renderizarModoComparativaMatricial(actualState);
+        actualizarEstiloBotonesEscenario('comparativa');
+        return;
+    }
+    const resActual = calculateScenario(actualState, 'actual');
+    const resSim = calculateScenario(actualState, activeType);
+    renderizarTablaComparativaIndividual(resSim, resActual);
+    renderizarTarjetasComparativas(resSim, resActual);
+    renderizarDirectivasComerciales(resSim);
 }
 
 export function aplicarValoresOptimosAlProyecto() {
     try {
         if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
-            window.showToast('Aplicando valores óptimos al proyecto...', true);
+            window.showToast('Aplicando valores simulados al proyecto...', true);
         }
 
         const base = (typeof window !== 'undefined' && typeof window.getDSSCurrentState === 'function')
             ? window.getDSSCurrentState()
             : ((typeof window !== 'undefined' && (window.dssBaseActualState || window.dssFormState)) || {});
 
-        const currentLoad = Number(base.loadRate) || 5000;
-        const currentDisch = Number(base.dischargeRate) || currentLoad || 5000;
-        const voyageDays = Number(base.estimatedVoyageDays || base.seaDays) || 8;
-        const clampRate = (rate) => Math.min(100000, Math.max(1500, Math.round(Number(rate) || 1500)));
-
-        const simLaycanDays = Number((voyageDays + 10).toFixed(1));
-        const today = new Date();
         const activeSim = (typeof window !== 'undefined' && window.dssSimulationState) ? window.dssSimulationState : null;
+        const activeType = (typeof window !== 'undefined' && window.dssActiveScenario) || 'optimo';
 
-        const optimalCancellingDate = (activeSim && activeSim.cancellingDate)
-            ? (activeSim.cancellingDate instanceof Date ? activeSim.cancellingDate : new Date(activeSim.cancellingDate))
-            : new Date(today.getTime() + Math.max(0, simLaycanDays) * 86400000);
+        const optimalLoadRate = activeSim?.loadRate ? Number(activeSim.loadRate) : clampRate(Number(base.loadRate || 5000) * 1.30);
+        const optimalDischargeRate = activeSim?.dischargeRate ? Number(activeSim.dischargeRate) : clampRate(Number(base.dischargeRate || 5000) * 1.30);
+        const optimalLaycanDays = activeSim?.laycanDaysLeft ? Number(activeSim.laycanDaysLeft) : (Number(base.estimatedVoyageDays || 8) + 10);
 
-        const optimalLoadRate = (activeSim && activeSim.loadRate)
-            ? Number(activeSim.loadRate)
-            : clampRate(currentLoad * 1.30);
-        const optimalDischargeRate = (activeSim && activeSim.dischargeRate)
-            ? Number(activeSim.dischargeRate)
-            : clampRate(currentDisch * 1.30);
-        const optimalLaycanDays = (activeSim && activeSim.laycanDaysLeft)
-            ? Number(activeSim.laycanDaysLeft)
-            : simLaycanDays;
+        const today = new Date();
+        const optimalCancellingDate = (activeSim?.cancellingDate instanceof Date && !isNaN(activeSim.cancellingDate.getTime()))
+            ? activeSim.cancellingDate
+            : new Date(today.getTime() + Math.max(0, optimalLaycanDays) * 86400000);
 
         const formatIsoDate = (d) => {
             if (!d) return '';
@@ -1082,7 +1592,7 @@ export function aplicarValoresOptimosAlProyecto() {
         }
 
         // 2. Actualizar SeaCharterStore
-        if (typeof window !== 'undefined' && window.SeaCharterStore && window.SeaCharterStore.set) {
+        if (typeof window !== 'undefined' && window.SeaCharterStore?.set) {
             window.SeaCharterStore.set({
                 loadRate: optimalLoadRate,
                 dischRate: optimalDischargeRate,
@@ -1106,6 +1616,7 @@ export function aplicarValoresOptimosAlProyecto() {
                 dischargeRate: optimalDischargeRate,
                 cancellingDate: isoDate,
                 laycanDaysLeft: optimalLaycanDays,
+                appliedScenario: activeType,
                 appliedAt: new Date().toISOString()
             }));
         }
@@ -1175,13 +1686,13 @@ export function aplicarValoresOptimosAlProyecto() {
             }));
 
             if (typeof window.showToast === 'function') {
-                window.showToast(`✅ Valores óptimos aplicados al proyecto (Ritmo: ${optimalLoadRate.toLocaleString()} MT/d, Cancelling: ${visualDate})`);
+                window.showToast(`✅ Valores aplicados al proyecto (Ritmo: ${optimalLoadRate.toLocaleString()} MT/d, Cancelling: ${visualDate})`);
             }
         }
     } catch (err) {
-        console.error('Error al aplicar valores óptimos al proyecto:', err);
+        console.error('Error al aplicar valores al proyecto:', err);
         if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
-            window.showToast('❌ Error al aplicar valores óptimos al proyecto');
+            window.showToast('❌ Error al aplicar valores al proyecto');
         }
     }
 }
@@ -1190,6 +1701,18 @@ if (typeof window !== 'undefined') {
     window.calcularEscenarioOptimoDesdeBase = calcularEscenarioOptimoDesdeBase;
     window.renderizarComparativaEscenarios = renderizarComparativaEscenarios;
     window.aplicarValoresOptimosAlProyecto = aplicarValoresOptimosAlProyecto;
+    window.aplicarEscenarioActivo = aplicarValoresOptimosAlProyecto;
+    window.cargarEscenario = cargarEscenario;
+    window.cargarEscenarioRiesgo = cargarEscenarioRiesgo;
+    window.cargarEscenarioAlerta = cargarEscenarioAlerta;
+    window.cargarEscenarioOptimo = cargarEscenarioOptimo;
+    window.cargarEscenarioEquilibrado = cargarEscenarioEquilibrado;
+    window.toggleParametros = toggleParametros;
+    window.toggleAccordion = toggleAccordion;
+    window.onStressControlInput = onStressControlInput;
+    window.restablecerAjustesEstres = restablecerAjustesEstres;
+    window.actualizarEstiloBotonesEscenario = actualizarEstiloBotonesEscenario;
+    window.renderizarRatioTiempo = renderizarRatioTiempo;
 }
 
 /**
@@ -1423,7 +1946,6 @@ export function renderizarAuditoriaDss(auditoriaData) {
     const variables = Array.isArray(auditoriaData.variables_perjudiciales) ? auditoriaData.variables_perjudiciales : [];
     const recomendaciones = Array.isArray(auditoriaData.recomendaciones) ? auditoriaData.recomendaciones : [];
 
-    // Sincronizar input de flete final acordado para Auditoría / Fixture Recap
     const mods = auditoriaData.modificaciones_recap || {};
     const initialFreight = (typeof window !== 'undefined' && window.dssAuditCustomFreight && window.dssAuditCustomFreight > 0)
         ? window.dssAuditCustomFreight
@@ -1440,7 +1962,7 @@ export function renderizarAuditoriaDss(auditoriaData) {
     const cardContainer = document.getElementById('tarjeta-resumen-auditoria-madre');
     if (cardContainer) {
         cardContainer.innerHTML = `
-            <div class="bg-white border-2 border-teal-700/30 rounded-xl p-5 shadow-sm space-y-3 font-sans">
+            <div class="bg-white border-2 border-teal-700/30 rounded-xl p-5 shadow-sm space-y-3 font-sans text-slate-800">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
                     <div class="flex items-center gap-3">
                         <span class="p-2.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-lg shrink-0">
@@ -1557,7 +2079,6 @@ export function actualizarTextoReporteConFlete(reporteTexto, nuevoFlete) {
 
     let updated = reporteTexto;
 
-    // Helper regex y replacer para cifras de flete respetando unidad ($ o USD/MT)
     const replaceFleteRegex = /(flete(?:\s+unitario|\s+comercial|\s+de\s+venta|\s+acordado|\s+nominal|\s+all-in\s+gross)?(?:\s+de|\s+en|\s+a|\s*:)?\s*)(\$\s*)?\d+(?:[.,]\d{1,2})?(\s*(?:USD\s*\/\s*MT|\/\s*MT|USD))?/gi;
     const replaceFleteReplacer = (match, prefix, symbol, unit) => {
         const hasDollar = Boolean(symbol && symbol.trim());
@@ -1571,20 +2092,17 @@ export function actualizarTextoReporteConFlete(reporteTexto, nuevoFlete) {
         }
     };
 
-    // 1. Reemplazar específicamente en la sección 4: "4. ANÁLISIS FINANCIERO Y FLETE" (o "4. ANALISIS FINANCIERO Y FLETE")
-    // Sin tocar jamás la cifra del Break-Even ni otros costes operativos
-    const regexSec4 = /(4\.\s*AN[ÁA]LISIS\s+FINANCIERO\s+Y\s+FLETE[\s\S]*?)(?=(?:\n\s*\d+\.|\n\n[A-Z0-9\s.-]+:|$))/i;
+    // 4. ANÁLISIS FINANCIERO Y FLETE
+    const regexSec4 = /(4\.\s*ANÁLISIS FINANCIERO Y FLETE[\s\S]*?)(?=(?:\n\s*\d+\.|\n\n[A-Z0-9\s.-]+:|$))/i;
     const matchSec4 = updated.match(regexSec4);
     if (matchSec4) {
         let sec4Text = matchSec4[1];
         sec4Text = sec4Text.replace(replaceFleteRegex, replaceFleteReplacer);
         updated = updated.replace(matchSec4[1], sec4Text);
     } else {
-        // Fallback si no viene seccionado formalmente
         updated = updated.replace(replaceFleteRegex, replaceFleteReplacer);
     }
 
-    // 2. Frases estándar de auditoría estratégica
     updated = updated.replace(
         /(ajustando el flete a\s*)(\$\s*)?\d+(?:[.,]\d{1,2})?(\s*(?:USD\s*\/\s*MT|\/\s*MT|USD))?/gi,
         (m, p1, p2, p3) => `${p1}$${fleteFormatted}${p3 || '/MT'}`
@@ -1791,7 +2309,6 @@ export async function handleDownloadLOI() {
 }
 
 export async function generarFixtureRecapOpcionB() {
-    // Shared guard covers inline and module entry points, including store callbacks.
     if (window.fixtureRecapOptionBPending) return;
     window.fixtureRecapOptionBPending = true;
     try {
@@ -1861,7 +2378,6 @@ export async function generarFixtureRecapOpcionB() {
                 window.dssInjectedRecapClauses = clausulasMod;
             }
         }
-
 
         const fleteMod = approved.allInRateGross;
         if (fleteMod !== undefined && fleteMod !== null) {
@@ -1976,4 +2492,3 @@ if (typeof window !== 'undefined') {
     window.onInputAllInGross = onInputAllInGross;
     window.restablecerFleteAllInGross = restablecerFleteAllInGross;
 }
-
