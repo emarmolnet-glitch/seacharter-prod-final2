@@ -2489,6 +2489,13 @@ export default function BrokerDeskWorkspace() {
   const [ownerRecapResultMap, setOwnerRecapResultMap] = useState({});
   const [copiedOwnerRecapMap, setCopiedOwnerRecapMap] = useState({});
 
+  // State: Enviar Fixture Recap Definitivo al Cargador vía Resend / Deal Room
+  const [finalRecapEmailOverrides, setFinalRecapEmailOverrides] = useState({});
+  const [finalRecapNotesMap, setFinalRecapNotesMap] = useState({});
+  const [isSendingFinalRecapMap, setIsSendingFinalRecapMap] = useState({});
+  const [finalRecapResultMap, setFinalRecapResultMap] = useState({});
+  const [copiedFinalRecapMap, setCopiedFinalRecapMap] = useState({});
+
   // State: Modal Nueva / Editar Orden Privada
   const [brokerOrderModalOpen, setBrokerOrderModalOpen] = useState(false);
   const [isEditingBrokerOrder, setIsEditingBrokerOrder] = useState(false);
@@ -6717,6 +6724,86 @@ export default function BrokerDeskWorkspace() {
       showNotice('Error de conexión al enviar borrador de recap', 'error');
     } finally {
       setIsSendingOwnerRecapMap((prev) => ({ ...prev, [fixId]: false }));
+    }
+  };
+
+  // Enviar Fixture Recap Definitivo al Cargador vía Resend / Deal Room
+  const handleSendFinalRecapEmail = async (fixture) => {
+    if (!fixture) return;
+    const fixId = fixture.id;
+    const targetEmail = (
+      finalRecapEmailOverrides[fixId] !== undefined
+        ? finalRecapEmailOverrides[fixId]
+        : (fixture.final_recap_email || fixture.client_email || '')
+    ).trim();
+
+    if (!targetEmail) {
+      showNotice('Por favor indique el email del cargador destinatario', 'error');
+      return;
+    }
+
+    setIsSendingFinalRecapMap((prev) => ({ ...prev, [fixId]: true }));
+    setFinalRecapResultMap((prev) => ({ ...prev, [fixId]: null }));
+
+    try {
+      const activeWf = pipelineWorkflowsMap[fixId];
+      const br = activeWf?.broker_draft_json || activeWf?.final_recap_json || {};
+
+      const res = await fetch('/api/send-final-recap', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify({
+          fixtureId: fixId,
+          clientEmailOverride: targetEmail,
+          recapNotes: finalRecapNotesMap[fixId] || '',
+          terms: br.freightTerms || fixture.terms || 'FIOST 1/1',
+          rateUsd: fixture.client_offer_rate_usd ?? fixture.freight_rate_usd,
+          rateBasis: fixture.rate_basis || 'PER_MT',
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || 'Error al enviar el Fixture Recap Definitivo al cargador', 'error');
+        setIsSendingFinalRecapMap((prev) => ({ ...prev, [fixId]: false }));
+        return;
+      }
+
+      setFinalRecapResultMap((prev) => ({ ...prev, [fixId]: data }));
+      if (data.email_sent) {
+        showNotice(`Fixture Recap Definitivo enviado con éxito a ${data.client_email} vía Resend`, 'success');
+      } else {
+        showNotice(`Fixture Recap Definitivo registrado. ${data.email_error ? 'Aviso Resend: ' + data.email_error : 'Email no enviado'}. Enlace disponible.`, 'info');
+      }
+
+      // Actualizar reactivamente el listado de fixtures
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === fixId
+            ? {
+                ...item,
+                final_recap_sent_at: new Date().toISOString(),
+                final_recap_email: data.client_email || targetEmail,
+                charterer_recap_status: 'PENDING',
+              }
+            : item
+        )
+      );
+
+      await loadFixturesData();
+      if (fixId) {
+        setDrawerFixtureId(fixId);
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending final recap:', err);
+      showNotice('Error de conexión al enviar Fixture Recap Definitivo', 'error');
+    } finally {
+      setIsSendingFinalRecapMap((prev) => ({ ...prev, [fixId]: false }));
     }
   };
 
@@ -13715,6 +13802,131 @@ export default function BrokerDeskWorkspace() {
                                   >
                                     <i className={`fa-solid ${copiedOwnerRecapMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
                                     <span>{copiedOwnerRecapMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Recap Armador'}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* BANNERS DE ESTADO RECAP DEFINITIVO DEL CARGADOR */}
+                        {f.charterer_recap_status === 'CHARTERER_CONFIRMED' && (
+                          <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-300 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-emerald-900 text-xs flex items-center gap-1.5">
+                                <i className="fa-solid fa-circle-check text-emerald-600"></i>
+                                Fixture Recap Definitivo Confirmado por el Cargador (Clean Fixture)
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900 uppercase">
+                                Clean Fixture Acordado
+                              </span>
+                            </div>
+                            <p className="text-xs text-emerald-800">
+                              Confirmado: {formatSafeDateTime(f.charterer_recap_responded_at)} {f.charterer_recap_notes ? `· Notas: "${f.charterer_recap_notes}"` : ''}
+                            </p>
+                          </div>
+                        )}
+
+                        {f.charterer_recap_status === 'AMENDMENT_REQUESTED' && (
+                          <div className="p-3 bg-amber-50 rounded-lg border border-amber-300 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-amber-900 text-xs flex items-center gap-1.5">
+                                <i className="fa-solid fa-triangle-exclamation text-amber-600"></i>
+                                Cargador Solicitó Enmiendas al Fixture Recap Definitivo
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 uppercase">
+                                Enmiendas Solicitadas
+                              </span>
+                            </div>
+                            <p className="text-xs text-amber-900">
+                              Solicitado: {formatSafeDateTime(f.charterer_recap_responded_at)} · Notas del Cargador: <span className="italic font-semibold">{f.charterer_recap_notes || 'Sin notas'}</span>
+                            </p>
+                          </div>
+                        )}
+
+                        {/* BLOQUE COMPACTO: PASO 4 · ENVIAR / REENVIAR FIXTURE RECAP DEFINITIVO AL CARGADOR (EMAIL AUTOMÁTICO VÍA RESEND) */}
+                        <div className="p-3 bg-white rounded-lg border border-emerald-300 space-y-2.5 shadow-2xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-emerald-950 text-xs flex items-center gap-1.5">
+                              <i className="fa-solid fa-paper-plane text-emerald-600"></i>
+                              Paso 4 · Enviar / Reenviar Fixture Recap Definitivo al Cargador
+                            </span>
+                            {f.final_recap_sent_at && (
+                              <span className="text-[9px] font-mono text-slate-500">
+                                Enviado: {formatSafeDateTime(f.final_recap_sent_at)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email del Cargador / Fletador *</label>
+                              <input
+                                type="email"
+                                value={finalRecapEmailOverrides[f.id] !== undefined ? finalRecapEmailOverrides[f.id] : (f.final_recap_email || f.client_email || '')}
+                                onChange={(e) => setFinalRecapEmailOverrides({ ...finalRecapEmailOverrides, [f.id]: e.target.value })}
+                                placeholder="cargador@empresa.com"
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nota Opcional para el Correo</label>
+                              <input
+                                type="text"
+                                value={finalRecapNotesMap[f.id] || ''}
+                                onChange={(e) => setFinalRecapNotesMap({ ...finalRecapNotesMap, [f.id]: e.target.value })}
+                                placeholder="ej. Adjunto Recap Definitivo con MV nominado para su confirmación..."
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSendFinalRecapEmail(f)}
+                              disabled={isSendingFinalRecapMap[f.id]}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <i className={`fa-solid ${isSendingFinalRecapMap[f.id] ? 'fa-spinner fa-spin' : 'fa-envelope'}`}></i>
+                              <span>{isSendingFinalRecapMap[f.id] ? 'Enviando...' : (f.final_recap_sent_at ? 'Reenviar Recap Definitivo al Cargador' : 'Enviar Recap Definitivo al Cargador')}</span>
+                            </button>
+                          </div>
+
+                          {/* Resultado del Envío */}
+                          {finalRecapResultMap[f.id] && (
+                            <div className={`p-2.5 rounded-md text-xs space-y-1.5 ${finalRecapResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold flex items-center gap-1">
+                                  <i className={`fa-solid ${finalRecapResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                                  {finalRecapResultMap[f.id].email_sent ? 'Correo entregado vía Resend' : 'Recap Definitivo Registrado'}
+                                </span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
+                                  {finalRecapResultMap[f.id].is_registered ? 'Usuario Registrado' : 'Invitado Deal Room'}
+                                </span>
+                              </div>
+                              {finalRecapResultMap[f.id].email_error && (
+                                <p className="text-[11px] text-amber-800 font-mono">{finalRecapResultMap[f.id].email_error}</p>
+                              )}
+                              {finalRecapResultMap[f.id].cta_url && (
+                                <div className="flex items-center gap-2 pt-1">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={finalRecapResultMap[f.id].cta_url}
+                                    className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(finalRecapResultMap[f.id].cta_url);
+                                      setCopiedFinalRecapMap((prev) => ({ ...prev, [f.id]: true }));
+                                      setTimeout(() => setCopiedFinalRecapMap((prev) => ({ ...prev, [f.id]: false })), 2500);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <i className={`fa-solid ${copiedFinalRecapMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                    <span>{copiedFinalRecapMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Deal Room Cargador'}</span>
                                   </button>
                                 </div>
                               )}

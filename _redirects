@@ -14,6 +14,8 @@
 /api/send-client-offer/* /.netlify/functions/send-client-offer 200!
 /api/send-owner-recap /.netlify/functions/send-owner-recap 200!
 /api/send-owner-recap/* /.netlify/functions/send-owner-recap 200!
+/api/send-final-recap /.netlify/functions/send-final-recap 200!
+/api/send-final-recap/* /.netlify/functions/send-final-recap 200!
 /api/guest-recap-invite /.netlify/functions/guest-recap-invite 200!
 /api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
 /api/broker-fixtures /.netlify/functions/broker-fixtures 200!

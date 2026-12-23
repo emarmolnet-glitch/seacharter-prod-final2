@@ -158,6 +158,11 @@ export default async (request: Request, _context: Context) => {
             owner_recap_status: f.owner_recap_status ?? null,
             owner_recap_notes: f.owner_recap_notes ?? null,
             owner_recap_responded_at: f.owner_recap_responded_at ?? null,
+            final_recap_sent_at: f.final_recap_sent_at ?? null,
+            final_recap_email: f.final_recap_email ?? null,
+            charterer_recap_status: f.charterer_recap_status ?? null,
+            charterer_recap_notes: f.charterer_recap_notes ?? null,
+            charterer_recap_responded_at: f.charterer_recap_responded_at ?? null,
             timeline_events_json: f.timeline_events_json || [],
             created_at: f.created_at || new Date().toISOString(),
           };

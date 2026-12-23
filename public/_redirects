@@ -7,6 +7,8 @@
 /api/broker-fixtures/* /.netlify/functions/broker-fixtures 200!
 /api/send-owner-recap /.netlify/functions/send-owner-recap 200!
 /api/send-owner-recap/* /.netlify/functions/send-owner-recap 200!
+/api/send-final-recap /.netlify/functions/send-final-recap 200!
+/api/send-final-recap/* /.netlify/functions/send-final-recap 200!
 /api/guest-recap-invite /.netlify/functions/guest-recap-invite 200!
 /api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
 /recap-invite /recap-invite.html 200!
