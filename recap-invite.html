@@ -326,6 +326,146 @@
         <div id="decision-alert" class="hidden p-3 rounded-lg text-xs font-semibold"></div>
       </div>
 
+      <!-- BLOQUE COMPACTO: VERIFICACIÓN DE BORRADOR C/P GENCON 94 (ARMADOR) -->
+      <div id="cp-verification-card" class="hidden rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 animate-pulse"></span>
+            <span class="text-xs font-black uppercase tracking-wider text-slate-800">
+              Verificación de Borrador C/P GENCON 94
+            </span>
+            <span id="cp-verif-contract-ref" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+              CP-...
+            </span>
+          </div>
+          <span id="cp-verif-status-badge" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300">
+            Pendiente
+          </span>
+        </div>
+
+        <!-- Grid de términos C/P -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-xs">
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Buque Nominado:</span>
+            <span id="cp-verif-vessel-name" class="font-bold text-slate-900 block mt-0.5">--</span>
+            <span id="cp-verif-vessel-imo" class="text-[10px] text-slate-500 block font-mono">--</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ruta (POL &rarr; POD):</span>
+            <span id="cp-verif-route" class="font-bold text-slate-900 block mt-0.5">--</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ventana Laycan:</span>
+            <span id="cp-verif-laycan" class="font-bold text-slate-900 block mt-0.5">--</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Flete Acordado:</span>
+            <span id="cp-verif-rate" class="font-black text-emerald-700 font-mono block mt-0.5">--</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos y Laytime:</span>
+            <span id="cp-verif-terms" class="font-bold text-slate-900 block mt-0.5">FIOST / SHINC</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
+            <span id="cp-verif-demurrage" class="font-bold text-slate-900 block mt-0.5">--</span>
+          </div>
+          <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200 sm:col-span-2 md:col-span-3">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Jurisdicción:</span>
+            <span id="cp-verif-law" class="font-bold text-slate-900 block mt-0.5">English Law, London Arbitration (LMAA Terms)</span>
+          </div>
+        </div>
+
+        <!-- Banner de C/P Verificada por el Armador -->
+        <div id="cp-verif-confirmed-banner" class="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 space-y-1.5 hidden">
+          <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
+            <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
+            <span>Borrador C/P GENCON 94 Aprobado</span>
+          </div>
+          <p class="text-xs text-emerald-800">
+            Usted ha verificado y aprobado formalmente el clausulado del borrador de la Charter Party. La Mesa de Brókers procede con la emisión del contrato definitivo.
+          </p>
+          <div id="cp-verif-confirmed-notes-box" class="text-[11px] text-emerald-700 italic pt-1 hidden">
+            <span>Sus observaciones: </span><span id="cp-verif-confirmed-notes-text">--</span>
+          </div>
+        </div>
+
+        <!-- Banner de Observaciones a la C/P -->
+        <div id="cp-verif-remarks-banner" class="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 space-y-1.5 hidden">
+          <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
+            <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base"></i>
+            <span>Observaciones al Borrador C/P Enviadas</span>
+          </div>
+          <p class="text-xs text-amber-800">
+            Ha comunicado observaciones o solicitudes de corrección al borrador C/P. Su bróker asignado está coordinando los ajustes correspondientes.
+          </p>
+          <div class="text-[11px] text-amber-800 italic pt-1">
+            <span>Observaciones: </span><span id="cp-verif-remarks-notes-text">--</span>
+          </div>
+        </div>
+
+        <!-- Visor Completo de la C/P y Botón de Impresión/PDF -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-xs text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+              <i class="fa-solid fa-file-lines text-indigo-600"></i>
+              Documento Completo · Borrador Póliza GENCON 94
+            </span>
+            <button
+              type="button"
+              id="btn-cp-print-pdf"
+              class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="Abrir vista de impresión formal / Guardar como PDF"
+            >
+              <i class="fa-solid fa-print text-slate-500"></i>
+              <span>Imprimir / Descargar Borrador C/P (PDF)</span>
+            </button>
+          </div>
+          <div class="relative max-h-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] leading-relaxed text-slate-800 shadow-2xs">
+            <pre id="cp-verif-document-text" class="whitespace-pre-wrap font-mono select-text">Cargando borrador formal...</pre>
+          </div>
+        </div>
+
+        <!-- Controles de Acción para el Armador cuando está PENDING -->
+        <div id="cp-verif-action-controls" class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <span class="font-bold text-xs text-slate-800 uppercase tracking-wide block">
+            <i class="fa-solid fa-signature text-indigo-600 mr-1.5"></i> Verificación y Aprobación del Borrador C/P
+          </span>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Revise detenidamente las cláusulas del borrador de la Póliza de Fletamento BIMCO GENCON 1994. Si está conforme con el texto, pulse "Aprobar Borrador C/P". Si requiere ajustes o modificaciones, indíquelas abajo y pulse "Enviar Observaciones".
+          </p>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-cp-verification-notes">
+              Observaciones / Ajustes de Cláusulas (Obligatorio para Enviar Observaciones)
+            </label>
+            <textarea
+              id="input-cp-verification-notes"
+              rows="2"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              placeholder="Indique cláusulas específicas a corregir o pulse Aprobar si está conforme..."
+            ></textarea>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              id="btn-cp-approve"
+              class="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <i class="fa-solid fa-circle-check"></i>
+              <span>Aprobar Borrador C/P</span>
+            </button>
+            <button
+              type="button"
+              id="btn-cp-remarks"
+              class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <i class="fa-solid fa-pen-to-square"></i>
+              <span>Enviar Observaciones</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
     </div>
 
   </main>
@@ -417,7 +557,7 @@
           var loadRate = op.load_rate || '2500 MT/d';
           var dischRate = op.discharge_rate || '2000 MT/d';
           document.getElementById('card-laytime-rates').textContent = 'L: ' + loadRate + ' / D: ' + dischRate + ' (' + (op.laytime_terms || 'SHINC') + ')';
-          document.getElementById('card-demurrage').textContent = '$' + (op.demurrage_rate_usd || 4500) + ' / $' + (op.despatch_rate_usd || 2250);
+          document.getElementById('card-demurrage').textContent = (op.demurrage_rate_usd != null ? '$' + Number(op.demurrage_rate_usd).toLocaleString() : 'Según C/P') + (op.despatch_rate_usd != null ? ' / $' + Number(op.despatch_rate_usd).toLocaleString() : '');
           document.getElementById('card-law-arbitration').textContent = op.law_arbitration || 'English Law, London Arbitration';
 
           if (op.broker_notes) {
@@ -548,6 +688,167 @@
           // Switch to active state
           stateLoading.classList.add('hidden');
           stateActive.classList.remove('hidden');
+
+          // C/P Verification Rendering
+          if (data.cp_verification) {
+            var cp = data.cp_verification;
+            var cpCard = document.getElementById('cp-verification-card');
+            if (cpCard) {
+              cpCard.classList.remove('hidden');
+              document.getElementById('cp-verif-contract-ref').textContent = cp.contract_ref || 'CP';
+              document.getElementById('cp-verif-vessel-name').textContent = cp.vessel_name || 'TBN';
+              document.getElementById('cp-verif-vessel-imo').textContent = cp.vessel_imo ? 'IMO: ' + cp.vessel_imo : 'IMO pendiente';
+              document.getElementById('cp-verif-route').textContent = (cp.load_port || 'POL') + ' → ' + (cp.discharge_port || 'POD');
+              document.getElementById('cp-verif-laycan').textContent = cp.laycan || 'A convenir';
+              document.getElementById('cp-verif-rate').textContent = cp.rate_usd ? '$' + Number(cp.rate_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / ' + (cp.rate_basis === 'LUMPSUM' ? 'Lumpsum' : 'MT') : '--';
+              document.getElementById('cp-verif-terms').textContent = (cp.terms || 'FIOST') + ' / ' + (cp.laytime_terms || 'SHINC');
+              var cpDemText = 'Según C/P';
+              if (cp.demurrage_rate_usd != null || cp.despatch_rate_usd != null) {
+                var dPart = cp.demurrage_rate_usd != null ? '$' + Number(cp.demurrage_rate_usd).toLocaleString() : 'N/D';
+                var dsPart = cp.despatch_rate_usd != null ? '$' + Number(cp.despatch_rate_usd).toLocaleString() : 'N/D';
+                cpDemText = dPart + ' / ' + dsPart;
+              }
+              document.getElementById('cp-verif-demurrage').textContent = cpDemText;
+              document.getElementById('cp-verif-law').textContent = cp.law_arbitration || 'English Law / LMAA';
+
+              if (cp.cp_document_text) {
+                var docEl = document.getElementById('cp-verif-document-text');
+                if (docEl) docEl.textContent = cp.cp_document_text;
+              }
+
+              var printBtn = document.getElementById('btn-cp-print-pdf');
+              if (printBtn) {
+                printBtn.onclick = function() {
+                  var text = (document.getElementById('cp-verif-document-text') || {}).textContent || '';
+                  var printWin = window.open('', '_blank');
+                  if (printWin) {
+                    printWin.document.write(
+                      '<!DOCTYPE html><html><head><title>' +
+                      escapeHtml(cp.contract_ref || 'CP-DRAFT') +
+                      ' - BIMCO GENCON 94</title><style>body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; margin: 20px; color: #1e293b; font-size: 12px; } h1 { font-size: 16px; color: #0b1f3a; margin-bottom: 4px; } .header { border-bottom: 2px solid #0b1f3a; padding-bottom: 8px; margin-bottom: 16px; } pre { font-family: monospace; font-size: 11px; white-space: pre-wrap; line-height: 1.4; }</style></head><body><div class="header"><h1>BORRADOR PÓLIZA DE FLETAMENTO BIMCO GENCON 1994</h1><div>Expediente: ' +
+                      escapeHtml(cp.contract_ref || 'CP') +
+                      ' | Buque: ' +
+                      escapeHtml(cp.vessel_name || 'TBN') +
+                      '</div></div><pre>' +
+                      escapeHtml(text) +
+                      '</pre><script>window.print();<\/script></body></html>'
+                    );
+                    printWin.document.close();
+                  }
+                };
+              }
+
+              var statusBadge = document.getElementById('cp-verif-status-badge');
+              var confirmedBanner = document.getElementById('cp-verif-confirmed-banner');
+              var remarksBanner = document.getElementById('cp-verif-remarks-banner');
+              var actionControls = document.getElementById('cp-verif-action-controls');
+
+              function renderCpStatus(status, remarks) {
+                if (status === 'VERIFIED') {
+                  if (statusBadge) {
+                    statusBadge.textContent = 'Verificado ✅';
+                    statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300';
+                  }
+                  if (confirmedBanner) confirmedBanner.classList.remove('hidden');
+                  if (remarksBanner) remarksBanner.classList.add('hidden');
+                  if (actionControls) actionControls.classList.add('hidden');
+                  if (remarks) {
+                    var nBox = document.getElementById('cp-verif-confirmed-notes-box');
+                    var nTxt = document.getElementById('cp-verif-confirmed-notes-text');
+                    if (nBox && nTxt) {
+                      nTxt.textContent = remarks;
+                      nBox.classList.remove('hidden');
+                    }
+                  }
+                } else if (status === 'REMARKS') {
+                  if (statusBadge) {
+                    statusBadge.textContent = 'Observaciones Enviadas ⚠️';
+                    statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300';
+                  }
+                  if (remarksBanner) {
+                    remarksBanner.classList.remove('hidden');
+                    var rTxt = document.getElementById('cp-verif-remarks-notes-text');
+                    if (rTxt) rTxt.textContent = remarks || 'Ajustes solicitados';
+                  }
+                  if (confirmedBanner) confirmedBanner.classList.add('hidden');
+                  if (actionControls) actionControls.classList.add('hidden');
+                } else {
+                  if (statusBadge) {
+                    statusBadge.textContent = 'Pendiente de Verificación';
+                    statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300';
+                  }
+                  if (actionControls) actionControls.classList.remove('hidden');
+                  if (confirmedBanner) confirmedBanner.classList.add('hidden');
+                  if (remarksBanner) remarksBanner.classList.add('hidden');
+                }
+              }
+
+              renderCpStatus(cp.status, cp.remarks);
+
+              var btnApproveCp = document.getElementById('btn-cp-approve');
+              var btnRemarksCp = document.getElementById('btn-cp-remarks');
+              var inputCpNotes = document.getElementById('input-cp-verification-notes');
+
+              function handleCpAction(decision) {
+                var notes = (inputCpNotes ? inputCpNotes.value : '').trim();
+                if (decision === 'REMARKS' && !notes) {
+                  alert('Debe especificar las observaciones o ajustes solicitados en el borrador C/P.');
+                  if (inputCpNotes) inputCpNotes.focus();
+                  return;
+                }
+
+                var promptMsg = decision === 'VERIFIED'
+                  ? '¿Confirmar aprobación formal del borrador de Charter Party GENCON 94?'
+                  : '¿Enviar observaciones de corrección al borrador C/P para revisión del Bróker?';
+                if (!confirm(promptMsg)) return;
+
+                if (btnApproveCp) btnApproveCp.disabled = true;
+                if (btnRemarksCp) btnRemarksCp.disabled = true;
+
+                fetch('/api/guest-recap-invite', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    token: rawToken.trim(),
+                    action: 'VERIFY_CP_OWNER',
+                    decision: decision,
+                    notes: notes,
+                  }),
+                })
+                  .then(function(res) {
+                    return res.json().then(function(d) {
+                      return { ok: res.ok, data: d };
+                    });
+                  })
+                  .then(function(postResult) {
+                    if (!postResult.ok || !postResult.data.ok) {
+                      alert(postResult.data.error || 'Error al procesar la verificación C/P.');
+                      if (btnApproveCp) btnApproveCp.disabled = false;
+                      if (btnRemarksCp) btnRemarksCp.disabled = false;
+                      return;
+                    }
+                    renderCpStatus(decision, notes);
+                    refreshTimeline();
+                  })
+                  .catch(function(err) {
+                    alert(err.message || 'Error de comunicación con el servidor.');
+                    if (btnApproveCp) btnApproveCp.disabled = false;
+                    if (btnRemarksCp) btnRemarksCp.disabled = false;
+                  });
+              }
+
+              if (btnApproveCp) {
+                btnApproveCp.addEventListener('click', function() {
+                  handleCpAction('VERIFIED');
+                });
+              }
+              if (btnRemarksCp) {
+                btnRemarksCp.addEventListener('click', function() {
+                  handleCpAction('REMARKS');
+                });
+              }
+            }
+          }
 
           // Action Handlers
           function handleAction(action) {

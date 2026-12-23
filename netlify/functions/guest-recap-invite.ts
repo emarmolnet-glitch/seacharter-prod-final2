@@ -1,7 +1,8 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
-import { resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { buildRoleSafeCpDocument } from './lib/cpDocumentBuilder.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -132,7 +133,7 @@ export default async (request: Request, _context: Context) => {
       let recapDraft: any = null;
       try {
         const frRes = await pool.query(
-          `SELECT id, version, workflow_stage, recap_type, recap_text, broker_draft_json, owner_proposal_json, final_recap_json, created_at, updated_at
+          `SELECT *
            FROM fixture_recaps
            WHERE fixture_id::text = $1
            ORDER BY id DESC LIMIT 1;`,
@@ -198,8 +199,8 @@ export default async (request: Request, _context: Context) => {
         laytime_terms: brokerDraftTerms.laytimeTerms || 'SHINC',
         load_rate: brokerDraftTerms.loadRate || (fixture.load_rate_mt_day ? `${fixture.load_rate_mt_day} MT/día` : null),
         discharge_rate: brokerDraftTerms.dischargeRate || (fixture.discharge_rate_mt_day ? `${fixture.discharge_rate_mt_day} MT/día` : null),
-        demurrage_rate_usd: brokerDraftTerms.demurrageRateUsd || 4500,
-        despatch_rate_usd: brokerDraftTerms.despatchRateUsd || 2250,
+        demurrage_rate_usd: brokerDraftTerms.demurrageRateUsd != null && !isNaN(Number(brokerDraftTerms.demurrageRateUsd)) ? Number(brokerDraftTerms.demurrageRateUsd) : null,
+        despatch_rate_usd: brokerDraftTerms.despatchRateUsd != null && !isNaN(Number(brokerDraftTerms.despatchRateUsd)) ? Number(brokerDraftTerms.despatchRateUsd) : null,
         law_arbitration: brokerDraftTerms.lawArbitration || 'English Law, London Arbitration (LMAA Terms)',
         brokerage_commission: brokerDraftTerms.brokerageCommission || '1.25% on gross freight, deadfreight and demurrage',
         broker_notes: brokerDraftTerms.notes || fixture.recap_owner_notes || '',
@@ -335,6 +336,114 @@ export default async (request: Request, _context: Context) => {
         console.warn('[guest-recap-invite] Error checking mandate verification:', mErr);
       }
 
+      // 6. C/P Verification (when stage is CP_SENT_FOR_VERIFICATION or CP_FINAL_ISSUED)
+      let cpVerificationData: any = null;
+      if (recapDraft && ['CP_SENT_FOR_VERIFICATION', 'CP_FINAL_ISSUED'].includes(recapDraft.workflow_stage)) {
+        const contractRef = recapDraft.charter_party_number || `CP-${new Date().getFullYear()}-${fixture.id}`;
+        const rawVessel = fixture.vessel_name || fixture.linked_vessel_name || recapDraft.owner_proposal_json?.vesselName || recapDraft.final_recap_json?.vesselName || 'TBN (Buque Nominado)';
+        const vName = formatVesselDisplayName(rawVessel);
+        const vImo = fixture.vessel_imo || fixture.linked_vessel_imo || recapDraft.owner_proposal_json?.vesselImo || recapDraft.final_recap_json?.vesselImo || null;
+
+        let cpStatus: 'PENDING' | 'VERIFIED' | 'REMARKS' = 'PENDING';
+        if (recapDraft.owner_cp_verified_at) {
+          cpStatus = 'VERIFIED';
+        } else if (recapDraft.owner_cp_remarks) {
+          cpStatus = 'REMARKS';
+        }
+
+        const cpRespondedAt = recapDraft.owner_cp_verified_at || (recapDraft.owner_cp_remarks ? (recapDraft.updated_at || null) : null);
+        const bd = recapDraft.broker_draft_json || {};
+        const cpJson = recapDraft.charter_party_json || {};
+
+        const rawDemurrage =
+          cpJson.demurrageRateUsd ??
+          cpJson.demurrage_rate_usd ??
+          cpJson.editorState?.demurrageRateUsd ??
+          cpJson.editorState?.demurrage ??
+          bd.demurrageRateUsd ??
+          null;
+        const resolvedDemurrage = rawDemurrage != null && !isNaN(Number(rawDemurrage)) ? Number(rawDemurrage) : null;
+
+        const rawDespatch =
+          cpJson.despatchRateUsd ??
+          cpJson.despatch_rate_usd ??
+          cpJson.editorState?.despatchRateUsd ??
+          cpJson.editorState?.despatch ??
+          bd.despatchRateUsd ??
+          null;
+        const resolvedDespatch = rawDespatch != null && !isNaN(Number(rawDespatch)) ? Number(rawDespatch) : null;
+
+        const ownerCpDocText = buildRoleSafeCpDocument({
+          fixture,
+          recapRow: recapDraft,
+          role: 'OWNER',
+          contractRef,
+          vesselName: vName,
+          vesselImo: vImo,
+          laycan: effectiveLaycan,
+          rateUsd: agreedRateUsd,
+          rateBasis: fixture.rate_basis || bd.rateBasis || 'PER_MT',
+          mandateVerified,
+        });
+
+        cpVerificationData = {
+          contract_ref: contractRef,
+          workflow_stage: recapDraft.workflow_stage,
+          vessel_name: vName,
+          vessel_imo: vImo,
+          load_port: fixture.load_port || 'POL',
+          discharge_port: fixture.discharge_port || 'POD',
+          laycan: effectiveLaycan,
+          rate_usd: agreedRateUsd,
+          rate_basis: fixture.rate_basis || bd.rateBasis || 'PER_MT',
+          terms: bd.freightTerms || fixture.terms || fixture.rate_basis || 'FIOST 1/1',
+          laytime_terms: bd.laytimeTerms || 'SHINC',
+          demurrage_rate_usd: resolvedDemurrage,
+          despatch_rate_usd: resolvedDespatch,
+          law_arbitration: bd.lawArbitration || 'English Law, London Arbitration (LMAA Terms)',
+          special_clauses: bd.specialClauses || cpJson.special_clauses || [],
+          sent_at: recapDraft.cp_sent_for_verification_at || recapDraft.updated_at || fixture.created_at,
+          status: cpStatus,
+          remarks: recapDraft.owner_cp_remarks || null,
+          responded_at: cpRespondedAt,
+          cp_document_text: ownerCpDocText,
+        };
+
+        timeline.push({
+          id: 'CP_SENT_FOR_VERIFICATION',
+          step: 5,
+          title: 'Borrador C/P GENCON 94 Emitido para Verificación',
+          description: `La Mesa de Brókers ha emitido el borrador C/P ${contractRef} para su verificación y aprobación bilateral.`,
+          at: cpVerificationData.sent_at || new Date().toISOString(),
+          badge: 'C/P en Verificación',
+          status: 'COMPLETED',
+        });
+
+        if (cpStatus === 'VERIFIED') {
+          timeline.push({
+            id: 'OWNER_CP_VERIFICATION_RESPONSE',
+            step: 6,
+            title: 'Borrador C/P Aprobado por el Armador',
+            description: `Ha verificado y aprobado formalmente el clausulado del borrador C/P.${cpVerificationData.remarks ? ` Notas: "${cpVerificationData.remarks}"` : ''}`,
+            at: cpRespondedAt || new Date().toISOString(),
+            badge: 'Aprobado ✅',
+            status: 'COMPLETED',
+            action_result: 'VERIFIED',
+          });
+        } else if (cpStatus === 'REMARKS') {
+          timeline.push({
+            id: 'OWNER_CP_VERIFICATION_RESPONSE',
+            step: 6,
+            title: 'Observaciones al Borrador C/P Registradas',
+            description: `Ha solicitado correcciones en el borrador C/P: "${cpVerificationData.remarks}". Su bróker asignado coordinará los ajustes necesarios.`,
+            at: cpRespondedAt || new Date().toISOString(),
+            badge: 'Observaciones ⚠️',
+            status: 'COMPLETED',
+            action_result: 'REMARKS',
+          });
+        }
+      }
+
       // ZERO-LEAK Guarantee: Strictly NO client_email, NO client_phone, NO charterer_email
       return Response.json(
         {
@@ -345,6 +454,7 @@ export default async (request: Request, _context: Context) => {
           broker_contact: brokerContact,
           timeline,
           mandate_verified: Boolean(mandateVerified),
+          cp_verification: cpVerificationData,
         },
         { status: 200, headers: CORS_HEADERS }
       );
@@ -371,7 +481,7 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    const { token, action, vessel_name, vessel_imo, eta_pol, notes } = body;
+    const { token, action, vessel_name, vessel_imo, eta_pol, notes, decision } = body;
 
     if (!token || !token.trim()) {
       return Response.json(
@@ -380,9 +490,9 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    if (!action || !['CONFIRM_NOMINATION', 'REQUEST_AMENDMENT', 'DECLINE'].includes(action)) {
+    if (!action || !['CONFIRM_NOMINATION', 'REQUEST_AMENDMENT', 'DECLINE', 'VERIFY_CP_OWNER'].includes(action)) {
       return Response.json(
-        { ok: false, error: 'Acción no válida. Se requiere CONFIRM_NOMINATION, REQUEST_AMENDMENT o DECLINE.' },
+        { ok: false, error: 'Acción no válida. Se requiere CONFIRM_NOMINATION, REQUEST_AMENDMENT, DECLINE o VERIFY_CP_OWNER.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -436,6 +546,94 @@ export default async (request: Request, _context: Context) => {
       const fixture = fixRes.rows[0];
 
       // 3. Process actions
+      if (action === 'VERIFY_CP_OWNER') {
+        const cleanDecision = (decision || body.status || '').toString().trim().toUpperCase();
+        if (!['VERIFIED', 'REMARKS'].includes(cleanDecision)) {
+          return Response.json(
+            { ok: false, error: 'Decisión inválida. Se requiere VERIFIED o REMARKS.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const cleanNotes = String(notes || '').trim();
+        if (cleanDecision === 'REMARKS' && !cleanNotes) {
+          return Response.json(
+            { ok: false, error: 'Debe especificar las observaciones o ajustes solicitados en el borrador C/P.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const eventPayload = {
+          type: 'OWNER_CP_VERIFICATION_RESPONSE',
+          at: new Date().toISOString(),
+          decision: cleanDecision,
+          notes: cleanNotes || null,
+          party: 'OWNER',
+          owner_email: invite.invited_email,
+        };
+
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+               updated_at = NOW()
+           WHERE id = $2;`,
+          [
+            JSON.stringify([eventPayload]),
+            fixture.id,
+          ]
+        );
+
+        // Actualizar columnas en fixture_recaps
+        try {
+          if (cleanDecision === 'VERIFIED') {
+            await pool.query(
+              `UPDATE fixture_recaps
+               SET owner_cp_verified_at = NOW(),
+                   owner_cp_remarks = COALESCE(NULLIF($1, ''), owner_cp_remarks),
+                   recap_text = COALESCE(recap_text, '') || ' [CP_VERIFICATION] Armador verificó la Charter Party.',
+                   updated_at = NOW()
+               WHERE fixture_id::text = $2;`,
+              [cleanNotes || null, String(fixture.id)]
+            );
+          } else {
+            await pool.query(
+              `UPDATE fixture_recaps
+               SET owner_cp_verified_at = NULL,
+                   owner_cp_remarks = $1,
+                   recap_text = COALESCE(recap_text, '') || ' [CP_REMARKS] Armador solicitó correcciones en C/P.',
+                   updated_at = NOW()
+               WHERE fixture_id::text = $2;`,
+              [cleanNotes, String(fixture.id)]
+            );
+          }
+        } catch (frErr) {
+          console.warn('[guest-recap-invite] Note updating fixture_recaps on VERIFY_CP_OWNER:', frErr);
+        }
+
+        await pool.query(
+          `UPDATE guest_invites
+           SET submitted_at = NOW(),
+               use_count = use_count + 1,
+               status = 'SUBMITTED'
+           WHERE id = $1;`,
+          [invite.id]
+        );
+
+        return Response.json(
+          {
+            ok: true,
+            action: 'VERIFY_CP_OWNER',
+            decision: cleanDecision,
+            status: cleanDecision,
+            notes: cleanNotes || null,
+            message: cleanDecision === 'VERIFIED'
+              ? 'Borrador C/P GENCON 94 verificado y aprobado formalmente.'
+              : 'Observaciones al borrador C/P registradas exitosamente.',
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
+
       if (action === 'CONFIRM_NOMINATION') {
         const cleanVesselName = String(vessel_name || '').trim();
         if (!cleanVesselName) {

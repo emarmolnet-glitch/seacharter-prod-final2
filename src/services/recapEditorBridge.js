@@ -26,6 +26,16 @@ import {
 } from '../utils/appNotifier.mjs';
 import '../components/AppNotificationHost.jsx';
 
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 export {
   printCleanGenconDocument,
   buildFormalSignatureBlock,
@@ -704,7 +714,7 @@ export function renderBrokerCpTopBar() {
             : 'bg-slate-100 text-slate-600 border-slate-300'
         }" title="${ownerRemarks ? `Observaciones Armador: ${ownerRemarks}` : ''}">
           <i class="fa-solid ${isOwnerVerified ? 'fa-check text-emerald-600' : ownerRemarks ? 'fa-triangle-exclamation text-rose-600' : 'fa-clock text-slate-400'}"></i>
-          <span>Armador: ${isOwnerVerified ? 'Verificado' : ownerRemarks ? 'Requiere Ajustes' : 'Pendiente'}</span>
+          <span>Armador: ${isOwnerVerified ? 'Verificado' : ownerRemarks ? 'Observaciones' : 'Pendiente'}</span>
         </span>
 
         <!-- Cargador Status -->
@@ -716,8 +726,19 @@ export function renderBrokerCpTopBar() {
             : 'bg-slate-100 text-slate-600 border-slate-300'
         }" title="${chartererRemarks ? `Observaciones Cargador: ${chartererRemarks}` : ''}">
           <i class="fa-solid ${isChartererVerified ? 'fa-check text-emerald-600' : chartererRemarks ? 'fa-triangle-exclamation text-rose-600' : 'fa-clock text-slate-400'}"></i>
-          <span>Cargador: ${isChartererVerified ? 'Verificado' : chartererRemarks ? 'Requiere Ajustes' : 'Pendiente'}</span>
+          <span>Cargador: ${isChartererVerified ? 'Verificado' : chartererRemarks ? 'Observaciones' : 'Pendiente'}</span>
         </span>
+
+        ${(!isOwnerVerified && ownerRemarks) ? `
+          <div class="w-full text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md flex items-center gap-1.5">
+            <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+            <span><strong>Armador (Observaciones):</strong> ${escapeHtml(ownerRemarks)}</span>
+          </div>` : ''}
+        ${(!isChartererVerified && chartererRemarks) ? `
+          <div class="w-full text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md flex items-center gap-1.5">
+            <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+            <span><strong>Cargador (Observaciones):</strong> ${escapeHtml(chartererRemarks)}</span>
+          </div>` : ''}
       </div>
 
       <!-- Actions -->
@@ -917,10 +938,83 @@ export function renderBrokerCpTopBar() {
           editor_state_json: editorState,
           custom_cp_document_text: customText,
         });
+
+        let cpVerificationRes = null;
+        try {
+          const resp = await fetch('/api/send-cp-verification', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-role': 'BROKER',
+            },
+            body: JSON.stringify({
+              fixtureId: wf.fixture_id || wf.fixtureContext?.id,
+              recapId: wf.id,
+              target: 'BOTH',
+              custom_cp_document_text: customText,
+              editor_state_json: editorState,
+            }),
+          });
+          if (resp.ok) {
+            cpVerificationRes = await resp.json();
+          }
+        } catch (vErr) {
+          console.warn('[RecapEditorBridge] Note calling /api/send-cp-verification:', vErr);
+        }
+
         if (res.workflow) {
           setActiveCpWorkflow(res.workflow);
         }
-        notifySuccess('Borrador formal C/P emitido y transmitido a verificación del Armador y Cargador.', 'C/P Transmitida');
+
+        if (cpVerificationRes?.ok) {
+          const oStat = cpVerificationRes.owner_email_sent ? 'Armador: Enviado ✅' : (cpVerificationRes.owner_email_error ? `Armador: ${cpVerificationRes.owner_email_error}` : 'Armador: Pendiente');
+          const cStat = cpVerificationRes.client_email_sent ? 'Cargador: Enviado ✅' : (cpVerificationRes.client_email_error ? `Cargador: ${cpVerificationRes.client_email_error}` : 'Cargador: Pendiente');
+          notifySuccess(`Borrador C/P enviado a verificación bilateral. ${oStat} | ${cStat}`, 'C/P Transmitida');
+
+          let linksPanel = bar.querySelector('#cp-verification-links-panel');
+          if (!linksPanel) {
+            linksPanel = document.createElement('div');
+            linksPanel.id = 'cp-verification-links-panel';
+            linksPanel.className = 'w-full mt-2.5 p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex flex-wrap items-center justify-between gap-2';
+            bar.appendChild(linksPanel);
+          }
+          linksPanel.innerHTML = `
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-link text-indigo-600"></i>
+              <span class="font-bold">Enlaces de Verificación C/P:</span>
+            </div>
+            <div class="flex items-center gap-2">
+              ${cpVerificationRes.owner_cta_url ? `
+                <button type="button" id="btn-copy-owner-link" class="px-2.5 py-1 rounded bg-white hover:bg-indigo-100 text-indigo-800 font-bold text-[11px] border border-indigo-300 cursor-pointer transition flex items-center gap-1">
+                  <i class="fa-regular fa-copy"></i>
+                  <span>Copiar Enlace Armador</span>
+                </button>
+              ` : ''}
+              ${cpVerificationRes.client_cta_url ? `
+                <button type="button" id="btn-copy-client-link" class="px-2.5 py-1 rounded bg-white hover:bg-indigo-100 text-indigo-800 font-bold text-[11px] border border-indigo-300 cursor-pointer transition flex items-center gap-1">
+                  <i class="fa-regular fa-copy"></i>
+                  <span>Copiar Enlace Cargador</span>
+                </button>
+              ` : ''}
+            </div>
+          `;
+          const copyOwnerBtn = linksPanel.querySelector('#btn-copy-owner-link');
+          if (copyOwnerBtn && cpVerificationRes.owner_cta_url) {
+            copyOwnerBtn.onclick = () => {
+              navigator.clipboard.writeText(cpVerificationRes.owner_cta_url);
+              notifySuccess('Enlace de verificación del Armador copiado al portapapeles.', 'Enlace Copiado');
+            };
+          }
+          const copyClientBtn = linksPanel.querySelector('#btn-copy-client-link');
+          if (copyClientBtn && cpVerificationRes.client_cta_url) {
+            copyClientBtn.onclick = () => {
+              navigator.clipboard.writeText(cpVerificationRes.client_cta_url);
+              notifySuccess('Enlace de verificación del Cargador copiado al portapapeles.', 'Enlace Copiado');
+            };
+          }
+        } else {
+          notifySuccess('Borrador formal C/P emitido y transmitido a verificación del Armador y Cargador.', 'C/P Transmitida');
+        }
       } catch (err) {
         console.error('[RecapEditorBridge] Error sending CP for verification:', err);
         notifyError('Error al enviar C/P a verificación: ' + (err.message || 'Error desconocido'), 'Error de Envío');
