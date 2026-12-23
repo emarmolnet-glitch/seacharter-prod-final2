@@ -74,6 +74,7 @@ export function buildNegotiationChecklist({
   const inquiryStatus = String(inquiry?.status || '').trim().toUpperCase();
   const blindStatus = String(fixture?.blind_status || '').trim().toLowerCase();
   const chartererResponseStatus = String(inquiry?.chartererResponseStatus || '').trim().toUpperCase();
+  const chartererRecapStatus = String(fixture?.charterer_recap_status || '').trim().toUpperCase();
 
   // Step 6: FIXED / Definitive C/P
   const isStep6Fixed =
@@ -84,11 +85,18 @@ export function buildNegotiationChecklist({
     Boolean(workflow?.cpFinalIssuedAt) ||
     blindStatus === 'fixed' ||
     fixtureStatus === 'FIXED' ||
-    workflowStage === 'CP_FINAL_ISSUED';
+    fixtureStatus === 'CLEAN_FIXTURE' ||
+    workflowStage === 'CP_FINAL_ISSUED' ||
+    workflowStage === 'CLEAN_FIXTURE' ||
+    workflowStage === 'RECAP_ACCEPTED_BY_CHARTERER' ||
+    chartererRecapStatus === 'CHARTERER_CONFIRMED';
 
   // Step 5: RECAP / Nomination
   const isStep5Recap =
     isStep6Fixed ||
+    chartererRecapStatus === 'PENDING' ||
+    chartererRecapStatus === 'AMENDMENT_REQUESTED' ||
+    Boolean(fixture?.final_recap_sent_at) ||
     isOneOf(workflowStage, [
       'SENT_TO_OWNER_FOR_RECAP',
       'OWNER_PROPOSED',

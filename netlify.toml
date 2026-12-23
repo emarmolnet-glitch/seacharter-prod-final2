@@ -53,6 +53,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/send-final-recap"
+  to = "/.netlify/functions/send-final-recap"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-final-recap/*"
+  to = "/.netlify/functions/send-final-recap"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/guest-recap-invite"
   to = "/.netlify/functions/guest-recap-invite"
   status = 200

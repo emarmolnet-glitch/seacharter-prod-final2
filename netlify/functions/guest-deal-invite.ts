@@ -367,6 +367,187 @@ export default async (request: Request, _context: Context) => {
         });
       }
 
+      // 7. Resolve Final Recap (ZERO-LEAK: Only if NDA is unlocked and Final Recap was sent)
+      let activeRecapRow: any = null;
+      try {
+        const frRes = await pool.query(
+          `SELECT * FROM fixture_recaps WHERE fixture_id::text = $1 ORDER BY id DESC LIMIT 1;`,
+          [String(fixture.id)]
+        );
+        if (frRes.rows && frRes.rows.length > 0) {
+          activeRecapRow = frRes.rows[0];
+        }
+      } catch (frErr) {
+        console.warn('[guest-deal-invite] Note querying fixture_recaps:', frErr);
+      }
+
+      const hasFinalRecapStage =
+        Boolean(fixture.final_recap_sent_at) ||
+        (activeRecapRow && [
+          'FINAL_RECAP_SENT_TO_CHARTERER',
+          'RECAP_ACCEPTED_BY_CHARTERER',
+          'CP_DRAFT_READY',
+          'CP_SENT_FOR_VERIFICATION',
+          'CP_FINAL_ISSUED',
+        ].includes(activeRecapRow.workflow_stage));
+
+      let finalRecapData: any = null;
+
+      if (isNdaUnlocked && hasFinalRecapStage) {
+        const frJson = activeRecapRow?.final_recap_json || {};
+        const opJson = activeRecapRow?.owner_proposal_json || {};
+        const bdJson = activeRecapRow?.broker_draft_json || {};
+
+        const effectiveVesselName =
+          fixture.vessel_name ||
+          fixture.linked_vessel_name ||
+          frJson.vesselName ||
+          opJson.vesselName ||
+          'TBN (Buque Nominado)';
+
+        const effectiveVesselImo =
+          fixture.vessel_imo ||
+          fixture.linked_vessel_imo ||
+          frJson.vesselImo ||
+          opJson.vesselImo ||
+          null;
+
+        const effectiveEtaPol =
+          fixture.eta_pol ||
+          frJson.etaPol ||
+          opJson.etaPol ||
+          null;
+
+        const effectiveLaycan =
+          formatLaycanRange(fixture.laycan_start, fixture.laycan_end) ||
+          frJson.laycan ||
+          bdJson.laycan ||
+          cargoData.laycan ||
+          'A convenir';
+
+        const effectiveTerms =
+          frJson.terms ||
+          bdJson.terms ||
+          fixture.terms ||
+          cargoData.terms ||
+          'FIOST 1/1';
+
+        const effectiveLaytimeTerms =
+          frJson.laytimeTerms ||
+          bdJson.laytimeTerms ||
+          'SHINC';
+
+        const effectiveLoadRate =
+          frJson.loadRate != null ? Number(frJson.loadRate) : (bdJson.loadRate != null ? Number(bdJson.loadRate) : (cargoData.load_rate != null ? Number(cargoData.load_rate) : null));
+
+        const effectiveDischargeRate =
+          frJson.dischargeRate != null ? Number(frJson.dischargeRate) : (bdJson.dischargeRate != null ? Number(bdJson.dischargeRate) : (cargoData.discharge_rate != null ? Number(cargoData.discharge_rate) : null));
+
+        const effectiveDemurrage =
+          frJson.demurrageRateUsd != null ? Number(frJson.demurrageRateUsd) : (bdJson.demurrageRateUsd != null ? Number(bdJson.demurrageRateUsd) : null);
+
+        const effectiveDespatch =
+          frJson.despatchRateUsd != null ? Number(frJson.despatchRateUsd) : (bdJson.despatchRateUsd != null ? Number(bdJson.despatchRateUsd) : null);
+
+        const effectiveLawArbitration =
+          frJson.lawArbitration ||
+          bdJson.lawArbitration ||
+          'English Law / LMAA London Arbitration';
+
+        const effectiveRateUsd =
+          fixture.client_offer_rate_usd != null
+            ? Number(fixture.client_offer_rate_usd)
+            : (fixture.freight_rate_usd != null ? Number(fixture.freight_rate_usd) : (frJson.rateUsd != null ? Number(frJson.rateUsd) : null));
+
+        const effectiveRateBasis =
+          fixture.rate_basis ||
+          frJson.rateBasis ||
+          'PER_MT';
+
+        const effectiveBrokerNotes =
+          fixture.client_offer_notes ||
+          frJson.brokerNotes ||
+          frJson.notes ||
+          '';
+
+        const effectiveRecapText =
+          activeRecapRow?.recap_text ||
+          frJson.recapText ||
+          null;
+
+        const effectiveSentAt =
+          fixture.final_recap_sent_at ||
+          activeRecapRow?.sent_to_charterer_at ||
+          null;
+
+        finalRecapData = {
+          vessel_name: effectiveVesselName,
+          vessel_imo: effectiveVesselImo,
+          eta_pol: effectiveEtaPol,
+          laycan: effectiveLaycan,
+          terms: effectiveTerms,
+          laytime_terms: effectiveLaytimeTerms,
+          load_rate: effectiveLoadRate,
+          discharge_rate: effectiveDischargeRate,
+          demurrage_rate_usd: effectiveDemurrage,
+          despatch_rate_usd: effectiveDespatch,
+          law_arbitration: effectiveLawArbitration,
+          rate_usd: effectiveRateUsd,
+          rate_basis: effectiveRateBasis,
+          broker_notes: effectiveBrokerNotes,
+          recap_text: effectiveRecapText,
+          sent_at: effectiveSentAt,
+          charterer_recap_status: fixture.charterer_recap_status || 'PENDING',
+          charterer_recap_notes: fixture.charterer_recap_notes || null,
+          charterer_recap_responded_at: fixture.charterer_recap_responded_at || null,
+        };
+
+        // Add Milestones to timeline
+        timeline.push({
+          id: 'FINAL_RECAP_SENT',
+          step: 6,
+          title: 'Fixture Recap Definitivo & Buque Nominado Emitido',
+          description: `El Chartering Desk ha emitido el Fixture Recap Definitivo con el buque nominado ${effectiveVesselName}${effectiveVesselImo ? ` (IMO ${effectiveVesselImo})` : ''} para confirmación de cierre C/P.`,
+          at: effectiveSentAt || new Date().toISOString(),
+          badge: 'Recap Definitivo',
+          status: 'COMPLETED',
+        });
+
+        if (finalRecapData.charterer_recap_status === 'CHARTERER_CONFIRMED') {
+          timeline.push({
+            id: 'CHARTERER_RECAP_RESPONSE',
+            step: 7,
+            title: 'Recap Definitivo Aceptado · Clean Fixture Confirmado',
+            description: `Ha confirmado el Fixture Recap Definitivo y la nominación del buque. Expediente cerrado en firme y listo para emisión de Charter Party (C/P).${finalRecapData.charterer_recap_notes ? ` Notas: "${finalRecapData.charterer_recap_notes}"` : ''}`,
+            at: finalRecapData.charterer_recap_responded_at || new Date().toISOString(),
+            badge: 'Clean Fixture ✅',
+            status: 'COMPLETED',
+            action_result: 'CONFIRMED',
+          });
+        } else if (finalRecapData.charterer_recap_status === 'AMENDMENT_REQUESTED') {
+          timeline.push({
+            id: 'CHARTERER_RECAP_RESPONSE',
+            step: 7,
+            title: 'Enmiendas al Recap Solicitadas',
+            description: `Ha solicitado ajustes al Recap Definitivo: "${finalRecapData.charterer_recap_notes || 'Revisión solicitada'}". El Chartering Desk está coordinando las correcciones.`,
+            at: finalRecapData.charterer_recap_responded_at || new Date().toISOString(),
+            badge: 'Enmienda Solicitada',
+            status: 'COMPLETED',
+            action_result: 'AMENDMENT_REQUESTED',
+          });
+        } else {
+          timeline.push({
+            id: 'CHARTERER_RECAP_RESPONSE',
+            step: 7,
+            title: 'Pendiente de Confirmación del Recap Definitivo',
+            description: 'Revise el buque nominado y los términos del Fixture Recap Definitivo para confirmar el cierre comercial o solicitar enmiendas.',
+            at: null,
+            badge: 'Pendiente',
+            status: 'IN_PROGRESS',
+          });
+        }
+      }
+
       return Response.json(
         {
           ok: true,
@@ -378,6 +559,7 @@ export default async (request: Request, _context: Context) => {
           timeline,
           broker_contact: brokerContact,
           nda_unlocked: Boolean(isNdaUnlocked),
+          final_recap: finalRecapData,
         },
         { status: 200, headers: CORS_HEADERS }
       );
@@ -404,7 +586,7 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    const { token, action, counter_rate_usd, counter_notes } = body;
+    const { token, action, counter_rate_usd, counter_notes, notes } = body;
 
     if (!token || !token.trim()) {
       return Response.json(
@@ -413,9 +595,10 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    if (!action || !['ACCEPT', 'COUNTER', 'DECLINE'].includes(action)) {
+    const validActions = ['ACCEPT', 'COUNTER', 'DECLINE', 'ACCEPT_FINAL_RECAP', 'REQUEST_FINAL_RECAP_AMENDMENT'];
+    if (!action || !validActions.includes(action)) {
       return Response.json(
-        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER o DECLINE.' },
+        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER, DECLINE, ACCEPT_FINAL_RECAP o REQUEST_FINAL_RECAP_AMENDMENT.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -444,6 +627,14 @@ export default async (request: Request, _context: Context) => {
         );
       }
 
+      const expiresTime = new Date(invite.expires_at).getTime();
+      if (Number.isFinite(expiresTime) && expiresTime <= Date.now()) {
+        return Response.json(
+          { ok: false, error: 'Este enlace ha caducado.' },
+          { status: 410, headers: CORS_HEADERS }
+        );
+      }
+
       // Resolve fixture
       const fixRes = await pool.query(
         `SELECT * FROM broker_fixtures WHERE id::text = $1 OR deal_invite_id = $2 ORDER BY id DESC LIMIT 1;`,
@@ -458,6 +649,118 @@ export default async (request: Request, _context: Context) => {
       }
 
       const fixture = fixRes.rows[0];
+
+      // Manejo de acciones sobre Fixture Recap Definitivo
+      if (action === 'ACCEPT_FINAL_RECAP') {
+        const cleanNotes = notes ? String(notes).trim() : null;
+        const eventPayload = {
+          type: 'CHARTERER_FINAL_RECAP_CONFIRMED',
+          at: new Date().toISOString(),
+          client_email: invite.invited_email,
+          notes: cleanNotes,
+        };
+
+        // Actualizar broker_fixtures con estado cerrado/clean: status = 'FIXED', blind_status = 'fixed'
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET status = 'FIXED',
+               blind_status = 'fixed',
+               charterer_recap_status = 'CHARTERER_CONFIRMED',
+               charterer_recap_notes = $1,
+               charterer_recap_responded_at = NOW(),
+               timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $2::jsonb,
+               updated_at = NOW()
+           WHERE id = $3;`,
+          [
+            cleanNotes,
+            JSON.stringify([eventPayload]),
+            fixture.id,
+          ]
+        );
+
+        // Sincronizar fixture_recaps a RECAP_ACCEPTED_BY_CHARTERER
+        try {
+          await pool.query(
+            `UPDATE fixture_recaps
+             SET workflow_stage = 'RECAP_ACCEPTED_BY_CHARTERER',
+                 charterer_accepted_at = NOW(),
+                 recap_text = COALESCE(recap_text, '') || ' [RECAP_ACCEPTED_BY_CHARTERER] Recap confirmado por el cargador.',
+                 updated_at = NOW()
+             WHERE fixture_id::text = $1;`,
+            [String(fixture.id)]
+          );
+        } catch (frErr) {
+          console.warn('[guest-deal-invite] Note updating fixture_recaps on ACCEPT_FINAL_RECAP:', frErr);
+        }
+
+        return Response.json(
+          {
+            ok: true,
+            action: 'ACCEPT_FINAL_RECAP',
+            charterer_recap_status: 'CHARTERER_CONFIRMED',
+            charterer_recap_notes: cleanNotes,
+            responded_at: new Date().toISOString(),
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
+
+      if (action === 'REQUEST_FINAL_RECAP_AMENDMENT') {
+        const cleanNotes = notes ? String(notes).trim() : '';
+        if (!cleanNotes) {
+          return Response.json(
+            { ok: false, error: 'Debe especificar las enmiendas u observaciones requeridas al Recap Definitivo.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const eventPayload = {
+          type: 'CHARTERER_FINAL_RECAP_AMENDMENT',
+          at: new Date().toISOString(),
+          client_email: invite.invited_email,
+          notes: cleanNotes,
+        };
+
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET charterer_recap_status = 'AMENDMENT_REQUESTED',
+               charterer_recap_notes = $1,
+               charterer_recap_responded_at = NOW(),
+               timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $2::jsonb,
+               updated_at = NOW()
+           WHERE id = $3;`,
+          [
+            cleanNotes,
+            JSON.stringify([eventPayload]),
+            fixture.id,
+          ]
+        );
+
+        // Sincronizar fixture_recaps
+        try {
+          await pool.query(
+            `UPDATE fixture_recaps
+             SET charterer_cp_remarks = $1,
+                 recap_text = COALESCE(recap_text, '') || ' [RECAP_REVISION_REQUESTED] ' || $1,
+                 updated_at = NOW()
+             WHERE fixture_id::text = $2;`,
+            [cleanNotes, String(fixture.id)]
+          );
+        } catch (frErr) {
+          console.warn('[guest-deal-invite] Note updating fixture_recaps on REQUEST_FINAL_RECAP_AMENDMENT:', frErr);
+        }
+
+        return Response.json(
+          {
+            ok: true,
+            action: 'REQUEST_FINAL_RECAP_AMENDMENT',
+            charterer_recap_status: 'AMENDMENT_REQUESTED',
+            charterer_recap_notes: cleanNotes,
+            responded_at: new Date().toISOString(),
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
 
       let newStatus = fixture.status;
       let newClientResponseStatus = '';
