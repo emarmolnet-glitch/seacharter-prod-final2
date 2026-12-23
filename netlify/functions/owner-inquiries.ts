@@ -1147,6 +1147,176 @@ export default async (request: Request, context: Context) => {
         };
       })).then((list) => list.filter(Boolean));
 
+      // ------------------------------------------------------------------------
+      // Integración Broker Desk (OPCIÓN A): Cargas de Invitados (GUEST_INVITE)
+      // con aislamiento estricto BROKERS_ONLY. NUNCA se devuelven al Portal Armador.
+      // ------------------------------------------------------------------------
+      let guestInquiries: any[] = [];
+      if (isBrokerViewer) {
+        try {
+          await pool.query(`
+            CREATE TABLE IF NOT EXISTS open_cargoes (
+              id serial PRIMARY KEY,
+              pol_name text,
+              pod_name text,
+              tonnage numeric,
+              status text,
+              created_at timestamptz DEFAULT NOW(),
+              cargo_source text,
+              kyc_status text,
+              shipper_plan_tier text,
+              has_photos boolean,
+              has_h18 boolean,
+              company_name text,
+              charterer_name text,
+              email text,
+              phone text,
+              contact_name text,
+              vat_id text,
+              target_channel text,
+              commodity text,
+              stowage_factor numeric,
+              laycan_from date,
+              laycan_to date,
+              load_rate numeric,
+              discharge_rate numeric,
+              terms text,
+              geared_required boolean,
+              protect_agency_nomination boolean,
+              broker_commission_pct numeric,
+              notes text,
+              invite_id integer
+            );
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS target_channel text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS cargo_source text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS charterer_name text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS company_name text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS kyc_status text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS shipper_plan_tier text;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS protect_agency_nomination boolean;
+            ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS broker_commission_pct numeric;
+          `).catch(() => {});
+
+          const openCargoRes = await pool.query(`
+            SELECT 
+              id,
+              pol_name,
+              pod_name,
+              tonnage,
+              commodity,
+              stowage_factor,
+              laycan_from,
+              laycan_to,
+              load_rate,
+              discharge_rate,
+              terms,
+              geared_required,
+              protect_agency_nomination,
+              broker_commission_pct,
+              notes,
+              company_name,
+              email,
+              phone,
+              contact_name,
+              status,
+              target_channel,
+              charterer_name,
+              kyc_status,
+              shipper_plan_tier,
+              cargo_source,
+              created_at
+            FROM open_cargoes
+            WHERE cargo_source = 'GUEST_INVITE'
+              AND status = 'OPEN'
+              AND COALESCE(target_channel, 'BROKERS_ONLY') IN ('BROKERS_ONLY', 'BOTH')
+            ORDER BY created_at DESC;
+          `);
+
+          const toIsoDate = (v: any) => !v ? null : (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+
+          guestInquiries = (openCargoRes.rows || []).map((row: any) => {
+            const rawId = String(row.id);
+            const refId = rawId.startsWith('CRG-') ? rawId : `CRG-${rawId}`;
+            const effectiveChartererName = row.charterer_name || row.company_name || 'Invitado (Magic Link)';
+            const startIso = toIsoDate(row.laycan_from);
+            const endIso = toIsoDate(row.laycan_to);
+
+            return {
+              id: refId,
+              rawId: row.id,
+              charterer_cargo_id: refId,
+              chartererCargoId: refId,
+              cargo_source: 'GUEST_INVITE',
+              cargoSource: 'GUEST_INVITE',
+              shipper_plan_tier: row.shipper_plan_tier || null,
+              shipperPlanTier: row.shipper_plan_tier || null,
+              positionId: null,
+              ownerOrgId: null,
+              chartererOrgId: null,
+              chartererName: effectiveChartererName,
+              chartererVettingStatus: row.kyc_status || 'VERIFIED',
+              databridgeCompanyId: null,
+              taxIdVat: null,
+              countryCode: null,
+              fiscalAddress: null,
+              contactEmail: row.email || null,
+              contactName: row.contact_name || null,
+              phone: row.phone || null,
+              kycLevel: row.kyc_status === 'VERIFIED' ? 1 : 0,
+              kyc_level: row.kyc_status === 'VERIFIED' ? 1 : 0,
+              kycStatus: row.kyc_status || 'VERIFIED',
+              kyc_status: row.kyc_status || 'VERIFIED',
+              kycValidUntil: null,
+              cargoProduct: row.commodity || 'Granel',
+              cargoQtyMt: Number(row.tonnage) || 0,
+              polName: row.pol_name,
+              podName: row.pod_name,
+              laycanStart: startIso,
+              laycanEnd: endIso,
+              laydaysStartAt: startIso,
+              cancellingAt: endIso,
+              loadRateMtDay: row.load_rate !== null && row.load_rate !== undefined ? Number(row.load_rate) : null,
+              dischargeRateMtDay: row.discharge_rate !== null && row.discharge_rate !== undefined ? Number(row.discharge_rate) : null,
+              loadLaytimeTerms: row.terms || 'FIOS',
+              dischargeLaytimeTerms: row.terms || 'FIOS',
+              freightTerms: row.terms || 'FIOS',
+              isActiveCargo: true,
+              shipperRole: 'GUEST_SHIPPER',
+              verificationStatus: 'GUEST_INVITE',
+              targetChannel: row.target_channel || 'BROKERS_ONLY',
+              target_channel: row.target_channel || 'BROKERS_ONLY',
+              sourceType: 'GUEST_INVITE',
+              source_type: 'GUEST_INVITE',
+              brokerFixtureId: null,
+              brokerUserId: null,
+              brokerName: null,
+              isBrokerRfq: false,
+              hasMandateProof: false,
+              is_active_cargo: true,
+              shipper_role: 'GUEST_SHIPPER',
+              verification_status: 'GUEST_INVITE',
+              protect_agency_nomination: Boolean(row.protect_agency_nomination),
+              protectAgencyNomination: Boolean(row.protect_agency_nomination),
+              broker_commission_pct: row.broker_commission_pct !== null && row.broker_commission_pct !== undefined ? Number(row.broker_commission_pct) : null,
+              stowage_factor: row.stowage_factor !== null && row.stowage_factor !== undefined ? Number(row.stowage_factor) : null,
+              geared_required: Boolean(row.geared_required),
+              notes: row.notes || null,
+              vettingSnapshot: {},
+              status: 'OPEN',
+              chartererResponseStatus: 'OPEN',
+              createdAt: row.created_at,
+              created_at: row.created_at,
+              vessel: null,
+            };
+          });
+        } catch (ocErr) {
+          console.warn('[owner-inquiries] Note querying open_cargoes for broker:', ocErr);
+        }
+      }
+
+      const combinedInquiries = [...inquiries, ...guestInquiries];
+      combinedInquiries.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
       // Sincronización de Historial de Recaps para Armador (Zero-Leak)
       let portalRecaps: any[] = [];
       try {
@@ -1185,17 +1355,17 @@ export default async (request: Request, context: Context) => {
       return Response.json({
         success: true,
         organizationId: effectiveOrgId,
-        inquiries,
+        inquiries: combinedInquiries,
         recaps: portalRecaps,
         stats: {
-          total: inquiries.length,
-          pending: inquiries.filter(i => i.status === 'PENDING').length,
-          quoted: inquiries.filter(i => i.status === 'QUOTED').length,
-          counterOffer: inquiries.filter(i => i.status === 'COUNTER_OFFER').length,
-          acceptedPendingOwner: inquiries.filter(i => i.status === 'ACCEPTED_PENDING_OWNER').length,
-          contactUnlocked: inquiries.filter(i => i.status === 'CONTACT_UNLOCKED').length,
-          declined: inquiries.filter(i => i.status === 'DECLINED').length,
-          rejected: inquiries.filter(i => i.status === 'REJECTED').length,
+          total: combinedInquiries.length,
+          pending: combinedInquiries.filter((i: any) => i.status === 'PENDING' || i.status === 'OPEN').length,
+          quoted: combinedInquiries.filter((i: any) => i.status === 'QUOTED').length,
+          counterOffer: combinedInquiries.filter((i: any) => i.status === 'COUNTER_OFFER').length,
+          acceptedPendingOwner: combinedInquiries.filter((i: any) => i.status === 'ACCEPTED_PENDING_OWNER').length,
+          contactUnlocked: combinedInquiries.filter((i: any) => i.status === 'CONTACT_UNLOCKED').length,
+          declined: combinedInquiries.filter((i: any) => i.status === 'DECLINED').length,
+          rejected: combinedInquiries.filter((i: any) => i.status === 'REJECTED').length,
         }
       }, {
         headers: {
@@ -1582,7 +1752,7 @@ export default async (request: Request, context: Context) => {
                 vessel_imo = COALESCE($4, vessel_imo),
                 blind_status = 'owner_quoted',
                 status = 'QUOTED_TO_BROKER'
-              WHERE (id::text = $5::text AND $5 <> '')
+              WHERE id::text = $5::text
                  OR owner_inquiry_id::text = $6::text
                  OR charterer_cargo_id::text = $6::text;
             `, [quoteFreightUsd, notes, vesselName, vesselImo, String(targetFixId || ''), String(inquiryId)]);

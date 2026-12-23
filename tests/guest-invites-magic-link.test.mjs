@@ -55,6 +55,9 @@ const quoteInviteHandler = quoteHandlerModule.default;
 const cargoHandlerModule = loadTs('./netlify/functions/guest-cargo-invite.ts');
 const cargoInviteHandler = cargoHandlerModule.default;
 
+const ownerInquiriesModule = loadTs('./netlify/functions/owner-inquiries.ts');
+const ownerInquiriesHandler = ownerInquiriesModule.default;
+
 function sha256(str) {
   return crypto.createHash('sha256').update(String(str || '').trim()).digest('hex');
 }
@@ -176,6 +179,100 @@ async function setupTestDb() {
       terminales_json jsonb,
       priority_tier smallint DEFAULT 1
     );
+
+    CREATE TABLE IF NOT EXISTS organizations (
+      id text PRIMARY KEY,
+      name text,
+      org_type text,
+      subscription_status text,
+      trial_ends_at timestamptz,
+      vetting_status text,
+      tax_id_vat text,
+      fiscal_address text,
+      contact_email text,
+      country_code text,
+      kyc_level integer,
+      kyc_status text,
+      kyc_valid_until timestamptz,
+      databridge_company_id text
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id text PRIMARY KEY,
+      organization_id text,
+      email text,
+      full_name text,
+      role text,
+      is_active boolean
+    );
+
+    CREATE TABLE IF NOT EXISTS cargo_inquiries (
+      id text PRIMARY KEY,
+      position_id text,
+      owner_org_id text,
+      charterer_org_id text,
+      cargo_product text,
+      cargo_qty_mt numeric,
+      pol_name text,
+      pod_name text,
+      laycan_start date,
+      laycan_end date,
+      load_rate_mt_day numeric,
+      discharge_rate_mt_day numeric,
+      load_laytime_terms text,
+      discharge_laytime_terms text,
+      freight_terms text,
+      vetting_snapshot_json jsonb,
+      status text,
+      charterer_response_status text,
+      counter_offer_rate numeric,
+      counter_offer_notes text,
+      counter_offer_at timestamptz,
+      accepted_by_charterer_at timestamptz,
+      contact_unlocked_at timestamptz,
+      contact_unlocked_by text,
+      owner_contact_snapshot jsonb,
+      charterer_contact_snapshot jsonb,
+      created_at timestamptz DEFAULT NOW(),
+      mandate_proof_name text,
+      mandate_proof_mime text,
+      mandate_proof_size numeric,
+      target_channel text,
+      source_type text,
+      broker_fixture_id text,
+      broker_user_id text,
+      broker_display_name text,
+      mandate_type text,
+      mandate_doc_sha256 text,
+      mandate_status text,
+      mandate_proof_data text
+    );
+
+    CREATE TABLE IF NOT EXISTS owner_vessel_positions (
+      id text PRIMARY KEY,
+      imo_number bigint,
+      open_port text,
+      open_date date,
+      commercial_status text,
+      dwt_range_label text
+    );
+
+    CREATE TABLE IF NOT EXISTS vessels_master (
+      id serial PRIMARY KEY,
+      imo_number bigint,
+      vessel_name text,
+      dwt numeric,
+      vessel_type text,
+      draft_meters numeric
+    );
+
+    INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status) VALUES
+      ('org-broker-1', 'Brokerage Desk', 'BROKER', 'ACTIVE', 'VERIFIED'),
+      ('org-owner-1', 'Naviera Pro SL', 'OWNER', 'ACTIVE', 'VERIFIED');
+
+    INSERT INTO users (id, organization_id, email, full_name, role, is_active) VALUES
+      ('user-broker-1', 'org-broker-1', 'broker@desk.com', 'Broker Test', 'BROKER', true),
+      ('user-owner-1', 'org-owner-1', 'owner@naviera.com', 'Armador Test', 'OWNER', true);
 
     CREATE TABLE broker_fixtures (
       id serial PRIMARY KEY,
@@ -594,7 +691,7 @@ test('4. Flujo SUBMIT_CARGO multiuso (max_uses = 10): publica carga, protege nom
   assert.equal(inviteState1.rows[0].status, 'OPENED');
   assert.equal(inviteState1.rows[0].use_count, 1);
 
-  // Verify cargo saved in open_cargoes with GUEST_INVITE origin and agency nomination
+  // Verify cargo saved in open_cargoes with GUEST_INVITE origin and agency nomination (Opción A: status OPEN, target_channel BROKERS_ONLY)
   const openCargoRow = await pglite.query('SELECT * FROM open_cargoes WHERE cargo_source = $1', ['GUEST_INVITE']);
   assert.equal(openCargoRow.rows.length, 1);
   const savedCargo = openCargoRow.rows[0];
@@ -602,9 +699,39 @@ test('4. Flujo SUBMIT_CARGO multiuso (max_uses = 10): publica carga, protege nom
   assert.equal(savedCargo.pod_name, 'Dakar (SN)');
   assert.equal(Number(savedCargo.tonnage), 18000);
   assert.equal(savedCargo.commodity, 'Granel Agrícola - Cebada');
-  assert.equal(savedCargo.status, 'PENDING_VALIDATION');
+  assert.equal(savedCargo.status, 'OPEN');
+  assert.equal(savedCargo.target_channel, 'BROKERS_ONLY');
+  assert.equal(savedCargo.cargo_source, 'GUEST_INVITE');
   assert.equal(savedCargo.protect_agency_nomination, true);
   assert.equal(Number(savedCargo.broker_commission_pct), 1.25);
+
+  // Verificar consulta de Broker Desk: GET /api/v1/owner/inquiries?viewer=broker devuelve la carga GUEST_INVITE
+  const brokerDeskReq = new Request('https://seacharter.local/api/v1/owner/inquiries?viewer=broker&channel=broker', {
+    headers: { Accept: 'application/json', 'x-role': 'BROKER' },
+  });
+  const brokerDeskRes = await ownerInquiriesHandler(brokerDeskReq, {});
+  assert.equal(brokerDeskRes.status, 200);
+  const brokerDeskData = await brokerDeskRes.json();
+  assert.equal(brokerDeskData.success, true);
+  const foundGuestCargo = brokerDeskData.inquiries.find((i) => i.cargo_source === 'GUEST_INVITE');
+  assert.ok(foundGuestCargo, 'Broker Desk debe incluir la carga GUEST_INVITE en Cargas Disponibles');
+  assert.equal(foundGuestCargo.status, 'OPEN');
+  assert.equal(foundGuestCargo.target_channel, 'BROKERS_ONLY');
+  assert.equal(foundGuestCargo.protect_agency_nomination, true);
+  assert.equal(foundGuestCargo.polName, 'Valencia (ES)');
+  assert.equal(foundGuestCargo.podName, 'Dakar (SN)');
+  assert.equal(foundGuestCargo.cargoQtyMt, 18000);
+
+  // Verificar aislamiento estricto de Portal Armador: GET /api/v1/owner/inquiries (rol OWNER) NUNCA devuelve la carga BROKERS_ONLY
+  const ownerPortalReq = new Request('https://seacharter.local/api/v1/owner/inquiries', {
+    headers: { Accept: 'application/json', 'x-role': 'OWNER' },
+  });
+  const ownerPortalRes = await ownerInquiriesHandler(ownerPortalReq, {});
+  assert.equal(ownerPortalRes.status, 200);
+  const ownerPortalData = await ownerPortalRes.json();
+  assert.equal(ownerPortalData.success, true);
+  const ownerFoundGuest = (ownerPortalData.inquiries || []).find((i) => i.cargo_source === 'GUEST_INVITE' || i.target_channel === 'BROKERS_ONLY');
+  assert.equal(ownerFoundGuest, undefined, 'Portal Armador NUNCA debe ver cargas GUEST_INVITE ni BROKERS_ONLY');
 
   // C) POST publicación de carga #2 sigue funcionando con el mismo token
   const postCargoReq2 = new Request('https://seacharter.local/api/guest-cargo-invite', {
@@ -627,4 +754,65 @@ test('4. Flujo SUBMIT_CARGO multiuso (max_uses = 10): publica carga, protege nom
 
   const inviteState2 = await pglite.query('SELECT use_count FROM guest_invites WHERE token_hash = $1', [sha256(rawToken)]);
   assert.equal(inviteState2.rows[0].use_count, 2);
+});
+
+test('5. Diagnóstico y Visibilidad CRG-85 en Broker Desk y aislamiento estricto en Portal Armador', async () => {
+  const pglite = await setupTestDb();
+  setTestPool(pglite);
+
+  // Sembrar carga existente CRG-85 en open_cargoes (conforme descripción de diagnóstico)
+  await pglite.query(`
+    INSERT INTO open_cargoes (
+      id, pol_name, pod_name, tonnage, commodity, status, cargo_source, target_channel,
+      kyc_status, shipper_plan_tier, company_name, charterer_name, protect_agency_nomination,
+      laycan_from, laycan_to, created_at
+    ) VALUES (
+      85, 'Bilbao (ES)', 'Casablanca (MA)', 5500, 'Siderúrgico - Bobinas Acero', 'OPEN', 'GUEST_INVITE', 'BROKERS_ONLY',
+      'VERIFIED', NULL, 'Metalúrgica del Norte SA', 'Metalúrgica del Norte SA', true,
+      '2026-12-01', '2026-12-10', NOW()
+    );
+  `);
+
+  // A) Broker Desk consulta GET /api/v1/owner/inquiries?viewer=broker con x-role: BROKER
+  const brokerReq = new Request('https://seacharter.local/api/v1/owner/inquiries?viewer=broker&channel=broker', {
+    headers: { Accept: 'application/json', 'x-role': 'BROKER' },
+  });
+  const brokerRes = await ownerInquiriesHandler(brokerReq, {});
+  assert.equal(brokerRes.status, 200);
+  const brokerData = await brokerRes.json();
+  assert.equal(brokerData.success, true);
+
+  const crg85 = brokerData.inquiries.find((c) => c.id === 'CRG-85' || c.rawId === 85);
+  assert.ok(crg85, 'CRG-85 debe ser devuelta a la Mesa de Bróker');
+  assert.equal(crg85.id, 'CRG-85');
+  assert.equal(crg85.cargo_source, 'GUEST_INVITE');
+  assert.equal(crg85.status, 'OPEN');
+  assert.equal(crg85.target_channel, 'BROKERS_ONLY');
+  assert.equal(crg85.kyc_status, 'VERIFIED');
+  assert.equal(crg85.protect_agency_nomination, true);
+  assert.equal(crg85.polName, 'Bilbao (ES)');
+  assert.equal(crg85.podName, 'Casablanca (MA)');
+  assert.equal(crg85.cargoQtyMt, 5500);
+  assert.equal(crg85.laycanStart, '2026-12-01');
+  assert.equal(crg85.laycanEnd, '2026-12-10');
+  assert.equal(crg85.laydaysStartAt, '2026-12-01');
+  assert.equal(crg85.cancellingAt, '2026-12-10');
+
+  // B) Portal Armador consulta GET /api/v1/owner/inquiries con x-role: OWNER
+  const ownerReq = new Request('https://seacharter.local/api/v1/owner/inquiries', {
+    headers: { Accept: 'application/json', 'x-role': 'OWNER' },
+  });
+  const ownerRes = await ownerInquiriesHandler(ownerReq, {});
+  assert.equal(ownerRes.status, 200);
+  const ownerData = await ownerRes.json();
+  assert.equal(ownerData.success, true);
+
+  const ownerCrg85 = (ownerData.inquiries || []).find((c) => c.id === 'CRG-85' || c.rawId === 85 || c.target_channel === 'BROKERS_ONLY');
+  assert.equal(ownerCrg85, undefined, 'Portal Armador NUNCA debe ver CRG-85 ni cargas con target_channel = BROKERS_ONLY');
+
+  // C) Verificar presencia de badges en el código fuente de BrokerDeskWorkspace.jsx
+  const brokerDeskSrc = readFileSync(path.resolve('./src/components/BrokerDeskWorkspace.jsx'), 'utf8');
+  assert.match(brokerDeskSrc, /Invitado · Magic Link/, 'Debe incluir la insignia visual Invitado · Magic Link');
+  assert.match(brokerDeskSrc, /Agencia Protegida/, 'Debe incluir badge adicional de Agencia Protegida cuando protect_agency_nomination es true');
+  assert.match(brokerDeskSrc, /cargo_source === 'GUEST_INVITE'/, 'Debe distinguir explícitamente GUEST_INVITE en BrokerDeskWorkspace');
 });

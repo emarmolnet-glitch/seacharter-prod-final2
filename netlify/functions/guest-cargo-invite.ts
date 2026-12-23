@@ -186,6 +186,14 @@ export default async (request: Request, _context: Context) => {
     const isDedicatedClient = client !== pool;
 
     try {
+      // Ensure open_cargoes schema compatibility (outside transaction)
+      await client.query(`
+        ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS target_channel text;
+        ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS charterer_name text;
+        ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS kyc_status text;
+        ALTER TABLE open_cargoes ADD COLUMN IF NOT EXISTS shipper_plan_tier text;
+      `).catch(() => {});
+
       await client.query('BEGIN');
 
       // Update guest_invites: only status = 'SUBMITTED' if use_count + 1 >= max_uses
@@ -229,24 +237,25 @@ export default async (request: Request, _context: Context) => {
       const numLoadRate = load_rate ? Number(load_rate) : null;
       const numDischargeRate = discharge_rate ? Number(discharge_rate) : null;
 
-      // Insert cargo into open_cargoes
+      // Insert cargo into open_cargoes (OPCIÓN A: Directo a Broker Desk con aislamiento BROKERS_ONLY)
       const insertCargoRes = await client.query(
         `INSERT INTO open_cargoes (
-           pol_name, pod_name, tonnage, status, created_at, cargo_source,
-           company_name, email, commodity, stowage_factor, laycan_from, laycan_to,
+           pol_name, pod_name, tonnage, status, created_at, cargo_source, target_channel,
+           company_name, charterer_name, email, commodity, stowage_factor, laycan_from, laycan_to,
            load_rate, discharge_rate, terms, geared_required, protect_agency_nomination,
-           broker_commission_pct, notes, invite_id
+           broker_commission_pct, notes, invite_id, kyc_status
          ) VALUES (
-           $1, $2, $3, 'PENDING_VALIDATION', NOW(), 'GUEST_INVITE',
-           $4, $5, $6, $7, $8, $9,
-           $10, $11, $12, $13, $14,
-           $15, $16, $17
+           $1, $2, $3, 'OPEN', NOW(), 'GUEST_INVITE', 'BROKERS_ONLY',
+           $4, $5, $6, $7, $8, $9, $10,
+           $11, $12, $13, $14, $15,
+           $16, $17, $18, $19
          ) RETURNING id;`,
         [
           cleanPol,
           cleanPod,
           numQuantity,
           invite.company_name || 'Guest Shipper / Broker',
+          invite.company_name || 'Invitado (Magic Link)',
           contact_email || invite.invited_email,
           cleanCommodity,
           numStowage,
@@ -260,6 +269,7 @@ export default async (request: Request, _context: Context) => {
           numComm,
           notes ? String(notes).trim() : null,
           invite.id,
+          'VERIFIED',
         ]
       );
 
