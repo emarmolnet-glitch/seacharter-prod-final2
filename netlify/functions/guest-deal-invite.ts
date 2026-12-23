@@ -340,12 +340,21 @@ export default async (request: Request, _context: Context) => {
 
         const unlockEv = events.slice().reverse().find((e: any) => e.type === 'NDA_UNLOCKED');
 
-        brokerContact = {
-          company_name: unlockEv?.broker_name || 'Chartering Desk SeaCharter',
-          contact_name: unlockEv?.broker_contact_name || 'Bróker de Fletamentos',
-          email: unlockEv?.broker_email || 'chartering@seacharter.app',
-          phone: unlockEv?.broker_phone || '+34 910 00 22 44',
-        };
+        const rawCompany = unlockEv?.broker_name ? String(unlockEv.broker_name).trim() : '';
+        const rawContact = unlockEv?.broker_contact_name ? String(unlockEv.broker_contact_name).trim() : '';
+        const rawEmail = unlockEv?.broker_email ? String(unlockEv.broker_email).trim() : '';
+        const rawPhone = unlockEv?.broker_phone ? String(unlockEv.broker_phone).trim() : '';
+
+        if (rawCompany || rawContact || rawEmail || rawPhone) {
+          brokerContact = {
+            company_name: rawCompany,
+            contact_name: rawContact,
+            email: rawEmail,
+            phone: rawPhone,
+          };
+        } else {
+          brokerContact = null;
+        }
 
         timeline.push({
           id: 'NDA_UNLOCKED',

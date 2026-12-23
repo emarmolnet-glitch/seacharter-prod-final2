@@ -2418,6 +2418,17 @@ export default function BrokerDeskWorkspace() {
     notes: '',
   });
 
+  // State: Modal Identificarme y Desbloquear NDA
+  const [unlockNdaModalOpen, setUnlockNdaModalOpen] = useState(false);
+  const [unlockNdaFixture, setUnlockNdaFixture] = useState(null);
+  const [unlockNdaForm, setUnlockNdaForm] = useState({
+    broker_name: '',
+    broker_contact_name: '',
+    broker_email: '',
+    broker_phone: '',
+  });
+  const [unlockNdaError, setUnlockNdaError] = useState('');
+
   // State: Modal Fixture Recap (On Subs / Final Clean)
   const [recapModalOpen, setRecapModalOpen] = useState(false);
   const [recapModalFixture, setRecapModalFixture] = useState(null);
@@ -6722,58 +6733,107 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
-  // Identify and Unlock Fixture (NDA confirmed, reveal real contacts)
-  const handleIdentifyAndUnlock = async (fixture) => {
+  const getInitialBrokerProfile = (bId) => {
+    let saved = {};
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const raw = window.localStorage.getItem(`seacharter_broker_profile_${bId || 'default'}`);
+        if (raw) saved = JSON.parse(raw);
+      } catch (_) {}
+    }
+    const name = (typeof window !== 'undefined' && (
+      saved.broker_name ||
+      window.brokerCompanyName ||
+      window.currentUser?.company_name ||
+      window.currentUser?.org_name ||
+      window.session?.orgName ||
+      window.session?.company_name ||
+      window.session?.user?.company_name ||
+      window.localStorage?.getItem('seacharter_broker_company') ||
+      window.localStorage?.getItem('broker_company_name')
+    )) || '';
+
+    const contact = (typeof window !== 'undefined' && (
+      saved.broker_contact_name ||
+      window.brokerContactName ||
+      window.currentUser?.full_name ||
+      window.currentUser?.name ||
+      window.session?.fullName ||
+      window.session?.user?.full_name ||
+      window.session?.user?.name ||
+      window.localStorage?.getItem('seacharter_broker_contact_name') ||
+      window.localStorage?.getItem('broker_contact_name')
+    )) || '';
+
+    const email = (typeof window !== 'undefined' && (
+      saved.broker_email ||
+      getActiveBrokerCorporateEmail() ||
+      window.currentUser?.email ||
+      window.session?.email ||
+      window.session?.user?.email
+    )) || '';
+
+    const phone = (typeof window !== 'undefined' && (
+      saved.broker_phone ||
+      window.brokerPhone ||
+      window.currentUser?.phone ||
+      window.currentUser?.contact_phone ||
+      window.session?.phone ||
+      window.session?.user?.phone ||
+      window.localStorage?.getItem('seacharter_broker_phone') ||
+      window.localStorage?.getItem('broker_phone')
+    )) || '';
+
+    return {
+      broker_name: String(name || '').trim(),
+      broker_contact_name: String(contact || '').trim(),
+      broker_email: String(email || '').trim(),
+      broker_phone: String(phone || '').trim(),
+    };
+  };
+
+  const handleOpenUnlockNdaModal = (fixture) => {
     if (!fixture?.id) return;
-    const confirmPrompt =
-      "¿Confirmar identificación de la operación y aceptación del acuerdo de confidencialidad (NDA)?\n\n" +
-      "Se revelarán los datos reales de contacto de ambas partes (cargador y armador) para avanzar a fase En Subs y formalizar el recap del fixture.";
-    const ok = await confirmApp({
-      title: 'Identificación y Acuerdo NDA',
-      message: confirmPrompt,
-      confirmText: 'Aceptar NDA y Revelar',
-      variant: 'success'
-    });
-    if (!ok) return;
+    const initialProfile = getInitialBrokerProfile(brokerUserId);
+    setUnlockNdaFixture(fixture);
+    setUnlockNdaForm(initialProfile);
+    setUnlockNdaError('');
+    setUnlockNdaModalOpen(true);
+  };
+
+  // Identify and Unlock Fixture (NDA confirmed, reveal real contacts)
+  const handleIdentifyAndUnlock = async (fixture, formOverrides = null) => {
+    const targetFixture = fixture || unlockNdaFixture;
+    if (!targetFixture?.id) return;
+
+    if (!formOverrides && !unlockNdaModalOpen) {
+      handleOpenUnlockNdaModal(targetFixture);
+      return;
+    }
+
+    const currentForm = formOverrides || unlockNdaForm;
+    const activeBrokerName = (currentForm.broker_name || '').trim();
+    const activeBrokerContactName = (currentForm.broker_contact_name || '').trim();
+    const activeBrokerEmail = (currentForm.broker_email || '').trim();
+    const activeBrokerPhone = (currentForm.broker_phone || '').trim();
+
+    if (!activeBrokerName) {
+      setUnlockNdaError('Debe indicar el nombre de su empresa/mesa bróker.');
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!activeBrokerEmail || !emailRegex.test(activeBrokerEmail)) {
+      setUnlockNdaError('Debe indicar un email corporativo válido.');
+      return;
+    }
+
+    setUnlockNdaError('');
 
     try {
       setIsLoadingFixtures(true);
 
-      const activeBrokerName =
-        (typeof window !== 'undefined' && (
-          window.brokerCompanyName ||
-          window.currentUser?.company_name ||
-          window.currentUser?.org_name ||
-          window.session?.orgName ||
-          window.session?.company_name ||
-          window.localStorage?.getItem('seacharter_broker_company')
-        )) || 'Mesa Bróker SeaCharter';
-
-      const activeBrokerContactName =
-        (typeof window !== 'undefined' && (
-          window.brokerContactName ||
-          window.currentUser?.full_name ||
-          window.currentUser?.name ||
-          window.session?.fullName ||
-          window.session?.user?.full_name ||
-          window.localStorage?.getItem('seacharter_broker_contact_name')
-        )) || 'Broker de Fletamentos';
-
-      const activeBrokerEmail =
-        getActiveBrokerCorporateEmail() ||
-        (typeof window !== 'undefined' && (window.currentUser?.email || window.session?.email)) ||
-        'chartering@brokerdesk.com';
-
-      const activeBrokerPhone =
-        (typeof window !== 'undefined' && (
-          window.brokerPhone ||
-          window.currentUser?.phone ||
-          window.currentUser?.contact_phone ||
-          window.session?.phone ||
-          window.localStorage?.getItem('seacharter_broker_phone')
-        )) || '+34 910 00 22 44';
-
-      const res = await identifyAndUnlockFixture(fixture.id, {
+      const res = await identifyAndUnlockFixture(targetFixture.id, {
         broker_user_id: brokerUserId || 'broker',
         broker_name: activeBrokerName,
         broker_contact_name: activeBrokerContactName,
@@ -6781,6 +6841,26 @@ export default function BrokerDeskWorkspace() {
         broker_phone: activeBrokerPhone,
         nda_confirmed: true,
       });
+
+      // Save confirmed profile in localStorage
+      if (typeof window !== 'undefined' && window.localStorage) {
+        try {
+          const profileKey = `seacharter_broker_profile_${brokerUserId || 'default'}`;
+          window.localStorage.setItem(profileKey, JSON.stringify({
+            broker_name: activeBrokerName,
+            broker_contact_name: activeBrokerContactName,
+            broker_email: activeBrokerEmail,
+            broker_phone: activeBrokerPhone,
+          }));
+          window.localStorage.setItem('seacharter_broker_company', activeBrokerName);
+          if (activeBrokerContactName) window.localStorage.setItem('seacharter_broker_contact_name', activeBrokerContactName);
+          window.localStorage.setItem('seacharter_broker_email', activeBrokerEmail);
+          if (activeBrokerPhone) window.localStorage.setItem('seacharter_broker_phone', activeBrokerPhone);
+        } catch (_) {}
+      }
+
+      setUnlockNdaModalOpen(false);
+      setUnlockNdaFixture(null);
 
       const chartererMutual = res?.mutual_contacts?.charterer || {};
       const ownerMutual = res?.mutual_contacts?.owner || {};
@@ -12209,7 +12289,7 @@ export default function BrokerDeskWorkspace() {
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => handleIdentifyAndUnlock(f)}
+                          onClick={() => handleOpenUnlockNdaModal(f)}
                           className="flex-1 py-1.5 px-2 rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <i className="fa-solid fa-lock-open text-xs"></i>
@@ -14246,6 +14326,146 @@ export default function BrokerDeskWorkspace() {
                   <span>Solicitar Cotización al Armador</span>
                 </button>
               </footer>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: IDENTIFICARME Y DESBLOQUEAR (NDA CONFIRMATION)
+          ========================================================================= */}
+      {unlockNdaModalOpen && unlockNdaFixture && (
+        <div
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-16 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUnlockNdaModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-sm shadow-2xs">
+                  <i className="fa-solid fa-lock-open"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">Identificación y Acuerdo NDA</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    Fixture #{unlockNdaFixture.id} · {unlockNdaFixture.load_port} &rarr; {unlockNdaFixture.discharge_port}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnlockNdaModalOpen(false)}
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </header>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleIdentifyAndUnlock(unlockNdaFixture, unlockNdaForm);
+              }}
+              className="p-5 space-y-4 text-xs"
+            >
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 text-xs leading-relaxed space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-emerald-800">
+                  <i className="fa-solid fa-shield-halved text-xs"></i>
+                  <span>Protocolo de Confidencialidad (NDA)</span>
+                </div>
+                <p className="text-[11px] text-emerald-800">
+                  Al confirmar la identificación, sus datos profesionales serán comunicados al cargador para avanzar a fase <strong>En Subs</strong> y emitir el Recap. Se desvelarán los contactos mutuos bajo estricto acuerdo NDA.
+                </p>
+              </div>
+
+              {unlockNdaError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs font-semibold flex items-center gap-2">
+                  <i className="fa-solid fa-circle-exclamation text-rose-600"></i>
+                  <span>{unlockNdaError}</span>
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Empresa / Mesa Bróker *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={unlockNdaForm.broker_name}
+                    onChange={(e) => setUnlockNdaForm({ ...unlockNdaForm, broker_name: e.target.value })}
+                    placeholder="ej. Atlantic Chartering Desk S.L."
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Persona de Contacto
+                  </label>
+                  <input
+                    type="text"
+                    value={unlockNdaForm.broker_contact_name}
+                    onChange={(e) => setUnlockNdaForm({ ...unlockNdaForm, broker_contact_name: e.target.value })}
+                    placeholder="ej. Juan Pérez (Opcional)"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Email Corporativo *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={unlockNdaForm.broker_email}
+                    onChange={(e) => setUnlockNdaForm({ ...unlockNdaForm, broker_email: e.target.value })}
+                    placeholder="ej. chartering@empresa.com"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Teléfono
+                  </label>
+                  <input
+                    type="tel"
+                    value={unlockNdaForm.broker_phone}
+                    onChange={(e) => setUnlockNdaForm({ ...unlockNdaForm, broker_phone: e.target.value })}
+                    placeholder="ej. +34 912 34 56 78 (Opcional)"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setUnlockNdaModalOpen(false)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoadingFixtures}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <i className="fa-solid fa-lock-open text-xs"></i>
+                  <span>Aceptar NDA y Desvelar</span>
+                </button>
+              </div>
             </form>
           </div>
         </div>

@@ -594,6 +594,55 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   const inviteData = await inviteRes.json();
   assert.equal(inviteData.cargo.laycan, '2026-12-28 - 2027-01-01', 'El laycan debe formatearse como YYYY-MM-DD - YYYY-MM-DD sin nombres de día en inglés');
 
+  // Verify 400 rejection when broker_name or broker_email is missing and not present in users table
+  const invalidNameReq = new Request('http://localhost/api/broker-fixtures', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'usr-broker-active-99',
+    },
+    body: JSON.stringify({
+      id: 701,
+      broker_user_id: 'usr-broker-active-99',
+      action: 'identify_unlock',
+      blind_status: 'broker_identified_unlocked',
+      status: 'ON_SUBS',
+      nda_confirmed: true,
+      broker_name: '',
+      broker_email: 'carlos@seacharter.com',
+    }),
+  });
+  const invalidNameRes = await brokerFixturesHandler(invalidNameReq, {});
+  assert.equal(invalidNameRes.status, 400);
+  const invalidNameData = await invalidNameRes.json();
+  assert.equal(invalidNameData.success, false);
+  assert.equal(invalidNameData.error, 'Debe indicar el nombre de su empresa/mesa bróker y un email corporativo válido antes de desbloquear el NDA.');
+
+  const invalidEmailReq = new Request('http://localhost/api/broker-fixtures', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'usr-broker-active-99',
+    },
+    body: JSON.stringify({
+      id: 701,
+      broker_user_id: 'usr-broker-active-99',
+      action: 'identify_unlock',
+      blind_status: 'broker_identified_unlocked',
+      status: 'ON_SUBS',
+      nda_confirmed: true,
+      broker_name: 'SeaCharter Desk',
+      broker_email: 'invalid-email-format',
+    }),
+  });
+  const invalidEmailRes = await brokerFixturesHandler(invalidEmailReq, {});
+  assert.equal(invalidEmailRes.status, 400);
+  const invalidEmailData = await invalidEmailRes.json();
+  assert.equal(invalidEmailData.success, false);
+  assert.equal(invalidEmailData.error, 'Debe indicar el nombre de su empresa/mesa bróker y un email corporativo válido antes de desbloquear el NDA.');
+
   // Setup Resend interceptor for NDA unlock email dispatch
   let interceptedResendPayload = null;
   const originalFetch = globalThis.fetch;
@@ -613,7 +662,7 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   let unlockData = null;
 
   try {
-    // Call PATCH /api/broker-fixtures as an active broker to unlock NDA
+    // Call PATCH /api/broker-fixtures as an active broker to unlock NDA (with HTML chars, without phone)
     const unlockReq = new Request('http://localhost/api/broker-fixtures', {
       method: 'PATCH',
       headers: {
@@ -628,10 +677,10 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
         blind_status: 'broker_identified_unlocked',
         status: 'ON_SUBS',
         nda_confirmed: true,
-        broker_name: 'SeaCharter Desk',
-        broker_contact_name: 'Broker Carlos',
+        broker_name: 'SeaCharter & Iberia Desk',
+        broker_contact_name: 'Carlos <Broker> & Co',
         broker_email: 'carlos@seacharter.com',
-        broker_phone: '+34 910 00 22 44',
+        broker_phone: '', // No phone provided
       }),
     });
 
@@ -656,17 +705,27 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   assert.equal(interceptedResendPayload.to[0], 'chartering@agroimport.es');
   const emailHtml = interceptedResendPayload.html;
 
-  // MUST include: reference, route, commodity, tonnage, rate, broker details
+  // MUST include: reference, route, commodity, tonnage, rate, broker details (HTML-escaped, mailto link)
   assert.match(emailHtml, /OFF-701/);
   assert.match(emailHtml, /Sevilla/);
   assert.match(emailHtml, /Genoa/);
   assert.match(emailHtml, /Arroz en Sacas/);
   assert.match(emailHtml, /\$24\.50/);
-  assert.match(emailHtml, /SeaCharter Desk/);
-  assert.match(emailHtml, /Broker Carlos/);
-  assert.match(emailHtml, /carlos@seacharter\.com/);
-  assert.match(emailHtml, /\+34 910 00 22 44/);
+  assert.match(emailHtml, /SeaCharter &amp; Iberia Desk/);
+  assert.match(emailHtml, /Carlos &lt;Broker&gt; &amp; Co/);
+  assert.match(emailHtml, /href="mailto:carlos@seacharter\.com"/);
   assert.match(emailHtml, /href=".*\/deal-invite\?token=/);
+
+  // Phone row must be omitted when empty
+  assert.doesNotMatch(emailHtml, /Teléfono:/);
+
+  // ZERO fake / hardcoded fallbacks in email
+  assert.doesNotMatch(emailHtml, /Mesa Bróker SeaCharter/);
+  assert.doesNotMatch(emailHtml, /Broker de Fletamentos/);
+  assert.doesNotMatch(emailHtml, /Chartering Desk SeaCharter/);
+  assert.doesNotMatch(emailHtml, /chartering@brokerdesk\.com/);
+  assert.doesNotMatch(emailHtml, /chartering@seacharter\.app/);
+  assert.doesNotMatch(emailHtml, /\+34 910 00 22 44/);
 
   // STRICT ZERO-LEAK: Must NEVER leak shipowner name, email or vessel
   assert.doesNotMatch(emailHtml, /Naviera Mediterránea/i);
@@ -681,7 +740,10 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   assert.equal(unlockData.mutual_contacts.owner.contact_email, 'armador@naviera.com');
   assert.equal(unlockData.mutual_contacts.owner.vessel_name, 'M/V Mediterranean Star');
   assert.equal(unlockData.mutual_contacts.owner.vessel_imo, '9334455');
-  assert.equal(unlockData.mutual_contacts.broker.contact_name, 'Broker Carlos');
+  assert.equal(unlockData.mutual_contacts.broker.name, 'SeaCharter & Iberia Desk');
+  assert.equal(unlockData.mutual_contacts.broker.contact_name, 'Carlos <Broker> & Co');
+  assert.equal(unlockData.mutual_contacts.broker.email, 'carlos@seacharter.com');
+  assert.equal(unlockData.mutual_contacts.broker.phone, null);
 
   // Verify database row state
   const postRow = (await db.query(`SELECT blind_status, status, nda_unlocked_at, timeline_events_json FROM broker_fixtures WHERE id = 701`)).rows[0];
@@ -693,7 +755,10 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   const unlockEvent = events.find(e => e.type === 'NDA_UNLOCKED');
   assert.ok(unlockEvent, 'timeline_events_json debe contener un evento NDA_UNLOCKED');
   assert.ok(unlockEvent.at);
+  assert.equal(unlockEvent.broker_name, 'SeaCharter & Iberia Desk');
+  assert.equal(unlockEvent.broker_contact_name, 'Carlos <Broker> & Co');
   assert.equal(unlockEvent.broker_email, 'carlos@seacharter.com');
+  assert.equal(unlockEvent.broker_phone, null);
 
   // Verify negotiation checklist after unlock: Step 4 is COMPLETED with badge 'Desbloqueado'
   const fullPostRow = (await db.query(`SELECT * FROM broker_fixtures WHERE id = 701`)).rows[0];
@@ -716,10 +781,14 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   assert.equal(ndaMilestone.status, 'COMPLETED');
 
   assert.ok(postInviteData.broker_contact, 'Debe devolver broker_contact con la identidad del bróker');
-  assert.equal(postInviteData.broker_contact.company_name, 'SeaCharter Desk');
-  assert.equal(postInviteData.broker_contact.contact_name, 'Broker Carlos');
+  assert.equal(postInviteData.broker_contact.company_name, 'SeaCharter & Iberia Desk');
+  assert.equal(postInviteData.broker_contact.contact_name, 'Carlos <Broker> & Co');
   assert.equal(postInviteData.broker_contact.email, 'carlos@seacharter.com');
-  assert.equal(postInviteData.broker_contact.phone, '+34 910 00 22 44');
+  assert.equal(postInviteData.broker_contact.phone, '');
+  assert.notEqual(postInviteData.broker_contact.company_name, 'Chartering Desk SeaCharter');
+  assert.notEqual(postInviteData.broker_contact.contact_name, 'Bróker de Fletamentos');
+  assert.notEqual(postInviteData.broker_contact.email, 'chartering@seacharter.app');
+  assert.notEqual(postInviteData.broker_contact.phone, '+34 910 00 22 44');
 
   // Strict Zero-Leak check on guest deal invite response: NEVER leak shipowner name or vessel
   assert.equal(postInviteData.offer.counterparty_name, undefined);
