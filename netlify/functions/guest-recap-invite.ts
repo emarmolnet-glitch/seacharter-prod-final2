@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -31,7 +32,7 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
-function formatLaycanRange(from: any, to: any): string | null {
+function formatLaycanRange(from: any, to: any, fallback?: string): string | null {
   const safeFrom = formatSafeIsoDate(from);
   const safeTo = formatSafeIsoDate(to);
   if (safeFrom && safeTo) {
@@ -39,7 +40,8 @@ function formatLaycanRange(from: any, to: any): string | null {
   }
   if (safeFrom) return safeFrom;
   if (safeTo) return safeTo;
-  return null;
+  if (fallback) return fallback;
+  return 'A convenir';
 }
 
 export default async (request: Request, _context: Context) => {
@@ -325,6 +327,14 @@ export default async (request: Request, _context: Context) => {
         });
       }
 
+      // Check mandate verification status (ZERO-LEAK: boolean only)
+      let mandateVerified = false;
+      try {
+        mandateVerified = await resolveFixtureMandateVerified(pool, fixture);
+      } catch (mErr) {
+        console.warn('[guest-recap-invite] Error checking mandate verification:', mErr);
+      }
+
       // ZERO-LEAK Guarantee: Strictly NO client_email, NO client_phone, NO charterer_email
       return Response.json(
         {
@@ -334,6 +344,7 @@ export default async (request: Request, _context: Context) => {
           operation: operationData,
           broker_contact: brokerContact,
           timeline,
+          mandate_verified: Boolean(mandateVerified),
         },
         { status: 200, headers: CORS_HEADERS }
       );

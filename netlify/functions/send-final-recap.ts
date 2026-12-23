@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -200,12 +201,15 @@ export default async (request: Request, _context: Context) => {
     const effectiveLaycan = formatLaycanRange(resolvedLaycanStart, resolvedLaycanEnd, resolvedLaycanFallback);
 
     // Nominated vessel and IMO
-    const effectiveVesselName =
+    const realNominatedVesselName =
       fixture.vessel_name ||
       fixture.linked_vessel_name ||
       activeRecapRow?.owner_proposal_json?.vesselName ||
       activeRecapRow?.final_recap_json?.vesselName ||
-      'TBN (Buque Nominado)';
+      null;
+
+    const rawEffectiveVesselName = realNominatedVesselName || 'TBN (Buque Nominado)';
+    const effectiveVesselName = formatVesselDisplayName(rawEffectiveVesselName);
 
     const effectiveVesselImo =
       fixture.vessel_imo ||
@@ -213,6 +217,14 @@ export default async (request: Request, _context: Context) => {
       activeRecapRow?.owner_proposal_json?.vesselImo ||
       activeRecapRow?.final_recap_json?.vesselImo ||
       '';
+
+    // Check mandate verification status
+    let mandateVerified = false;
+    try {
+      mandateVerified = await resolveFixtureMandateVerified(pool, fixture);
+    } catch (mErr) {
+      console.warn('[send-final-recap] Error checking mandate verification:', mErr);
+    }
 
     // 5. Resolve broker profile from NDA_UNLOCKED event or users table (NO HARDCODED DATA)
     let brokerContact: { companyName: string | null; contactName: string | null; email: string | null; phone: string | null } = {
@@ -317,6 +329,7 @@ export default async (request: Request, _context: Context) => {
       vessel_name: effectiveVesselName,
       vessel_imo: effectiveVesselImo || null,
       notes: recapNotes || null,
+      mandate_verified: mandateVerified,
     };
 
     await pool.query(
@@ -333,7 +346,7 @@ export default async (request: Request, _context: Context) => {
       [
         clientEmail,
         dealInviteId,
-        effectiveVesselName,
+        realNominatedVesselName ? formatVesselDisplayName(realNominatedVesselName) : null,
         effectiveVesselImo || null,
         JSON.stringify([timelineEvent]),
         fixture.id,
@@ -460,6 +473,17 @@ export default async (request: Request, _context: Context) => {
               </div>
               ` : ''}
 
+              ${!mandateVerified ? `
+              <!-- AVISO BILATERAL SIN MANDATO (OUTLOOK COMPATIBLE) -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #FFFBEB; border: 1px solid #F59E0B; border-radius: 8px; margin: 0 auto 20px auto;">
+                <tr>
+                  <td style="padding: 14px 18px; font-size: 13px; line-height: 1.5; color: #92400E; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    <strong>Aviso — Operación sin mandato de carga verificado:</strong> continuar sin mandato acreditado queda bajo su decisión exclusiva como solicitante de la cotización. Al no constar mandato verificado, el armador podría rechazar la operativa o el acuerdo incluso en el último momento.
+                  </td>
+                </tr>
+              </table>
+              ` : ''}
+
               <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK -->
               <table border="0" cellspacing="0" cellpadding="0" style="margin: 28px auto;">
                 <tr>
@@ -551,6 +575,7 @@ export default async (request: Request, _context: Context) => {
         client_email: clientEmail,
         fixture_id: fixture.id,
         resend_message_id: resendMessageId,
+        mandate_verified: mandateVerified,
       },
       { status: 200, headers: CORS_HEADERS }
     );

@@ -88,6 +88,17 @@
         </div>
       </div>
 
+      <!-- AVISO DE AUSENCIA DE MANDATO VERIFICADO -->
+      <div id="mandate-warning-box" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs shadow-xs space-y-1">
+        <div class="flex items-center gap-2 font-black uppercase tracking-wide text-amber-950 text-xs">
+          <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+          <span>Aviso de Mandato</span>
+        </div>
+        <p class="leading-relaxed">
+          Operación sin mandato adjunto verificado: la solicitud se tramita sin mandato documental acreditado por decisión del solicitante. Como armador, conserva plena facultad para exigir respaldo adicional o rechazar la operativa o el acuerdo incluso en el último momento.
+        </p>
+      </div>
+
       <!-- 2. RESUMEN DEL BORRADOR DE RECAP -->
       <div class="rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -414,32 +425,54 @@
             document.getElementById('card-notes-box').classList.remove('hidden');
           }
 
+          // Mandate Warning Box
+          if (data.mandate_verified === false) {
+            var mandateBox = document.getElementById('mandate-warning-box');
+            if (mandateBox) mandateBox.classList.remove('hidden');
+          }
+
           // Populate Timeline
-          var tlContainer = document.getElementById('timeline-container');
-          tlContainer.innerHTML = '';
-          (data.timeline || []).forEach(function(item) {
-            var el = document.createElement('div');
-            el.className = 'relative flex items-start gap-3 text-xs';
+          function renderTimeline(timelineItems) {
+            var tlContainer = document.getElementById('timeline-container');
+            if (!tlContainer) return;
+            tlContainer.innerHTML = '';
+            (timelineItems || []).forEach(function(item) {
+              var el = document.createElement('div');
+              el.className = 'relative flex items-start gap-3 text-xs';
 
-            var dotColor = item.status === 'COMPLETED' ? 'bg-emerald-500 ring-4 ring-emerald-100' : (item.status === 'IN_PROGRESS' ? 'bg-indigo-600 ring-4 ring-indigo-100 animate-pulse' : 'bg-slate-300');
-            var badgeColor = item.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-indigo-50 text-indigo-800 border-indigo-200';
+              var dotColor = item.status === 'COMPLETED' ? 'bg-emerald-500 ring-4 ring-emerald-100' : (item.status === 'IN_PROGRESS' ? 'bg-indigo-600 ring-4 ring-indigo-100 animate-pulse' : 'bg-slate-300');
+              var badgeColor = item.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-indigo-50 text-indigo-800 border-indigo-200';
 
-            var timeText = item.at ? new Date(item.at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'Pendiente';
+              var timeText = item.at ? new Date(item.at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'Pendiente';
 
-            el.innerHTML = [
-              '<span class="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full ' + dotColor + '"></span>',
-              '<div class="flex-1 bg-slate-50/80 p-3 rounded-lg border border-slate-200">',
-              '  <div class="flex items-center justify-between gap-2 mb-1">',
-              '    <span class="font-bold text-slate-900">' + escapeHtml(item.title) + '</span>',
-              '    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ' + badgeColor + '">' + escapeHtml(item.badge || '') + '</span>',
-              '  </div>',
-              '  <p class="text-slate-600 leading-relaxed mb-1.5">' + escapeHtml(item.description) + '</p>',
-              '  <span class="text-[10px] font-mono text-slate-400 block">' + escapeHtml(timeText) + '</span>',
-              '</div>'
-            ].join('');
+              el.innerHTML = [
+                '<span class="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full ' + dotColor + '"></span>',
+                '<div class="flex-1 bg-slate-50/80 p-3 rounded-lg border border-slate-200">',
+                '  <div class="flex items-center justify-between gap-2 mb-1">',
+                '    <span class="font-bold text-slate-900">' + escapeHtml(item.title) + '</span>',
+                '    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ' + badgeColor + '">' + escapeHtml(item.badge || '') + '</span>',
+                '  </div>',
+                '  <p class="text-slate-600 leading-relaxed mb-1.5">' + escapeHtml(item.description) + '</p>',
+                '  <span class="text-[10px] font-mono text-slate-400 block">' + escapeHtml(timeText) + '</span>',
+                '</div>'
+              ].join('');
 
-            tlContainer.appendChild(el);
-          });
+              tlContainer.appendChild(el);
+            });
+          }
+
+          renderTimeline(data.timeline || []);
+
+          function refreshTimeline() {
+            fetch('/api/guest-recap-invite?token=' + encodeURIComponent(rawToken.trim()))
+              .then(function(res) { return res.json(); })
+              .then(function(d) {
+                if (d && d.ok && Array.isArray(d.timeline)) {
+                  renderTimeline(d.timeline);
+                }
+              })
+              .catch(function() {});
+          }
 
           // Populate Broker Contact if available
           if (data.broker_contact) {
@@ -569,6 +602,12 @@
                   return;
                 }
 
+                // Deshabilitar inmediatamente los 4 campos
+                document.getElementById('input-vessel-name').disabled = true;
+                document.getElementById('input-vessel-imo').disabled = true;
+                document.getElementById('input-eta-pol').disabled = true;
+                document.getElementById('input-recap-notes').disabled = true;
+
                 showAlert(postResult.data.message || 'Decisión registrada con éxito.', false);
                 decisionActions.classList.add('hidden');
                 decisionCompleted.classList.remove('hidden');
@@ -589,6 +628,9 @@
                   decisionCompletedTitle.textContent = 'Operación Declinada';
                   decisionCompletedDesc.textContent = 'Ha declinado el borrador de Recap.';
                 }
+
+                // Refrescar en vivo el cronograma
+                refreshTimeline();
               })
               .catch(function(err) {
                 showAlert(err.message || 'Error de comunicación con el servidor.', true);

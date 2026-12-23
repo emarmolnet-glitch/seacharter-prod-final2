@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -29,6 +30,16 @@ function formatSafeIsoDate(d: any): string | null {
   } catch (_) {
     return null;
   }
+}
+
+function parseOrPreserveRate(val: any): number | string | null {
+  if (val == null || val === '') return null;
+  if (typeof val === 'number') return isNaN(val) ? null : val;
+  const str = String(val).trim();
+  if (!str) return null;
+  const num = Number(str);
+  if (!isNaN(num)) return num;
+  return str;
 }
 
 function formatLaycanRange(from: any, to: any): string | null {
@@ -167,8 +178,8 @@ export default async (request: Request, _context: Context) => {
             pod: cRow.pod_name || cargoData.pod,
             laycan: formatLaycanRange(cRow.laycan_from, cRow.laycan_to) || cargoData.laycan,
             terms: cRow.terms || cargoData.terms,
-            load_rate: cRow.load_rate != null ? Number(cRow.load_rate) : null,
-            discharge_rate: cRow.discharge_rate != null ? Number(cRow.discharge_rate) : null,
+            load_rate: parseOrPreserveRate(cRow.load_rate),
+            discharge_rate: parseOrPreserveRate(cRow.discharge_rate),
             created_at: cRow.created_at || cargoData.created_at,
           };
           if (cRow.invite_id) {
@@ -437,11 +448,11 @@ export default async (request: Request, _context: Context) => {
           bdJson.laytimeTerms ||
           'SHINC';
 
-        const effectiveLoadRate =
-          frJson.loadRate != null ? Number(frJson.loadRate) : (bdJson.loadRate != null ? Number(bdJson.loadRate) : (cargoData.load_rate != null ? Number(cargoData.load_rate) : null));
+        const rawLoadRate = frJson.loadRate ?? bdJson.loadRate ?? cargoData.load_rate ?? null;
+        const effectiveLoadRate = parseOrPreserveRate(rawLoadRate);
 
-        const effectiveDischargeRate =
-          frJson.dischargeRate != null ? Number(frJson.dischargeRate) : (bdJson.dischargeRate != null ? Number(bdJson.dischargeRate) : (cargoData.discharge_rate != null ? Number(cargoData.discharge_rate) : null));
+        const rawDischRate = frJson.dischargeRate ?? bdJson.dischargeRate ?? cargoData.discharge_rate ?? null;
+        const effectiveDischargeRate = parseOrPreserveRate(rawDischRate);
 
         const effectiveDemurrage =
           frJson.demurrageRateUsd != null ? Number(frJson.demurrageRateUsd) : (bdJson.demurrageRateUsd != null ? Number(bdJson.demurrageRateUsd) : null);
@@ -548,6 +559,14 @@ export default async (request: Request, _context: Context) => {
         }
       }
 
+      // Check mandate verification status
+      let mandateVerified = false;
+      try {
+        mandateVerified = await resolveFixtureMandateVerified(pool, fixture);
+      } catch (mErr) {
+        console.warn('[guest-deal-invite] Error checking mandate verification:', mErr);
+      }
+
       return Response.json(
         {
           ok: true,
@@ -560,6 +579,7 @@ export default async (request: Request, _context: Context) => {
           broker_contact: brokerContact,
           nda_unlocked: Boolean(isNdaUnlocked),
           final_recap: finalRecapData,
+          mandate_verified: Boolean(mandateVerified),
         },
         { status: 200, headers: CORS_HEADERS }
       );
