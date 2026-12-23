@@ -180,6 +180,12 @@ export default async (request: Request, _context: Context) => {
       const cleanRemarks = remarks ? String(remarks).trim() : '';
       const notes = `[Subject to Recap / Stem] Terms: ${terms} | Laycan: ${laycan_ready || 'Prompt'} | Validity: ${validity_hours}h | Currency: ${currency}${cleanRemarks ? ' | ' + cleanRemarks : ''}`;
 
+      // Homogeneizar charterer_cargo_id para cargas resueltas desde open_cargoes (ej. CRG-86)
+      const resolvedChartererCargoId =
+        cargo?.source_table === 'open_cargoes' && cargo?.id
+          ? `CRG-${cargo.id}`
+          : invite.expediente_id;
+
       // Insert into real quotes table: broker_fixtures
       const insertRes = await client.query(
         `INSERT INTO broker_fixtures (
@@ -214,7 +220,7 @@ export default async (request: Request, _context: Context) => {
           true,
           notes,
           'GUEST_INVITE',
-          invite.expediente_id,
+          resolvedChartererCargoId,
           invite.expediente_id,
           invite.id,
         ]

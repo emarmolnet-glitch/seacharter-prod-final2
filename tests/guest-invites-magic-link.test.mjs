@@ -58,6 +58,16 @@ const cargoInviteHandler = cargoHandlerModule.default;
 const ownerInquiriesModule = loadTs('./netlify/functions/owner-inquiries.ts');
 const ownerInquiriesHandler = ownerInquiriesModule.default;
 
+const brokerFixturesModule = loadTs('./netlify/functions/broker-fixtures.ts');
+const brokerFixturesHandler = brokerFixturesModule.default;
+
+import {
+  normalizeCargoRef,
+  isCargoMatchingFixture,
+  getOffersForCargo,
+  formatOfferBadgeLabel,
+} from '../src/utils/cargoOfferMatchingHelper.mjs';
+
 function sha256(str) {
   return crypto.createHash('sha256').update(String(str || '').trim()).digest('hex');
 }
@@ -815,4 +825,98 @@ test('5. Diagnóstico y Visibilidad CRG-85 en Broker Desk y aislamiento estricto
   assert.match(brokerDeskSrc, /Invitado · Magic Link/, 'Debe incluir la insignia visual Invitado · Magic Link');
   assert.match(brokerDeskSrc, /Agencia Protegida/, 'Debe incluir badge adicional de Agencia Protegida cuando protect_agency_nomination es true');
   assert.match(brokerDeskSrc, /cargo_source === 'GUEST_INVITE'/, 'Debe distinguir explícitamente GUEST_INVITE en BrokerDeskWorkspace');
+});
+
+test('6. Visibilidad de ofertas de invitados (OFF-256 / DataBridge CRM) en Pipeline Fixtures y cruce reactivo con Mercado & Cargas', async () => {
+  const pglite = await setupTestDb();
+  setTestPool(pglite);
+
+  // Sembrar oferta OFF-256 idéntica a la existente en producción (expediente_id = '86', broker_user_id = 'DataBridge CRM')
+  await pglite.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, expediente_id, charterer_cargo_id, cargo_route_id, cargo_source,
+      counterparty_name, vessel_name, vessel_imo, load_port, discharge_port,
+      cargo_type, quantity_mt, freight_rate_usd, freight_rate, rate_basis, commission_pct,
+      status, is_blind_offer, invite_id, created_at, updated_at
+    ) VALUES (
+      256, 'DataBridge CRM', '86', 'CRG-86', 'ROU-86', 'GUEST_INVITE',
+      'Guest Carrier Ltd', 'MV AEGEAN BREEZE', '9123456', 'Valencia (ES)', 'Algiers (DZ)',
+      'Wheat in Bulk', 6000, 26.50, 26.50, 'PER_MT', 1.25,
+      'FIRM_OFFER', true, 101, NOW(), NOW()
+    );
+  `);
+
+  // 1) El endpoint GET de Pipeline Fixtures debe devolver OFF-256 a un bróker con OTRO userId
+  const differentBrokerUserId = 'user-broker-assigned-999';
+  const getReq = new Request(`https://seacharter.local/api/broker-fixtures?brokerUserId=${differentBrokerUserId}`, {
+    headers: { Accept: 'application/json', 'x-role': 'BROKER', 'x-user-id': differentBrokerUserId },
+  });
+
+  const getRes = await brokerFixturesHandler(getReq, {});
+  assert.equal(getRes.status, 200);
+  const data = await getRes.json();
+  assert.equal(data.success, true);
+  assert.ok(Array.isArray(data.fixtures));
+
+  const off256 = data.fixtures.find((f) => f.id === 256 || String(f.id) === '256');
+  assert.ok(off256, 'OFF-256 (GUEST_INVITE / DataBridge CRM) debe devolverse a cualquier bróker en Pipeline Fixtures');
+
+  // Asegurar que el JSON devuelto incluya todos los campos requeridos
+  assert.equal(off256.id, 256);
+  assert.equal(off256.expediente_id, '86');
+  assert.equal(off256.charterer_cargo_id, 'CRG-86');
+  assert.equal(off256.cargo_route_id, 'ROU-86');
+  assert.equal(off256.cargo_source, 'GUEST_INVITE');
+  assert.equal(off256.counterparty_name, 'Guest Carrier Ltd');
+  assert.equal(off256.vessel_name, 'MV AEGEAN BREEZE');
+  assert.equal(off256.vessel_imo, '9123456');
+  assert.equal(Number(off256.freight_rate_usd), 26.50);
+  assert.equal(off256.rate_basis, 'PER_MT');
+  assert.equal(off256.status, 'FIRM_OFFER');
+  assert.equal(off256.is_blind_offer, true);
+  assert.equal(off256.invite_id, 101);
+  assert.ok(off256.created_at);
+
+  // 2) Helper de normalización y cruce:
+  // Comprobar que normalizeCargoRef compara equivalentemente '86', 'CRG-86', 'OC-86', 'RDM/...' y 'BPO-...'
+  assert.equal(normalizeCargoRef('86'), '86');
+  assert.equal(normalizeCargoRef('CRG-86'), '86');
+  assert.equal(normalizeCargoRef('crg-86'), '86');
+  assert.equal(normalizeCargoRef('CRG_86'), '86');
+  assert.equal(normalizeCargoRef('OC-86'), '86');
+  assert.equal(normalizeCargoRef('oc-86'), '86');
+  assert.equal(normalizeCargoRef('RDM/2026-9999'), 'rdm/2026-9999');
+  assert.equal(normalizeCargoRef('BPO-45'), 'bpo-45');
+
+  // Comprobar que asocia correctamente CRG-86 (rawId: 86) con expediente_id: '86'
+  const cargoCrg86 = {
+    id: 'CRG-86',
+    rawId: 86,
+    polName: 'Valencia (ES)',
+    podName: 'Algiers (DZ)',
+  };
+  assert.equal(isCargoMatchingFixture(cargoCrg86, off256), true, 'CRG-86 debe cruzar con OFF-256 por expediente_id / charterer_cargo_id');
+
+  const offersFor86 = getOffersForCargo(cargoCrg86, data.fixtures);
+  assert.equal(offersFor86.length, 1);
+  assert.equal(offersFor86[0].id, 256);
+
+  // Formato del aviso monocotización
+  const singleLabel = formatOfferBadgeLabel(offersFor86);
+  assert.equal(singleLabel, 'Oferta recibida · $26.50/MT · OFF-256 →');
+
+  // Formato del aviso multioferta
+  const multiLabel = formatOfferBadgeLabel([
+    { id: 256, freight_rate_usd: 26.50, rate_basis: 'PER_MT' },
+    { id: 257, freight_rate_usd: 28.00, rate_basis: 'PER_MT' },
+  ]);
+  assert.equal(multiLabel, '2 Ofertas recibidas (mejor: $26.50/MT) →');
+
+  // 3) Inspección estática de BrokerDeskWorkspace.jsx para asegurar cableado completo
+  const brokerDeskSrc = readFileSync(path.resolve('./src/components/BrokerDeskWorkspace.jsx'), 'utf8');
+  assert.match(brokerDeskSrc, /normalizeCargoRef/, 'BrokerDeskWorkspace debe importar y usar normalizeCargoRef');
+  assert.match(brokerDeskSrc, /handleJumpToOffers/, 'BrokerDeskWorkspace debe implementar handleJumpToOffers');
+  assert.match(brokerDeskSrc, /data-fixture-id=/, 'BrokerDeskWorkspace debe marcar filas con data-fixture-id');
+  assert.match(brokerDeskSrc, /highlightedFixtureId/, 'BrokerDeskWorkspace debe gestionar highlightedFixtureId para foco visual');
+  assert.match(brokerDeskSrc, /scrollIntoView/, 'BrokerDeskWorkspace debe realizar scrollIntoView al saltar a la oferta');
 });
