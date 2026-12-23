@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { validateGuestInvite } from './_shared/guest-invite-helper.js';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -277,6 +278,25 @@ export default async (request: Request, _context: Context) => {
       const cargoRef = `CRG-${cargoId}`;
 
       await client.query('COMMIT');
+
+      // Asynchronous DataBridge reputation event emission (non-blocking)
+      try {
+        await emitReputationEvent({
+          event_type: 'CARGO_SUBMITTED',
+          role: 'CHARTERER',
+          expediente_ref: cargoRef,
+          email: contact_email || invite.invited_email,
+          company_name: invite.company_name,
+          metadata: {
+            commodity: cleanCommodity,
+            quantity_mt: numQuantity,
+            pol: cleanPol,
+            pod: cleanPod,
+          },
+        });
+      } catch (repErr) {
+        console.warn('[guest-cargo-invite] Non-blocking reputation event error on cargo submission:', repErr);
+      }
 
       return Response.json(
         {

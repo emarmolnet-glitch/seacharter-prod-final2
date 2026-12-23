@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
 import { buildRoleSafeCpDocument } from './lib/cpDocumentBuilder.mjs';
+import { emitReputationEvent, fetchReputationSummary } from './_shared/databridge-reputation.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -706,6 +707,24 @@ export default async (request: Request, _context: Context) => {
         }
       }
 
+      // Counterparty trust summary (ZERO-LEAK: Only trust_rating, verification_tier, verified_events_count)
+      let counterpartyTrust = null;
+      const counterpartyEmail = fixture.recap_owner_email || fixture.owner_email || fixture.counterparty_email || null;
+      if (counterpartyEmail) {
+        try {
+          const repSummary = await fetchReputationSummary({ email: counterpartyEmail });
+          if (repSummary) {
+            counterpartyTrust = {
+              trust_rating: repSummary.trust_rating,
+              verification_tier: repSummary.verification_tier,
+              verified_events_count: repSummary.verified_events_count,
+            };
+          }
+        } catch (repErr) {
+          console.warn('[guest-deal-invite] Note fetching counterparty reputation summary:', repErr);
+        }
+      }
+
       return Response.json(
         {
           ok: true,
@@ -722,6 +741,7 @@ export default async (request: Request, _context: Context) => {
           final_recap: finalRecapData,
           cp_verification: cpVerificationData,
           mandate_verified: Boolean(mandateVerified),
+          counterparty_trust: counterpartyTrust,
         },
         { status: 200, headers: CORS_HEADERS }
       );
@@ -978,6 +998,23 @@ export default async (request: Request, _context: Context) => {
           [JSON.stringify([eventPayload]), fixture.id]
         );
 
+        // Asynchronous DataBridge reputation event (non-blocking)
+        try {
+          await emitReputationEvent({
+            event_type: 'MANDATE_VERIFIED',
+            role: 'CHARTERER',
+            expediente_ref: `OFF-${fixture.id}`,
+            email: fixture.client_email || fixture.charterer_email || invite?.invited_email || null,
+            company_name: fixture.client_name || fixture.charterer_name || invite?.company_name || null,
+            metadata: {
+              mandate_verified: true,
+              sha256_prefix: sha256.slice(0, 12),
+            },
+          });
+        } catch (repErr) {
+          console.warn('[guest-deal-invite] Non-blocking reputation event error on UPLOAD_MANDATE:', repErr);
+        }
+
         return Response.json(
           {
             ok: true,
@@ -1062,6 +1099,20 @@ export default async (request: Request, _context: Context) => {
            WHERE id = $1;`,
           [invite.id]
         );
+
+        if (cleanDecision === 'VERIFIED') {
+          try {
+            await emitReputationEvent({
+              event_type: 'CP_VERIFIED',
+              role: 'CHARTERER',
+              expediente_ref: `OFF-${fixture.id}`,
+              email: invite.invited_email,
+              company_name: invite.company_name,
+            });
+          } catch (repErr) {
+            console.warn('[guest-deal-invite] Non-blocking reputation event error on VERIFY_CP_CHARTERER:', repErr);
+          }
+        }
 
         return Response.json(
           {

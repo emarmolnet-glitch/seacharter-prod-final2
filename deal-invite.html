@@ -110,6 +110,8 @@
               <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <i class="fa-solid fa-shield-halved mr-1"></i> Circuito Doble Ciego · Zero-Leak
               </span>
+              <span id="counterparty-trust-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              </span>
             </div>
             <h2 class="text-lg font-black text-slate-900 mt-1" id="card-route-title">
               Cargando ruta...
@@ -901,6 +903,16 @@
           const offer = data.offer || {};
 
           document.getElementById('card-offer-ref').textContent = offer.offer_ref || 'OFERTA CIEGA';
+
+          // Counterparty Trust Badge (Zero-Leak DataBridge Rating)
+          const trustBadge = document.getElementById('counterparty-trust-badge');
+          if (trustBadge && data.counterparty_trust && data.counterparty_trust.trust_rating != null) {
+            const ratingNum = Number(data.counterparty_trust.trust_rating);
+            const formattedRating = !isNaN(ratingNum) ? ratingNum.toFixed(1) : data.counterparty_trust.trust_rating;
+            trustBadge.textContent = `★ ${formattedRating}/5 · Armador Verificado (DataBridge)`;
+            trustBadge.classList.remove('hidden');
+          }
+
           document.getElementById('card-route-title').textContent = `${cargo.pol || 'POL'} ➔ ${cargo.pod || 'POD'}`;
 
           const rateBasis = offer.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (offer.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');

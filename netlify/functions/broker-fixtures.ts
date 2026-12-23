@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { buildSanitizedMandateProof, isMandateRowVerified } from './lib/mandateProofZeroLeak.mjs';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 function escapeHtml(str: string | null | undefined): string {
   if (!str) return '';
@@ -571,6 +572,23 @@ export default async (request: Request, _context: Context) => {
          WHERE id = $2;`,
         [JSON.stringify([eventPayload]), localFixture.id]
       );
+
+      // Asynchronous DataBridge reputation event (non-blocking)
+      try {
+        await emitReputationEvent({
+          event_type: 'MANDATE_VERIFIED',
+          role: 'CHARTERER',
+          expediente_ref: `OFF-${localFixture.id}`,
+          email: localFixture.client_email || localFixture.charterer_email || null,
+          company_name: localFixture.client_name || localFixture.charterer_name || null,
+          metadata: {
+            mandate_verified: true,
+            sha256_prefix: sha256.slice(0, 12),
+          },
+        });
+      } catch (repErr) {
+        console.warn('[broker-fixtures] Non-blocking reputation event error on UPLOAD_MANDATE:', repErr);
+      }
 
       return Response.json(
         {
