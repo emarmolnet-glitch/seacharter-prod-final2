@@ -3,7 +3,7 @@ import crypto from 'crypto';
 export interface GuestInviteRecord {
   id: number;
   token_hash: string;
-  invite_type: 'QUOTE_CARGO' | 'SUBMIT_CARGO';
+  invite_type: 'QUOTE_CARGO' | 'SUBMIT_CARGO' | 'DEAL_ROOM';
   expediente_id: string | null;
   company_id: number | null;
   company_name: string | null;
@@ -54,7 +54,7 @@ export interface PortSpecs {
 export async function validateGuestInvite(
   client: any,
   rawToken: string | null | undefined,
-  expectedType: 'QUOTE_CARGO' | 'SUBMIT_CARGO'
+  expectedType: 'QUOTE_CARGO' | 'SUBMIT_CARGO' | 'DEAL_ROOM'
 ): Promise<{ ok: true; invite: GuestInviteRecord } | { ok: false; status: number; error: string }> {
   const cleanToken = String(rawToken || '').trim();
   if (!cleanToken) {

@@ -23,6 +23,7 @@ const legacyAssets = [
   "Ancla Discharge.svg",
   "quote-invite.html",
   "cargo-invite.html",
+  "deal-invite.html",
 ];
 
 function copyLegacyAssets() {
@@ -65,6 +66,7 @@ export default defineConfig({
         decisiones: resolve(process.cwd(), "decisiones.html"),
         quoteInvite: resolve(process.cwd(), "quote-invite.html"),
         cargoInvite: resolve(process.cwd(), "cargo-invite.html"),
+        dealInvite: resolve(process.cwd(), "deal-invite.html"),
       },
       output: {
         manualChunks(id) {

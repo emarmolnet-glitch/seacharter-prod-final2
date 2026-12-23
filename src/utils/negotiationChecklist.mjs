@@ -118,22 +118,34 @@ export function buildNegotiationChecklist({
     isOneOf(fixtureStatus, ['ON_SUBS', 'CONTACT_UNLOCKED', 'ACCEPTED_PENDING_OWNER']) ||
     isOneOf(chartererResponseStatus, ['ON_SUBS', 'CONTACT_UNLOCKED', 'ACCEPTED_PENDING_OWNER']) ||
     blindStatus === 'accepted_by_charterer' ||
+    blindStatus === 'charterer_accepted' ||
     blindStatus === 'broker_identified_unlocked' ||
     blindStatus === 'in_subs' ||
+    fixture?.client_response_status === 'ACCEPTED_ON_SUBS' ||
     Boolean(fixture?.nda_unlocked_at) ||
     Boolean(inquiry?.contact_unlocked_at) ||
     Boolean(inquiry?.accepted_by_charterer_at) ||
     Boolean(inquiry?.contactUnlockedAt);
 
   // Step 3: BLIND_OFFER
+  // If cargo_source === 'GUEST_INVITE', step 3 is ONLY reached if client_offer_sent_at is present.
+  const isGuestWithoutClientSent =
+    fixture?.cargo_source === 'GUEST_INVITE' && !fixture?.client_offer_sent_at;
+
   const isStep3BlindOffer =
     isStep4Acceptance ||
-    blindStatus === 'sent_blind' ||
-    fixtureStatus === 'FIRM_OFFER' ||
-    Boolean(inquiry?.isBrokerOffer) ||
-    Boolean(fixture?.blind_rate_usd != null) ||
-    Boolean(fixture?.charterer_quote_usd != null) ||
-    Boolean(fixture?.sent_to_charterer_at);
+    (!isGuestWithoutClientSent && (
+      blindStatus === 'sent_blind' ||
+      blindStatus === 'sent_to_charterer' ||
+      Boolean(fixture?.client_offer_sent_at) ||
+      (fixture?.cargo_source !== 'GUEST_INVITE' && (
+        fixtureStatus === 'FIRM_OFFER' ||
+        Boolean(inquiry?.isBrokerOffer) ||
+        Boolean(fixture?.blind_rate_usd != null) ||
+        Boolean(fixture?.charterer_quote_usd != null) ||
+        Boolean(fixture?.sent_to_charterer_at)
+      ))
+    ));
 
   // Step 2: OWNER_QUOTE
   const ownerQuoteObj = fixture?.ownerQuote || fixture?.owner_quote;
@@ -143,6 +155,7 @@ export function buildNegotiationChecklist({
 
   const isStep2OwnerQuote =
     isStep3BlindOffer ||
+    fixture?.cargo_source === 'GUEST_INVITE' ||
     inquiryStatus === 'QUOTED' ||
     inquiryStatus === 'COUNTER_OFFER' ||
     hasVettingOwnerDecision ||
@@ -283,7 +296,9 @@ export function buildNegotiationChecklist({
     }
   } else if (maxLevel === 4) {
     currentStepNumber = 4;
-    currentStageLabel = 'Oferta Aceptada · Bóveda NDA';
+    currentStageLabel = fixture?.client_response_status === 'ACCEPTED_ON_SUBS'
+      ? 'Cliente Aceptó (On Subs) · Bóveda NDA'
+      : 'Oferta Aceptada · Bóveda NDA';
     // Broker needs to unlock NDA and initiate recap
     isUserTurn = normalizedRole === 'BROKER';
     if (normalizedRole === 'BROKER') {
@@ -295,23 +310,37 @@ export function buildNegotiationChecklist({
     }
   } else if (maxLevel === 3) {
     currentStepNumber = 3;
-    currentStageLabel = 'Oferta Ciega Enviada';
-    // Shipper needs to accept / negotiate
-    isUserTurn = normalizedRole === 'SHIPPER';
-    if (normalizedRole === 'SHIPPER') {
-      nextActionLabel = 'Revisar y aceptar oferta ciega para abrir canal';
-    } else if (normalizedRole === 'BROKER') {
-      nextActionLabel = 'Esperando respuesta o aceptación del cargador';
+    if (fixture?.client_response_status === 'COUNTER_OFFER') {
+      currentStageLabel = `Contraoferta del Cliente ($${Number(fixture.client_counter_rate_usd || 0).toFixed(2)}/MT)`;
+      isUserTurn = normalizedRole === 'BROKER';
+      nextActionLabel = 'Evaluar contraoferta del cliente y renegociar con armador';
+    } else if (fixture?.client_response_status === 'DECLINED') {
+      currentStageLabel = 'Oferta Declinada por Cliente';
+      isUserTurn = false;
+      nextActionLabel = 'El cliente declinó la propuesta de flete';
     } else {
-      nextActionLabel = 'Cargador evaluando propuesta comercial del bróker';
+      currentStageLabel = 'Oferta Ciega Enviada';
+      // Shipper needs to accept / negotiate
+      isUserTurn = normalizedRole === 'SHIPPER';
+      if (normalizedRole === 'SHIPPER') {
+        nextActionLabel = 'Revisar y aceptar oferta ciega para abrir canal';
+      } else if (normalizedRole === 'BROKER') {
+        nextActionLabel = 'Esperando respuesta o aceptación del cargador';
+      } else {
+        nextActionLabel = 'Cargador evaluando propuesta comercial del bróker';
+      }
     }
   } else if (maxLevel === 2) {
     currentStepNumber = 2;
-    currentStageLabel = 'Cotizado por Armador';
+    currentStageLabel = (fixture?.cargo_source === 'GUEST_INVITE' && !fixture?.client_offer_sent_at)
+      ? 'Cotización del Armador recibida · Pendiente de envío al cliente'
+      : 'Cotizado por Armador';
     // Broker needs to issue blind offer to shipper
     isUserTurn = normalizedRole === 'BROKER';
     if (normalizedRole === 'BROKER') {
-      nextActionLabel = 'Emitir oferta ciega al cargador con buque vinculado';
+      nextActionLabel = (fixture?.cargo_source === 'GUEST_INVITE' && !fixture?.client_offer_sent_at)
+        ? 'Enviar oferta ciega al cliente (Email automático)'
+        : 'Emitir oferta ciega al cargador con buque vinculado';
     } else if (normalizedRole === 'OWNER') {
       nextActionLabel = 'Esperando emisión de oferta ciega por el bróker';
     } else {

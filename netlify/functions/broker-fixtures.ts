@@ -134,6 +134,18 @@ export default async (request: Request, _context: Context) => {
             status: f.status || 'FIRM_OFFER',
             is_blind_offer: f.is_blind_offer !== undefined ? Boolean(f.is_blind_offer) : true,
             invite_id: f.invite_id != null ? Number(f.invite_id) : null,
+            client_offer_sent_at: f.client_offer_sent_at ?? null,
+            client_offer_rate_usd: f.client_offer_rate_usd != null ? Number(f.client_offer_rate_usd) : null,
+            client_offer_notes: f.client_offer_notes ?? null,
+            client_email: f.client_email ?? null,
+            client_name: f.client_name ?? null,
+            client_is_registered: f.client_is_registered !== undefined ? Boolean(f.client_is_registered) : false,
+            client_response_status: f.client_response_status ?? null,
+            client_counter_rate_usd: f.client_counter_rate_usd != null ? Number(f.client_counter_rate_usd) : null,
+            client_counter_notes: f.client_counter_notes ?? null,
+            client_responded_at: f.client_responded_at ?? null,
+            deal_invite_id: f.deal_invite_id != null ? Number(f.deal_invite_id) : null,
+            timeline_events_json: f.timeline_events_json || [],
             created_at: f.created_at || new Date().toISOString(),
           };
 

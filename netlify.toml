@@ -17,6 +17,30 @@
   force = true
 
 [[redirects]]
+  from = "/api/guest-deal-invite"
+  to = "/.netlify/functions/guest-deal-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-deal-invite/*"
+  to = "/.netlify/functions/guest-deal-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-client-offer"
+  to = "/.netlify/functions/send-client-offer"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-client-offer/*"
+  to = "/.netlify/functions/send-client-offer"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/quote-invite"
   to = "/quote-invite.html"
   status = 200
@@ -37,6 +61,18 @@
 [[redirects]]
   from = "/cargo-invite/*"
   to = "/cargo-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/deal-invite"
+  to = "/deal-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/deal-invite/*"
+  to = "/deal-invite.html"
   status = 200
   force = true
 
