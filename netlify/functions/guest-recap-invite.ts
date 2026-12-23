@@ -153,13 +153,41 @@ export default async (request: Request, _context: Context) => {
 
       const brokerDraftTerms = recapDraft?.broker_draft_json || {};
 
+      let resolvedLaycanStart = fixture.laycan_start;
+      let resolvedLaycanEnd = fixture.laycan_end;
+      let resolvedLaycanFallback: string | undefined = undefined;
+
+      if (!resolvedLaycanStart && !resolvedLaycanEnd) {
+        if (brokerDraftTerms.laycanStart || brokerDraftTerms.laycanEnd || brokerDraftTerms.laycan_start || brokerDraftTerms.laycan_end) {
+          resolvedLaycanStart = brokerDraftTerms.laycanStart || brokerDraftTerms.laycan_start;
+          resolvedLaycanEnd = brokerDraftTerms.laycanEnd || brokerDraftTerms.laycan_end;
+        } else if (brokerDraftTerms.laycan && typeof brokerDraftTerms.laycan === 'string') {
+          resolvedLaycanFallback = brokerDraftTerms.laycan.trim();
+        }
+
+        if (!resolvedLaycanStart && !resolvedLaycanEnd && !resolvedLaycanFallback) {
+          try {
+            const inqRes = await pool.query(
+              `SELECT laycan_start, laycan_end FROM cargo_inquiries WHERE id::text = $1 OR broker_fixture_id::text = $2 ORDER BY created_at DESC LIMIT 1;`,
+              [String(fixture.charterer_cargo_id || ''), String(fixture.id)]
+            );
+            if (inqRes.rows && inqRes.rows.length > 0) {
+              resolvedLaycanStart = inqRes.rows[0].laycan_start;
+              resolvedLaycanEnd = inqRes.rows[0].laycan_end;
+            }
+          } catch (_) {}
+        }
+      }
+
+      const effectiveLaycan = formatLaycanRange(resolvedLaycanStart, resolvedLaycanEnd, resolvedLaycanFallback);
+
       const operationData = {
         offer_ref: `OFF-${fixture.id}`,
         load_port: fixture.load_port || 'POL',
         discharge_port: fixture.discharge_port || 'POD',
         commodity: fixture.cargo_type || 'Carga General',
         quantity_mt: fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null,
-        laycan: formatLaycanRange(fixture.laycan_start, fixture.laycan_end) || 'A convenir',
+        laycan: effectiveLaycan,
         terms: brokerDraftTerms.freightTerms || fixture.rate_basis || 'FIOST 1/1',
         rate_usd: agreedRateUsd,
         rate_basis: fixture.rate_basis || 'PER_MT',
@@ -369,6 +397,14 @@ export default async (request: Request, _context: Context) => {
       if (invite.status === 'REVOKED' || invite.status === 'EXPIRED') {
         return Response.json(
           { ok: false, error: 'Este enlace ha sido revocado o ha caducado.' },
+          { status: 410, headers: CORS_HEADERS }
+        );
+      }
+
+      const expiresTime = new Date(invite.expires_at).getTime();
+      if (Number.isFinite(expiresTime) && expiresTime <= Date.now()) {
+        return Response.json(
+          { ok: false, error: 'Este enlace ha caducado.' },
           { status: 410, headers: CORS_HEADERS }
         );
       }

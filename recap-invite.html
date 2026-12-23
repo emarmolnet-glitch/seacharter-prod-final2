@@ -344,6 +344,16 @@
         if (desc) errorDesc.textContent = desc;
       }
 
+      function escapeHtml(str) {
+        if (str == null) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
       function showAlert(msg, isError) {
         var alertEl = document.getElementById('decision-alert');
         alertEl.textContent = msg;
@@ -420,11 +430,11 @@
               '<span class="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full ' + dotColor + '"></span>',
               '<div class="flex-1 bg-slate-50/80 p-3 rounded-lg border border-slate-200">',
               '  <div class="flex items-center justify-between gap-2 mb-1">',
-              '    <span class="font-bold text-slate-900">' + item.title + '</span>',
-              '    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ' + badgeColor + '">' + (item.badge || '') + '</span>',
+              '    <span class="font-bold text-slate-900">' + escapeHtml(item.title) + '</span>',
+              '    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ' + badgeColor + '">' + escapeHtml(item.badge || '') + '</span>',
               '  </div>',
-              '  <p class="text-slate-600 leading-relaxed mb-1.5">' + item.description + '</p>',
-              '  <span class="text-[10px] font-mono text-slate-400 block">' + timeText + '</span>',
+              '  <p class="text-slate-600 leading-relaxed mb-1.5">' + escapeHtml(item.description) + '</p>',
+              '  <span class="text-[10px] font-mono text-slate-400 block">' + escapeHtml(timeText) + '</span>',
               '</div>'
             ].join('');
 
