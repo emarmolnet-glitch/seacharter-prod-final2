@@ -1,13 +1,12 @@
-import type { Config, Context } from '@netlify/functions';
+import crypto from 'node:crypto';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import {
   authenticateOwnerRequest,
   ensureSeedData,
-  RDM_ADMIN_ORG_ID,
-  DEMO_OWNER_ORG_ID,
 } from './_shared/owner-auth-helper.js';
 
-export default async (request: Request, context: Context) => {
+export default async (request: Request, _context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
     return new Response(null, {
@@ -60,7 +59,7 @@ export default async (request: Request, context: Context) => {
     }
 
     // ------------------------------------------------------------------------
-    // POST /api/v1/owner/auth/login or /switch -> Authenticate or switch role
+    // POST /api/v1/owner/auth/register, /login or /switch -> Authenticate or register
     // ------------------------------------------------------------------------
     if (request.method === 'POST') {
       let body: any = {};
@@ -70,10 +69,15 @@ export default async (request: Request, context: Context) => {
         body = {};
       }
 
-      const role = String(body.role || 'OWNER').toUpperCase();
-      const email = body.email ? String(body.email).trim().toLowerCase() : '';
+      const pathname = url.pathname.toLowerCase();
+      const isRegisterAction = pathname.endsWith('/register') ||
+                               pathname.endsWith('/signup') ||
+                               body.action === 'register' ||
+                               body.register === true ||
+                               body.is_register === true ||
+                               body.mode === 'register';
 
-      let targetUserQuery = `
+      const targetUserQuery = `
         SELECT 
           u.id as user_id,
           u.organization_id,
@@ -89,6 +93,174 @@ export default async (request: Request, context: Context) => {
         JOIN organizations o ON u.organization_id = o.id
         WHERE u.is_active = true
       `;
+
+      // ----------------------------------------------------------------------
+      // FLUJO DE REGISTRO CON VINCULACIÓN AUTOMÁTICA ZERO-LEAK
+      // ----------------------------------------------------------------------
+      if (isRegisterAction) {
+        const email = body.email ? String(body.email).trim().toLowerCase() : '';
+        if (!email || !email.includes('@')) {
+          return Response.json({ success: false, error: 'Email de registro obligatorio y con formato válido.' }, { status: 400 });
+        }
+
+        // Validación estricta de contraseña (mínimo 6 caracteres, sin fallback inseguro)
+        const rawPassword = body.password ? String(body.password).trim() : '';
+        if (!rawPassword || rawPassword.length < 6) {
+          return Response.json({
+            success: false,
+            error: 'La contraseña es obligatoria y debe tener al menos 6 caracteres.'
+          }, { status: 400 });
+        }
+
+        // 1. Bloquear secuestro de cuentas existentes: si ya existe, responder 409 Conflict SIN emitir sesión ni cookie
+        const existingUserRes = await pool.query(`${targetUserQuery} AND LOWER(u.email) = $1 LIMIT 1;`, [email]);
+        if (existingUserRes.rows.length > 0) {
+          return Response.json({
+            success: false,
+            error: 'Ya existe una cuenta registrada con este correo electrónico. Por favor, inicia sesión.'
+          }, { status: 409 });
+        }
+
+        // Hash criptográfico con salt aleatorio y scrypt
+        const salt = crypto.randomBytes(16).toString('hex');
+        const derivedKey = crypto.scryptSync(rawPassword, salt, 64).toString('hex');
+        const passwordHash = `scrypt:${salt}:${derivedKey}`;
+
+        const roleCandidate = String(body.role || 'CHARTERER').trim().toUpperCase();
+        const allowedRoles = ['CHARTERER', 'OWNER', 'BROKER'];
+        const targetRole = allowedRoles.includes(roleCandidate) ? roleCandidate : 'CHARTERER';
+        const rawFullName = String(body.full_name || body.fullName || body.name || '').trim();
+        const requestedRef = String(body.ref || url.searchParams.get('ref') || '').trim();
+
+        // Crear organización con estado TRIAL y vetting PENDING (nunca ACTIVE gratis por defecto)
+        const companyName = String(
+          body.company_name ||
+          body.companyName ||
+          rawFullName ||
+          (targetRole === 'OWNER' ? 'Naviera Atlántico Flota' : targetRole === 'CHARTERER' ? 'Compañía Cargadora' : 'SeaCharter Broker Desk')
+        ).trim();
+        const orgType = targetRole === 'SUPER_ADMIN' ? 'ADMIN' : targetRole;
+
+        const orgRes = await pool.query(`
+          INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at)
+          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '14 days')
+          RETURNING id, name, org_type, subscription_status, trial_ends_at, vetting_status;
+        `, [companyName, orgType]);
+        const org = orgRes.rows[0];
+
+        const fullName = rawFullName || (email.split('@')[0] ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Usuario');
+
+        const newUserRes = await pool.query(`
+          INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
+          RETURNING id as user_id, organization_id, email, full_name, role;
+        `, [org.id, email, passwordHash, fullName, targetRole]);
+
+        const user = {
+          ...newUserRes.rows[0],
+          org_name: org.name,
+          org_type: org.org_type,
+          subscription_status: org.subscription_status,
+          trial_ends_at: org.trial_ends_at,
+          vetting_status: org.vetting_status,
+        };
+
+        // 2. VINCULACIÓN ZERO-LEAK: Buscar ÚNICAMENTE expedientes con el MISMO email exacto
+        let linked_expedientes_count = 0;
+        let claimed_ref: string | null = null;
+
+        try {
+          // 2.1 En broker_fixtures: si existen filas donde LOWER(client_email) = LOWER($1) o LOWER(final_recap_email) = LOWER($1),
+          // actualizar client_is_registered = true y updated_at = NOW().
+          await pool.query(`
+            UPDATE broker_fixtures
+            SET client_is_registered = true, updated_at = NOW()
+            WHERE LOWER(client_email) = LOWER($1) OR LOWER(final_recap_email) = LOWER($1);
+          `, [user.email]);
+
+          // 2.2 Contabilizar cuántos expedientes previos (broker_fixtures) o invitaciones (guest_invites) corresponden a ese email
+          const bfRes = await pool.query(`
+            SELECT id, cargo_route_id
+            FROM broker_fixtures
+            WHERE LOWER(client_email) = LOWER($1)
+               OR LOWER(final_recap_email) = LOWER($1)
+               OR LOWER(recap_owner_email) = LOWER($1)
+               OR LOWER(counterparty_email) = LOWER($1);
+          `, [user.email]);
+
+          let giRows: any[] = [];
+          try {
+            const giRes = await pool.query(`
+              SELECT id, expediente_id
+              FROM guest_invites
+              WHERE LOWER(invited_email) = LOWER($1);
+            `, [user.email]);
+            giRows = giRes.rows || [];
+          } catch (giErr: any) {
+            console.warn('[owner-auth] Note querying guest_invites for linking:', giErr?.message || giErr);
+          }
+
+          linked_expedientes_count = (bfRes.rowCount || 0) + (giRows.length || 0);
+
+          if (requestedRef) {
+            const normReqRef = requestedRef.trim().toUpperCase();
+            const hasBf = (bfRes.rows || []).some((r: any) =>
+              String(r.cargo_route_id || '').trim().toUpperCase() === normReqRef ||
+              String(r.id || '') === requestedRef
+            );
+            const hasGi = giRows.some((r: any) =>
+              String(r.expediente_id || '').trim().toUpperCase() === normReqRef
+            );
+            if (hasBf || hasGi) {
+              claimed_ref = requestedRef;
+            }
+          }
+        } catch (linkErr: any) {
+          console.warn('[owner-auth] Note linking user expedientes (zero-leak):', linkErr?.message || linkErr);
+        }
+
+        return Response.json({
+          success: true,
+          message: `Usuario registrado con éxito como ${user.role} (${user.org_name}).`,
+          session: {
+            token: user.user_id,
+            userId: user.user_id,
+            organizationId: user.organization_id,
+            role: user.role,
+            email: user.email,
+            fullName: user.full_name,
+            orgName: user.org_name,
+            subscriptionStatus: user.subscription_status,
+          },
+          user: {
+            id: user.user_id,
+            email: user.email,
+            fullName: user.full_name,
+            role: user.role,
+          },
+          organization: {
+            id: user.organization_id,
+            name: user.org_name,
+            orgType: user.org_type,
+            subscriptionStatus: user.subscription_status,
+            trialEndsAt: user.trial_ends_at,
+            vettingStatus: user.vetting_status,
+          },
+          linked_expedientes_count,
+          claimed_ref,
+        }, {
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Set-Cookie': `seacharter_user_id=${user.user_id}; Path=/; SameSite=Lax`,
+          }
+        });
+      }
+
+      // ----------------------------------------------------------------------
+      // FLUJO HABITUAL DE LOGIN / SWITCH DE ROL (INTACTO SIN REGRESIONES)
+      // ----------------------------------------------------------------------
+      const role = String(body.role || 'OWNER').toUpperCase();
+      const email = body.email ? String(body.email).trim().toLowerCase() : '';
 
       let rows: any[] = [];
       if (email) {
@@ -138,14 +310,4 @@ export default async (request: Request, context: Context) => {
       error: `Error de servidor: ${error?.message || 'Error desconocido'}`
     }, { status: 500 });
   }
-};
-
-export const config: Config = {
-  path: [
-    '/api/v1/owner/auth/me',
-    '/api/v1/owner/auth/switch',
-    '/api/v1/owner/auth/login',
-    '/api/v1/owner/auth',
-    '/api/v1/owner/auth/*',
-  ],
 };

@@ -13,6 +13,8 @@
 /api/send-cp-verification/* /.netlify/functions/send-cp-verification 200!
 /api/guest-recap-invite /.netlify/functions/guest-recap-invite 200!
 /api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
+/api/v1/owner/auth /.netlify/functions/owner-auth 200!
+/api/v1/owner/auth/* /.netlify/functions/owner-auth 200!
 /recap-invite /recap-invite.html 200!
 /recap-invite/* /recap-invite.html 200!
 /api/* /.netlify/functions/:splat 200

@@ -2,6 +2,7 @@
  * SeaCharter Core PRO - Global Application Main Entry
  */
 import './components/AppNotificationHost.jsx';
+import './utils/registerCaptureHook.js';
 import {
   initMaritimeTranslateGuard,
   applyEnglishMaritimeGlossary,
