@@ -1208,6 +1208,7 @@ const CORRIDORS = [
 
 export function isFixtureOwnerConfirmed(f) {
   if (!f) return false;
+  if (f.owner_recap_status === 'OWNER_CONFIRMED') return true;
   if (f.owner_confirmed === true || f.owner_confirmed === 'true' || f.owner_confirmed === 1) return true;
   if (f.owner_confirmation_status === 'OWNER_QUOTED' || f.owner_confirmation_status === 'CONFIRMED') return true;
   if (f.owner_confirmation_at || f.owner_confirmed_at || f.owner_quoted_at) return true;
@@ -1216,6 +1217,19 @@ export function isFixtureOwnerConfirmed(f) {
   if (f.status === 'FIXED' || f.status === 'QUOTED_TO_BROKER') return true;
   if (typeof f.notes === 'string' && (f.notes.includes('[OWNER_CONFIRMED') || f.notes.includes('[ARMADOR_CONFIRMADO'))) return true;
   return false;
+}
+
+export function formatVesselDisplayName(rawName) {
+  if (!rawName) return '';
+  const clean = String(rawName).trim();
+  if (!clean) return '';
+  if (/^TBN(\b|$)/i.test(clean)) {
+    return clean;
+  }
+  if (/^(M\/V|MV\s|M\.V\.|MT\s|M\/T)/i.test(clean)) {
+    return clean;
+  }
+  return `M/V ${clean}`;
 }
 
 export function buildBrokerFixtureRecapText(f = {}, options = {}) {
@@ -12897,6 +12911,21 @@ export default function BrokerDeskWorkspace() {
                     </div>
                   ) : null}
 
+                  {/* Banner de Aviso de Ausencia de Mandato Verificado */}
+                  {f.mandate_verified === false && (
+                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-amber-900 text-xs flex items-start gap-2 shadow-2xs">
+                      <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-sm"></i>
+                      <div className="leading-snug">
+                        <span className="font-bold block text-[11px] text-amber-950 uppercase tracking-wide">
+                          Aviso de Mandato
+                        </span>
+                        <span>
+                          Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Ficha de Contactos Mutuos Desbloqueados (Bóveda NDA) */}
                   {isUnlocked && (
                     <div className="p-3 rounded-xl bg-gradient-to-br from-indigo-50 to-emerald-50 border border-indigo-200 shadow-2xs space-y-2">
@@ -12932,7 +12961,7 @@ export default function BrokerDeskWorkspace() {
                             {f.linked_owner_name || f.owner_name || (f.cargo_source === 'GUEST_INVITE' ? f.counterparty_name : 'Armador')}
                           </p>
                           <p className="text-[10px] text-indigo-800 font-mono font-bold truncate">
-                            M/V {f.linked_vessel_name || f.vessel_name || 'TBN'}
+                            {formatVesselDisplayName(f.linked_vessel_name || f.vessel_name || 'TBN')}
                             {(f.linked_vessel_imo || f.vessel_imo) && !f.is_tbn ? ` (IMO ${f.linked_vessel_imo || f.vessel_imo})` : ''}
                           </p>
                           {(f.owner_email || (f.cargo_source === 'GUEST_INVITE' && f.counterparty_email)) && (
@@ -13003,7 +13032,7 @@ export default function BrokerDeskWorkspace() {
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-bold">Buque:</span>{' '}
                         <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
-                          M/V {linkedVesselDisplay}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                          {formatVesselDisplayName(linkedVesselDisplay) /* M/V {linkedVesselDisplay} */}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
                         </span>
                       </div>
                       {hasOwnerQuoted && (
@@ -13014,22 +13043,20 @@ export default function BrokerDeskWorkspace() {
                       )}
                     </div>
 
-                    {/* Botón Acción Rápida: Confirmar Armador */}
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleOwnerConfirmation(f)}
-                        className={`w-full py-1.5 px-2.5 rounded-lg font-bold text-xs transition border flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs ${
-                          isOwnerConfirmed
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                            : 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 font-black shadow-xs'
-                        }`}
-                        title={isOwnerConfirmed ? 'Hacer clic para revocar confirmación' : 'Confirmar formalmente oferta con el armador'}
-                      >
-                        <i className={`fa-solid ${isOwnerConfirmed ? 'fa-check text-emerald-600' : 'fa-circle-check'}`}></i>
-                        <span>{isOwnerConfirmed ? 'Armador Confirmado (Modificar)' : 'Confirmar Armador'}</span>
-                      </button>
-                    </div>
+                    {/* Botón Acción Rápida: Confirmar Armador (Oculto si ya está confirmado) */}
+                    {!isOwnerConfirmed && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleOwnerConfirmation(f)}
+                          className="w-full py-1.5 px-2.5 rounded-lg font-bold text-xs transition border flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs bg-amber-500 hover:bg-amber-600 text-white border-amber-600 font-black shadow-xs"
+                          title="Confirmar formalmente oferta con el armador"
+                        >
+                          <i className="fa-solid fa-circle-check"></i>
+                          <span>Confirmar Armador</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Cambio de Fase del Pipeline */}
@@ -13680,6 +13707,21 @@ export default function BrokerDeskWorkspace() {
                             )}
                           </div>
                         </div>
+
+                        {/* AVISO BILATERAL NO BLOQUEANTE POR AUSENCIA DE MANDATO */}
+                        {f.mandate_verified === false && (
+                          <div className="p-2.5 bg-amber-50 rounded-lg border border-amber-300 text-amber-900 text-xs flex items-start gap-2 shadow-2xs">
+                            <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+                            <div className="leading-snug">
+                              <span className="font-bold block text-[10px] text-amber-950 uppercase tracking-wider">
+                                Aviso de Mandato
+                              </span>
+                              <span>
+                                Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
+                              </span>
+                            </div>
+                          </div>
+                        )}
 
                         {/* BANNERS DE ESTADO DEL ARMADOR */}
                         {f.owner_recap_status === 'OWNER_CONFIRMED' && (

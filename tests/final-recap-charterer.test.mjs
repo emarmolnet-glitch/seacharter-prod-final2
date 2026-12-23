@@ -607,3 +607,231 @@ test('7. GET /api/broker-fixtures devuelve las 5 nuevas columnas de charterer re
   assert.ok('final_recap_sent_at' in fItem);
   assert.ok('charterer_recap_responded_at' in fItem);
 });
+
+test('8. Aviso Bilateral No Bloqueante en send-final-recap y guest-deal-invite según estado de mandato', async () => {
+  const db = await setupTestDb();
+  process.env.RESEND_API_KEY = 're_test_mandate_bilateral_charterer';
+
+  // Subcaso A: Fixture sin mandato verificado
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      client_email, client_name, load_port, discharge_port, cargo_type,
+      quantity_mt, freight_rate_usd, rate_basis, charterer_cargo_id
+    ) VALUES (
+      701, 'broker-901', 'Cargador Sin Mandato', 'cargador.nomandate@test.com',
+      'cargador.nomandate@test.com', 'Cargador Sin Mandato', 'Castellón', 'Tánger',
+      'Cerámica', 6000, 21.50, 'PER_MT', 'CRG-701'
+    );
+  `);
+
+  let capturedEmail = null;
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    if (String(url).includes('api.resend.com')) {
+      capturedEmail = JSON.parse(options.body);
+      return new Response(JSON.stringify({ id: 'msg_no_mandate_charterer_701' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const req1 = new Request('http://localhost/api/send-final-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({
+        fixtureId: 701,
+        clientEmail: 'cargador.nomandate@test.com',
+        clientName: 'Cargador Sin Mandato',
+      }),
+    });
+
+    const res1 = await sendFinalRecapHandler(req1, {});
+    assert.equal(res1.status, 200);
+    const data1 = await res1.json();
+    assert.equal(data1.ok, true);
+    assert.equal(data1.mandate_verified, false);
+
+    // Correo contiene caja ámbar con estilos Outlook y texto de aviso al Cargador
+    assert.ok(capturedEmail);
+    assert.match(capturedEmail.html, /#FFFBEB/);
+    assert.match(capturedEmail.html, /#F59E0B/);
+    assert.match(capturedEmail.html, /#92400E/);
+    assert.match(capturedEmail.html, /Aviso — Operación sin mandato de carga verificado:/);
+    assert.match(capturedEmail.html, /continuar sin mandato acreditado queda bajo su decisión exclusiva como solicitante de la cotización/);
+
+    // Timeline event guarda mandate_verified: false
+    const fixCheck = await db.query('SELECT timeline_events_json, deal_invite_id FROM broker_fixtures WHERE id = 701;');
+    const events = fixCheck.rows[0].timeline_events_json;
+    const finalSentEv = events.find(e => e.type === 'FINAL_RECAP_SENT_TO_CHARTERER');
+    assert.ok(finalSentEv);
+    assert.equal(finalSentEv.mandate_verified, false);
+
+    // GET /api/guest-deal-invite devuelve mandate_verified: false
+    const invId = fixCheck.rows[0].deal_invite_id;
+    const rawToken = 'token_deal_mandate_701';
+    const tokenHash = sha256(rawToken);
+    await db.query(`UPDATE guest_invites SET token_hash = $1 WHERE id = $2;`, [tokenHash, invId]);
+
+    const getRes = await guestDealInviteHandler(new Request(`http://localhost/api/guest-deal-invite?token=${rawToken}`), {});
+    assert.equal(getRes.status, 200);
+    const getJson = await getRes.json();
+    assert.equal(getJson.mandate_verified, false);
+
+    // Subcaso B: Con mandato verificado
+    await db.query(`
+      INSERT INTO cargo_inquiries (
+        id, broker_fixture_id, mandate_status, mandate_proof_data, mandate_doc_sha256
+      ) VALUES (
+        'CRG-702', '702', 'VERIFIED', 'data:application/pdf;base64,JVBERi0xLjc...', 'abc123sha256custodyhash'
+      );
+    `);
+
+    await db.query(`
+      INSERT INTO broker_fixtures (
+        id, broker_user_id, counterparty_name, counterparty_email,
+        client_email, client_name, load_port, discharge_port, cargo_type,
+        quantity_mt, freight_rate_usd, rate_basis, charterer_cargo_id
+      ) VALUES (
+        702, 'broker-901', 'Cargador Con Mandato', 'cargador.mandate@test.com',
+        'cargador.mandate@test.com', 'Cargador Con Mandato', 'Sagunto', 'Génova',
+        'Bobinas', 8000, 19.50, 'PER_MT', 'CRG-702'
+      );
+    `);
+
+    capturedEmail = null;
+    const req2 = new Request('http://localhost/api/send-final-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({
+        fixtureId: 702,
+        clientEmail: 'cargador.mandate@test.com',
+        clientName: 'Cargador Con Mandato',
+      }),
+    });
+
+    const res2 = await sendFinalRecapHandler(req2, {});
+    assert.equal(res2.status, 200);
+    const data2 = await res2.json();
+    assert.equal(data2.ok, true);
+    assert.equal(data2.mandate_verified, true);
+
+    // Correo NO contiene la caja ámbar
+    assert.ok(capturedEmail);
+    assert.doesNotMatch(capturedEmail.html, /Aviso — Operación sin mandato de carga verificado:/);
+    assert.doesNotMatch(capturedEmail.html, /#FFFBEB/);
+
+    // GET /api/guest-deal-invite devuelve mandate_verified: true
+    const fixCheck2 = await db.query('SELECT deal_invite_id FROM broker_fixtures WHERE id = 702;');
+    const rawToken2 = 'token_deal_mandate_702';
+    const tokenHash2 = sha256(rawToken2);
+    await db.query(`UPDATE guest_invites SET token_hash = $1 WHERE id = $2;`, [tokenHash2, fixCheck2.rows[0].deal_invite_id]);
+
+    const getRes2 = await guestDealInviteHandler(new Request(`http://localhost/api/guest-deal-invite?token=${rawToken2}`), {});
+    assert.equal(getRes2.status, 200);
+    const getJson2 = await getRes2.json();
+    assert.equal(getJson2.mandate_verified, true);
+  } finally {
+    global.fetch = originalFetch;
+    delete process.env.RESEND_API_KEY;
+  }
+});
+
+test('9. Regresiones de flecos: no persistir TBN (Buque Nominado) en BD y preservar loadRate como texto con unidades', async () => {
+  const db = await setupTestDb();
+  process.env.RESEND_API_KEY = 're_test_flecos';
+
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    return new Response(JSON.stringify({ id: 'msg_flecos_test' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  try {
+    // Caso 1: Fixture sin buque nominado real (vessel_name es null)
+    await db.query(`
+      INSERT INTO broker_fixtures (
+        id, broker_user_id, counterparty_name, counterparty_email,
+        client_email, client_name, load_port, discharge_port, cargo_type,
+        quantity_mt, freight_rate_usd, rate_basis, vessel_name, linked_vessel_name
+      ) VALUES (
+        801, 'broker-901', 'Cargador Flecos', 'cargador.flecos@test.com',
+        'cargador.flecos@test.com', 'Cargador Flecos', 'Sevilla', 'Amberes',
+        'Grano', 4500, 26.00, 'PER_MT', NULL, NULL
+      );
+    `);
+
+    const req = new Request('http://localhost/api/send-final-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({
+        fixtureId: 801,
+        clientEmail: 'cargador.flecos@test.com',
+      }),
+    });
+
+    const res = await sendFinalRecapHandler(req, {});
+    assert.equal(res.status, 200);
+
+    // Verificar en BD que broker_fixtures.vessel_name NO se sobrescribió con 'TBN (Buque Nominado)'
+    const fixAfter = await db.query('SELECT vessel_name FROM broker_fixtures WHERE id = 801;');
+    assert.notEqual(fixAfter.rows[0].vessel_name, 'TBN (Buque Nominado)');
+    assert.equal(fixAfter.rows[0].vessel_name, null);
+
+    // Caso 2: Preservación de load_rate y discharge_rate con unidades (ej. '3000 MT/d') en guest-deal-invite
+    const rawToken = 'token_deal_loadrate_units_test';
+    const tokenHash = sha256(rawToken);
+
+    await db.query(`
+      INSERT INTO guest_invites (
+        id, token_hash, invite_type, expediente_id, company_name,
+        invited_email, invited_role, max_uses, use_count, status,
+        expires_at, created_at
+      ) VALUES (
+        802, $1, 'DEAL_ROOM', '802', 'Cargador Tasas SA',
+        'tasas@cargador.com', 'SHIPPER', 10, 0, 'SENT',
+        NOW() + INTERVAL '10 days', NOW()
+      );
+    `, [tokenHash]);
+
+    await db.query(`
+      INSERT INTO broker_fixtures (
+        id, broker_user_id, counterparty_name, counterparty_email,
+        client_email, client_name, load_port, discharge_port, cargo_type,
+        quantity_mt, freight_rate_usd, rate_basis, deal_invite_id,
+        nda_unlocked_at, blind_status, final_recap_sent_at
+      ) VALUES (
+        802, 'broker-901', 'Cargador Tasas SA', 'tasas@cargador.com',
+        'tasas@cargador.com', 'Cargador Tasas SA', 'Gijón', 'Róterdam',
+        'Carbón', 25000, 15.00, 'PER_MT', 802,
+        NOW(), 'broker_identified_unlocked', NOW()
+      );
+    `);
+
+    await db.query(`
+      INSERT INTO fixture_recaps (
+        fixture_id, workflow_stage, final_recap_json
+      ) VALUES (
+        '802', 'FINAL_RECAP_SENT_TO_CHARTERER',
+        '{"vesselName": "M/V BULK CARRIER", "loadRate": "3000 MT/d", "dischargeRate": "2500 MT/d"}'::jsonb
+      );
+    `);
+
+    const dealReq = new Request(`http://localhost/api/guest-deal-invite?token=${rawToken}`, { method: 'GET' });
+    const dealRes = await guestDealInviteHandler(dealReq, {});
+    assert.equal(dealRes.status, 200);
+    const dealData = await dealRes.json();
+    assert.equal(dealData.ok, true);
+    assert.ok(dealData.final_recap);
+    assert.equal(dealData.final_recap.load_rate, '3000 MT/d');
+    assert.equal(dealData.final_recap.discharge_rate, '2500 MT/d');
+  } finally {
+    global.fetch = originalFetch;
+    delete process.env.RESEND_API_KEY;
+  }
+});

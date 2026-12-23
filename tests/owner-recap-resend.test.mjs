@@ -722,3 +722,218 @@ test('8. Regresión BrokerDeskWorkspace: ausencia de toLocaleDateString con time
   assert.equal(formatSafeHelper('invalid-date-xyz'), '');
   assert.ok(formatSafeHelper(sampleIso).includes('/'));
 });
+
+test('9. Aviso Bilateral No Bloqueante en send-owner-recap y guest-recap-invite según estado de mandato y ZERO-LEAK', async () => {
+  const db = await setupTestDb();
+  process.env.RESEND_API_KEY = 're_test_mandate_bilateral_owner';
+
+  // Subcaso A: Fixture sin mandato verificado (sin fila en cargo_inquiries o sin prueba/status)
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      load_port, discharge_port, cargo_type, quantity_mt,
+      freight_rate_usd, rate_basis, charterer_cargo_id
+    ) VALUES (
+      501, 'broker-101', 'Armador Sin Mandato SL', 'armador.nomandate@test.com',
+      'Bilbao', 'Rotterdam', 'Mineral', 10000,
+      22.00, 'PER_MT', 'CRG-501'
+    );
+  `);
+
+  let capturedEmail = null;
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    if (String(url).includes('api.resend.com')) {
+      capturedEmail = JSON.parse(options.body);
+      return new Response(JSON.stringify({ id: 'msg_no_mandate_501' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  try {
+    const req1 = new Request('http://localhost/api/send-owner-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({
+        fixtureId: 501,
+        ownerEmail: 'armador.nomandate@test.com',
+        ownerName: 'Armador Sin Mandato SL',
+      }),
+    });
+
+    const res1 = await sendOwnerRecapHandler(req1, {});
+    assert.equal(res1.status, 200);
+    const data1 = await res1.json();
+    assert.equal(data1.ok, true);
+    assert.equal(data1.mandate_verified, false);
+
+    // Verificar que el correo contiene la caja ámbar con estilos Outlook y el texto exacto
+    assert.ok(capturedEmail);
+    assert.match(capturedEmail.html, /#FFFBEB/);
+    assert.match(capturedEmail.html, /#F59E0B/);
+    assert.match(capturedEmail.html, /#92400E/);
+    assert.match(capturedEmail.html, /Aviso — Operación sin mandato adjunto verificado:/);
+    assert.match(capturedEmail.html, /la cotización se tramita sin mandato documental acreditado por decisión del solicitante/);
+
+    // ZERO-LEAK estricto: no debe filtrar nombres de archivo, hashes ni datos del cargador
+    assert.doesNotMatch(capturedEmail.html, /mandato_prueba/i);
+    assert.doesNotMatch(capturedEmail.html, /sha256/i);
+
+    // Verificar timeline_events_json
+    const fixCheck = await db.query('SELECT timeline_events_json, recap_owner_invite_id FROM broker_fixtures WHERE id = 501;');
+    const events = fixCheck.rows[0].timeline_events_json;
+    const recapSentEv = events.find(e => e.type === 'RECAP_SENT_TO_OWNER');
+    assert.ok(recapSentEv);
+    assert.equal(recapSentEv.mandate_verified, false);
+
+    // Verificar GET /api/guest-recap-invite devuelve mandate_verified: false
+    const invId = fixCheck.rows[0].recap_owner_invite_id;
+    const invRes = await db.query('SELECT token_hash FROM guest_invites WHERE id = $1;', [invId]);
+    assert.ok(invRes.rows.length > 0);
+
+    // Generamos una consulta directa simulando token
+    const getInviteReq = new Request(`http://localhost/api/guest-recap-invite?token=dummy_token_501`, { method: 'GET' });
+    // Insertamos token_hash conocido para GET
+    const rawToken = 'test_recap_token_mandate_501';
+    const tokenHash = sha256(rawToken);
+    await db.query(`UPDATE guest_invites SET token_hash = $1 WHERE id = $2;`, [tokenHash, invId]);
+
+    const getRes = await guestRecapInviteHandler(new Request(`http://localhost/api/guest-recap-invite?token=${rawToken}`), {});
+    assert.equal(getRes.status, 200);
+    const getJson = await getRes.json();
+    assert.equal(getJson.mandate_verified, false);
+    // Garantizar que no se fugan datos del mandato
+    assert.equal('mandate_proof_data' in getJson, false);
+    assert.equal('mandate_doc_sha256' in getJson, false);
+
+    // Verificar GET /api/broker-fixtures devuelve mandate_verified: false
+    const bfReq = new Request('http://localhost/api/broker-fixtures?id=501', { method: 'GET' });
+    const bfRes = await brokerFixturesHandler(bfReq, {});
+    assert.equal(bfRes.status, 200);
+    const bfJson = await bfRes.json();
+    const bfItem = bfJson.fixtures.find(f => Number(f.id) === 501);
+    assert.ok(bfItem);
+    assert.equal(bfItem.mandate_verified, false);
+
+    // Subcaso B: Con mandato verificado (mandate_status = 'VERIFIED' o mandate_proof_data con contenido)
+    await db.query(`
+      INSERT INTO cargo_inquiries (
+        id, broker_fixture_id, mandate_status, mandate_proof_data, mandate_doc_sha256
+      ) VALUES (
+        'CRG-502', '502', 'VERIFIED', 'data:application/pdf;base64,JVBERi0xLjc...', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+      );
+    `);
+
+    await db.query(`
+      INSERT INTO broker_fixtures (
+        id, broker_user_id, counterparty_name, counterparty_email,
+        load_port, discharge_port, cargo_type, quantity_mt,
+        freight_rate_usd, rate_basis, charterer_cargo_id
+      ) VALUES (
+        502, 'broker-101', 'Armador Con Mandato SA', 'armador.mandate@test.com',
+        'Valencia', 'Génova', 'Azulejos', 5000,
+        28.00, 'PER_MT', 'CRG-502'
+      );
+    `);
+
+    capturedEmail = null;
+    const req2 = new Request('http://localhost/api/send-owner-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({
+        fixtureId: 502,
+        ownerEmail: 'armador.mandate@test.com',
+        ownerName: 'Armador Con Mandato SA',
+      }),
+    });
+
+    const res2 = await sendOwnerRecapHandler(req2, {});
+    assert.equal(res2.status, 200);
+    const data2 = await res2.json();
+    assert.equal(data2.ok, true);
+    assert.equal(data2.mandate_verified, true);
+
+    // Correo no debe tener la caja ámbar
+    assert.ok(capturedEmail);
+    assert.doesNotMatch(capturedEmail.html, /Aviso — Operación sin mandato adjunto verificado:/);
+    assert.doesNotMatch(capturedEmail.html, /#FFFBEB/);
+
+    // GET /api/broker-fixtures devuelve mandate_verified: true
+    const bfReq2 = new Request('http://localhost/api/broker-fixtures?id=502', { method: 'GET' });
+    const bfRes2 = await brokerFixturesHandler(bfReq2, {});
+    assert.equal(bfRes2.status, 200);
+    const bfJson2 = await bfRes2.json();
+    const bfItem2 = bfJson2.fixtures.find(f => Number(f.id) === 502);
+    assert.ok(bfItem2);
+    assert.equal(bfItem2.mandate_verified, true);
+  } finally {
+    global.fetch = originalFetch;
+    delete process.env.RESEND_API_KEY;
+  }
+});
+
+test('10. Regresiones de flecos: formatVesselDisplayName y formatLaycanRange con fallback en guest-recap-invite', async () => {
+  const { formatVesselDisplayName } = loadTs('./netlify/functions/lib/mandateProofZeroLeak.mjs');
+
+  // formatVesselDisplayName: no duplicar prefijos si ya existen
+  assert.equal(formatVesselDisplayName('MV TEST RODAHMAR'), 'MV TEST RODAHMAR');
+  assert.equal(formatVesselDisplayName('M/V PACIFIC GLORY'), 'M/V PACIFIC GLORY');
+  assert.equal(formatVesselDisplayName('M.V. NORDIC STAR'), 'M.V. NORDIC STAR');
+  assert.equal(formatVesselDisplayName('MT ATLANTIC TITAN'), 'MT ATLANTIC TITAN');
+  assert.equal(formatVesselDisplayName('M/T BLUE WHALE'), 'M/T BLUE WHALE');
+  assert.equal(formatVesselDisplayName('TBN'), 'TBN');
+  assert.equal(formatVesselDisplayName('TBN (Buque Nominado)'), 'TBN (Buque Nominado)');
+  // Sin prefijo: debe anteponer M/V
+  assert.equal(formatVesselDisplayName('RODAHMAR PIONEER'), 'M/V RODAHMAR PIONEER');
+  assert.equal(formatVesselDisplayName('ALEXANDRA'), 'M/V ALEXANDRA');
+  assert.equal(formatVesselDisplayName(''), '');
+  assert.equal(formatVesselDisplayName(null), '');
+
+  // formatLaycanRange con fallback en guest-recap-invite.ts
+  const db = await setupTestDb();
+  const rawToken = 'token_recap_laycan_fallback_test';
+  const tokenHash = sha256(rawToken);
+
+  await db.query(`
+    INSERT INTO guest_invites (
+      id, token_hash, invite_type, expediente_id, company_name,
+      invited_email, invited_role, max_uses, use_count, status,
+      expires_at, created_at
+    ) VALUES (
+      601, $1, 'RECAP_OWNER', '601', 'Armador Fallback SA',
+      'armador@fallback.com', 'OWNER', 10, 0, 'SENT',
+      NOW() + INTERVAL '10 days', NOW()
+    );
+  `, [tokenHash]);
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      load_port, discharge_port, cargo_type, quantity_mt,
+      laycan_start, laycan_end, freight_rate_usd, rate_basis
+    ) VALUES (
+      601, 'broker-101', 'Armador Fallback SA', 'armador@fallback.com',
+      'Huelva', 'Lisboa', 'Yeso', 4000,
+      NULL, NULL, 19.00, 'PER_MT'
+    );
+  `);
+
+  await db.query(`
+    INSERT INTO fixture_recaps (
+      fixture_id, workflow_stage, broker_draft_json
+    ) VALUES (
+      '601', 'DRAFT',
+      '{"laycanStart": null, "laycanEnd": null, "laycan": "2026-10-05 - 2026-10-12"}'::jsonb
+    );
+  `);
+
+  const req = new Request(`http://localhost/api/guest-recap-invite?token=${rawToken}`, { method: 'GET' });
+  const res = await guestRecapInviteHandler(req, {});
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.operation.laycan, '2026-10-05 - 2026-10-12');
+});

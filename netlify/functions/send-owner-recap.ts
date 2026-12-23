@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -200,8 +201,17 @@ export default async (request: Request, _context: Context) => {
     }
 
     const effectiveLaycan = formatLaycanRange(resolvedLaycanStart, resolvedLaycanEnd, resolvedLaycanFallback);
-    const effectiveVesselName = vesselName || fixture.vessel_name || fixture.linked_vessel_name || '';
+    const rawVesselName = vesselName || fixture.vessel_name || fixture.linked_vessel_name || '';
+    const effectiveVesselName = formatVesselDisplayName(rawVesselName);
     const effectiveVesselImo = vesselImo || fixture.vessel_imo || fixture.linked_vessel_imo || '';
+
+    // Check mandate verification status (ZERO-LEAK: boolean only)
+    let mandateVerified = false;
+    try {
+      mandateVerified = await resolveFixtureMandateVerified(pool, fixture);
+    } catch (mErr) {
+      console.warn('[send-owner-recap] Error checking mandate verification:', mErr);
+    }
 
     // 4. Resolve broker profile from NDA_UNLOCKED event or users table
     let brokerContact: { companyName: string | null; contactName: string | null; email: string | null; phone: string | null } = {
@@ -304,6 +314,7 @@ export default async (request: Request, _context: Context) => {
       is_registered: isRegistered,
       agreed_rate_usd: agreedRateUsd,
       notes: recapNotes || null,
+      mandate_verified: mandateVerified,
     };
 
     await pool.query(
@@ -433,6 +444,17 @@ export default async (request: Request, _context: Context) => {
                 </tr>` : ''}
               </table>
 
+              ${!mandateVerified ? `
+              <!-- AVISO BILATERAL SIN MANDATO (OUTLOOK COMPATIBLE) -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #FFFBEB; border: 1px solid #F59E0B; border-radius: 8px; margin: 0 auto 20px auto;">
+                <tr>
+                  <td style="padding: 14px 18px; font-size: 13px; line-height: 1.5; color: #92400E; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    <strong>Aviso — Operación sin mandato adjunto verificado:</strong> la cotización se tramita sin mandato documental acreditado por decisión del solicitante. Como armador, conserva plena facultad para exigir respaldo adicional o rechazar la operativa o el acuerdo incluso en el último momento.
+                  </td>
+                </tr>
+              </table>
+              ` : ''}
+
               <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK -->
               <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto 24px auto;">
                 <tr>
@@ -541,6 +563,7 @@ export default async (request: Request, _context: Context) => {
         is_registered: isRegistered,
         owner_email: ownerEmail,
         fixture_id: fixture.id,
+        mandate_verified: mandateVerified,
       },
       { status: 200, headers: CORS_HEADERS }
     );

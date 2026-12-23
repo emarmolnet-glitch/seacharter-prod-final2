@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
-import { buildSanitizedMandateProof } from './lib/mandateProofZeroLeak.mjs';
+import { buildSanitizedMandateProof, isMandateRowVerified } from './lib/mandateProofZeroLeak.mjs';
 
 function escapeHtml(str: string | null | undefined): string {
   if (!str) return '';
@@ -273,6 +273,15 @@ export default async (request: Request, _context: Context) => {
               }
             }
 
+            let mandateVerified = false;
+            if (mandateRow) {
+              mandateVerified = isMandateRowVerified(mandateRow);
+            } else if (enriched.has_mandate_proof || enriched.mandateProof?.hasMandate) {
+              const st = String(enriched.mandate_status || enriched.mandateProof?.status || '').toUpperCase();
+              mandateVerified = Boolean(enriched.mandate_doc_sha256 || enriched.mandateProof?.custodyHash) ||
+                ['VERIFIED', 'APPROVED', 'ATTACHED', 'VALIDATED'].includes(st);
+            }
+
             if (mandateRow) {
               const hasMandateProof = Boolean(mandateRow.has_mandate_proof);
               const mandateStatus = mandateRow.mandate_status || (hasMandateProof ? 'UPLOADED' : null);
@@ -302,6 +311,7 @@ export default async (request: Request, _context: Context) => {
                 has_mandate_proof: hasMandateProof,
                 mandate_status: mandateStatus,
                 mandate_doc_sha256: mandateDocSha256,
+                mandate_verified: mandateVerified,
                 mandateProof: sanitizedMandateProof,
               };
             } else if (enriched.mandateProof) {
@@ -310,6 +320,12 @@ export default async (request: Request, _context: Context) => {
                 has_mandate_proof: enriched.has_mandate_proof ?? Boolean(enriched.mandateProof.hasMandate),
                 mandate_status: enriched.mandate_status ?? enriched.mandateProof.status ?? null,
                 mandate_doc_sha256: enriched.mandate_doc_sha256 ?? enriched.mandateProof.custodyHash ?? null,
+                mandate_verified: mandateVerified,
+              };
+            } else {
+              enriched = {
+                ...enriched,
+                mandate_verified: mandateVerified,
               };
             }
           } catch (mandateErr) {

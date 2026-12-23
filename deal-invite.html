@@ -290,6 +290,17 @@
         </div>
       </div>
 
+      <!-- AVISO DE AUSENCIA DE MANDATO VERIFICADO -->
+      <div id="mandate-warning-box" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs shadow-xs space-y-1">
+        <div class="flex items-center gap-2 font-black uppercase tracking-wide text-amber-950 text-xs">
+          <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+          <span>Aviso de Mandato</span>
+        </div>
+        <p class="leading-relaxed">
+          Sin mandato de carga verificado: continuar con esta cotización o cierre queda bajo su decisión exclusiva como solicitante. Al no existir mandato verificado, el armador podría rechazar la operativa o el acuerdo incluso en el último momento.
+        </p>
+      </div>
+
       <!-- 4.5 TARJETA: FIXTURE RECAP DEFINITIVO Y BUQUE NOMINADO -->
       <div id="final-recap-card" class="rounded-xl bg-white border-2 border-emerald-500 shadow-xs p-5 sm:p-6 space-y-4 hidden">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -556,6 +567,12 @@
           // Render active deal room
           stateActive.classList.remove('hidden');
 
+          // Mandate Warning Box
+          if (data.mandate_verified === false) {
+            const mandateWarningEl = document.getElementById('mandate-warning-box');
+            if (mandateWarningEl) mandateWarningEl.classList.remove('hidden');
+          }
+
           document.getElementById('inv-company').textContent = data.company_name || 'Empresa Cargadora';
 
           const opp = data.opportunities || { used: 1, max: 10, remaining: 9 };
@@ -629,23 +646,58 @@
             document.getElementById('broker-contact-box').classList.remove('hidden');
           }
 
+          function formatVesselDisplayName(rawName) {
+            if (!rawName) return '';
+            var clean = String(rawName).trim();
+            if (!clean) return '';
+            if (/^TBN(\b|$)/i.test(clean)) {
+              return clean;
+            }
+            if (/^(M\/V|MV\s|M\.V\.|MT\s|M\/T)/i.test(clean)) {
+              return clean;
+            }
+            return 'M/V ' + clean;
+          }
+
+          function formatRateWithUnit(rateVal) {
+            if (rateVal == null || rateVal === '') return '-';
+            if (typeof rateVal === 'number') {
+              return isNaN(rateVal) ? '-' : rateVal.toLocaleString() + ' MT/d';
+            }
+            var str = String(rateVal).trim();
+            if (/^\d+(\.\d+)?$/.test(str)) {
+              return Number(str).toLocaleString() + ' MT/d';
+            }
+            return str;
+          }
+
           // Fixture Recap Definitivo Rendering
           if (data.final_recap) {
             const fr = data.final_recap;
             const recapCard = document.getElementById('final-recap-card');
             recapCard.classList.remove('hidden');
 
-            document.getElementById('recap-vessel-name').textContent = fr.vessel_name || 'TBN (Nominado)';
+            document.getElementById('recap-vessel-name').textContent = formatVesselDisplayName(fr.vessel_name) || 'TBN (Nominado)';
             document.getElementById('recap-vessel-imo').textContent = fr.vessel_imo ? `IMO: ${fr.vessel_imo}` : 'IMO pendiente';
-            document.getElementById('recap-eta-pol').textContent = fr.eta_pol ? new Date(fr.eta_pol).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : (fr.laycan || 'A convenir');
+
+            let etaPolText = fr.laycan || 'A convenir';
+            if (fr.eta_pol) {
+              const d = new Date(fr.eta_pol);
+              if (!isNaN(d.getTime())) {
+                etaPolText = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+              } else {
+                etaPolText = String(fr.eta_pol);
+              }
+            }
+            document.getElementById('recap-eta-pol').textContent = etaPolText;
 
             document.getElementById('recap-laycan').textContent = fr.laycan || 'A convenir';
             const rBasis = fr.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (fr.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
             document.getElementById('recap-rate').textContent = fr.rate_usd != null ? `$${Number(fr.rate_usd).toFixed(2)} / ${rBasis}` : '--';
             document.getElementById('recap-terms').textContent = fr.terms || 'FIOST 1/1';
 
-            const loadRateStr = fr.load_rate ? `${Number(fr.load_rate).toLocaleString()} MT/d` : '-';
-            const dischRateStr = fr.discharge_rate ? `${Number(fr.discharge_rate).toLocaleString()} MT/d` : '-';
+            const loadRateStr = formatRateWithUnit(fr.load_rate);
+            const dischRateStr = formatRateWithUnit(fr.discharge_rate);
             document.getElementById('recap-laytime').textContent = `${fr.laytime_terms || 'SHINC'} (L: ${loadRateStr} / D: ${dischRateStr})`;
 
             const demStr = fr.demurrage_rate_usd ? `$${Number(fr.demurrage_rate_usd).toLocaleString()}/d` : '-';

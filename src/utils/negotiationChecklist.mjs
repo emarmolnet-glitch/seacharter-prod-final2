@@ -88,7 +88,6 @@ export function buildNegotiationChecklist({
     fixtureStatus === 'CLEAN_FIXTURE' ||
     workflowStage === 'CP_FINAL_ISSUED' ||
     workflowStage === 'CLEAN_FIXTURE' ||
-    workflowStage === 'RECAP_ACCEPTED_BY_CHARTERER' ||
     chartererRecapStatus === 'CHARTERER_CONFIRMED';
 
   // Step 5: RECAP / Nomination

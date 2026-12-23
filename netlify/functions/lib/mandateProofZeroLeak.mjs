@@ -237,8 +237,76 @@ export function buildSanitizedMandateProof({
   };
 }
 
+/**
+ * Format vessel display name avoiding duplicate M/V prefix.
+ * If already starts with M/V, MV , M.V., MT , or M/T (case-insensitive), returns it as-is.
+ * If starts with TBN, returns as-is. Otherwise prepends 'M/V '.
+ */
+export function formatVesselDisplayName(rawName) {
+  if (!rawName) return '';
+  const clean = String(rawName).trim();
+  if (!clean) return '';
+  if (/^TBN(\b|$)/i.test(clean)) {
+    return clean;
+  }
+  if (/^(M\/V|MV\s|M\.V\.|MT\s|M\/T)/i.test(clean)) {
+    return clean;
+  }
+  return `M/V ${clean}`;
+}
+
+/**
+ * Checks whether a cargo_inquiries row qualifies as mandate verified.
+ */
+export function isMandateRowVerified(row) {
+  if (!row) return false;
+  const hasProofData = Boolean(row.mandate_proof_data && String(row.mandate_proof_data).trim().length > 0);
+  const hasSha = Boolean(row.mandate_doc_sha256 && String(row.mandate_doc_sha256).trim().length > 0);
+  if (hasProofData || hasSha) return true;
+
+  const rawStatus = String(row.mandate_status || '').trim().toUpperCase();
+  const VERIFIED_STATUSES = ['VERIFIED', 'APPROVED', 'ATTACHED', 'VALIDATED'];
+  if (VERIFIED_STATUSES.includes(rawStatus)) return true;
+
+  return false;
+}
+
+/**
+ * Resolves whether a broker fixture has a verified mandate from cargo_inquiries.
+ */
+export async function resolveFixtureMandateVerified(pool, fixture) {
+  if (!pool || !fixture) return false;
+  const chartererCargoId = fixture.charterer_cargo_id ? String(fixture.charterer_cargo_id).trim() : '';
+  const fixId = fixture.id ? String(fixture.id).trim() : '';
+
+  if (!chartererCargoId && !fixId) return false;
+
+  try {
+    const res = await pool.query(
+      `SELECT mandate_status, mandate_proof_data, mandate_doc_sha256
+       FROM cargo_inquiries
+       WHERE ($1::text <> '' AND id::text = $1::text)
+          OR ($2::text <> '' AND broker_fixture_id::text = $2::text)
+       ORDER BY (mandate_proof_data IS NOT NULL AND length(mandate_proof_data) > 0) DESC,
+                (mandate_doc_sha256 IS NOT NULL AND length(mandate_doc_sha256) > 0) DESC,
+                created_at DESC
+       LIMIT 1;`,
+      [chartererCargoId, fixId]
+    );
+
+    if (!res.rows || res.rows.length === 0) return false;
+    return isMandateRowVerified(res.rows[0]);
+  } catch (err) {
+    console.warn('[mandateProofZeroLeak] Error resolving mandate verification:', err);
+    return false;
+  }
+}
+
 export default {
   buildSanitizedMandateProof,
   isDefinitiveRecapFinalized,
   computeStableCustodyHash,
+  formatVesselDisplayName,
+  isMandateRowVerified,
+  resolveFixtureMandateVerified,
 };
