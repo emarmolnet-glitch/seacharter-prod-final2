@@ -441,12 +441,46 @@
           renderTimeline(data.timeline || []);
 
           if (data.broker_contact) {
-            document.getElementById('broker-company-name').textContent = data.broker_contact.company_name || 'Chartering Desk';
-            document.getElementById('broker-contact-name').textContent = data.broker_contact.contact_name || '';
+            const bc = data.broker_contact;
+            const companyEl = document.getElementById('broker-company-name');
+            const contactEl = document.getElementById('broker-contact-name');
             const emailLink = document.getElementById('broker-email-link');
-            emailLink.textContent = data.broker_contact.email || '';
-            emailLink.href = 'mailto:' + (data.broker_contact.email || '');
-            document.getElementById('broker-phone-text').textContent = data.broker_contact.phone || '';
+            const phoneEl = document.getElementById('broker-phone-text');
+
+            if (companyEl) companyEl.textContent = bc.company_name || '';
+
+            if (contactEl) {
+              if (bc.contact_name) {
+                contactEl.textContent = bc.contact_name;
+                contactEl.classList.remove('hidden');
+              } else {
+                contactEl.textContent = '';
+                contactEl.classList.add('hidden');
+              }
+            }
+
+            if (emailLink) {
+              if (bc.email) {
+                emailLink.textContent = bc.email;
+                emailLink.href = 'mailto:' + encodeURIComponent(bc.email);
+                emailLink.classList.remove('hidden');
+              } else {
+                emailLink.textContent = '';
+                emailLink.removeAttribute('href');
+                emailLink.classList.add('hidden');
+              }
+            }
+
+            if (phoneEl) {
+              if (bc.phone) {
+                phoneEl.textContent = bc.phone;
+                phoneEl.classList.remove('hidden');
+              } else {
+                phoneEl.textContent = '';
+                phoneEl.classList.add('hidden');
+              }
+            }
+
             document.getElementById('broker-contact-box').classList.remove('hidden');
           }
 

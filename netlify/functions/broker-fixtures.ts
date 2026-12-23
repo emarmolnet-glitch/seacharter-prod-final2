@@ -3,6 +3,16 @@ import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { buildSanitizedMandateProof } from './lib/mandateProofZeroLeak.mjs';
 
+function escapeHtml(str: string | null | undefined): string {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export default async (request: Request, _context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
@@ -425,19 +435,51 @@ export default async (request: Request, _context: Context) => {
         }
 
         const nowIso = new Date().toISOString();
-        const activeBrokerName = bodyJson.broker_name || 'Chartering Desk SeaCharter';
-        const activeBrokerContact = bodyJson.broker_contact_name || 'Bróker de Fletamentos';
-        const activeBrokerEmail = bodyJson.broker_email || 'chartering@seacharter.app';
-        const activeBrokerPhone = bodyJson.broker_phone || '+34 910 00 22 44';
+
+        let activeBrokerName = (typeof bodyJson.broker_name === 'string' ? bodyJson.broker_name : '').trim();
+        let activeBrokerContact = (typeof bodyJson.broker_contact_name === 'string' ? bodyJson.broker_contact_name : '').trim();
+        let activeBrokerEmail = (typeof bodyJson.broker_email === 'string' ? bodyJson.broker_email : '').trim();
+        let activeBrokerPhone = (typeof bodyJson.broker_phone === 'string' ? bodyJson.broker_phone : '').trim();
+
+        // 2) If email or contact name is missing, query users table by callerUserId
+        if ((!activeBrokerEmail || !activeBrokerContact) && callerUserId) {
+          try {
+            const uRes = await pool.query(
+              `SELECT email, full_name
+               FROM users
+               WHERE id::text = $1::text OR LOWER(email) = LOWER($1::text)
+               LIMIT 1;`,
+              [callerUserId]
+            );
+            if (uRes.rows && uRes.rows.length > 0) {
+              const u = uRes.rows[0];
+              if (!activeBrokerContact && u.full_name) activeBrokerContact = String(u.full_name).trim();
+              if (!activeBrokerEmail && u.email) activeBrokerEmail = String(u.email).trim();
+            }
+          } catch (uErr) {
+            console.warn('[broker-fixtures] Error resolving broker user from DB:', uErr);
+          }
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!activeBrokerName || !activeBrokerEmail || !emailRegex.test(activeBrokerEmail)) {
+          return Response.json({
+            success: false,
+            error: 'Debe indicar el nombre de su empresa/mesa bróker y un email corporativo válido antes de desbloquear el NDA.',
+          }, {
+            status: 400,
+            headers,
+          });
+        }
 
         const unlockEvent = {
           type: 'NDA_UNLOCKED',
           at: nowIso,
           broker_user_id: callerUserId || localFixture.broker_user_id,
           broker_name: activeBrokerName,
-          broker_contact_name: activeBrokerContact,
+          broker_contact_name: activeBrokerContact || null,
           broker_email: activeBrokerEmail,
-          broker_phone: activeBrokerPhone,
+          broker_phone: activeBrokerPhone || null,
         };
 
         const updateRes = await pool.query(`
@@ -580,7 +622,7 @@ export default async (request: Request, _context: Context) => {
           <tr>
             <td style="padding: 32px 32px 24px;">
               <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
-                Estimado/a ${targetClientName},
+                Estimado/a ${escapeHtml(targetClientName)},
               </p>
               <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
                 El Chartering Desk ha validado formalmente su aceptación de flete en sujeto (<em>On Subs</em>) para la oferta <strong style="color: #0B1F3A;">OFF-${updated.id}</strong>. Conforme al protocolo de confidencialidad, la Bóveda NDA ha sido abierta para avanzar hacia la emisión del borrador de Recap y nominación del buque.
@@ -621,20 +663,22 @@ export default async (request: Request, _context: Context) => {
                 </tr>
                 <tr>
                   <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Mesa / Empresa:</td>
-                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${activeBrokerName}</td>
+                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${escapeHtml(activeBrokerName)}</td>
                 </tr>
-                <tr>
+                ${activeBrokerContact ? `<tr>
                   <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Bróker Designado:</td>
-                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${activeBrokerContact}</td>
-                </tr>
+                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${escapeHtml(activeBrokerContact)}</td>
+                </tr>` : ''}
                 <tr>
                   <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Email Corporativo:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #1E40AF; font-weight: 700; text-align: right; font-family: monospace;">${activeBrokerEmail}</td>
+                  <td style="padding: 4px 0; font-size: 12px; color: #1E40AF; font-weight: 700; text-align: right; font-family: monospace;">
+                    <a href="mailto:${escapeHtml(activeBrokerEmail)}" style="color: #1E40AF; text-decoration: underline;">${escapeHtml(activeBrokerEmail)}</a>
+                  </td>
                 </tr>
-                <tr>
+                ${activeBrokerPhone ? `<tr>
                   <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Teléfono:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #1E1B4B; font-weight: 700; text-align: right; font-family: monospace;">${activeBrokerPhone}</td>
-                </tr>
+                  <td style="padding: 4px 0; font-size: 12px; color: #1E1B4B; font-weight: 700; text-align: right; font-family: monospace;">${escapeHtml(activeBrokerPhone)}</td>
+                </tr>` : ''}
               </table>
 
               <!-- BOTÓN CTA -->
@@ -730,9 +774,9 @@ export default async (request: Request, _context: Context) => {
             },
             broker: {
               name: activeBrokerName,
-              contact_name: activeBrokerContact,
+              contact_name: activeBrokerContact || null,
               email: activeBrokerEmail,
-              phone: activeBrokerPhone,
+              phone: activeBrokerPhone || null,
             },
           },
         }, {

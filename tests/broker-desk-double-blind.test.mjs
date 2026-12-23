@@ -118,6 +118,10 @@ test('3. identifyAndUnlockFixture sends action: identify_unlock with NDA confirm
   try {
     const res = await identifyAndUnlockFixture('FX-9901', {
       broker_user_id: 'test-broker-123',
+      broker_name: 'Marítima Desk S.L.',
+      broker_contact_name: 'Carlos Broker',
+      broker_email: 'chartering@maritimadesk.com',
+      broker_phone: '+34 912 345 678',
     });
 
     assert.ok(res.success);
@@ -129,6 +133,10 @@ test('3. identifyAndUnlockFixture sends action: identify_unlock with NDA confirm
     assert.equal(capturedBody.blind_status, 'broker_identified_unlocked');
     assert.equal(capturedBody.status, 'ON_SUBS');
     assert.equal(capturedBody.nda_confirmed, true);
+    assert.equal(capturedBody.broker_name, 'Marítima Desk S.L.');
+    assert.equal(capturedBody.broker_contact_name, 'Carlos Broker');
+    assert.equal(capturedBody.broker_email, 'chartering@maritimadesk.com');
+    assert.equal(capturedBody.broker_phone, '+34 912 345 678');
     assert.ok(res.mutual_contacts?.charterer?.contact_phone);
   } finally {
     globalThis.fetch = originalFetch;
@@ -382,7 +390,7 @@ test('12. BrokerDeskWorkspace.jsx includes Fixture Recap modal, identify_unlock 
   assert.match(src, /broker_contact_name:\s*activeBrokerContactName/, 'Debe enviar broker_contact_name');
   assert.match(src, /broker_email:\s*activeBrokerEmail/, 'Debe enviar broker_email');
   assert.match(src, /broker_phone:\s*activeBrokerPhone/, 'Debe enviar broker_phone');
-  assert.match(src, /Mesa Bróker SeaCharter/, 'Debe incluir fallback Mesa Bróker SeaCharter');
+  assert.doesNotMatch(src, /['"]Mesa Bróker SeaCharter['"]/, 'Cero fallbacks ficticios hardcodeados para Mesa Bróker');
 
   // Clean counterparty display without Confidencial leak
   assert.match(src, /charterer_company_name\s*&&\s*!f\.charterer_company_name\.includes\(['"]Confidencial['"]\)/, 'Debe filtrar Confidencial para mostrar la razón social real');

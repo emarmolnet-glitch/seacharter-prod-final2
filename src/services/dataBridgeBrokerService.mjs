@@ -536,6 +536,10 @@ export async function identifyAndUnlockFixture(fixtureId, options = {}) {
     blind_status: 'broker_identified_unlocked',
     status: options.status || 'ON_SUBS',
     nda_confirmed: true,
+    broker_name: options.broker_name !== undefined ? options.broker_name : undefined,
+    broker_contact_name: options.broker_contact_name !== undefined ? options.broker_contact_name : undefined,
+    broker_email: options.broker_email !== undefined ? options.broker_email : undefined,
+    broker_phone: options.broker_phone !== undefined ? options.broker_phone : undefined,
     ...options,
   };
 
