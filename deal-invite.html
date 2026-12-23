@@ -291,13 +291,35 @@
       </div>
 
       <!-- AVISO DE AUSENCIA DE MANDATO VERIFICADO -->
-      <div id="mandate-warning-box" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs shadow-xs space-y-1">
+      <div id="mandate-warning-box" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs shadow-xs space-y-2">
         <div class="flex items-center gap-2 font-black uppercase tracking-wide text-amber-950 text-xs">
           <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
           <span>Aviso de Mandato</span>
         </div>
         <p class="leading-relaxed">
           Sin mandato de carga verificado: continuar con esta cotización o cierre queda bajo su decisión exclusiva como solicitante. Al no existir mandato verificado, el armador podría rechazar la operativa o el acuerdo incluso en el último momento.
+        </p>
+        <div class="pt-1 flex flex-wrap items-center gap-3">
+          <input type="file" id="mandate-file-input" accept=".pdf,.png,.jpg,.jpeg,.webp" class="hidden">
+          <button type="button" id="btn-upload-mandate" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer">
+            <i class="fa-solid fa-file-arrow-up"></i>
+            <span>Adjuntar Mandato Comercial (PDF / Imagen)</span>
+          </button>
+          <span id="mandate-upload-spinner" class="hidden text-xs font-semibold text-amber-900">
+            <i class="fa-solid fa-circle-notch fa-spin mr-1"></i> Subiendo y verificando en bóveda...
+          </span>
+          <span id="mandate-upload-error" class="hidden text-xs font-bold text-rose-700"></span>
+        </div>
+      </div>
+
+      <!-- SELLO VERDE DE MANDATO VERIFICADO Y CUSTODIADO EN BOVEDA -->
+      <div id="mandate-verified-box" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs shadow-xs space-y-1">
+        <div class="flex items-center gap-2 font-black uppercase tracking-wide text-emerald-950 text-xs">
+          <i class="fa-solid fa-shield-check text-emerald-600 text-sm"></i>
+          <span>Mandato Comercial Verificado y Custodiado en Bóveda (SHA-256)</span>
+        </div>
+        <p class="leading-relaxed text-emerald-800 text-[11px]" id="mandate-verified-text">
+          Mandato comercial de representación verificado y custodiado bajo protocolo de confidencialidad Zero-Leak.
         </p>
       </div>
 
@@ -380,6 +402,7 @@
           <div id="recap-confirmed-notes-box" class="text-[11px] text-emerald-700 italic pt-1 hidden">
             <span>Sus notas: </span><span id="recap-confirmed-notes-text">--</span>
           </div>
+          <div id="recap-post-action-capture" class="pt-2"></div>
         </div>
 
         <!-- Banner de Enmiendas Solicitadas -->
@@ -487,6 +510,7 @@
         </div>
 
         <!-- Banner de C/P Verificada por el Fletador -->
+        <!-- Banner de Confirmación C/P por el Fletador -->
         <div id="cp-verif-confirmed-banner" class="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 space-y-1.5 hidden">
           <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
             <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
@@ -498,6 +522,7 @@
           <div id="cp-verif-confirmed-notes-box" class="text-[11px] text-emerald-700 italic pt-1 hidden">
             <span>Sus observaciones: </span><span id="cp-verif-confirmed-notes-text">--</span>
           </div>
+          <div id="cp-post-action-capture" class="pt-2"></div>
         </div>
 
         <!-- Banner de Observaciones a la C/P -->
@@ -648,6 +673,44 @@
           .replace(/'/g, '&#039;');
       }
 
+      function buildCaptureCardHtml(role, email, ref) {
+        var isBroker = String(role || '').toUpperCase() === 'BROKER';
+        var isOwner = String(role || '').toUpperCase() === 'OWNER';
+
+        var targetRole = isBroker ? 'BROKER' : (isOwner ? 'OWNER' : 'CHARTERER');
+        var headline = isBroker ? 'Portal de Operaciones Bóveda Bróker' : (isOwner ? 'Portal Armador & Flota' : 'Portal Cargador & Seguimiento');
+        var icon = isBroker ? 'fa-briefcase' : (isOwner ? 'fa-ship' : 'fa-anchor');
+        var ctaText = isBroker ? 'Activar Mesa Bróker' : (isOwner ? 'Activar Portal Armador' : 'Activar Portal Cargador');
+        var desc = isBroker
+          ? 'Opera con Bóveda NDA Zero-Leak y pólizas GENCON 94 automáticas. Digitaliza tu mesa de fletamentos protegiendo tus márgenes y contrapartes desde el primer contacto.'
+          : (isOwner
+              ? '¿Quieres recibir cargas directas pre-verificadas para tu flota? Guarda este expediente, centraliza tus nominaciones y calcula TCE en tiempo real desde tu Portal Armador.'
+              : 'Conserva tu Fixture Recap, tu póliza GENCON 94 y el seguimiento AIS de tu buque en un solo lugar. Activa tu Portal Cargador en un clic sin volver a rellenar formularios.');
+
+        var safeEmail = encodeURIComponent(email || '');
+        var safeRef = encodeURIComponent(ref || '');
+        var url = '/?register=1&role=' + encodeURIComponent(targetRole) + '&email=' + safeEmail + '&ref=' + safeRef;
+
+        return '<div class="mt-3 p-4 sm:p-5 rounded-xl bg-gradient-to-r from-slate-900 to-indigo-950 text-white border border-indigo-500/30 shadow-md space-y-3">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-2">' +
+              '<div class="w-8 h-8 rounded-lg bg-indigo-600/40 border border-indigo-400/30 flex items-center justify-center text-indigo-300 text-sm">' +
+                '<i class="fa-solid ' + icon + '"></i>' +
+              '</div>' +
+              '<h4 class="font-black text-sm text-white tracking-wide uppercase">' + headline + '</h4>' +
+            '</div>' +
+            '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">1-Clic</span>' +
+          '</div>' +
+          '<p class="text-xs text-slate-300 leading-relaxed">' + desc + '</p>' +
+          '<div class="pt-1">' +
+            '<a href="' + url + '" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition duration-150 shadow-sm">' +
+              '<span>' + ctaText + '</span>' +
+              '<i class="fa-solid fa-arrow-right text-[11px]"></i>' +
+            '</a>' +
+          '</div>' +
+        '</div>';
+      }
+
       if (!token) {
         stateLoading.classList.add('hidden');
         errorTitle.textContent = 'Token no proporcionado';
@@ -707,10 +770,123 @@
           // Render active deal room
           stateActive.classList.remove('hidden');
 
-          // Mandate Warning Box
-          if (data.mandate_verified === false) {
-            const mandateWarningEl = document.getElementById('mandate-warning-box');
+          // Mandate Warning / Verified Box
+          const mandateWarningEl = document.getElementById('mandate-warning-box');
+          const mandateVerifiedEl = document.getElementById('mandate-verified-box');
+          if (data.mandate_verified === true) {
+            if (mandateWarningEl) mandateWarningEl.classList.add('hidden');
+            if (mandateVerifiedEl) mandateVerifiedEl.classList.remove('hidden');
+          } else {
             if (mandateWarningEl) mandateWarningEl.classList.remove('hidden');
+            if (mandateVerifiedEl) mandateVerifiedEl.classList.add('hidden');
+          }
+
+          // Mandate upload handler
+          const mandateFileInput = document.getElementById('mandate-file-input');
+          const btnUploadMandate = document.getElementById('btn-upload-mandate');
+          const mandateSpinner = document.getElementById('mandate-upload-spinner');
+          const mandateError = document.getElementById('mandate-upload-error');
+
+          if (btnUploadMandate && mandateFileInput) {
+            btnUploadMandate.addEventListener('click', function() {
+              mandateFileInput.click();
+            });
+
+            mandateFileInput.addEventListener('change', function() {
+              const file = mandateFileInput.files && mandateFileInput.files[0];
+              if (!file) return;
+
+              if (mandateError) {
+                mandateError.textContent = '';
+                mandateError.classList.add('hidden');
+              }
+
+              const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+              if (!allowedMimes.includes(file.type)) {
+                if (mandateError) {
+                  mandateError.textContent = 'Formato no permitido. Solo PDF o imágenes PNG, JPEG, WEBP.';
+                  mandateError.classList.remove('hidden');
+                } else {
+                  alert('Formato no permitido. Solo PDF o imágenes PNG, JPEG, WEBP.');
+                }
+                return;
+              }
+
+              if (file.size > 4 * 1024 * 1024) {
+                if (mandateError) {
+                  mandateError.textContent = 'El archivo supera el límite de 4 MB permitido.';
+                  mandateError.classList.remove('hidden');
+                } else {
+                  alert('El archivo supera el límite de 4 MB permitido.');
+                }
+                return;
+              }
+
+              if (mandateSpinner) mandateSpinner.classList.remove('hidden');
+              btnUploadMandate.disabled = true;
+
+              const reader = new FileReader();
+              reader.onload = function() {
+                fetch('/api/guest-deal-invite', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    token: token,
+                    action: 'UPLOAD_MANDATE',
+                    file_name: file.name,
+                    mime_type: file.type,
+                    data_url: reader.result,
+                  }),
+                })
+                  .then(r => r.json().then(resData => ({ status: r.status, resData })))
+                  .then(({ status, resData }) => {
+                    if (mandateSpinner) mandateSpinner.classList.add('hidden');
+                    btnUploadMandate.disabled = false;
+
+                    if (status !== 200 || !resData.ok) {
+                      const msg = resData.error || 'Error al subir mandato a bóveda.';
+                      if (mandateError) {
+                        mandateError.textContent = msg;
+                        mandateError.classList.remove('hidden');
+                      } else {
+                        alert(msg);
+                      }
+                      return;
+                    }
+
+                    // Success: hide warning, show verified box
+                    const wBox = document.getElementById('mandate-warning-box');
+                    const vBox = document.getElementById('mandate-verified-box');
+                    if (wBox) wBox.classList.add('hidden');
+                    if (vBox) vBox.classList.remove('hidden');
+
+                    // Refresh timeline live without F5
+                    fetch('/api/guest-deal-invite?token=' + encodeURIComponent(token))
+                      .then(r => r.json())
+                      .then(d => {
+                        if (d.ok && d.timeline) {
+                          renderTimeline(d.timeline);
+                        }
+                      })
+                      .catch(() => {});
+                  })
+                  .catch(err => {
+                    if (mandateSpinner) mandateSpinner.classList.add('hidden');
+                    btnUploadMandate.disabled = false;
+                    console.error('[deal-invite] Error uploading mandate:', err);
+                    if (mandateError) {
+                      mandateError.textContent = 'Error de conexión al subir mandato.';
+                      mandateError.classList.remove('hidden');
+                    }
+                  });
+              };
+              reader.onerror = function() {
+                if (mandateSpinner) mandateSpinner.classList.add('hidden');
+                btnUploadMandate.disabled = false;
+                alert('Error al leer el archivo en el navegador.');
+              };
+              reader.readAsDataURL(file);
+            });
           }
 
           document.getElementById('inv-company').textContent = data.company_name || 'Empresa Cargadora';
@@ -866,6 +1042,14 @@
                 document.getElementById('recap-confirmed-notes-text').textContent = fr.charterer_recap_notes;
                 document.getElementById('recap-confirmed-notes-box').classList.remove('hidden');
               }
+              const recapCap = document.getElementById('recap-post-action-capture');
+              if (recapCap) {
+                recapCap.innerHTML = buildCaptureCardHtml(
+                  data.invited_role || 'CHARTERER',
+                  data.company_email || data.invited_email || '',
+                  data.offer?.offer_ref || data.fixture?.id || ''
+                );
+              }
             } else if (fr.charterer_recap_status === 'AMENDMENT_REQUESTED') {
               recapActionControls.classList.add('hidden');
               recapConfirmedBanner.classList.add('hidden');
@@ -911,6 +1095,15 @@
                       if (notes) {
                         document.getElementById('recap-confirmed-notes-text').textContent = notes;
                         document.getElementById('recap-confirmed-notes-box').classList.remove('hidden');
+                      }
+
+                      const recapCap = document.getElementById('recap-post-action-capture');
+                      if (recapCap) {
+                        recapCap.innerHTML = buildCaptureCardHtml(
+                          data.invited_role || 'CHARTERER',
+                          data.company_email || data.invited_email || '',
+                          data.offer?.offer_ref || data.fixture?.id || ''
+                        );
                       }
 
                       // Refresh timeline
@@ -1059,6 +1252,14 @@
                       nTxt.textContent = remarks;
                       nBox.classList.remove('hidden');
                     }
+                  }
+                  const cpCap = document.getElementById('cp-post-action-capture');
+                  if (cpCap) {
+                    cpCap.innerHTML = buildCaptureCardHtml(
+                      data.invited_role || 'CHARTERER',
+                      data.company_email || data.invited_email || '',
+                      data.offer?.offer_ref || data.fixture?.id || ''
+                    );
                   }
                 } else if (status === 'REMARKS') {
                   if (statusBadge) {

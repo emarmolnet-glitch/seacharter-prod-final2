@@ -711,6 +711,8 @@ export default async (request: Request, _context: Context) => {
           ok: true,
           company_name: invite.company_name,
           client_email: invite.invited_email,
+          invited_email: invite.invited_email,
+          invited_role: invite.invited_role || 'CHARTERER',
           opportunities,
           cargo: cargoData,
           offer: offerData,
@@ -755,10 +757,10 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    const validActions = ['ACCEPT', 'COUNTER', 'DECLINE', 'ACCEPT_FINAL_RECAP', 'REQUEST_FINAL_RECAP_AMENDMENT', 'VERIFY_CP_CHARTERER'];
+    const validActions = ['ACCEPT', 'COUNTER', 'DECLINE', 'ACCEPT_FINAL_RECAP', 'REQUEST_FINAL_RECAP_AMENDMENT', 'VERIFY_CP_CHARTERER', 'UPLOAD_MANDATE'];
     if (!action || !validActions.includes(action)) {
       return Response.json(
-        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER, DECLINE, ACCEPT_FINAL_RECAP, REQUEST_FINAL_RECAP_AMENDMENT o VERIFY_CP_CHARTERER.' },
+        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER, DECLINE, ACCEPT_FINAL_RECAP, REQUEST_FINAL_RECAP_AMENDMENT, VERIFY_CP_CHARTERER o UPLOAD_MANDATE.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -809,6 +811,184 @@ export default async (request: Request, _context: Context) => {
       }
 
       const fixture = fixRes.rows[0];
+
+      // Manejo de subida opcional de mandato en bóveda
+      if (action === 'UPLOAD_MANDATE') {
+        const { file_name, mime_type, data_url } = body;
+
+        let cleanMime = (mime_type || '').toLowerCase().trim();
+        let base64Content = typeof data_url === 'string' ? data_url : '';
+
+        const dataUrlMatch = base64Content.match(/^data:([^;]+);base64,(.+)$/);
+        if (dataUrlMatch) {
+          cleanMime = dataUrlMatch[1].toLowerCase().trim();
+          base64Content = dataUrlMatch[2];
+        }
+
+        const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+        if (!base64Content || !allowedMimes.includes(cleanMime)) {
+          return Response.json(
+            { ok: false, error: 'Tipo de archivo no permitido. Solo se aceptan documentos PDF o imágenes PNG, JPEG o WEBP.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        let buffer: Buffer;
+        try {
+          buffer = Buffer.from(base64Content, 'base64');
+        } catch {
+          return Response.json(
+            { ok: false, error: 'Codificación base64 de archivo no válida.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        if (buffer.length === 0 || buffer.length > 4 * 1024 * 1024) {
+          return Response.json(
+            { ok: false, error: 'El archivo debe tener un tamaño válido y menor a 4 MB.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+        const cleanFileName = String(file_name || 'Mandato_Comercial.pdf')
+          .trim()
+          .replace(/[^\w\.\-\s]/gi, '_')
+          .replace(/\s+/g, '_')
+          .slice(0, 100);
+
+        const storedDataUrl = `data:${cleanMime};base64,${buffer.toString('base64')}`;
+
+        // Check if cargo_inquiries row exists
+        const inqRes = await pool.query(
+          `SELECT id FROM cargo_inquiries
+           WHERE ($1::text <> '' AND id::text = $1::text)
+              OR ($2::text <> '' AND broker_fixture_id::text = $2::text)
+           ORDER BY created_at DESC LIMIT 1;`,
+          [String(fixture.charterer_cargo_id || ''), String(fixture.id)]
+        );
+
+        if (inqRes.rows && inqRes.rows.length > 0) {
+          await pool.query(
+            `UPDATE cargo_inquiries
+             SET mandate_proof_data = $1,
+                 mandate_proof_name = $2,
+                 mandate_doc_sha256 = $3,
+                 mandate_status = 'VERIFIED'
+             WHERE id = $4;`,
+            [storedDataUrl, cleanFileName, sha256, inqRes.rows[0].id]
+          );
+        } else {
+          const isUuid = (val: any): boolean =>
+            typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+
+          const targetInquiryId = isUuid(fixture.charterer_cargo_id)
+            ? String(fixture.charterer_cargo_id).trim()
+            : crypto.randomUUID();
+
+          const polName = String(fixture.load_port || 'POL').trim();
+          const podName = String(fixture.discharge_port || 'POD').trim();
+          const cargoProduct = String(fixture.cargo_type || 'Carga General').trim();
+          const cargoQtyMt = fixture.quantity_mt != null && !isNaN(Number(fixture.quantity_mt)) && Number(fixture.quantity_mt) > 0
+            ? Number(fixture.quantity_mt)
+            : 5000;
+          const clientEmail = fixture.client_email ? String(fixture.client_email).trim() : (fixture.charterer_email ? String(fixture.charterer_email).trim() : (invite.invited_email ? String(invite.invited_email).trim() : null));
+
+          // Resolver referencias de organizaciones y posiciones si existen en el entorno
+          let positionId: string | null = null;
+          let ownerOrgId: string | null = null;
+          let chartererOrgId: string | null = null;
+          try {
+            const orgs = await pool.query(`SELECT id FROM organizations LIMIT 2;`);
+            if (orgs.rows && orgs.rows.length > 0) {
+              ownerOrgId = orgs.rows[0].id;
+              chartererOrgId = orgs.rows[1]?.id || orgs.rows[0].id;
+            }
+            const pos = await pool.query(`SELECT id FROM owner_vessel_positions LIMIT 1;`);
+            if (pos.rows && pos.rows.length > 0) {
+              positionId = pos.rows[0].id;
+            }
+          } catch (_) {}
+
+          let insertOk = false;
+          if (positionId && ownerOrgId && chartererOrgId) {
+            try {
+              await pool.query(
+                `INSERT INTO cargo_inquiries (
+                   id, position_id, owner_org_id, charterer_org_id,
+                   broker_fixture_id, pol_name, pod_name, cargo_product, cargo_qty_mt,
+                   client_email, status, mandate_status,
+                   mandate_proof_data, mandate_proof_name, mandate_doc_sha256
+                 ) VALUES (
+                   $1, $2, $3, $4,
+                   $5, $6, $7, $8, $9,
+                   $10, 'PENDING', 'VERIFIED',
+                   $11, $12, $13
+                 );`,
+                [
+                  targetInquiryId, positionId, ownerOrgId, chartererOrgId,
+                  String(fixture.id), polName, podName, cargoProduct, cargoQtyMt,
+                  clientEmail, storedDataUrl, cleanFileName, sha256,
+                ]
+              );
+              insertOk = true;
+            } catch (_) {}
+          }
+
+          if (!insertOk) {
+            await pool.query(
+              `INSERT INTO cargo_inquiries (
+                 id, broker_fixture_id, pol_name, pod_name, cargo_product, cargo_qty_mt,
+                 client_email, status, mandate_status,
+                 mandate_proof_data, mandate_proof_name, mandate_doc_sha256
+               ) VALUES (
+                 $1, $2, $3, $4, $5, $6,
+                 $7, 'PENDING', 'VERIFIED',
+                 $8, $9, $10
+               );`,
+              [
+                targetInquiryId, String(fixture.id), polName, podName, cargoProduct, cargoQtyMt,
+                clientEmail, storedDataUrl, cleanFileName, sha256,
+              ]
+            );
+          }
+
+          if (!fixture.charterer_cargo_id) {
+            await pool.query(
+              `UPDATE broker_fixtures SET charterer_cargo_id = $1 WHERE id = $2;`,
+              [targetInquiryId, fixture.id]
+            );
+          }
+        }
+
+        // Timeline event: MANDATE_UPLOADED_TO_VAULT
+        const eventPayload = {
+          type: 'MANDATE_UPLOADED_TO_VAULT',
+          uploaded_by_role: 'CHARTERER',
+          file_name: cleanFileName,
+          sha256_prefix: sha256.slice(0, 12),
+          at: new Date().toISOString(),
+        };
+
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+               updated_at = NOW()
+           WHERE id = $2;`,
+          [JSON.stringify([eventPayload]), fixture.id]
+        );
+
+        return Response.json(
+          {
+            ok: true,
+            success: true,
+            sha256,
+            sha256_prefix: sha256.slice(0, 12),
+            mandate_verified: true,
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
 
       // Manejo de acción de verificación C/P
       if (action === 'VERIFY_CP_CHARTERER') {

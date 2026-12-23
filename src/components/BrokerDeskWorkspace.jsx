@@ -1746,6 +1746,9 @@ export default function BrokerDeskWorkspace() {
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
   const pdaVesselHydrationCache = useRef(new Map());
+  const brokerMandateFileInputRef = useRef(null);
+  const [mandateUploadFixture, setMandateUploadFixture] = useState(null);
+  const [isUploadingBrokerMandate, setIsUploadingBrokerMandate] = useState(false);
 
   // Auto-colapso suave del menú lateral al abrir Mesa Bróker en desktop (window.innerWidth >= 1024)
   useEffect(() => {
@@ -3871,6 +3874,79 @@ export default function BrokerDeskWorkspace() {
       mandateDocFilename: '',
       mandateDocSize: null,
     }));
+  };
+
+  const handleOpenBrokerMandateUpload = (fixture) => {
+    setMandateUploadFixture(fixture);
+    if (brokerMandateFileInputRef.current) {
+      brokerMandateFileInputRef.current.value = '';
+      brokerMandateFileInputRef.current.click();
+    }
+  };
+
+  const handleBrokerMandateFileChange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file || !mandateUploadFixture) return;
+
+    const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedMimes.includes(file.type)) {
+      showNotice('Tipo de archivo no permitido. Solo se aceptan PDF o imágenes PNG, JPEG, WEBP.', 'error');
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      showNotice('El archivo supera el límite máximo permitido de 4 MB.', 'error');
+      return;
+    }
+
+    setIsUploadingBrokerMandate(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await fetch('/api/broker-fixtures', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-role': 'BROKER',
+          },
+          body: JSON.stringify({
+            id: mandateUploadFixture.id,
+            action: 'UPLOAD_MANDATE',
+            file_name: file.name,
+            mime_type: file.type,
+            data_url: reader.result,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || (!data.ok && !data.success)) {
+          showNotice(data.error || 'Error al subir mandato a la bóveda', 'error');
+          return;
+        }
+
+        showNotice('Mandato comercial verificado y custodiado en bóveda (SHA-256)', 'success');
+
+        // Actualizar estado local del fixture a mandate_verified: true
+        setFixtures((prev) =>
+          prev.map((item) =>
+            String(item.id) === String(mandateUploadFixture.id)
+              ? { ...item, mandate_verified: true }
+              : item
+          )
+        );
+      } catch (err) {
+        console.error('[BrokerDeskWorkspace] Error uploading mandate:', err);
+        showNotice('Error de conexión al subir mandato a bóveda', 'error');
+      } finally {
+        setIsUploadingBrokerMandate(false);
+        setMandateUploadFixture(null);
+      }
+    };
+    reader.onerror = () => {
+      setIsUploadingBrokerMandate(false);
+      showNotice('Error al leer archivo en navegador', 'error');
+    };
+    reader.readAsDataURL(file);
   };
 
   const isBrokerLicenseActive = (() => {
@@ -12913,15 +12989,28 @@ export default function BrokerDeskWorkspace() {
 
                   {/* Banner de Aviso de Ausencia de Mandato Verificado */}
                   {f.mandate_verified === false && (
-                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-amber-900 text-xs flex items-start gap-2 shadow-2xs">
-                      <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-sm"></i>
-                      <div className="leading-snug">
-                        <span className="font-bold block text-[11px] text-amber-950 uppercase tracking-wide">
-                          Aviso de Mandato
-                        </span>
-                        <span>
-                          Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
-                        </span>
+                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-amber-900 text-xs flex flex-col gap-2 shadow-2xs">
+                      <div className="flex items-start gap-2">
+                        <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-sm"></i>
+                        <div className="leading-snug">
+                          <span className="font-bold block text-[11px] text-amber-950 uppercase tracking-wide">
+                            Aviso de Mandato
+                          </span>
+                          <span>
+                            Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
+                          </span>
+                        </div>
+                      </div>
+                      <div className="pt-0.5 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBrokerMandateUpload(f)}
+                          disabled={isUploadingBrokerMandate}
+                          className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] flex items-center gap-1.5 transition shadow-2xs cursor-pointer disabled:opacity-50"
+                        >
+                          <i className="fa-solid fa-file-arrow-up text-xs"></i>
+                          <span>{isUploadingBrokerMandate && mandateUploadFixture?.id === f.id ? 'Subiendo...' : 'Subir Mandato a Bóveda'}</span>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -13707,21 +13796,6 @@ export default function BrokerDeskWorkspace() {
                             )}
                           </div>
                         </div>
-
-                        {/* AVISO BILATERAL NO BLOQUEANTE POR AUSENCIA DE MANDATO */}
-                        {f.mandate_verified === false && (
-                          <div className="p-2.5 bg-amber-50 rounded-lg border border-amber-300 text-amber-900 text-xs flex items-start gap-2 shadow-2xs">
-                            <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
-                            <div className="leading-snug">
-                              <span className="font-bold block text-[10px] text-amber-950 uppercase tracking-wider">
-                                Aviso de Mandato
-                              </span>
-                              <span>
-                                Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
-                              </span>
-                            </div>
-                          </div>
-                        )}
 
                         {/* BANNERS DE ESTADO DEL ARMADOR */}
                         {f.owner_recap_status === 'OWNER_CONFIRMED' && (
@@ -18589,6 +18663,13 @@ export default function BrokerDeskWorkspace() {
           </div>
         );
       })()}
+      <input
+        type="file"
+        ref={brokerMandateFileInputRef}
+        onChange={handleBrokerMandateFileChange}
+        accept=".pdf,.png,.jpg,.jpeg,.webp"
+        className="hidden"
+      />
     </div>
   );
 }

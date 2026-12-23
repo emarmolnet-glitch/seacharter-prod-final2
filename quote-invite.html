@@ -374,6 +374,9 @@
             </a>
           </div>
         </div>
+
+        <!-- TARJETA DE CAPTACIÓN POST-ACCIÓN POR ROL -->
+        <div id="quote-post-action-capture" class="max-w-md mx-auto text-left pt-2"></div>
       </div>
 
     </div>
@@ -406,6 +409,46 @@
       const errorDesc = document.getElementById('error-desc');
       const formErrorMsg = document.getElementById('form-error-msg');
       const btnSubmit = document.getElementById('btn-submit');
+
+      let currentInviteData = null;
+
+      function buildCaptureCardHtml(role, email, ref) {
+        var isBroker = String(role || '').toUpperCase() === 'BROKER';
+        var isOwner = String(role || '').toUpperCase() === 'OWNER';
+
+        var targetRole = isBroker ? 'BROKER' : (isOwner ? 'OWNER' : 'CHARTERER');
+        var headline = isBroker ? 'Portal de Operaciones Bóveda Bróker' : (isOwner ? 'Portal Armador & Flota' : 'Portal Cargador & Seguimiento');
+        var icon = isBroker ? 'fa-briefcase' : (isOwner ? 'fa-ship' : 'fa-anchor');
+        var ctaText = isBroker ? 'Activar Mesa Bróker' : (isOwner ? 'Activar Portal Armador' : 'Activar Portal Cargador');
+        var desc = isBroker
+          ? 'Opera con Bóveda NDA Zero-Leak y pólizas GENCON 94 automáticas. Digitaliza tu mesa de fletamentos protegiendo tus márgenes y contrapartes desde el primer contacto.'
+          : (isOwner
+              ? '¿Quieres recibir cargas directas pre-verificadas para tu flota? Guarda este expediente, centraliza tus nominaciones y calcula TCE en tiempo real desde tu Portal Armador.'
+              : 'Conserva tu Fixture Recap, tu póliza GENCON 94 y el seguimiento AIS de tu buque en un solo lugar. Activa tu Portal Cargador en un clic sin volver a rellenar formularios.');
+
+        var safeEmail = encodeURIComponent(email || '');
+        var safeRef = encodeURIComponent(ref || '');
+        var url = '/?register=1&role=' + encodeURIComponent(targetRole) + '&email=' + safeEmail + '&ref=' + safeRef;
+
+        return '<div class="mt-3 p-4 sm:p-5 rounded-xl bg-gradient-to-r from-slate-900 to-indigo-950 text-white border border-indigo-500/30 shadow-md space-y-3">' +
+          '<div class="flex items-center justify-between gap-2">' +
+            '<div class="flex items-center gap-2">' +
+              '<div class="w-8 h-8 rounded-lg bg-indigo-600/40 border border-indigo-400/30 flex items-center justify-center text-indigo-300 text-sm">' +
+                '<i class="fa-solid ' + icon + '"></i>' +
+              '</div>' +
+              '<h4 class="font-black text-sm text-white tracking-wide uppercase">' + headline + '</h4>' +
+            '</div>' +
+            '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">1-Clic</span>' +
+          '</div>' +
+          '<p class="text-xs text-slate-300 leading-relaxed">' + desc + '</p>' +
+          '<div class="pt-1">' +
+            '<a href="' + url + '" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition duration-150 shadow-sm">' +
+              '<span>' + ctaText + '</span>' +
+              '<i class="fa-solid fa-arrow-right text-[11px]"></i>' +
+            '</a>' +
+          '</div>' +
+        '</div>';
+      }
 
       function showError(title, desc) {
         stateLoading.classList.add('hidden');
@@ -441,6 +484,7 @@
         stateActive.classList.remove('hidden');
 
         const { invite, cargo, pol_specs, pod_specs } = data;
+        currentInviteData = invite;
 
         // Invite info
         if (invite) {
@@ -557,6 +601,12 @@
 
           document.getElementById('conf-offer-ref').textContent = data.offer_ref || 'OFF-OK';
           document.getElementById('conf-email').textContent = payload.respondent_email;
+
+          const quoteCaptureEl = document.getElementById('quote-post-action-capture');
+          if (quoteCaptureEl) {
+            const role = (currentInviteData && currentInviteData.invited_role === 'BROKER') ? 'BROKER' : 'OWNER';
+            quoteCaptureEl.innerHTML = buildCaptureCardHtml(role, payload.respondent_email, data.offer_ref || '');
+          }
 
           if (data.other_active_cargoes_count && data.other_active_cargoes_count > 0) {
             document.getElementById('other-cargoes-count').textContent = data.other_active_cargoes_count;
