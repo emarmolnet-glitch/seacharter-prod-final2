@@ -526,8 +526,7 @@ export async function createLinkedBlindOffer(payload = {}) {
  * Unlocks real contact and counterparty details after charterer acceptance with NDA confirmation.
  */
 export async function identifyAndUnlockFixture(fixtureId, options = {}) {
-  const origin = resolveDataBridgeOrigin();
-  const brokerUserId = options.broker_user_id || getActiveBrokerUserId();
+  const brokerUserId = options.broker_user_id || getActiveBrokerUserId() || 'broker';
   if (!fixtureId) throw new Error('Fixture ID is required to identify and unlock');
 
   const payload = {
@@ -540,12 +539,20 @@ export async function identifyAndUnlockFixture(fixtureId, options = {}) {
     ...options,
   };
 
-  const url = `${origin}/api/broker-fixtures`;
+  // Enforce same-origin relative endpoint to hit local Netlify function without cross-site redirect
+  const url = '/api/broker-fixtures';
+  const baseHeaders = buildDataBridgeHeaders();
+  const headers = {
+    ...baseHeaders,
+    'Content-Type': 'application/json',
+    'x-role': 'BROKER',
+    'x-user-id': brokerUserId,
+  };
+
   const response = await fetch(url, {
     method: 'PATCH',
-    headers: buildDataBridgeHeaders(),
+    headers,
     body: JSON.stringify(payload),
-    mode: 'cors'
   });
 
   if (!response.ok) {

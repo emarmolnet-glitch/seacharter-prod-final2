@@ -14,6 +14,34 @@ function hashToken(raw: string): string {
   return crypto.createHash('sha256').update(String(raw || '').trim()).digest('hex');
 }
 
+function formatSafeIsoDate(d: any): string | null {
+  if (!d) return null;
+  if (typeof d === 'string') {
+    const trimmed = d.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+  }
+  try {
+    const dateObj = d instanceof Date ? d : new Date(d);
+    if (isNaN(dateObj.getTime())) return null;
+    return dateObj.toISOString().slice(0, 10);
+  } catch (_) {
+    return null;
+  }
+}
+
+function formatLaycanRange(from: any, to: any): string | null {
+  const safeFrom = formatSafeIsoDate(from);
+  const safeTo = formatSafeIsoDate(to);
+  if (safeFrom && safeTo) {
+    return `${safeFrom} - ${safeTo}`;
+  }
+  if (safeFrom) return safeFrom;
+  if (safeTo) return safeTo;
+  return null;
+}
+
 export default async (request: Request, _context: Context) => {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -110,9 +138,7 @@ export default async (request: Request, _context: Context) => {
         tonnage: fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null,
         pol: fixture.load_port || 'POL',
         pod: fixture.discharge_port || 'POD',
-        laycan: fixture.laycan_start && fixture.laycan_end
-          ? `${String(fixture.laycan_start).slice(0, 10)} - ${String(fixture.laycan_end).slice(0, 10)}`
-          : null,
+        laycan: formatLaycanRange(fixture.laycan_start, fixture.laycan_end),
         terms: 'FIOST 1/1',
         load_rate: null,
         discharge_rate: null,
@@ -139,9 +165,7 @@ export default async (request: Request, _context: Context) => {
             tonnage: cRow.tonnage != null ? Number(cRow.tonnage) : cargoData.tonnage,
             pol: cRow.pol_name || cargoData.pol,
             pod: cRow.pod_name || cargoData.pod,
-            laycan: cRow.laycan_from && cRow.laycan_to
-              ? `${String(cRow.laycan_from).slice(0, 10)} - ${String(cRow.laycan_to).slice(0, 10)}`
-              : cargoData.laycan,
+            laycan: formatLaycanRange(cRow.laycan_from, cRow.laycan_to) || cargoData.laycan,
             terms: cRow.terms || cargoData.terms,
             load_rate: cRow.load_rate != null ? Number(cRow.load_rate) : null,
             discharge_rate: cRow.discharge_rate != null ? Number(cRow.discharge_rate) : null,
@@ -302,6 +326,38 @@ export default async (request: Request, _context: Context) => {
         });
       }
 
+      // Milestone 5: NDA Unlocked / Broker Identified
+      let brokerContact: any = null;
+      const isNdaUnlocked = Boolean(fixture.nda_unlocked_at) || fixture.blind_status === 'broker_identified_unlocked';
+
+      if (isNdaUnlocked) {
+        let events: any[] = [];
+        try {
+          events = Array.isArray(fixture.timeline_events_json)
+            ? fixture.timeline_events_json
+            : (typeof fixture.timeline_events_json === 'string' ? JSON.parse(fixture.timeline_events_json || '[]') : []);
+        } catch (_) {}
+
+        const unlockEv = events.slice().reverse().find((e: any) => e.type === 'NDA_UNLOCKED');
+
+        brokerContact = {
+          company_name: unlockEv?.broker_name || 'Chartering Desk SeaCharter',
+          contact_name: unlockEv?.broker_contact_name || 'Bróker de Fletamentos',
+          email: unlockEv?.broker_email || 'chartering@seacharter.app',
+          phone: unlockEv?.broker_phone || '+34 910 00 22 44',
+        };
+
+        timeline.push({
+          id: 'NDA_UNLOCKED',
+          step: 5,
+          title: 'Bóveda NDA Desbloqueada · Bróker Identificado',
+          description: 'El Chartering Desk ha validado su aceptación On Subs y ha iniciado la fase de Recap y Nominación.',
+          at: fixture.nda_unlocked_at || (unlockEv?.at || new Date().toISOString()),
+          badge: 'Bóveda Abierta',
+          status: 'COMPLETED',
+        });
+      }
+
       return Response.json(
         {
           ok: true,
@@ -311,6 +367,7 @@ export default async (request: Request, _context: Context) => {
           cargo: cargoData,
           offer: offerData,
           timeline,
+          broker_contact: brokerContact,
         },
         { status: 200, headers: CORS_HEADERS }
       );

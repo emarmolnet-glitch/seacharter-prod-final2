@@ -41,6 +41,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/broker-fixtures"
+  to = "/.netlify/functions/broker-fixtures"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/broker-fixtures/*"
+  to = "/.netlify/functions/broker-fixtures"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/quote-invite"
   to = "/quote-invite.html"
   status = 200

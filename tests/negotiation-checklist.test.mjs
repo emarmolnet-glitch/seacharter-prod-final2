@@ -91,6 +91,16 @@ test('Negotiation Checklist: Full progression from Step 1 to Step 6 across BROKE
   assert.equal(chk5Shipper.isUserTurn, false);
   assert.equal(chk5Owner.steps[5].status, 'LOCKED_ZERO_LEAK');
 
+  // Verify Step 4 remains 'Aceptada · Pendiente NDA' in Step 5 if nda_unlocked_at is not yet set
+  const chk5PendingNda = buildNegotiationChecklist({
+    role: 'BROKER',
+    fixture: { id: 'fix-recap-pending-nda', blind_status: 'charterer_accepted', client_response_status: 'ACCEPTED_ON_SUBS' },
+    workflow: step5Workflow,
+    mandateProof,
+  });
+  assert.equal(chk5PendingNda.steps[3].badge, 'Aceptada · Pendiente NDA', 'Paso 4 no debe marcarse Desbloqueado solo por maxLevel >= 5 si falta nda_unlocked_at');
+  assert.equal(chk5PendingNda.steps[3].status, 'IN_PROGRESS');
+
   // Step 6: CP_FINAL_ISSUED / FIXED
   const step6Workflow = { workflow_stage: 'CP_FINAL_ISSUED', cp_final_issued_at: '2026-12-21T12:00:00Z' };
   const chk6Owner = buildNegotiationChecklist({ role: 'OWNER', workflow: step6Workflow, mandateProof });

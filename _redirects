@@ -12,6 +12,8 @@
 /api/guest-deal-invite/* /.netlify/functions/guest-deal-invite 200!
 /api/send-client-offer /.netlify/functions/send-client-offer 200!
 /api/send-client-offer/* /.netlify/functions/send-client-offer 200!
+/api/broker-fixtures /.netlify/functions/broker-fixtures 200!
+/api/broker-fixtures/* /.netlify/functions/broker-fixtures 200!
 /quote-invite /quote-invite.html 200!
 /quote-invite/* /quote-invite.html 200!
 /cargo-invite /cargo-invite.html 200!
