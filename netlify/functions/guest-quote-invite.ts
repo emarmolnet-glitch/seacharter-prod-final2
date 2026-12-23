@@ -6,6 +6,7 @@ import {
   resolvePortSpecs,
   countOtherActiveCargoes,
 } from './_shared/guest-invite-helper.js';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -233,6 +234,25 @@ export default async (request: Request, _context: Context) => {
       const otherActiveCargoesCount = await countOtherActiveCargoes(client, invite.expediente_id);
 
       await client.query('COMMIT');
+
+      // Asynchronous DataBridge reputation event emission (non-blocking)
+      try {
+        await emitReputationEvent({
+          event_type: 'QUOTE_SUBMITTED',
+          role: 'OWNER',
+          expediente_ref: offerRef,
+          email: respondent_email || invite.invited_email,
+          company_name: invite.company_name,
+          metadata: {
+            vessel_name: cleanVesselName,
+            vessel_imo: cleanImo,
+            freight_rate: numFreightRate,
+            rate_basis: normalizedRateBasis,
+          },
+        });
+      } catch (repErr) {
+        console.warn('[guest-quote-invite] Non-blocking reputation event error on quote submission:', repErr);
+      }
 
       return Response.json(
         {

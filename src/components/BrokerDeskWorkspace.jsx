@@ -14254,6 +14254,11 @@ export default function BrokerDeskWorkspace() {
                                         <div className="space-y-0.5">
                                           <div className="flex items-center gap-2">
                                             <span className="font-bold text-slate-900">{pda.agency_name || 'Agencia'}</span>
+                                            {pda.databridge_trust_rating != null && (
+                                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                                ★ {Number(pda.databridge_trust_rating).toFixed(1)}/5
+                                              </span>
+                                            )}
                                             <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-100 text-blue-800 uppercase">
                                               {pda.port_role}: {pda.port}
                                             </span>

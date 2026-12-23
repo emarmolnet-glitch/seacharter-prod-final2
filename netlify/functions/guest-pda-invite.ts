@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -474,6 +475,55 @@ export default async (request: Request, _context: Context) => {
          WHERE id = $1;`,
         [invite.id]
       );
+
+      // 8. Asynchronous DataBridge reputation event emission (non-blocking)
+      try {
+        const repRes = await emitReputationEvent({
+          event_type: 'PDA_SUBMITTED',
+          role: 'AGENT',
+          expediente_ref: `OFF-${fixture.id}`,
+          company_id: invite.company_id ? String(invite.company_id) : null,
+          email: invite.invited_email,
+          company_name: sanitizedAgencyName,
+          contact_name: contact_name ? String(contact_name).trim() : null,
+          contact_phone: contact_phone ? String(contact_phone).trim() : null,
+          office_address: office_address ? String(office_address).trim() : null,
+          website: website ? String(website).trim() : null,
+          port_base: port_base ? String(port_base).trim() : null,
+          metadata: {
+            has_pdf: hasPdf,
+            response_hours: responseHours,
+            port: portName,
+            port_role: portRole,
+          },
+        });
+
+        if (repRes?.synced && (repRes.trust_rating != null || repRes.verification_tier != null)) {
+          await pool.query(
+            `UPDATE broker_fixtures
+             SET timeline_events_json = jsonb_set(
+                   jsonb_set(
+                     COALESCE(timeline_events_json, '[]'::jsonb),
+                     '{-1,databridge_trust_rating}',
+                     $1::jsonb,
+                     true
+                   ),
+                   '{-1,databridge_verification_tier}',
+                   $2::jsonb,
+                   true
+                 ),
+                 updated_at = NOW()
+             WHERE id = $3;`,
+            [
+              JSON.stringify(repRes.trust_rating ?? null),
+              JSON.stringify(repRes.verification_tier ?? null),
+              fixture.id,
+            ]
+          ).catch((upErr) => console.warn('[guest-pda-invite] Note updating databridge ratings in timeline:', upErr));
+        }
+      } catch (repErr) {
+        console.warn('[guest-pda-invite] Non-blocking reputation sync notice:', repErr);
+      }
 
       return Response.json(
         {

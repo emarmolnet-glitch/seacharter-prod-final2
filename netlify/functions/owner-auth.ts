@@ -5,6 +5,7 @@ import {
   authenticateOwnerRequest,
   ensureSeedData,
 } from './_shared/owner-auth-helper.js';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 export default async (request: Request, _context: Context) => {
   // CORS Preflight
@@ -206,10 +207,12 @@ export default async (request: Request, _context: Context) => {
             const normReqRef = requestedRef.trim().toUpperCase();
             const hasBf = (bfRes.rows || []).some((r: any) =>
               String(r.cargo_route_id || '').trim().toUpperCase() === normReqRef ||
-              String(r.id || '') === requestedRef
+              String(r.id || '') === requestedRef ||
+              `OFF-${r.id}`.toUpperCase() === normReqRef
             );
             const hasGi = giRows.some((r: any) =>
-              String(r.expediente_id || '').trim().toUpperCase() === normReqRef
+              String(r.expediente_id || '').trim().toUpperCase() === normReqRef ||
+              `OFF-${r.expediente_id}`.toUpperCase() === normReqRef
             );
             if (hasBf || hasGi) {
               claimed_ref = requestedRef;
@@ -217,6 +220,20 @@ export default async (request: Request, _context: Context) => {
           }
         } catch (linkErr: any) {
           console.warn('[owner-auth] Note linking user expedientes (zero-leak):', linkErr?.message || linkErr);
+        }
+
+        // Asynchronous DataBridge reputation event emission (non-blocking)
+        try {
+          await emitReputationEvent({
+            event_type: 'ACCOUNT_REGISTERED',
+            role: user.role,
+            expediente_ref: claimed_ref || `REG-${user.user_id}`,
+            email: user.email,
+            company_name: user.org_name,
+            contact_name: user.full_name,
+          });
+        } catch (repErr) {
+          console.warn('[owner-auth] Non-blocking reputation event error on register:', repErr);
         }
 
         return Response.json({

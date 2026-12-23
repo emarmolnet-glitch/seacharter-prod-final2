@@ -132,6 +132,8 @@
               <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
                 <i class="fa-solid fa-shield-halved mr-1"></i> Borrador de Recap Protegido · Zero-Leak
               </span>
+              <span id="counterparty-trust-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              </span>
             </div>
             <h2 class="text-lg font-black text-slate-900 mt-1" id="card-route-title">
               Cargando ruta...
@@ -602,6 +604,16 @@
 
           // Populate Operation Card
           document.getElementById('card-offer-ref').textContent = op.offer_ref || 'OFF-RECAP';
+
+          // Counterparty Trust Badge (Zero-Leak DataBridge Rating)
+          var trustBadge = document.getElementById('counterparty-trust-badge');
+          if (trustBadge && data.counterparty_trust && data.counterparty_trust.trust_rating != null) {
+            var ratingNum = Number(data.counterparty_trust.trust_rating);
+            var formattedRating = !isNaN(ratingNum) ? ratingNum.toFixed(1) : data.counterparty_trust.trust_rating;
+            trustBadge.textContent = '★ ' + formattedRating + '/5 · Solicitante Verificado (DataBridge)';
+            trustBadge.classList.remove('hidden');
+          }
+
           document.getElementById('card-route-title').textContent = (op.load_port || 'POL') + ' ➔ ' + (op.discharge_port || 'POD');
 
           var rateBasis = op.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (op.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
