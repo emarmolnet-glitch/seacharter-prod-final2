@@ -152,6 +152,12 @@ export default async (request: Request, _context: Context) => {
             client_counter_notes: f.client_counter_notes ?? null,
             client_responded_at: f.client_responded_at ?? null,
             deal_invite_id: f.deal_invite_id != null ? Number(f.deal_invite_id) : null,
+            recap_owner_sent_at: f.recap_owner_sent_at ?? null,
+            recap_owner_email: f.recap_owner_email ?? null,
+            recap_owner_invite_id: f.recap_owner_invite_id != null ? Number(f.recap_owner_invite_id) : null,
+            owner_recap_status: f.owner_recap_status ?? null,
+            owner_recap_notes: f.owner_recap_notes ?? null,
+            owner_recap_responded_at: f.owner_recap_responded_at ?? null,
             timeline_events_json: f.timeline_events_json || [],
             created_at: f.created_at || new Date().toISOString(),
           };

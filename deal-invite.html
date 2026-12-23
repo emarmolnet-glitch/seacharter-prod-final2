@@ -179,12 +179,12 @@
               Panel de Decisión Comercial
             </h4>
           </div>
-          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 uppercase">
+          <span id="decision-stage-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 uppercase">
             Sujeto a Confirmación (On Subs)
           </span>
         </div>
 
-        <p class="text-xs text-slate-600 leading-relaxed">
+        <p id="decision-intro-text" class="text-xs text-slate-600 leading-relaxed">
           Usted puede aceptar la oferta para avanzar a la fase Bóveda NDA y preparación de Recap definitivo, remitir una contraoferta formal con su tarifa objetivo, o declinar la propuesta.
         </p>
 
@@ -462,7 +462,7 @@
             if (emailLink) {
               if (bc.email) {
                 emailLink.textContent = bc.email;
-                emailLink.href = 'mailto:' + encodeURIComponent(bc.email);
+                emailLink.href = 'mailto:' + bc.email.trim();
                 emailLink.classList.remove('hidden');
               } else {
                 emailLink.textContent = '';
@@ -489,14 +489,23 @@
           const decisionCompleted = document.getElementById('decision-completed');
           const decisionCompletedTitle = document.getElementById('decision-completed-title');
           const decisionCompletedDesc = document.getElementById('decision-completed-desc');
+          const decisionStageBadge = document.getElementById('decision-stage-badge');
+          const decisionIntroText = document.getElementById('decision-intro-text');
 
           if (offer.response_status && offer.response_status !== 'PENDING') {
             decisionActions.classList.add('hidden');
             decisionCompleted.classList.remove('hidden');
 
             if (offer.response_status === 'ACCEPTED_ON_SUBS') {
-              decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
-              decisionCompletedDesc.textContent = 'Usted ha aceptado esta oferta. El Chartering Desk está coordinando la confirmación con el armador y apertura de NDA.';
+              if (Boolean(data.nda_unlocked || data.broker_contact)) {
+                if (decisionStageBadge) decisionStageBadge.textContent = 'Bóveda NDA Abierta · En Recap';
+                if (decisionIntroText) decisionIntroText.textContent = 'La Bóveda NDA ha sido abierta bilateralmente. Su bróker asignado coordina actualmente la nominación formal del buque y la preparación del Recap definitivo.';
+                decisionCompletedTitle.textContent = 'Bóveda NDA Abierta · Operación en Fase de Recap';
+                decisionCompletedDesc.textContent = 'Su aceptación On Subs ha sido validada y la Bóveda NDA está abierta. Puede contactar directamente con su bróker asignado en la ficha inferior mientras se formaliza el Recap.';
+              } else {
+                decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
+                decisionCompletedDesc.textContent = 'Usted ha aceptado esta oferta. El Chartering Desk está coordinando la confirmación con el armador y apertura de NDA.';
+              }
             } else if (offer.response_status === 'COUNTER_OFFER') {
               decisionCompletedTitle.textContent = `Contraoferta Remitida ($${Number(offer.counter_rate_usd || 0).toFixed(2)}/MT)`;
               decisionCompletedDesc.textContent = 'Su contraoferta ha sido transmitida al bróker para negociación con el armador.';

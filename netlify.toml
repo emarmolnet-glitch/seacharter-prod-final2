@@ -41,6 +41,30 @@
   force = true
 
 [[redirects]]
+  from = "/api/send-owner-recap"
+  to = "/.netlify/functions/send-owner-recap"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-owner-recap/*"
+  to = "/.netlify/functions/send-owner-recap"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-recap-invite"
+  to = "/.netlify/functions/guest-recap-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-recap-invite/*"
+  to = "/.netlify/functions/guest-recap-invite"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/broker-fixtures"
   to = "/.netlify/functions/broker-fixtures"
   status = 200
@@ -85,6 +109,18 @@
 [[redirects]]
   from = "/deal-invite/*"
   to = "/deal-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/recap-invite"
+  to = "/recap-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/recap-invite/*"
+  to = "/recap-invite.html"
   status = 200
   force = true
 
