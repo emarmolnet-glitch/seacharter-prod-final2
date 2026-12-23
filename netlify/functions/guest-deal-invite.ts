@@ -1,7 +1,8 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
-import { resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { buildRoleSafeCpDocument } from './lib/cpDocumentBuilder.mjs';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -567,6 +568,144 @@ export default async (request: Request, _context: Context) => {
         console.warn('[guest-deal-invite] Error checking mandate verification:', mErr);
       }
 
+      // 8. Resolve C/P Verification (ZERO-LEAK: Only if NDA is unlocked and stage is CP_SENT_FOR_VERIFICATION or CP_FINAL_ISSUED)
+      let cpVerificationData: any = null;
+      if (isNdaUnlocked && activeRecapRow && ['CP_SENT_FOR_VERIFICATION', 'CP_FINAL_ISSUED'].includes(activeRecapRow.workflow_stage)) {
+        const contractRef = activeRecapRow.charter_party_number || `CP-${new Date().getFullYear()}-${fixture.id}`;
+        const rawVessel =
+          fixture.vessel_name ||
+          fixture.linked_vessel_name ||
+          activeRecapRow.final_recap_json?.vesselName ||
+          activeRecapRow.owner_proposal_json?.vesselName ||
+          'TBN (Buque Nominado)';
+        const vName = formatVesselDisplayName(rawVessel);
+        const vImo =
+          fixture.vessel_imo ||
+          fixture.linked_vessel_imo ||
+          activeRecapRow.final_recap_json?.vesselImo ||
+          activeRecapRow.owner_proposal_json?.vesselImo ||
+          null;
+
+        let cpStatus: 'PENDING' | 'VERIFIED' | 'REMARKS' = 'PENDING';
+        if (activeRecapRow.charterer_cp_verified_at) {
+          cpStatus = 'VERIFIED';
+        } else if (activeRecapRow.charterer_cp_remarks) {
+          cpStatus = 'REMARKS';
+        }
+
+        const cpRespondedAt = activeRecapRow.charterer_cp_verified_at || (activeRecapRow.charterer_cp_remarks ? (activeRecapRow.updated_at || null) : null);
+        const bd = activeRecapRow.broker_draft_json || {};
+        const frJson = activeRecapRow.final_recap_json || {};
+        const cpJson = activeRecapRow.charter_party_json || {};
+
+        // ZERO-LEAK Rate: Strictly charterer rate (client_offer_rate_usd, freight_rate_usd, final_recap_json.freightRateUsd - NEVER owner_quoted_rate_usd!)
+        let chartererRateUsd: number | null = null;
+        if (fixture.client_offer_rate_usd != null && Number(fixture.client_offer_rate_usd) > 0) {
+          chartererRateUsd = Number(fixture.client_offer_rate_usd);
+        } else if (fixture.freight_rate_usd != null && Number(fixture.freight_rate_usd) > 0) {
+          chartererRateUsd = Number(fixture.freight_rate_usd);
+        } else if (frJson.freightRateUsd != null && Number(frJson.freightRateUsd) > 0) {
+          chartererRateUsd = Number(frJson.freightRateUsd);
+        }
+
+        const effectiveCpLaycan =
+          formatLaycanRange(fixture.laycan_start, fixture.laycan_end) ||
+          frJson.laycan ||
+          bd.laycan ||
+          cargoData.laycan ||
+          'A convenir';
+
+        const rawDemurrage =
+          cpJson.demurrageRateUsd ??
+          cpJson.demurrage_rate_usd ??
+          cpJson.editorState?.demurrageRateUsd ??
+          cpJson.editorState?.demurrage ??
+          frJson.demurrageRateUsd ??
+          bd.demurrageRateUsd ??
+          null;
+        const resolvedDemurrage = rawDemurrage != null && !isNaN(Number(rawDemurrage)) ? Number(rawDemurrage) : null;
+
+        const rawDespatch =
+          cpJson.despatchRateUsd ??
+          cpJson.despatch_rate_usd ??
+          cpJson.editorState?.despatchRateUsd ??
+          cpJson.editorState?.despatch ??
+          frJson.despatchRateUsd ??
+          bd.despatchRateUsd ??
+          null;
+        const resolvedDespatch = rawDespatch != null && !isNaN(Number(rawDespatch)) ? Number(rawDespatch) : null;
+
+        const chartererCpDocText = buildRoleSafeCpDocument({
+          fixture,
+          recapRow: activeRecapRow,
+          role: 'CHARTERER',
+          contractRef,
+          vesselName: vName,
+          vesselImo: vImo,
+          laycan: effectiveCpLaycan,
+          rateUsd: chartererRateUsd,
+          rateBasis: fixture.rate_basis || frJson.rateBasis || bd.rateBasis || 'PER_MT',
+          mandateVerified,
+        });
+
+        cpVerificationData = {
+          contract_ref: contractRef,
+          workflow_stage: activeRecapRow.workflow_stage,
+          vessel_name: vName,
+          vessel_imo: vImo,
+          load_port: fixture.load_port || cargoData.pol || 'POL',
+          discharge_port: fixture.discharge_port || cargoData.pod || 'POD',
+          laycan: effectiveCpLaycan,
+          rate_usd: chartererRateUsd,
+          rate_basis: fixture.rate_basis || frJson.rateBasis || bd.rateBasis || 'PER_MT',
+          terms: frJson.terms || bd.freightTerms || fixture.terms || 'FIOST 1/1',
+          laytime_terms: bd.laytimeTerms || 'SHINC',
+          demurrage_rate_usd: resolvedDemurrage,
+          despatch_rate_usd: resolvedDespatch,
+          law_arbitration: bd.lawArbitration || 'English Law, London Arbitration (LMAA Terms)',
+          special_clauses: bd.specialClauses || cpJson.special_clauses || [],
+          sent_at: activeRecapRow.cp_sent_for_verification_at || activeRecapRow.updated_at || fixture.created_at,
+          status: cpStatus,
+          remarks: activeRecapRow.charterer_cp_remarks || null,
+          responded_at: cpRespondedAt,
+          cp_document_text: chartererCpDocText,
+        };
+
+        timeline.push({
+          id: 'CP_SENT_FOR_VERIFICATION',
+          step: 8,
+          title: 'Borrador C/P GENCON 94 Emitido para Verificación',
+          description: `El Chartering Desk ha emitido el borrador C/P ${contractRef} para su verificación y aprobación bilateral.`,
+          at: cpVerificationData.sent_at || new Date().toISOString(),
+          badge: 'C/P en Verificación',
+          status: 'COMPLETED',
+        });
+
+        if (cpStatus === 'VERIFIED') {
+          timeline.push({
+            id: 'CHARTERER_CP_VERIFICATION_RESPONSE',
+            step: 9,
+            title: 'Borrador C/P Aprobado por el Fletador',
+            description: `Ha verificado y aprobado formalmente el clausulado del borrador C/P.${cpVerificationData.remarks ? ` Notas: "${cpVerificationData.remarks}"` : ''}`,
+            at: cpRespondedAt || new Date().toISOString(),
+            badge: 'Aprobado ✅',
+            status: 'COMPLETED',
+            action_result: 'VERIFIED',
+          });
+        } else if (cpStatus === 'REMARKS') {
+          timeline.push({
+            id: 'CHARTERER_CP_VERIFICATION_RESPONSE',
+            step: 9,
+            title: 'Observaciones al Borrador C/P Registradas',
+            description: `Ha solicitado correcciones en el borrador C/P: "${cpVerificationData.remarks}". El Chartering Desk coordinará los ajustes necesarios.`,
+            at: cpRespondedAt || new Date().toISOString(),
+            badge: 'Observaciones ⚠️',
+            status: 'COMPLETED',
+            action_result: 'REMARKS',
+          });
+        }
+      }
+
       return Response.json(
         {
           ok: true,
@@ -579,6 +718,7 @@ export default async (request: Request, _context: Context) => {
           broker_contact: brokerContact,
           nda_unlocked: Boolean(isNdaUnlocked),
           final_recap: finalRecapData,
+          cp_verification: cpVerificationData,
           mandate_verified: Boolean(mandateVerified),
         },
         { status: 200, headers: CORS_HEADERS }
@@ -606,7 +746,7 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    const { token, action, counter_rate_usd, counter_notes, notes } = body;
+    const { token, action, counter_rate_usd, counter_notes, notes, decision } = body;
 
     if (!token || !token.trim()) {
       return Response.json(
@@ -615,10 +755,10 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    const validActions = ['ACCEPT', 'COUNTER', 'DECLINE', 'ACCEPT_FINAL_RECAP', 'REQUEST_FINAL_RECAP_AMENDMENT'];
+    const validActions = ['ACCEPT', 'COUNTER', 'DECLINE', 'ACCEPT_FINAL_RECAP', 'REQUEST_FINAL_RECAP_AMENDMENT', 'VERIFY_CP_CHARTERER'];
     if (!action || !validActions.includes(action)) {
       return Response.json(
-        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER, DECLINE, ACCEPT_FINAL_RECAP o REQUEST_FINAL_RECAP_AMENDMENT.' },
+        { ok: false, error: 'Acción no válida. Se requiere ACCEPT, COUNTER, DECLINE, ACCEPT_FINAL_RECAP, REQUEST_FINAL_RECAP_AMENDMENT o VERIFY_CP_CHARTERER.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -669,6 +809,94 @@ export default async (request: Request, _context: Context) => {
       }
 
       const fixture = fixRes.rows[0];
+
+      // Manejo de acción de verificación C/P
+      if (action === 'VERIFY_CP_CHARTERER') {
+        const cleanDecision = (decision || body.status || '').toString().trim().toUpperCase();
+        if (!['VERIFIED', 'REMARKS'].includes(cleanDecision)) {
+          return Response.json(
+            { ok: false, error: 'Decisión inválida. Se requiere VERIFIED o REMARKS.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const cleanNotes = notes ? String(notes).trim() : null;
+        if (cleanDecision === 'REMARKS' && !cleanNotes) {
+          return Response.json(
+            { ok: false, error: 'Debe especificar las observaciones o ajustes solicitados en el borrador C/P.' },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+
+        const eventPayload = {
+          type: 'CHARTERER_CP_VERIFICATION_RESPONSE',
+          at: new Date().toISOString(),
+          decision: cleanDecision,
+          notes: cleanNotes || null,
+          party: 'CHARTERER',
+          client_email: invite.invited_email,
+        };
+
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+               updated_at = NOW()
+           WHERE id = $2;`,
+          [
+            JSON.stringify([eventPayload]),
+            fixture.id,
+          ]
+        );
+
+        // Sincronizar fixture_recaps
+        try {
+          if (cleanDecision === 'VERIFIED') {
+            await pool.query(
+              `UPDATE fixture_recaps
+               SET charterer_cp_verified_at = NOW(),
+                   charterer_cp_remarks = COALESCE(NULLIF($1, ''), charterer_cp_remarks),
+                   recap_text = COALESCE(recap_text, '') || ' [CP_VERIFICATION] Fletador verificó la Charter Party.',
+                   updated_at = NOW()
+               WHERE fixture_id::text = $2;`,
+              [cleanNotes || null, String(fixture.id)]
+            );
+          } else {
+            await pool.query(
+              `UPDATE fixture_recaps
+               SET charterer_cp_verified_at = NULL,
+                   charterer_cp_remarks = $1,
+                   recap_text = COALESCE(recap_text, '') || ' [CP_REMARKS] Fletador solicitó correcciones en C/P.',
+                   updated_at = NOW()
+               WHERE fixture_id::text = $2;`,
+              [cleanNotes, String(fixture.id)]
+            );
+          }
+        } catch (frErr) {
+          console.warn('[guest-deal-invite] Note updating fixture_recaps on VERIFY_CP_CHARTERER:', frErr);
+        }
+
+        await pool.query(
+          `UPDATE guest_invites
+           SET submitted_at = NOW(),
+               use_count = use_count + 1
+           WHERE id = $1;`,
+          [invite.id]
+        );
+
+        return Response.json(
+          {
+            ok: true,
+            action: 'VERIFY_CP_CHARTERER',
+            decision: cleanDecision,
+            status: cleanDecision,
+            notes: cleanNotes,
+            message: cleanDecision === 'VERIFIED'
+              ? 'Borrador C/P GENCON 94 verificado y aprobado formalmente.'
+              : 'Observaciones al borrador C/P registradas exitosamente.',
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
 
       // Manejo de acciones sobre Fixture Recap Definitivo
       if (action === 'ACCEPT_FINAL_RECAP') {

@@ -65,6 +65,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/send-cp-verification"
+  to = "/.netlify/functions/send-cp-verification"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-cp-verification/*"
+  to = "/.netlify/functions/send-cp-verification"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/guest-recap-invite"
   to = "/.netlify/functions/guest-recap-invite"
   status = 200
