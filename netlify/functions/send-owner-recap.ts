@@ -156,7 +156,50 @@ export default async (request: Request, _context: Context) => {
 
     const effectiveRateBasis = rateBasis || fixture.rate_basis || 'PER_MT';
     const effectiveTerms = terms || fixture.terms || 'FIOST 1/1';
-    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end, laycan);
+
+    // Resolver laycan: si fixture.laycan_start y fixture.laycan_end son nulos, consultar fixture_recaps o cargo_inquiries
+    let resolvedLaycanStart = fixture.laycan_start;
+    let resolvedLaycanEnd = fixture.laycan_end;
+    let resolvedLaycanFallback: string | undefined = laycan;
+
+    if (!resolvedLaycanStart && !resolvedLaycanEnd) {
+      // 1. Intentar resolver desde fixture_recaps.broker_draft_json
+      try {
+        const frRes = await pool.query(
+          `SELECT broker_draft_json FROM fixture_recaps WHERE fixture_id::text = $1 ORDER BY id DESC LIMIT 1;`,
+          [String(fixture.id)]
+        );
+        if (frRes.rows && frRes.rows.length > 0 && frRes.rows[0].broker_draft_json) {
+          const bd = frRes.rows[0].broker_draft_json;
+          if (bd.laycanStart || bd.laycanEnd || bd.laycan_start || bd.laycan_end) {
+            resolvedLaycanStart = bd.laycanStart || bd.laycan_start;
+            resolvedLaycanEnd = bd.laycanEnd || bd.laycan_end;
+          } else if (bd.laycan && typeof bd.laycan === 'string' && bd.laycan.trim()) {
+            resolvedLaycanFallback = resolvedLaycanFallback || bd.laycan.trim();
+          }
+        }
+      } catch (frErr) {
+        console.warn('[send-owner-recap] Note querying fixture_recaps for laycan:', frErr);
+      }
+
+      // 2. Si aún no hay fechas, intentar resolver desde cargo_inquiries
+      if (!resolvedLaycanStart && !resolvedLaycanEnd && !resolvedLaycanFallback) {
+        try {
+          const inqRes = await pool.query(
+            `SELECT laycan_start, laycan_end FROM cargo_inquiries WHERE id::text = $1 OR broker_fixture_id::text = $2 ORDER BY created_at DESC LIMIT 1;`,
+            [String(fixture.charterer_cargo_id || ''), String(fixture.id)]
+          );
+          if (inqRes.rows && inqRes.rows.length > 0) {
+            resolvedLaycanStart = inqRes.rows[0].laycan_start;
+            resolvedLaycanEnd = inqRes.rows[0].laycan_end;
+          }
+        } catch (inqErr) {
+          console.warn('[send-owner-recap] Note querying cargo_inquiries for laycan:', inqErr);
+        }
+      }
+    }
+
+    const effectiveLaycan = formatLaycanRange(resolvedLaycanStart, resolvedLaycanEnd, resolvedLaycanFallback);
     const effectiveVesselName = vesselName || fixture.vessel_name || fixture.linked_vessel_name || '';
     const effectiveVesselImo = vesselImo || fixture.vessel_imo || fixture.linked_vessel_imo || '';
 
@@ -390,11 +433,11 @@ export default async (request: Request, _context: Context) => {
                 </tr>` : ''}
               </table>
 
-              <!-- BOTÓN CTA LIMPIO -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px;">
+              <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK -->
+              <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto 24px auto;">
                 <tr>
-                  <td align="center">
-                    <a href="${ctaUrl}" style="display: inline-block; background-color: #1E40AF; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 28px; border-radius: 8px; box-shadow: 0 4px 12px rgba(30,64,175,0.3); text-align: center;">
+                  <td align="center" bgcolor="#1E40AF" style="background-color:#1E40AF; border-radius:8px; padding:14px 28px;">
+                    <a href="${ctaUrl}" target="_blank" style="color:#FFFFFF; font-weight:700; text-decoration:none; display:inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                       Revisar Borrador de Recap y Nominar Buque ➔
                     </a>
                   </td>

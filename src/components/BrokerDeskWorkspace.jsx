@@ -85,6 +85,17 @@ export {
   formatOfferBadgeLabel,
 };
 
+export function formatSafeDateTime(dateValue) {
+  if (!dateValue) return '';
+  try {
+    const d = new Date(dateValue);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+  } catch (_) {
+    return '';
+  }
+}
+
 export function formatAisRelativeTime(dateString) {
   if (!dateString) return '';
   const date = new Date(dateString);
@@ -1996,7 +2007,7 @@ export default function BrokerDeskWorkspace() {
   // Fixture activo en el Drawer derecho
   const drawerFixture = useMemo(() => {
     if (!drawerFixtureId) return null;
-    return fixtures.find((f) => f.id === drawerFixtureId) || null;
+    return fixtures.find((f) => String(f.id) === String(drawerFixtureId)) || null;
   }, [drawerFixtureId, fixtures]);
 
   // Sincronizar notas cuando cambia el fixture en el Drawer
@@ -6698,6 +6709,9 @@ export default function BrokerDeskWorkspace() {
       );
 
       await loadFixturesData();
+      if (fixId) {
+        setDrawerFixtureId(fixId);
+      }
     } catch (err) {
       console.error('[BrokerDesk] Error sending owner recap:', err);
       showNotice('Error de conexión al enviar borrador de recap', 'error');
@@ -13627,7 +13641,7 @@ export default function BrokerDeskWorkspace() {
                             </span>
                             {f.recap_owner_sent_at && (
                               <span className="text-[9px] font-mono text-slate-500">
-                                Enviado: {new Date(f.recap_owner_sent_at).toLocaleDateString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}
+                                Enviado: {formatSafeDateTime(f.recap_owner_sent_at)}
                               </span>
                             )}
                           </div>

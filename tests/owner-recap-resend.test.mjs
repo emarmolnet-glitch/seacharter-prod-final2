@@ -149,6 +149,8 @@ async function setupTestDb() {
       broker_fixture_id text,
       owner_email text,
       counterparty_email text,
+      laycan_start text,
+      laycan_end text,
       mandate_proof_data text,
       mandate_proof_name text,
       mandate_status text,
@@ -535,4 +537,188 @@ test('5. Empaquetado zipFunction para send-owner-recap y guest-recap-invite devu
   const guestZip = await zipFunction('netlify/functions/guest-recap-invite.ts', '/tmp/fn-test');
   assert.ok(Array.isArray(guestZip.routes));
   assert.equal(guestZip.routes.length, 0, 'guest-recap-invite no debe tener export const config con routes');
+});
+
+test('6. send-owner-recap: Botón compatible con Outlook de escritorio y resolución de laycan fallback', async () => {
+  const db = await setupTestDb();
+
+  // Caso A: Fixture sin laycan_start/end en broker_fixtures, pero con broker_draft_json en fixture_recaps
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      load_port, discharge_port, cargo_type, quantity_mt,
+      laycan_start, laycan_end, freight_rate_usd, rate_basis
+    ) VALUES (
+      301, 'broker-200', 'Naviera Cantábrico SL', 'armador@cantabrico.com',
+      'Santander', 'Rotterdam', 'Acero', 8000,
+      NULL, NULL, 24.50, 'PER_MT'
+    );
+  `);
+
+  await db.query(`
+    INSERT INTO fixture_recaps (
+      fixture_id, workflow_stage, broker_draft_json
+    ) VALUES (
+      '301', 'DRAFT',
+      '{"laycanStart": "2026-10-05", "laycanEnd": "2026-10-12"}'::jsonb
+    );
+  `);
+
+  let capturedPayload = null;
+  const originalFetch = global.fetch;
+  global.fetch = async (url, options) => {
+    if (String(url).includes('api.resend.com')) {
+      capturedPayload = JSON.parse(options.body);
+      return new Response(JSON.stringify({ id: 'msg_outlook_test_301' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return originalFetch(url, options);
+  };
+
+  process.env.RESEND_API_KEY = 're_test_mock_api_key';
+
+  try {
+    const req = new Request('http://localhost/api/send-owner-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({ fixtureId: 301 }),
+    });
+
+    const res = await sendOwnerRecapHandler(req, {});
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+
+    assert.ok(capturedPayload);
+    const html = capturedPayload.html;
+
+    // Verificar botón con tabla HTML compatible con Outlook de escritorio
+    assert.match(html, /<td[^>]*bgcolor="#1E40AF"[^>]*style="[^"]*background-color:\s*#1E40AF;[^"]*border-radius:\s*8px;[^"]*padding:\s*14px 28px;[^"]*"/i);
+    assert.match(html, /<a[^>]*style="[^"]*color:\s*#FFFFFF;[^"]*font-weight:\s*700;[^"]*text-decoration:\s*none;[^"]*display:\s*inline-block;[^"]*"/i);
+
+    // Verificar resolución de laycan desde fixture_recaps.broker_draft_json
+    assert.match(html, /2026-10-05 - 2026-10-12/);
+
+    // Caso B: Fixture sin laycan en broker_fixtures ni en fixture_recaps, pero en cargo_inquiries
+    capturedPayload = null;
+    await db.query(`
+      INSERT INTO broker_fixtures (
+        id, broker_user_id, counterparty_name, counterparty_email,
+        load_port, discharge_port, cargo_type, quantity_mt,
+        laycan_start, laycan_end, freight_rate_usd, rate_basis, charterer_cargo_id
+      ) VALUES (
+        302, 'broker-200', 'Naviera Galicia SL', 'armador@galicia.com',
+        'Vigo', 'Liverpool', 'Granito', 5000,
+        NULL, NULL, 30.00, 'PER_MT', 'cargo-inq-777'
+      );
+    `);
+
+    await db.query(`
+      INSERT INTO cargo_inquiries (
+        id, broker_fixture_id, laycan_start, laycan_end
+      ) VALUES (
+        'cargo-inq-777', '302', '2026-11-01', '2026-11-10'
+      );
+    `);
+
+    const req2 = new Request('http://localhost/api/send-owner-recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'BROKER' },
+      body: JSON.stringify({ fixtureId: 302 }),
+    });
+
+    const res2 = await sendOwnerRecapHandler(req2, {});
+    assert.equal(res2.status, 200);
+    assert.ok(capturedPayload);
+    assert.match(capturedPayload.html, /2026-11-01 - 2026-11-10/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('7. POST /api/guest-recap-invite: Valida expires_at <= Date.now() devolviendo 410 igual que en GET', async () => {
+  const db = await setupTestDb();
+
+  const expiredToken = 'expired_recap_token_test_1234567890abcdef';
+  const expiredHash = sha256(expiredToken);
+
+  await db.query(`
+    INSERT INTO guest_invites (
+      id, token_hash, invite_type, expediente_id, company_name,
+      invited_email, invited_role, max_uses, use_count, status,
+      expires_at, created_at
+    ) VALUES (
+      991, $1, 'RECAP_OWNER', '256', 'Armador Caducado SA',
+      'caducado@armador.com', 'OWNER', 10, 0, 'SENT',
+      NOW() - INTERVAL '2 hours', NOW() - INTERVAL '10 days'
+    );
+  `, [expiredHash]);
+
+  // GET con token caducado devuelve 410
+  const getReq = new Request(`http://localhost/api/guest-recap-invite?token=${expiredToken}`, { method: 'GET' });
+  const getRes = await guestRecapInviteHandler(getReq, {});
+  assert.equal(getRes.status, 410);
+  const getData = await getRes.json();
+  assert.equal(getData.ok, false);
+  assert.equal(getData.error, 'Este enlace ha caducado.');
+
+  // POST con token caducado debe devolver también 410
+  const postReq = new Request('http://localhost/api/guest-recap-invite', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: expiredToken,
+      action: 'CONFIRM_NOMINATION',
+      vessel_name: 'M/V TIME EXPIRED',
+    }),
+  });
+  const postRes = await guestRecapInviteHandler(postReq, {});
+  assert.equal(postRes.status, 410);
+  const postData = await postRes.json();
+  assert.equal(postData.ok, false);
+  assert.equal(postData.error, 'Este enlace ha caducado.');
+});
+
+test('8. Regresión BrokerDeskWorkspace: ausencia de toLocaleDateString con timeStyle y formateo seguro', async () => {
+  const workspaceCode = readFileSync(path.resolve('src/components/BrokerDeskWorkspace.jsx'), 'utf8');
+
+  // Verificar que NO existe ninguna llamada a toLocaleDateString que combine timeStyle
+  const badPattern = /toLocaleDateString\s*\([^)]*timeStyle/g;
+  const matches = workspaceCode.match(badPattern);
+  assert.equal(matches, null, 'BrokerDeskWorkspace.jsx no debe contener toLocaleDateString con timeStyle');
+
+  // Verificar que formatSafeDateTime está definido y usa toLocaleString con try/catch
+  assert.match(workspaceCode, /function\s+formatSafeDateTime/);
+  assert.match(workspaceCode, /toLocaleString\s*\(\s*['"]es-ES['"],\s*\{\s*dateStyle:\s*['"]short['"],\s*timeStyle:\s*['"]short['"]\s*\}\s*\)/);
+
+  // Evaluar comportamiento de toLocaleString vs toLocaleDateString en entorno Node/JS
+  // toLocaleDateString con timeStyle lanza error
+  assert.throws(() => {
+    new Date().toLocaleDateString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+  }, /Invalid option/i);
+
+  // toLocaleString con timeStyle funciona sin error
+  const sampleIso = '2026-12-23T16:00:00.000Z';
+  const formatted = new Date(sampleIso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+  assert.ok(typeof formatted === 'string' && formatted.length > 0);
+
+  // Test de la función helper segura
+  const formatSafeHelper = (dateValue) => {
+    if (!dateValue) return '';
+    try {
+      const d = new Date(dateValue);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+    } catch (_) {
+      return '';
+    }
+  };
+
+  assert.equal(formatSafeHelper(null), '');
+  assert.equal(formatSafeHelper(undefined), '');
+  assert.equal(formatSafeHelper(''), '');
+  assert.equal(formatSafeHelper('invalid-date-xyz'), '');
+  assert.ok(formatSafeHelper(sampleIso).includes('/'));
 });
