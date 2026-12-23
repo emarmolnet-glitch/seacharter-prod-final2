@@ -1,6 +1,19 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    <!-- Route guard para vistas invitadas aisladas (Zero-Leak) -->
+    <script>
+        (function() {
+            if (typeof window !== 'undefined' && window.location) {
+                var p = window.location.pathname || '';
+                if (p === '/quote-invite' || p.startsWith('/quote-invite/')) {
+                    window.location.replace('/quote-invite.html' + window.location.search);
+                } else if (p === '/cargo-invite' || p.startsWith('/cargo-invite/')) {
+                    window.location.replace('/cargo-invite.html' + window.location.search);
+                }
+            }
+        })();
+    </script>
     <!-- Blindaje Anti-Crash de React frente a mutaciones <font> de Google Translate -->
     <script>
         (function installReactGoogleTranslateShield() {

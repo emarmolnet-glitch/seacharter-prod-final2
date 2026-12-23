@@ -5,6 +5,42 @@
   force = true
 
 [[redirects]]
+  from = "/api/guest-quote-invite"
+  to = "/.netlify/functions/guest-quote-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-cargo-invite"
+  to = "/.netlify/functions/guest-cargo-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/quote-invite"
+  to = "/quote-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/quote-invite/*"
+  to = "/quote-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/cargo-invite"
+  to = "/cargo-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/cargo-invite/*"
+  to = "/cargo-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/port-info"
   to = "/.netlify/functions/port-info"
   status = 200

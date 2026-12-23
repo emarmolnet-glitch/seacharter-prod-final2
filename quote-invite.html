@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Cotización Rápida de Flete (Invitado)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 25%, rgba(30, 64, 175, 0.28) 0%, rgba(11, 31, 58, 0.72) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-indigo-500 selection:text-white relative">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS DESENFOCADOS (ZERO-LEAK) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[12%] left-1/2 -translate-x-1/2 w-[750px] h-[450px] bg-blue-600/15 rounded-full blur-[120px]"></div>
+    <div class="absolute top-[28%] left-1/4 w-[500px] h-[350px] bg-indigo-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          Acceso Invitado Seguro · Circuito Doble Ciego
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO (SOBRE FONDO OSCURO) -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-indigo-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p class="text-slate-100 font-medium">Validando enlace de invitación y resolviendo especificaciones del mandato...</p>
+      <p class="text-xs text-slate-400 mt-1 font-mono">Verificando protocolo Zero-Leak y datos portuarios</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO (MODAL TRANSLUCIDO) -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Enlace no disponible</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        Este enlace de cotización es inválido, ha caducado o ya ha agotado el número máximo de usos permitidos bajo las políticas de seguridad de SeaCharter Core PRO.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i>¿Necesita acceso a esta operación?</p>
+        <p>Póngase en contacto con el bróker o fletador responsable para solicitar la emisión de un nuevo enlace de cotización verificado.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: ACTIVO (VENTANA MODAL FLOTANTE TRANSLUCIDA ESTILO SEACHARTER) -->
+    <div id="state-active" class="hidden bg-white/90 backdrop-blur-xl border border-white/30 rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] p-6 sm:p-7 space-y-6">
+
+      <!-- BANNER DE BIENVENIDA INVITADO -->
+      <div class="p-3.5 rounded-xl bg-slate-50/85 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+        <div class="flex items-center gap-2">
+          <span class="text-slate-500">Compañía invitada:</span>
+          <span id="inv-company" class="font-semibold text-slate-900">--</span>
+          <span class="text-slate-400">|</span>
+          <span class="text-slate-500">Rol:</span>
+          <span id="inv-role" class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">ARMADOR / OPERADOR</span>
+        </div>
+        <div class="text-slate-500 font-mono">
+          Válido hasta: <span id="inv-expires" class="text-slate-900 font-semibold">--</span>
+        </div>
+      </div>
+
+      <!-- 1. TARJETA MANDATO VERIFICADO (CIEGO) -->
+      <div class="p-5 sm:p-6 rounded-xl bg-white/75 border border-slate-200/80 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-mono font-bold" id="cargo-ref">
+              MANDATO VERIFICADO
+            </span>
+            <span class="text-xs text-slate-600 font-medium flex items-center gap-1.5">
+              <i class="fa-solid fa-shield-halved text-emerald-600"></i>
+              Circuito Doble Ciego Activo
+            </span>
+          </div>
+          <span class="text-xs text-slate-500 font-mono" id="cargo-terms-badge">FIOS 1/1</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-4">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wide text-slate-500 block mb-1 font-mono">Mercancía &amp; Volumen</span>
+              <p class="text-xl font-bold text-slate-900 flex items-baseline gap-2">
+                <span id="cargo-commodity">--</span>
+              </p>
+              <p class="text-sm text-indigo-600 font-mono font-semibold mt-0.5" id="cargo-tonnage">-- MT (± 10% MOLOO)</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                <span class="text-[11px] text-slate-500 block font-mono">Laycan Estimado</span>
+                <span class="text-sm font-semibold text-slate-800 mt-1 block" id="cargo-laycan">Prompt</span>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                <span class="text-[11px] text-slate-500 block font-mono">Términos Flete</span>
+                <span class="text-sm font-semibold text-slate-800 mt-1 block" id="cargo-terms">FIOS</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wide text-slate-500 block mb-1 font-mono">Trayecto Marítimo</span>
+              <div class="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80 flex items-center justify-between gap-3">
+                <div class="flex-1 min-w-0">
+                  <span class="text-[10px] text-indigo-600 uppercase font-mono font-semibold block">Puerto de Carga (POL)</span>
+                  <p class="text-base font-bold text-slate-900 truncate" id="cargo-pol">--</p>
+                </div>
+                <div class="text-slate-400 text-lg px-1">➔</div>
+                <div class="flex-1 min-w-0 text-right">
+                  <span class="text-[10px] text-blue-600 uppercase font-mono font-semibold block">Puerto Descarga (POD)</span>
+                  <p class="text-base font-bold text-slate-900 truncate" id="cargo-pod">--</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                <span class="text-[11px] text-slate-500 block font-mono">Ritmo de Carga</span>
+                <span class="text-sm font-semibold text-slate-800 mt-1 block" id="cargo-load-rate">-- MT/D</span>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                <span class="text-[11px] text-slate-500 block font-mono">Ritmo de Descarga</span>
+                <span class="text-sm font-semibold text-slate-800 mt-1 block" id="cargo-disch-rate">-- MT/D</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AVISO DE PROTECCION NDA -->
+        <div class="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80 flex items-start gap-2.5 text-xs text-slate-600 leading-relaxed">
+          <i class="fa-solid fa-lock text-indigo-600 mt-0.5 text-sm"></i>
+          <div>
+            <strong class="text-slate-800">Protección Comercial Zero-Leak:</strong> La identidad del fletador y bróker mandatario se encuentran cifradas bajo contrato de no divulgación. Esta cotización se transmitirá de forma directa y vinculante para emisión de contraoferta o confirmación de stem.
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. INTELIGENCIA PORTUARIA VERIFICADA (POL Y POD) -->
+      <div class="space-y-3">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600 font-mono flex items-center gap-2">
+          <i class="fa-solid fa-anchor text-indigo-600"></i>
+          Especificaciones Portuarias Verificadas
+        </h3>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- CARD POL -->
+          <div class="p-5 rounded-xl bg-white/75 border border-slate-200/80">
+            <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-200/80">
+              <div>
+                <span class="text-[10px] text-indigo-600 uppercase font-mono font-semibold block">Puerto de Carga (POL)</span>
+                <h4 class="font-bold text-sm text-slate-900" id="spec-pol-name">--</h4>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 text-slate-700" id="spec-pol-unlocode">--</span>
+            </div>
+            <dl class="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <dt class="text-slate-500 text-[11px]">Calado Muelle (Berth):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pol-berth">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Calado Canal:</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pol-channel">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Eslora Máx (LOA):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pol-loa">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Manga Máx (Beam):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pol-beam">--</dd>
+              </div>
+              <div class="col-span-2 pt-1 border-t border-slate-200/80 flex items-center justify-between">
+                <span class="text-slate-500 text-[11px]">Grúas Requeridas:</span>
+                <span class="font-medium" id="spec-pol-geared">--</span>
+              </div>
+            </dl>
+          </div>
+
+          <!-- CARD POD -->
+          <div class="p-5 rounded-xl bg-white/75 border border-slate-200/80">
+            <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-200/80">
+              <div>
+                <span class="text-[10px] text-blue-600 uppercase font-mono font-semibold block">Puerto de Descarga (POD)</span>
+                <h4 class="font-bold text-sm text-slate-900" id="spec-pod-name">--</h4>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 text-slate-700" id="spec-pod-unlocode">--</span>
+            </div>
+            <dl class="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <dt class="text-slate-500 text-[11px]">Calado Muelle (Berth):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pod-berth">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Calado Canal:</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pod-channel">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Eslora Máx (LOA):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pod-loa">--</dd>
+              </div>
+              <div>
+                <dt class="text-slate-500 text-[11px]">Manga Máx (Beam):</dt>
+                <dd class="font-semibold text-slate-900 font-mono" id="spec-pod-beam">--</dd>
+              </div>
+              <div class="col-span-2 pt-1 border-t border-slate-200/80 flex items-center justify-between">
+                <span class="text-slate-500 text-[11px]">Grúas Requeridas:</span>
+                <span class="font-medium" id="spec-pod-geared">--</span>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. FORMULARIO DE COTIZACION RAPIDA (30s) -->
+      <div class="p-5 sm:p-6 rounded-xl bg-white/80 border border-slate-200/80" id="quote-form-card">
+        <div class="flex items-center justify-between pb-3 mb-5 border-b border-slate-200/80">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Oferta Rápida de Flete</h3>
+            <p class="text-xs text-slate-500">Complete los datos de su buque y tarifa para remitir al fletador.</p>
+          </div>
+          <span class="text-xs font-mono text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-200 font-medium">
+            ⏱️ ~30 segundos
+          </span>
+        </div>
+
+        <form id="quote-form" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="vessel_name" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Nombre del Buque *</label>
+              <input type="text" id="vessel_name" name="vessel_name" required placeholder="p.ej. MV ATLANTIC SPIRIT"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+            </div>
+            <div>
+              <label for="imo_number" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Número IMO *</label>
+              <input type="text" id="imo_number" name="imo_number" required placeholder="p.ej. 9481234"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition font-mono">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+              <label for="freight_rate" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Tarifa de Flete *</label>
+              <div class="flex gap-2">
+                <div class="relative flex-1">
+                  <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500 text-xs font-semibold">$</span>
+                  <input type="number" step="0.01" min="0.01" id="freight_rate" name="freight_rate" required placeholder="28.50"
+                    class="w-full rounded-xl bg-white/95 border border-slate-300 pl-7 pr-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition font-mono">
+                </div>
+                <select id="rate_basis" name="rate_basis" class="rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-600 font-mono">
+                  <option value="PER_MT" selected>USD / MT</option>
+                  <option value="LUMPSUM">Lumpsum USD</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="laycan_ready" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Posicionamiento / Listo</label>
+              <input type="text" id="laycan_ready" name="laycan_ready" placeholder="p.ej. 24-28 Sept / Prompt"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label for="terms" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Términos</label>
+              <select id="terms" name="terms" class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-600 font-mono">
+                <option value="FIOS" selected>FIOS</option>
+                <option value="FILO">FILO</option>
+                <option value="FIOST">FIOST</option>
+                <option value="Liner Out">Liner Out</option>
+              </select>
+            </div>
+            <div>
+              <label for="validity_hours" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Validez Oferta</label>
+              <select id="validity_hours" name="validity_hours" class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-600 font-mono">
+                <option value="12">12 horas</option>
+                <option value="24" selected>24 horas</option>
+                <option value="48">48 horas</option>
+                <option value="72">72 horas</option>
+              </select>
+            </div>
+            <div>
+              <label for="respondent_email" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Email de Respuesta *</label>
+              <input type="email" id="respondent_email" name="respondent_email" required placeholder="chartering@armador.com"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+            </div>
+          </div>
+
+          <div>
+            <label for="remarks" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Comentarios / Cláusulas Operativas (Opcional)</label>
+            <textarea id="remarks" name="remarks" rows="2" placeholder="Restricciones de calado, grúas propias, velocidad económica o condiciones específicas..."
+              class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition"></textarea>
+          </div>
+
+          <!-- CHECKBOX OBLIGATORIO SUBJECT TO RECAP -->
+          <div class="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80">
+            <label class="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" id="subject_to_recap_accepted" name="subject_to_recap_accepted" required
+                class="mt-1 h-4 w-4 rounded border-slate-300 bg-white text-indigo-600 focus:ring-indigo-500">
+              <span class="text-xs text-slate-700 leading-relaxed select-none">
+                <strong class="text-slate-900">Cláusula Obligatoria:</strong> Oferta ciega emitida bajo condición <span class="font-mono text-indigo-700 font-bold">"Subject to Recap / Stem"</span>. Acepto que esta propuesta será procesada bajo protocolo de confidencialidad y reserva de flete.
+              </span>
+            </label>
+          </div>
+
+          <div id="form-error-msg" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700"></div>
+
+          <button type="submit" id="btn-submit"
+            class="w-full py-3 px-6 rounded-xl font-semibold text-sm bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-paper-plane"></i>
+            <span>Enviar Cotización de Flete</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- 4. CONFIRMACION POST-ENVIO -->
+      <div id="state-submitted" class="hidden p-6 sm:p-8 rounded-xl bg-white/90 border border-emerald-200/80 text-center space-y-5">
+        <div class="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center mx-auto text-2xl">
+          <i class="fa-solid fa-check"></i>
+        </div>
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">¡Cotización Transmitida Exitosamente!</h2>
+          <p class="text-sm text-slate-600 mt-1">Su propuesta ha sido incorporada al expediente bajo protocolo confidencial.</p>
+        </div>
+
+        <div class="inline-block p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 text-left max-w-md w-full">
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-500">Referencia de Oferta:</span>
+            <span class="font-mono font-bold text-indigo-700 text-sm" id="conf-offer-ref">OFF-XXXX</span>
+          </div>
+          <p class="text-xs text-slate-600 mt-2">
+            <i class="fa-solid fa-envelope text-slate-400 mr-1.5"></i>
+            Su correo de contacto registrado es <strong class="text-slate-800" id="conf-email">--</strong>. Nuestro chartering desk le contactará ante contraoferta o fijación de stem.
+          </p>
+        </div>
+
+        <!-- BANNER DISCRETO DE OTRAS CARGAS ACTIVAS -->
+        <div id="other-cargoes-banner" class="hidden p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 text-xs text-left text-slate-700">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+              <i class="fa-solid fa-bell text-indigo-600 mt-0.5 text-base"></i>
+              <div>
+                <p class="font-semibold text-slate-900 mb-0.5">Oportunidades Adicionales Disponibles</p>
+                <p class="text-slate-600">
+                  Actualmente existen <strong class="text-indigo-700 font-mono" id="other-cargoes-count">0</strong> cargas verificadas adicionales activas en SeaCharter Core PRO esperando cotización de flete.
+                </p>
+              </div>
+            </div>
+            <a href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer"
+               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition shrink-0">
+              <span>Solicitar acceso Armador</span>
+              <span aria-hidden="true">&rarr;</span>
+            </a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- PIE DE PAGINA AISLADO -->
+  <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] py-3 text-center text-xs shrink-0 w-full" style="background-color: #0B1F3A; border-top: 1px solid #1E293B;">
+    <div class="w-full max-w-none px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="footer-left text-center sm:text-left text-[#E2E8F0] truncate" style="color: #E2E8F0;">
+        &copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0;">SeaCharter Core PRO</span>. All rights reserved.
+      </div>
+      <div class="footer-right footer-tech-text text-[10px] sm:text-xs text-[#94A3B8] text-center sm:text-right truncate" style="color: #94A3B8;">
+        Enterprise Logistics &amp; Voyage Estimation Suite
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const token = urlParams.get('token');
+
+      const stateLoading = document.getElementById('state-loading');
+      const stateError = document.getElementById('state-error');
+      const stateActive = document.getElementById('state-active');
+      const stateSubmitted = document.getElementById('state-submitted');
+      const quoteFormCard = document.getElementById('quote-form-card');
+
+      const errorTitle = document.getElementById('error-title');
+      const errorDesc = document.getElementById('error-desc');
+      const formErrorMsg = document.getElementById('form-error-msg');
+      const btnSubmit = document.getElementById('btn-submit');
+
+      function showError(title, desc) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.add('hidden');
+        stateError.classList.remove('hidden');
+        if (title) errorTitle.textContent = title;
+        if (desc) errorDesc.textContent = desc;
+      }
+
+      if (!token) {
+        showError('Token de invitación no detectado', 'Este magic link requiere un token válido en los parámetros de la URL (?token=...).');
+        return;
+      }
+
+      // Fetch invite and cargo details
+      fetch('/api/guest-quote-invite?token=' + encodeURIComponent(token))
+        .then(res => res.json().then(data => ({ status: res.status, data })))
+        .then(({ status, data }) => {
+          if (status !== 200 || !data.ok) {
+            showError('Enlace no disponible', data.error || 'El enlace ha caducado o no es válido.');
+            return;
+          }
+
+          renderActiveView(data);
+        })
+        .catch(err => {
+          console.error('[quote-invite] Error fetching data:', err);
+          showError('Error de conexión', 'No se pudo verificar el estado de la invitación con el servidor. Por favor, reintente en unos momentos.');
+        });
+
+      function renderActiveView(data) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.remove('hidden');
+
+        const { invite, cargo, pol_specs, pod_specs } = data;
+
+        // Invite info
+        if (invite) {
+          document.getElementById('inv-company').textContent = invite.company_name || 'Compañía Verificada';
+          document.getElementById('inv-role').textContent = invite.invited_role || 'CARRIER / OWNER';
+          if (invite.expires_at) {
+            try {
+              document.getElementById('inv-expires').textContent = new Date(invite.expires_at).toLocaleDateString('es-ES', {
+                day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+              });
+            } catch (_) {
+              document.getElementById('inv-expires').textContent = String(invite.expires_at);
+            }
+          }
+          if (invite.invited_email) {
+            document.getElementById('respondent_email').value = invite.invited_email;
+          }
+        }
+
+        // Blind cargo info
+        if (cargo) {
+          document.getElementById('cargo-ref').textContent = cargo.reference || 'REF-' + cargo.id;
+          document.getElementById('cargo-commodity').textContent = cargo.commodity || 'Dry Bulk / General Cargo';
+          document.getElementById('cargo-tonnage').textContent = cargo.tonnage ? (Number(cargo.tonnage).toLocaleString('es-ES') + ' MT (± 10% MOLOO)') : 'Tonnage TBA';
+          document.getElementById('cargo-pol').textContent = cargo.pol || 'A determinar';
+          document.getElementById('cargo-pod').textContent = cargo.pod || 'A determinar';
+          document.getElementById('cargo-laycan').textContent = cargo.laycan || 'Prompt';
+          document.getElementById('cargo-terms').textContent = cargo.terms || 'FIOS';
+          document.getElementById('cargo-terms-badge').textContent = cargo.terms || 'FIOS 1/1';
+          document.getElementById('cargo-load-rate').textContent = cargo.load_rate ? (Number(cargo.load_rate).toLocaleString('es-ES') + ' MT/D') : '--';
+          document.getElementById('cargo-disch-rate').textContent = cargo.discharge_rate ? (Number(cargo.discharge_rate).toLocaleString('es-ES') + ' MT/D') : '--';
+        }
+
+        // Port specs (POL)
+        if (pol_specs) {
+          document.getElementById('spec-pol-name').textContent = pol_specs.port_name || (cargo && cargo.pol) || 'POL';
+          document.getElementById('spec-pol-unlocode').textContent = pol_specs.unlocode || pol_specs.country_code || '--';
+          document.getElementById('spec-pol-berth').textContent = pol_specs.berth_draft_m ? (pol_specs.berth_draft_m + ' m') : '-- (No reportado)';
+          document.getElementById('spec-pol-channel').textContent = pol_specs.channel_draft_m ? (pol_specs.channel_draft_m + ' m') : '-- (No reportado)';
+          document.getElementById('spec-pol-loa').textContent = pol_specs.max_loa_m ? (pol_specs.max_loa_m + ' m') : '--';
+          document.getElementById('spec-pol-beam').textContent = pol_specs.max_beam_m ? (pol_specs.max_beam_m + ' m') : '--';
+          document.getElementById('spec-pol-geared').textContent = pol_specs.geared_vessel_required === true ? 'Sí (Mandatorio)' : (pol_specs.geared_vessel_required === false ? 'No' : '--');
+          document.getElementById('spec-pol-geared').className = pol_specs.geared_vessel_required === true ? 'text-amber-700 font-semibold' : 'text-slate-700';
+        } else {
+          document.getElementById('spec-pol-name').textContent = (cargo && cargo.pol) || 'POL';
+          document.getElementById('spec-pol-berth').textContent = '--';
+        }
+
+        // Port specs (POD)
+        if (pod_specs) {
+          document.getElementById('spec-pod-name').textContent = pod_specs.port_name || (cargo && cargo.pod) || 'POD';
+          document.getElementById('spec-pod-unlocode').textContent = pod_specs.unlocode || pod_specs.country_code || '--';
+          document.getElementById('spec-pod-berth').textContent = pod_specs.berth_draft_m ? (pod_specs.berth_draft_m + ' m') : '-- (No reportado)';
+          document.getElementById('spec-pod-channel').textContent = pod_specs.channel_draft_m ? (pod_specs.channel_draft_m + ' m') : '-- (No reportado)';
+          document.getElementById('spec-pod-loa').textContent = pod_specs.max_loa_m ? (pod_specs.max_loa_m + ' m') : '--';
+          document.getElementById('spec-pod-beam').textContent = pod_specs.max_beam_m ? (pod_specs.max_beam_m + ' m') : '--';
+          document.getElementById('spec-pod-geared').textContent = pod_specs.geared_vessel_required === true ? 'Sí (Mandatorio)' : (pod_specs.geared_vessel_required === false ? 'No' : '--');
+          document.getElementById('spec-pod-geared').className = pod_specs.geared_vessel_required === true ? 'text-amber-700 font-semibold' : 'text-slate-700';
+        } else {
+          document.getElementById('spec-pod-name').textContent = (cargo && cargo.pod) || 'POD';
+          document.getElementById('spec-pod-berth').textContent = '--';
+        }
+      }
+
+      // Form submission
+      const form = document.getElementById('quote-form');
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        formErrorMsg.classList.add('hidden');
+
+        const recapCheckbox = document.getElementById('subject_to_recap_accepted');
+        if (!recapCheckbox.checked) {
+          formErrorMsg.textContent = 'Debe aceptar la cláusula obligatoria Subject to Recap / Stem.';
+          formErrorMsg.classList.remove('hidden');
+          return;
+        }
+
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Transmitiendo cotización...';
+
+        const payload = {
+          token: token,
+          vessel_name: document.getElementById('vessel_name').value.trim(),
+          imo_number: document.getElementById('imo_number').value.trim(),
+          freight_rate: parseFloat(document.getElementById('freight_rate').value),
+          rate_basis: document.getElementById('rate_basis').value,
+          currency: 'USD',
+          laycan_ready: document.getElementById('laycan_ready').value.trim(),
+          terms: document.getElementById('terms').value,
+          validity_hours: parseInt(document.getElementById('validity_hours').value, 10),
+          remarks: document.getElementById('remarks').value.trim(),
+          respondent_email: document.getElementById('respondent_email').value.trim(),
+          subject_to_recap_accepted: true
+        };
+
+        fetch('/api/guest-quote-invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        })
+        .then(res => res.json().then(data => ({ status: res.status, data })))
+        .then(({ status, data }) => {
+          if (status !== 200 || !data.ok) {
+            formErrorMsg.textContent = data.error || 'Error enviando la cotización. Por favor reintente.';
+            formErrorMsg.classList.remove('hidden');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i class="fa-solid fa-paper-plane mr-2"></i> Enviar Cotización de Flete';
+            return;
+          }
+
+          // Show submitted state
+          quoteFormCard.classList.add('hidden');
+          stateSubmitted.classList.remove('hidden');
+
+          document.getElementById('conf-offer-ref').textContent = data.offer_ref || 'OFF-OK';
+          document.getElementById('conf-email').textContent = payload.respondent_email;
+
+          if (data.other_active_cargoes_count && data.other_active_cargoes_count > 0) {
+            document.getElementById('other-cargoes-count').textContent = data.other_active_cargoes_count;
+            document.getElementById('other-cargoes-banner').classList.remove('hidden');
+          }
+        })
+        .catch(err => {
+          console.error('[quote-invite] Submission error:', err);
+          formErrorMsg.textContent = 'Error de conexión con el servidor. Por favor verifique su conexión.';
+          formErrorMsg.classList.remove('hidden');
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<i class="fa-solid fa-paper-plane mr-2"></i> Enviar Cotización de Flete';
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
