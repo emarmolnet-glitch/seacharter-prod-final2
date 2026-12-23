@@ -9342,8 +9342,9 @@ export default function BrokerDeskWorkspace() {
                   <div className="space-y-2">
                     {combinedCargoes.map((cargo) => {
                       const isSelected = selectedCargo?.id === cargo.id;
-                      const isDirect = cargo.cargo_source === 'charterer_portal';
-                      const isPro = isDirect && cargo.shipper_plan_tier === 'pro';
+                      const isGuest = cargo.cargo_source === 'GUEST_INVITE';
+                      const isDirect = cargo.cargo_source === 'charterer_portal' || isGuest;
+                      const isPro = isDirect && !isGuest && cargo.shipper_plan_tier === 'pro';
 
                       const hasPhotos = Boolean(
                         cargo.has_photos ||
@@ -9380,13 +9381,34 @@ export default function BrokerDeskWorkspace() {
                               ? 'border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-400 shadow-xs'
                               : isPro
                               ? 'border-amber-300 bg-amber-50/20 hover:border-amber-400 hover:bg-amber-50/40 shadow-2xs'
+                              : isGuest
+                              ? 'border-violet-200 bg-violet-50/20 hover:border-violet-300 hover:bg-violet-50/40'
                               : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                           }`}
                         >
                           {/* Micro-Línea con Chapa y Mini-Indicadores */}
                           <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
                             <div className="flex items-center gap-1 flex-wrap">
-                              {isDirect ? (
+                              {isGuest ? (
+                                <>
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-violet-100 text-violet-800 border border-violet-300 flex items-center gap-1 shadow-2xs"
+                                    title="Carga de Invitado mediante Magic Link (GUEST_INVITE) · Aislamiento BROKERS_ONLY"
+                                  >
+                                    <i className="fa-solid fa-wand-magic-sparkles text-[8px] text-violet-600"></i>
+                                    <span>Invitado · Magic Link</span>
+                                  </span>
+                                  {cargo.protect_agency_nomination && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-300 flex items-center gap-1 shadow-2xs"
+                                      title="Nominación de Agencia Marítima Protegida"
+                                    >
+                                      <i className="fa-solid fa-anchor text-[8px] text-indigo-600"></i>
+                                      <span>Agencia Protegida</span>
+                                    </span>
+                                  )}
+                                </>
+                              ) : isDirect ? (
                                 isPro ? (
                                   <>
                                     <span
@@ -9624,7 +9646,12 @@ export default function BrokerDeskWorkspace() {
                             </div>
                           )}
 
-                          {/* Cliente solo si es orden privada */}
+                          {/* Cliente solo si es orden privada o invitado */}
+                          {isGuest && cargo.chartererName && (
+                            <div className="mt-1 text-[10px] text-violet-700 truncate" title={cargo.chartererName}>
+                              <span className="font-semibold text-violet-800">Invitado:</span> {cargo.chartererName}
+                            </div>
+                          )}
                           {!isDirect && cargo.chartererName && (
                             <div className="mt-1 text-[10px] text-slate-500 truncate" title={cargo.chartererName}>
                               <span className="font-semibold text-slate-600">Cliente:</span> {cargo.chartererName}

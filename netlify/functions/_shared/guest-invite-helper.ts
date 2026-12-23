@@ -149,9 +149,9 @@ export async function findBlindCargoAcrossTables(
     console.warn('[guest-invite-helper] Error querying charter_dossiers:', err);
   }
 
-  // 2. Try open_cargoes (by id::text or normalized reference e.g. OC-12)
+  // 2. Try open_cargoes (by id::text or normalized reference e.g. OC-12 or CRG-85)
   try {
-    const numericId = rawId.replace(/^OC[-_]?/i, '');
+    const numericId = rawId.replace(/^(OC|CRG)[-_]?/i, '');
     const openRes = await client.query(
       `SELECT id, pol_name, pod_name, tonnage, commodity, load_rate, discharge_rate, terms, geared_required, laycan_from, laycan_to
        FROM open_cargoes
