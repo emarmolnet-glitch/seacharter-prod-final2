@@ -22,6 +22,8 @@
 /api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
 /api/broker-fixtures /.netlify/functions/broker-fixtures 200!
 /api/broker-fixtures/* /.netlify/functions/broker-fixtures 200!
+/api/v1/owner/auth /.netlify/functions/owner-auth 200!
+/api/v1/owner/auth/* /.netlify/functions/owner-auth 200!
 /quote-invite /quote-invite.html 200!
 /quote-invite/* /quote-invite.html 200!
 /cargo-invite /cargo-invite.html 200!

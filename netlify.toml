@@ -348,6 +348,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/v1/owner/auth"
+  to = "/.netlify/functions/owner-auth"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/owner/auth/*"
+  to = "/.netlify/functions/owner-auth"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/v1/recap-workflow"
   to = "/.netlify/functions/recap-workflow"
   status = 200
