@@ -89,6 +89,30 @@
   force = true
 
 [[redirects]]
+  from = "/api/send-pda-invite"
+  to = "/.netlify/functions/send-pda-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-pda-invite/*"
+  to = "/.netlify/functions/send-pda-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-pda-invite"
+  to = "/.netlify/functions/guest-pda-invite"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-pda-invite/*"
+  to = "/.netlify/functions/guest-pda-invite"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/broker-fixtures"
   to = "/.netlify/functions/broker-fixtures"
   status = 200
@@ -145,6 +169,18 @@
 [[redirects]]
   from = "/recap-invite/*"
   to = "/recap-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/pda-invite"
+  to = "/pda-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/pda-invite/*"
+  to = "/pda-invite.html"
   status = 200
   force = true
 
@@ -277,6 +313,20 @@
 
 [[headers]]
   for = "/recap-invite.html"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Pragma = "no-cache"
+    Expires = "0"
+
+[[headers]]
+  for = "/pda-invite"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Pragma = "no-cache"
+    Expires = "0"
+
+[[headers]]
+  for = "/pda-invite.html"
   [headers.values]
     Cache-Control = "no-cache, no-store, must-revalidate"
     Pragma = "no-cache"

@@ -3,11 +3,11 @@
  * desde tarjetas de captación: /?register=1&role=...&email=...&ref=...
  */
 
-export const ALLOWED_ROLES = ['CHARTERER', 'OWNER', 'BROKER'];
+export const ALLOWED_ROLES = ['CHARTERER', 'OWNER', 'BROKER', 'AGENT'];
 export const DEFAULT_ROLE = 'CHARTERER';
 
 /**
- * Sanea y valida el rol recibido contra la whitelist estricta ['CHARTERER', 'OWNER', 'BROKER'].
+ * Sanea y valida el rol recibido contra la whitelist estricta ['CHARTERER', 'OWNER', 'BROKER', 'AGENT'].
  * Si llega un valor desconocido, nulo o vacío, cae de forma segura al rol por defecto sin romper.
  */
 export function sanitizeRole(roleCandidate, fallback = DEFAULT_ROLE) {

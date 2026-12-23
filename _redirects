@@ -20,6 +20,10 @@
 /api/send-cp-verification/* /.netlify/functions/send-cp-verification 200!
 /api/guest-recap-invite /.netlify/functions/guest-recap-invite 200!
 /api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
+/api/send-pda-invite /.netlify/functions/send-pda-invite 200!
+/api/send-pda-invite/* /.netlify/functions/send-pda-invite 200!
+/api/guest-pda-invite /.netlify/functions/guest-pda-invite 200!
+/api/guest-pda-invite/* /.netlify/functions/guest-pda-invite 200!
 /api/broker-fixtures /.netlify/functions/broker-fixtures 200!
 /api/broker-fixtures/* /.netlify/functions/broker-fixtures 200!
 /api/v1/owner/auth /.netlify/functions/owner-auth 200!
@@ -32,6 +36,8 @@
 /deal-invite/* /deal-invite.html 200!
 /recap-invite /recap-invite.html 200!
 /recap-invite/* /recap-invite.html 200!
+/pda-invite /pda-invite.html 200!
+/pda-invite/* /pda-invite.html 200!
 /api/* /.netlify/functions/:splat 200
 /assets/* /assets/:splat 200
 /* /index.html 200

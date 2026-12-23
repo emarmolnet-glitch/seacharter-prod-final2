@@ -48,6 +48,11 @@ export function navigateToRolePortal(role) {
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('owner');
       if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
       if (typeof window.switchTab === 'function') window.switchTab('OWNER');
+    } else if (targetRole === 'AGENT') {
+      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
+      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('agent');
+      if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('agent');
+      if (typeof window.switchTab === 'function') window.switchTab('AGENTS');
     } else {
       // BROKER
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
@@ -169,6 +174,7 @@ export function ensureRegisterModalElement() {
             <option value="CHARTERER">Cargador / Fletador (Portal Cargador)</option>
             <option value="OWNER">Armador / Naviera (Portal Armador & Flota)</option>
             <option value="BROKER">Bróker Marítimo (Mesa Bóveda Bróker)</option>
+            <option value="AGENT">Consignatario / Agencia Portuaria (Portal Consignatario)</option>
           </select>
         </div>
 

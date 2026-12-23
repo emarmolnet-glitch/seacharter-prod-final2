@@ -25,6 +25,7 @@ const legacyAssets = [
   "cargo-invite.html",
   "deal-invite.html",
   "recap-invite.html",
+  "pda-invite.html",
 ];
 
 function copyLegacyAssets() {
@@ -69,6 +70,7 @@ export default defineConfig({
         cargoInvite: resolve(process.cwd(), "cargo-invite.html"),
         dealInvite: resolve(process.cwd(), "deal-invite.html"),
         recapInvite: resolve(process.cwd(), "recap-invite.html"),
+        pdaInvite: resolve(process.cwd(), "pda-invite.html"),
       },
       output: {
         manualChunks(id) {
