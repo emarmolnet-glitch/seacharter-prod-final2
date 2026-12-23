@@ -336,7 +336,37 @@ export default async (request: Request, _context: Context) => {
         console.warn('[guest-recap-invite] Error checking mandate verification:', mErr);
       }
 
-      // 6. C/P Verification (when stage is CP_SENT_FOR_VERIFICATION or CP_FINAL_ISSUED)
+      // 6. Check mandate release status for Owner (Controlled Release upon FIXED / CP_FINAL_ISSUED)
+      const isExpedienteClosed =
+        String(fixture.status || '').trim().toUpperCase() === 'FIXED' ||
+        (recapDraft && ['CP_FINAL_ISSUED', 'CP_ISSUED_FINAL'].includes(String(recapDraft.workflow_stage || '').trim().toUpperCase()));
+
+      let mandateRelease: { available: boolean; sha256_prefix?: string | null } = { available: false };
+
+      if (isExpedienteClosed && mandateVerified) {
+        let shaPrefix: string | null = null;
+        try {
+          const sRes = await pool.query(
+            `SELECT mandate_doc_sha256 FROM cargo_inquiries
+             WHERE ($1::text <> '' AND id::text = $1::text)
+                OR ($2::text <> '' AND broker_fixture_id::text = $2::text)
+             ORDER BY (mandate_doc_sha256 IS NOT NULL AND length(mandate_doc_sha256) > 0) DESC
+             LIMIT 1;`,
+            [String(fixture.charterer_cargo_id || ''), String(fixture.id)]
+          );
+          if (sRes.rows?.[0]?.mandate_doc_sha256) {
+            const cleanSha = String(sRes.rows[0].mandate_doc_sha256).trim().replace(/^sha256:/i, '');
+            if (cleanSha) shaPrefix = cleanSha.slice(0, 12);
+          }
+        } catch (_) {}
+
+        mandateRelease = {
+          available: true,
+          sha256_prefix: shaPrefix,
+        };
+      }
+
+      // 7. C/P Verification (when stage is CP_SENT_FOR_VERIFICATION or CP_FINAL_ISSUED)
       let cpVerificationData: any = null;
       if (recapDraft && ['CP_SENT_FOR_VERIFICATION', 'CP_FINAL_ISSUED'].includes(recapDraft.workflow_stage)) {
         const contractRef = recapDraft.charter_party_number || `CP-${new Date().getFullYear()}-${fixture.id}`;
@@ -450,10 +480,13 @@ export default async (request: Request, _context: Context) => {
           ok: true,
           company_name: invite.company_name,
           owner_email: invite.invited_email,
+          invited_email: invite.invited_email,
+          invited_role: invite.invited_role || 'OWNER',
           operation: operationData,
           broker_contact: brokerContact,
           timeline,
           mandate_verified: Boolean(mandateVerified),
+          mandate_release: mandateRelease,
           cp_verification: cpVerificationData,
         },
         { status: 200, headers: CORS_HEADERS }
@@ -490,9 +523,9 @@ export default async (request: Request, _context: Context) => {
       );
     }
 
-    if (!action || !['CONFIRM_NOMINATION', 'REQUEST_AMENDMENT', 'DECLINE', 'VERIFY_CP_OWNER'].includes(action)) {
+    if (!action || !['CONFIRM_NOMINATION', 'REQUEST_AMENDMENT', 'DECLINE', 'VERIFY_CP_OWNER', 'DOWNLOAD_MANDATE_VAULT'].includes(action)) {
       return Response.json(
-        { ok: false, error: 'Acción no válida. Se requiere CONFIRM_NOMINATION, REQUEST_AMENDMENT, DECLINE o VERIFY_CP_OWNER.' },
+        { ok: false, error: 'Acción no válida. Se requiere CONFIRM_NOMINATION, REQUEST_AMENDMENT, DECLINE, VERIFY_CP_OWNER o DOWNLOAD_MANDATE_VAULT.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
@@ -544,6 +577,82 @@ export default async (request: Request, _context: Context) => {
       }
 
       const fixture = fixRes.rows[0];
+
+      // Resolve recap draft if exists
+      let recapDraft: any = null;
+      try {
+        const rcRes = await pool.query(
+          `SELECT * FROM fixture_recaps WHERE fixture_id::text = $1 ORDER BY id DESC LIMIT 1;`,
+          [String(fixture.id)]
+        );
+        if (rcRes.rows && rcRes.rows.length > 0) {
+          recapDraft = rcRes.rows[0];
+        }
+      } catch (_) {}
+
+      // Manejo de descarga segura de mandato en bóveda tras el cierre
+      if (action === 'DOWNLOAD_MANDATE_VAULT') {
+        const isExpedienteClosed =
+          String(fixture.status || '').trim().toUpperCase() === 'FIXED' ||
+          (recapDraft && ['CP_FINAL_ISSUED', 'CP_ISSUED_FINAL'].includes(String(recapDraft.workflow_stage || '').trim().toUpperCase()));
+
+        if (!isExpedienteClosed) {
+          return Response.json(
+            { ok: false, error: 'El mandato comercial custodiado solo está disponible para descarga una vez formalmente cerrada la operación (FIXED / CP_FINAL_ISSUED).' },
+            { status: 403, headers: CORS_HEADERS }
+          );
+        }
+
+        // Check mandate in cargo_inquiries
+        const inqRes = await pool.query(
+          `SELECT mandate_proof_data, mandate_proof_name, mandate_doc_sha256, mandate_status
+           FROM cargo_inquiries
+           WHERE ($1::text <> '' AND id::text = $1::text)
+              OR ($2::text <> '' AND broker_fixture_id::text = $2::text)
+           ORDER BY (mandate_proof_data IS NOT NULL AND length(mandate_proof_data) > 0) DESC,
+                    (mandate_doc_sha256 IS NOT NULL AND length(mandate_doc_sha256) > 0) DESC,
+                    created_at DESC
+           LIMIT 1;`,
+          [String(fixture.charterer_cargo_id || ''), String(fixture.id)]
+        );
+
+        const inqRow = inqRes.rows?.[0];
+        if (!inqRow || !inqRow.mandate_proof_data) {
+          return Response.json(
+            { ok: false, error: 'No existe documento de mandato custodiado en bóveda para este expediente.' },
+            { status: 404, headers: CORS_HEADERS }
+          );
+        }
+
+        const rawSha = (inqRow.mandate_doc_sha256 || '').replace(/^sha256:/i, '');
+        const shaPrefix = rawSha ? rawSha.slice(0, 12) : null;
+
+        // Auditable event: MANDATE_ACCESSED_BY_OWNER
+        const auditEvent = {
+          type: 'MANDATE_ACCESSED_BY_OWNER',
+          owner_email: invite.invited_email,
+          at: new Date().toISOString(),
+          sha256_prefix: shaPrefix,
+        };
+
+        await pool.query(
+          `UPDATE broker_fixtures
+           SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+               updated_at = NOW()
+           WHERE id = $2;`,
+          [JSON.stringify([auditEvent]), fixture.id]
+        );
+
+        return Response.json(
+          {
+            ok: true,
+            file_name: inqRow.mandate_proof_name || 'Mandato_Comercial_Verificado.pdf',
+            data_url: inqRow.mandate_proof_data,
+            sha256: inqRow.mandate_doc_sha256 || rawSha,
+          },
+          { status: 200, headers: CORS_HEADERS }
+        );
+      }
 
       // 3. Process actions
       if (action === 'VERIFY_CP_OWNER') {

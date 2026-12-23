@@ -168,8 +168,10 @@ export function buildRoleSafeCpDocument({
       'STATUS: BORRADOR DE PÓLIZA C/P · SUJETO A VERIFICACIÓN BILATERAL',
       `Emitido por SeaCharter Core PRO Broker Desk para revisión formal de ${isOwner ? 'ARMADOR' : 'FLETADOR'}.`,
       !mandateVerified
-        ? 'Nota de Mandato: Acreditación documental de representación en trámite ordinario no bloqueante.'
-        : 'Mandato Comercial: Acreditación de representación verificada por Mesa de Brókers.',
+        ? (isOwner
+            ? 'AVISO ARMADOR: Operación sin mandato adjunto verificado (decisión del solicitante). El armador conserva plena facultad para exigir respaldo o rechazar la operativa o el acuerdo.'
+            : 'AVISO FLETADOR: Operación sin mandato de carga verificado bajo su decisión exclusiva como solicitante. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.')
+        : 'Mandato Comercial: Acreditación de representación verificada y custodiada en Bóveda Zero-Leak.',
       border,
     ].join('\n');
   }
@@ -257,15 +259,20 @@ export function generateCpDraftPdfBuffer(documentText, metadata = {}) {
     doc.text(`Ref: ${contractRef} | Buque: ${vesselName} | ${roleLabel}`, margin, 32);
 
     if (isFirstPage && !mandateVerified) {
-      // Optional notice box on page 1
+      // Bilateral notice box on page 1 aligned with official notices
       doc.setFillColor(254, 243, 199); // #FEF3C7
       doc.setDrawColor(245, 158, 11); // #F59E0B
       doc.rect(margin, 48, contentWidth, 20, 'FD');
 
       doc.setTextColor(146, 64, 14); // #92400E
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.text('AVISO: Acreditación de mandato de representación en trámite ordinario. Verificación de borrador preliminar.', margin + 8, 61);
+      doc.setFontSize(7);
+
+      const noticeText = metadata.role === 'OWNER'
+        ? 'AVISO ARMADOR: Operación sin mandato adjunto verificado (decisión del solicitante). Conserva plena facultad para exigir respaldo o rechazar.'
+        : 'AVISO FLETADOR: Operación sin mandato verificado bajo su decisión exclusiva. El armador podrá rechazar la operativa en cualquier momento.';
+
+      doc.text(noticeText, margin + 8, 61);
     }
   }
 
