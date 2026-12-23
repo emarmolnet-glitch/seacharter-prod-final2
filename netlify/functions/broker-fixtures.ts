@@ -1,10 +1,7 @@
-import type { Config, Context } from '@netlify/functions';
+import crypto from 'node:crypto';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { buildSanitizedMandateProof } from './lib/mandateProofZeroLeak.mjs';
-
-export const config: Config = {
-  path: ['/api/broker-fixtures', '/api/broker-fixtures/*'],
-};
 
 export default async (request: Request, _context: Context) => {
   // CORS Preflight
@@ -329,6 +326,425 @@ export default async (request: Request, _context: Context) => {
     } catch (_) {}
 
     const upstreamUrl = `${apiOrigin}/api/broker-fixtures${url.search}`;
+
+    // Specialized handler for identify_unlock (NDA Unlock) on broker fixtures
+    if (request.method === 'PATCH' && (bodyJson.action === 'identify_unlock' || (bodyJson.blind_status === 'broker_identified_unlocked' && bodyJson.nda_confirmed))) {
+      if (!bodyJson.id) {
+        return Response.json({ success: false, error: 'Fixture ID is required' }, { status: 400, headers });
+      }
+
+      const callerRole = (
+        request.headers.get('x-role') ||
+        bodyJson.role ||
+        bodyJson.user_role ||
+        'BROKER'
+      ).trim().toUpperCase();
+
+      const allowedRoles = ['BROKER', 'ADMIN', 'SUPER_ADMIN'];
+      if (!allowedRoles.includes(callerRole)) {
+        return Response.json({
+          success: false,
+          error: 'Fixture not found or access denied',
+        }, {
+          status: 403,
+          headers,
+        });
+      }
+
+      // Ensure nda_unlocked_at column exists on broker_fixtures table
+      try {
+        await pool.query(`ALTER TABLE broker_fixtures ADD COLUMN IF NOT EXISTS nda_unlocked_at timestamp with time zone;`);
+      } catch (_) {}
+
+      const callerUserId = (
+        request.headers.get('x-user-id') ||
+        bodyJson.broker_user_id ||
+        url.searchParams.get('broker_user_id') ||
+        ''
+      ).trim();
+
+      // Look up local fixture
+      let localFixture: any = null;
+      try {
+        const fixRes = await pool.query(
+          `SELECT * FROM broker_fixtures WHERE id::text = $1::text LIMIT 1;`,
+          [String(bodyJson.id)]
+        );
+        if (fixRes.rows && fixRes.rows.length > 0) {
+          localFixture = fixRes.rows[0];
+        }
+      } catch (fErr) {
+        console.warn('[broker-fixtures] Error checking local fixture for unlock:', fErr);
+      }
+
+      if (localFixture) {
+        // Authorization check:
+        // 1. Current broker matches broker_user_id, OR
+        // 2. cargo_source === 'GUEST_INVITE', OR
+        // 3. broker_user_id is CRM/system source ('DataBridge CRM', 'guest_invite', 'system', NULL, empty), OR
+        // 4. Role is ADMIN or SUPER_ADMIN
+        const isRoleAdmin = callerRole === 'ADMIN' || callerRole === 'SUPER_ADMIN';
+        const isOwnerMatch = Boolean(callerUserId && localFixture.broker_user_id && localFixture.broker_user_id.trim() === callerUserId);
+        const isGuestInvite = localFixture.cargo_source === 'GUEST_INVITE';
+        const isSystemBroker =
+          !localFixture.broker_user_id ||
+          ['DataBridge CRM', 'guest_invite', 'system', 'GUEST_INVITE', ''].includes(
+            String(localFixture.broker_user_id).trim()
+          );
+
+        const isAuthorized = isRoleAdmin || isOwnerMatch || isGuestInvite || isSystemBroker;
+
+        if (!isAuthorized) {
+          return Response.json({
+            success: false,
+            error: 'Fixture not found or access denied',
+          }, {
+            status: 403,
+            headers,
+          });
+        }
+
+        // Validate charterer acceptance state:
+        // Accepted if blind_status IN ('accepted_by_charterer', 'charterer_accepted')
+        // OR client_response_status = 'ACCEPTED_ON_SUBS'
+        // OR status = 'ON_SUBS'
+        // (or already broker_identified_unlocked)
+        const isChartererAccepted =
+          ['accepted_by_charterer', 'charterer_accepted', 'broker_identified_unlocked'].includes(localFixture.blind_status) ||
+          localFixture.client_response_status === 'ACCEPTED_ON_SUBS' ||
+          localFixture.status === 'ON_SUBS';
+
+        if (!isChartererAccepted) {
+          return Response.json({
+            success: false,
+            error: 'Offer must be accepted by charterer before unlocking NDA',
+          }, {
+            status: 400,
+            headers,
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const activeBrokerName = bodyJson.broker_name || 'Chartering Desk SeaCharter';
+        const activeBrokerContact = bodyJson.broker_contact_name || 'Bróker de Fletamentos';
+        const activeBrokerEmail = bodyJson.broker_email || 'chartering@seacharter.app';
+        const activeBrokerPhone = bodyJson.broker_phone || '+34 910 00 22 44';
+
+        const unlockEvent = {
+          type: 'NDA_UNLOCKED',
+          at: nowIso,
+          broker_user_id: callerUserId || localFixture.broker_user_id,
+          broker_name: activeBrokerName,
+          broker_contact_name: activeBrokerContact,
+          broker_email: activeBrokerEmail,
+          broker_phone: activeBrokerPhone,
+        };
+
+        const updateRes = await pool.query(`
+          UPDATE broker_fixtures
+          SET
+            nda_unlocked_at = NOW(),
+            blind_status = 'broker_identified_unlocked',
+            status = 'ON_SUBS',
+            timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+            updated_at = NOW()
+          WHERE id::text = $2::text
+          RETURNING *;
+        `, [JSON.stringify([unlockEvent]), String(bodyJson.id)]);
+
+        const updated = updateRes.rows?.[0] || {
+          ...localFixture,
+          nda_unlocked_at: nowIso,
+          blind_status: 'broker_identified_unlocked',
+          status: 'ON_SUBS',
+        };
+
+        // Fire-and-forget sync to upstream DataBridge
+        try {
+          fetch(upstreamUrl, {
+            method: 'PATCH',
+            headers,
+            body: rawBody || undefined,
+            signal: AbortSignal.timeout(2000),
+          }).catch(() => {});
+        } catch (_) {}
+
+        const isGuestFixture = updated.cargo_source === 'GUEST_INVITE';
+        const chartererCompanyName = isGuestFixture
+          ? (updated.client_name || updated.counterparty_name || 'Cargador Directo')
+          : (updated.client_name || updated.counterparty_name || 'Cargador Directo');
+        const chartererContactEmail = isGuestFixture
+          ? (updated.client_email || updated.counterparty_email || 'charterer@direct.com')
+          : (updated.client_email || updated.counterparty_email || 'charterer@direct.com');
+        const chartererContactName = isGuestFixture
+          ? (updated.client_name || updated.counterparty_contact_name || null)
+          : (updated.counterparty_contact_name || updated.client_name || null);
+
+        const ownerCompanyName = isGuestFixture
+          ? (updated.counterparty_name || updated.linked_owner_name || updated.owner_name || 'Armador')
+          : (updated.linked_owner_name || updated.owner_name || 'Armador');
+        const ownerContactEmail = isGuestFixture
+          ? (updated.counterparty_email || null)
+          : null;
+
+        // ---------------------------------------------------------------------
+        // Automatic Zero-Leak Email Dispatch via Resend to Client
+        // ---------------------------------------------------------------------
+        const targetClientEmail = String(updated.client_email || chartererContactEmail || '').trim();
+        const targetClientName = String(updated.client_name || chartererContactName || chartererCompanyName || 'Cliente').trim();
+
+        const originUrl = new URL(request.url);
+        const baseUrl = process.env.URL || `${originUrl.protocol}//${originUrl.host}`;
+        let isClientRegistered = Boolean(updated.client_is_registered);
+
+        if (!isClientRegistered && targetClientEmail) {
+          try {
+            const uRes = await pool.query(
+              `SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND COALESCE(is_active, true) = true LIMIT 1;`,
+              [targetClientEmail]
+            );
+            if (uRes.rows && uRes.rows.length > 0) {
+              isClientRegistered = true;
+            }
+          } catch (_) {}
+        }
+
+        let ctaUrl = '';
+        let dealInviteId: number | null = updated.deal_invite_id || null;
+
+        if (isClientRegistered) {
+          ctaUrl = `${baseUrl}/?tab=charterer&fixture=${updated.id}`;
+        } else {
+          try {
+            const rawDealToken = crypto.randomBytes(32).toString('hex');
+            const tokenHash = crypto.createHash('sha256').update(rawDealToken).digest('hex');
+
+            const invRes = await pool.query(
+              `INSERT INTO guest_invites (
+                 token_hash,
+                 invite_type,
+                 expediente_id,
+                 company_name,
+                 invited_email,
+                 invited_role,
+                 max_uses,
+                 use_count,
+                 status,
+                 expires_at,
+                 created_at
+               ) VALUES ($1, 'DEAL_ROOM', $2, $3, $4, 'CHARTERER', 100, 0, 'OPENED', NOW() + INTERVAL '30 days', NOW())
+               RETURNING id;`,
+              [tokenHash, String(updated.id), targetClientName, targetClientEmail]
+            );
+            if (invRes.rows && invRes.rows.length > 0) {
+              dealInviteId = invRes.rows[0].id;
+              await pool.query(`UPDATE broker_fixtures SET deal_invite_id = $1 WHERE id = $2;`, [dealInviteId, updated.id]);
+            }
+            ctaUrl = `${baseUrl}/deal-invite?token=${rawDealToken}`;
+          } catch (tokErr) {
+            console.warn('[broker-fixtures] Error creating guest deal room token:', tokErr);
+            ctaUrl = `${baseUrl}/deal-invite`;
+          }
+        }
+
+        const agreedRate = Number(updated.client_offer_rate_usd || updated.freight_rate_usd || 0);
+        const rateBasisLabel = updated.rate_basis === 'LUMPSUM' ? 'Lumpsum' : 'MT';
+        const ctaBtnLabel = isClientRegistered
+          ? 'Abrir Operación en SeaCharter Core PRO'
+          : 'Ver Bóveda NDA y Estado de la Operación';
+
+        // ZERO-LEAK: Strictly NO shipowner name, email or vessel details
+        const emailHtml = `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Bóveda NDA Desbloqueada · Confirmación On Subs</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
+          <tr>
+            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
+              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
+                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
+              </h1>
+              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
+                Bóveda NDA Desbloqueada · Operación Confirmada On Subs
+              </p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding: 32px 32px 24px;">
+              <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
+                Estimado/a ${targetClientName},
+              </p>
+              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
+                El Chartering Desk ha validado formalmente su aceptación de flete en sujeto (<em>On Subs</em>) para la oferta <strong style="color: #0B1F3A;">OFF-${updated.id}</strong>. Conforme al protocolo de confidencialidad, la Bóveda NDA ha sido abierta para avanzar hacia la emisión del borrador de Recap y nominación del buque.
+              </p>
+
+              <!-- DETALLES DE LA OPERACIÓN ON SUBS -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 16px 20px; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Referencia:</td>
+                  <td style="padding: 5px 0; font-size: 13px; color: #0B1F3A; font-weight: 700; text-align: right;">OFF-${updated.id}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Ruta:</td>
+                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${updated.load_port || 'POL'} ➔ ${updated.discharge_port || 'POD'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Mercancía:</td>
+                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${updated.cargo_type || 'Carga General'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Cantidad:</td>
+                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${updated.quantity_mt ? Number(updated.quantity_mt).toLocaleString() + ' MT' : 'A convenir'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0 5px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #1E293B; font-weight: 700; text-transform: uppercase;">Tarifa Pactada (On Subs):</td>
+                  <td style="padding: 8px 0 5px; border-top: 1px solid #E2E8F0; font-size: 17px; color: #047857; font-weight: 800; text-align: right; font-family: monospace;">
+                    $${agreedRate.toFixed(2)} <span style="font-size: 11px; color: #475569; font-weight: 700;">/ ${rateBasisLabel}</span>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- DATOS DEL BRÓKER IDENTIFICADO -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 10px; padding: 16px 20px; margin-bottom: 24px;">
+                <tr>
+                  <td colspan="2" style="padding-bottom: 10px; font-size: 12px; color: #312E81; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">
+                    Bróker de Fletamentos a Cargo:
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Mesa / Empresa:</td>
+                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${activeBrokerName}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Bróker Designado:</td>
+                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${activeBrokerContact}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Email Corporativo:</td>
+                  <td style="padding: 4px 0; font-size: 12px; color: #1E40AF; font-weight: 700; text-align: right; font-family: monospace;">${activeBrokerEmail}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Teléfono:</td>
+                  <td style="padding: 4px 0; font-size: 12px; color: #1E1B4B; font-weight: 700; text-align: right; font-family: monospace;">${activeBrokerPhone}</td>
+                </tr>
+              </table>
+
+              <!-- BOTÓN CTA -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px;">
+                <tr>
+                  <td align="center">
+                    <a href="${ctaUrl}" style="display: inline-block; background-color: #047857; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 28px; border-radius: 8px; box-shadow: 0 4px 12px rgba(4,120,87,0.3); text-align: center;">
+                      ${ctaBtnLabel} ➔
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="border-top: 1px solid #E2E8F0; padding-top: 16px;">
+                <p style="font-size: 11px; color: #64748B; line-height: 1.5; margin: 0;">
+                  <strong>Aviso de Confidencialidad:</strong> La identidad y condiciones comerciales están protegidas bajo el acuerdo de confidencialidad (NDA). Queda estrictamente prohibido el contacto directo no coordinado por la mesa de fletamento autorizada.
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="background-color: #0B1F3A; padding: 16px 32px; text-align: center; border-top: 1px solid #1E293B;">
+              <p style="color: #64748B; font-size: 11px; margin: 0;">
+                © SeaCharter Core PRO · Sistema de Inteligencia y Fletamento Marítimo
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`.trim();
+
+        const resendApiKey = process.env.RESEND_API_KEY;
+        const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'SeaCharter Core PRO <onboarding@resend.dev>';
+        let emailSent = false;
+        let emailError: string | null = null;
+        let resendMessageId: string | null = null;
+
+        if (resendApiKey && targetClientEmail) {
+          try {
+            const resendRes = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${resendApiKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                from: resendFromEmail,
+                to: [targetClientEmail],
+                subject: `Bóveda NDA Desbloqueada · Confirmación On Subs: OFF-${updated.id} (${updated.load_port || 'POL'} ➔ ${updated.discharge_port || 'POD'})`,
+                html: emailHtml,
+              }),
+            });
+
+            if (resendRes.ok) {
+              const resendData = await resendRes.json().catch(() => ({}));
+              emailSent = true;
+              resendMessageId = resendData?.id || null;
+            } else {
+              const errBody = await resendRes.json().catch(() => ({}));
+              emailError = errBody?.message || `Resend HTTP ${resendRes.status}`;
+              console.warn('[broker-fixtures] Resend API notice:', emailError);
+            }
+          } catch (emailErr: any) {
+            emailError = emailErr?.message || 'Error en conexión con Resend';
+            console.warn('[broker-fixtures] Resend fetch error:', emailError);
+          }
+        }
+
+        return Response.json({
+          success: true,
+          ok: true,
+          fixture: updated,
+          nda_unlocked_at: updated.nda_unlocked_at || nowIso,
+          email_sent: emailSent,
+          email_error: emailError,
+          resend_message_id: resendMessageId,
+          mutual_contacts: {
+            charterer: {
+              company_name: chartererCompanyName,
+              contact_name: chartererContactName,
+              contact_email: chartererContactEmail,
+              contact_phone: updated.counterparty_phone || null,
+            },
+            owner: {
+              company_name: ownerCompanyName,
+              contact_email: ownerContactEmail,
+              vessel_name: updated.linked_vessel_name || updated.vessel_name || 'TBN',
+              vessel_imo: updated.linked_vessel_imo || updated.vessel_imo || null,
+            },
+            broker: {
+              name: activeBrokerName,
+              contact_name: activeBrokerContact,
+              email: activeBrokerEmail,
+              phone: activeBrokerPhone,
+            },
+          },
+        }, {
+          status: 200,
+          headers: {
+            ...headers,
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+    }
+
     const bridgeRes = await fetch(upstreamUrl, {
       method: request.method,
       headers,
@@ -341,7 +757,7 @@ export default async (request: Request, _context: Context) => {
     // Sync to local broker_fixtures table if present
     if (bodyJson.id && request.method === 'PATCH') {
       try {
-        await pool.query(`
+        const updateRes = await pool.query(`
           UPDATE broker_fixtures
           SET 
             owner_quoted_rate_usd = COALESCE($1, owner_quoted_rate_usd),
@@ -349,8 +765,10 @@ export default async (request: Request, _context: Context) => {
             linked_vessel_name = COALESCE($3, linked_vessel_name),
             linked_vessel_imo = COALESCE($4, linked_vessel_imo),
             blind_status = COALESCE($5, blind_status),
-            status = COALESCE($6, status)
-          WHERE id::text = $7::text;
+            status = COALESCE($6, status),
+            updated_at = NOW()
+          WHERE id::text = $7::text
+          RETURNING *;
         `, [
           bodyJson.owner_quoted_rate_usd ?? null,
           bodyJson.owner_quote_notes ?? null,
@@ -360,6 +778,21 @@ export default async (request: Request, _context: Context) => {
           bodyJson.status ?? null,
           String(bodyJson.id),
         ]);
+
+        // If upstream failed but local record exists and was updated, return success
+        if (!bridgeRes.ok && updateRes.rows && updateRes.rows.length > 0) {
+          return Response.json({
+            success: true,
+            ok: true,
+            fixture: updateRes.rows[0],
+          }, {
+            status: 200,
+            headers: {
+              ...headers,
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
       } catch (_) {}
     }
 

@@ -290,6 +290,38 @@
         </div>
       </div>
 
+      <!-- 5. CONTACTO DEL BRÓKER A CARGO (DESBLOQUEADO TRAS BÓVEDA NDA) -->
+      <div id="broker-contact-box" class="rounded-xl bg-gradient-to-br from-emerald-50 to-indigo-50 border-2 border-emerald-300 shadow-xs p-5 sm:p-6 space-y-3 hidden">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shadow-2xs">
+              <i class="fa-solid fa-user-tie"></i>
+            </div>
+            <h4 class="font-black text-xs text-slate-900 uppercase tracking-wider">
+              Bróker a Cargo de su Operación (Bóveda NDA Abierta)
+            </h4>
+          </div>
+          <span class="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded uppercase">
+            Identidad Verificada
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          El Chartering Desk ha validado su aceptación y ha iniciado la fase de formalización de Recap y nominación del buque. Puede contactar directamente con su bróker asignado:
+        </p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+          <div class="p-3 bg-white/90 rounded-lg border border-emerald-200 space-y-1">
+            <span class="text-[10px] text-slate-500 font-bold uppercase block">Mesa de Fletamentos:</span>
+            <span class="font-bold text-slate-900 block text-sm" id="broker-company-name">--</span>
+            <span class="text-slate-600 block text-xs" id="broker-contact-name">--</span>
+          </div>
+          <div class="p-3 bg-white/90 rounded-lg border border-emerald-200 space-y-1">
+            <span class="text-[10px] text-slate-500 font-bold uppercase block">Contacto Directo:</span>
+            <a href="#" id="broker-email-link" class="font-mono text-indigo-700 font-bold block text-xs hover:underline">--</a>
+            <span class="font-mono text-slate-700 block text-xs" id="broker-phone-text">--</span>
+          </div>
+        </div>
+      </div>
+
     </div>
 
   </main>
@@ -407,6 +439,16 @@
           }
 
           renderTimeline(data.timeline || []);
+
+          if (data.broker_contact) {
+            document.getElementById('broker-company-name').textContent = data.broker_contact.company_name || 'Chartering Desk';
+            document.getElementById('broker-contact-name').textContent = data.broker_contact.contact_name || '';
+            const emailLink = document.getElementById('broker-email-link');
+            emailLink.textContent = data.broker_contact.email || '';
+            emailLink.href = 'mailto:' + (data.broker_contact.email || '');
+            document.getElementById('broker-phone-text').textContent = data.broker_contact.phone || '';
+            document.getElementById('broker-contact-box').classList.remove('hidden');
+          }
 
           // Decision panel status
           const decisionActions = document.getElementById('decision-actions');

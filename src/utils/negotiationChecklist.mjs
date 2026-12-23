@@ -383,6 +383,8 @@ export function buildNegotiationChecklist({
     buildStep4({
       role: normalizedRole,
       maxLevel,
+      fixture,
+      inquiry,
     }),
     // Step 5: Recap & Nomination
     buildStep5({
@@ -527,15 +529,36 @@ function buildStep3({ role, maxLevel }) {
   };
 }
 
-function buildStep4({ role, maxLevel }) {
-  const isCompleted = maxLevel >= 4;
-  const isCurrent = maxLevel === 3;
+function buildStep4({ role, maxLevel, fixture, inquiry }) {
+  const isUnlocked =
+    Boolean(fixture?.nda_unlocked_at) ||
+    fixture?.blind_status === 'broker_identified_unlocked' ||
+    inquiry?.blind_status === 'broker_identified_unlocked' ||
+    Boolean(inquiry?.contact_unlocked_at) ||
+    Boolean(inquiry?.contactUnlockedAt) ||
+    maxLevel >= 6;
+
+  const isCompleted = maxLevel >= 4 && isUnlocked;
+  const isCurrent = maxLevel === 3 || (maxLevel >= 4 && !isUnlocked);
+
+  let badge = 'Pendiente';
+  if (maxLevel >= 4) {
+    badge = isUnlocked ? 'Desbloqueado' : 'Aceptada · Pendiente NDA';
+  } else if (isCurrent) {
+    badge = 'En Espera';
+  }
 
   let detail = '';
-  if (isCompleted) {
-    if (role === 'BROKER') detail = 'Oferta aceptada y Bóveda NDA desbloqueada bilateralmente';
-    else if (role === 'OWNER') detail = 'Fletador aceptó propuesta comercial · Sujeto a recap';
-    else detail = 'Oferta aceptada · Contacto y canal bilateral abierto';
+  if (maxLevel >= 4) {
+    if (isUnlocked) {
+      if (role === 'BROKER') detail = 'Oferta aceptada y Bóveda NDA desbloqueada bilateralmente';
+      else if (role === 'OWNER') detail = 'Fletador aceptó propuesta comercial · Sujeto a recap';
+      else detail = 'Oferta aceptada · Contacto y canal bilateral abierto';
+    } else {
+      if (role === 'BROKER') detail = 'Cliente aceptó propuesta comercial · Pendiente de desbloquear NDA';
+      else if (role === 'OWNER') detail = 'Fletador aceptó propuesta comercial · Sujeto a apertura bilateral';
+      else detail = 'Oferta aceptada · Pendiente de identificación y apertura de contactos';
+    }
   } else if (isCurrent) {
     if (role === 'SHIPPER') detail = 'Pendiente de aceptar oferta ciega para abrir canal';
     else if (role === 'BROKER') detail = 'Esperando aceptación del cargador y desbloqueo NDA';
@@ -551,7 +574,7 @@ function buildStep4({ role, maxLevel }) {
     status: isCompleted ? 'COMPLETED' : isCurrent ? 'IN_PROGRESS' : 'PENDING',
     label: 'Aceptación & Bóveda NDA',
     detail,
-    badge: isCompleted ? 'Desbloqueado' : isCurrent ? 'En Espera' : 'Pendiente',
+    badge,
     isCompleted,
     isCurrent,
     isLocked: false,

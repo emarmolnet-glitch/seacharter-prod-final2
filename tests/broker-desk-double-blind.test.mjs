@@ -84,9 +84,13 @@ test('2. createLinkedBlindOffer structures payload correctly with canonical Data
 
 test('3. identifyAndUnlockFixture sends action: identify_unlock with NDA confirmation', async () => {
   const originalFetch = globalThis.fetch;
+  let capturedUrl = null;
+  let capturedOptions = null;
   let capturedBody = null;
 
   globalThis.fetch = async (url, options) => {
+    capturedUrl = url;
+    capturedOptions = options;
     capturedBody = JSON.parse(options.body);
     return {
       ok: true,
@@ -117,6 +121,9 @@ test('3. identifyAndUnlockFixture sends action: identify_unlock with NDA confirm
     });
 
     assert.ok(res.success);
+    assert.equal(capturedUrl, '/api/broker-fixtures', 'Must always hit same-origin relative /api/broker-fixtures');
+    assert.equal(capturedOptions.headers['x-role'], 'BROKER');
+    assert.equal(capturedOptions.headers['x-user-id'], 'test-broker-123');
     assert.equal(capturedBody.id, 'FX-9901');
     assert.equal(capturedBody.action, 'identify_unlock');
     assert.equal(capturedBody.blind_status, 'broker_identified_unlocked');

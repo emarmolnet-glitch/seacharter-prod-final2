@@ -6774,7 +6774,7 @@ export default function BrokerDeskWorkspace() {
         )) || '+34 910 00 22 44';
 
       const res = await identifyAndUnlockFixture(fixture.id, {
-        broker_user_id: brokerUserId,
+        broker_user_id: brokerUserId || 'broker',
         broker_name: activeBrokerName,
         broker_contact_name: activeBrokerContactName,
         broker_email: activeBrokerEmail,
@@ -6783,15 +6783,19 @@ export default function BrokerDeskWorkspace() {
       });
 
       const chartererMutual = res?.mutual_contacts?.charterer || {};
+      const ownerMutual = res?.mutual_contacts?.owner || {};
+
       const resolvedName =
         chartererMutual.company_name ||
         chartererMutual.name ||
+        res?.fixture?.client_name ||
         res?.fixture?.charterer_company_name ||
         res?.fixture?.counterparty_name ||
         res?.counterparty_name ||
+        fixture.client_name ||
         fixture.charterer_company_name ||
         fixture.charterer_real_name ||
-        fixture.counterparty_name ||
+        (fixture.cargo_source === 'GUEST_INVITE' ? 'Cargador Directo' : fixture.counterparty_name) ||
         'Cargador Directo';
       const resolvedContactName =
         chartererMutual.contact_name ||
@@ -6804,12 +6808,13 @@ export default function BrokerDeskWorkspace() {
       const resolvedEmail =
         chartererMutual.contact_email ||
         chartererMutual.email ||
+        res?.fixture?.client_email ||
         res?.fixture?.charterer_email ||
         res?.fixture?.counterparty_email ||
         res?.counterparty_email ||
+        fixture.client_email ||
         fixture.charterer_email ||
         fixture.charterer_real_email ||
-        fixture.counterparty_email ||
         'charterer@direct.com';
       const resolvedPhone =
         chartererMutual.contact_phone ||
@@ -6821,6 +6826,36 @@ export default function BrokerDeskWorkspace() {
         fixture.charterer_real_phone ||
         fixture.counterparty_phone ||
         null;
+
+      const resolvedOwnerName =
+        ownerMutual.company_name ||
+        res?.fixture?.linked_owner_name ||
+        res?.fixture?.owner_name ||
+        fixture.linked_owner_name ||
+        fixture.owner_name ||
+        (fixture.cargo_source === 'GUEST_INVITE' ? fixture.counterparty_name : 'Armador');
+
+      const resolvedOwnerEmail =
+        ownerMutual.contact_email ||
+        ownerMutual.email ||
+        (fixture.cargo_source === 'GUEST_INVITE' ? fixture.counterparty_email : null);
+
+      const resolvedVesselName =
+        ownerMutual.vessel_name ||
+        res?.fixture?.linked_vessel_name ||
+        res?.fixture?.vessel_name ||
+        fixture.linked_vessel_name ||
+        fixture.vessel_name ||
+        'TBN';
+
+      const resolvedVesselImo =
+        ownerMutual.vessel_imo ||
+        res?.fixture?.linked_vessel_imo ||
+        res?.fixture?.vessel_imo ||
+        fixture.linked_vessel_imo ||
+        fixture.vessel_imo ||
+        null;
+
       const ndaUnlockedAt = res?.fixture?.nda_unlocked_at || res?.nda_unlocked_at || new Date().toISOString();
 
       setFixtures((prev) => {
@@ -6832,14 +6867,36 @@ export default function BrokerDeskWorkspace() {
               blind_status: 'broker_identified_unlocked',
               status: 'ON_SUBS',
               nda_unlocked_at: ndaUnlockedAt,
-              counterparty_name: resolvedName,
+              counterparty_name: fixture.cargo_source === 'GUEST_INVITE' ? (resolvedOwnerName || item.counterparty_name) : resolvedName,
               counterparty_contact_name: resolvedContactName,
-              counterparty_email: resolvedEmail,
+              counterparty_email: fixture.cargo_source === 'GUEST_INVITE' ? (resolvedOwnerEmail || item.counterparty_email) : resolvedEmail,
               counterparty_phone: resolvedPhone,
               charterer_company_name: resolvedName,
               charterer_contact_name: resolvedContactName,
               charterer_email: resolvedEmail,
               charterer_phone: resolvedPhone,
+              client_name: resolvedName,
+              client_email: resolvedEmail,
+              linked_owner_name: resolvedOwnerName,
+              owner_name: resolvedOwnerName,
+              linked_vessel_name: resolvedVesselName,
+              vessel_name: resolvedVesselName,
+              linked_vessel_imo: resolvedVesselImo,
+              vessel_imo: resolvedVesselImo,
+              mutual_contacts: res?.mutual_contacts || {
+                charterer: {
+                  company_name: resolvedName,
+                  contact_name: resolvedContactName,
+                  contact_email: resolvedEmail,
+                  contact_phone: resolvedPhone,
+                },
+                owner: {
+                  company_name: resolvedOwnerName,
+                  contact_email: resolvedOwnerEmail,
+                  vessel_name: resolvedVesselName,
+                  vessel_imo: resolvedVesselImo,
+                }
+              },
             };
           }
           return item;
@@ -6848,7 +6905,11 @@ export default function BrokerDeskWorkspace() {
         return updated;
       });
 
-      showNotice(`Doble ciego desbloqueado con éxito para Fixture #${fixture.id}. Contacto real disponible.`);
+      const emailNotice = res?.email_sent
+        ? ' Correo de confirmación enviado al cliente vía Resend.'
+        : (res?.email_error ? ` (Aviso Resend: ${res.email_error})` : '');
+
+      showNotice(`Doble ciego desbloqueado con éxito para Fixture #${fixture.id}. Contacto real disponible.${emailNotice}`);
       loadFixturesData();
     } catch (err) {
       console.error('[BrokerDesk] Error identifying fixture:', err);
@@ -12133,7 +12194,7 @@ export default function BrokerDeskWorkspace() {
                     {/* Columna Izquierda (xl:col-span-5 space-y-4): Banners, Resumen Comercial, Armador & Buque, Cambio de Fase, Acciones Operativas, Notas Privadas */}
                     <div className="xl:col-span-5 space-y-4">
                   {/* Banners de Doble Ciego y Respuestas del Cliente */}
-                  {isAcceptedByCharterer && (
+                  {isAcceptedByCharterer && !isUnlocked && (
                     <div className="p-2.5 rounded-lg bg-emerald-500 text-white shadow-2xs space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
@@ -12224,13 +12285,28 @@ export default function BrokerDeskWorkspace() {
                         </div>
                       </div>
 
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${
-                        f.client_offer_sent_at
-                          ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
-                          : 'bg-amber-100 text-amber-900 border-amber-300'
-                      }`}>
-                        {f.client_offer_sent_at ? 'Paso 3/6 · Enviada' : 'Paso 2/6 · Pendiente Envío'}
-                      </span>
+                      {(() => {
+                        let badgeText = 'Paso 2/6 · Pendiente Envío';
+                        let badgeStyle = 'bg-amber-100 text-amber-900 border-amber-300';
+                        if (f.client_response_status === 'ACCEPTED_ON_SUBS') {
+                          badgeText = 'Paso 4/6 · Aceptada (On Subs)';
+                          badgeStyle = 'bg-emerald-100 text-emerald-900 border-emerald-300';
+                        } else if (f.client_response_status === 'COUNTER_OFFER') {
+                          badgeText = 'Paso 3/6 · Contraoferta';
+                          badgeStyle = 'bg-amber-100 text-amber-900 border-amber-300';
+                        } else if (f.client_response_status === 'DECLINED') {
+                          badgeText = 'Paso 3/6 · Declinada';
+                          badgeStyle = 'bg-rose-100 text-rose-900 border-rose-300';
+                        } else if (f.client_offer_sent_at) {
+                          badgeText = 'Paso 3/6 · Enviada';
+                          badgeStyle = 'bg-indigo-100 text-indigo-900 border-indigo-200';
+                        }
+                        return (
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${badgeStyle}`}>
+                            {badgeText}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {/* Resumen de envío previo cuando ya está enviada */}
@@ -12552,6 +12628,54 @@ export default function BrokerDeskWorkspace() {
                       </span>
                     </div>
                   ) : null}
+
+                  {/* Ficha de Contactos Mutuos Desbloqueados (Bóveda NDA) */}
+                  {isUnlocked && (
+                    <div className="p-3 rounded-xl bg-gradient-to-br from-indigo-50 to-emerald-50 border border-indigo-200 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wide text-indigo-950">
+                          <i className="fa-solid fa-lock-open text-emerald-600 text-xs"></i>
+                          <span>Contactos Mutuos Desbloqueados (NDA)</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 rounded">
+                          Bóveda Abierta
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-0.5">
+                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
+                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Cargador Directo:</span>
+                          <p className="font-bold text-slate-900 truncate">
+                            {f.client_name || f.charterer_company_name || (f.cargo_source === 'GUEST_INVITE' ? 'Cargador Directo' : f.counterparty_name)}
+                          </p>
+                          {(f.client_email || f.charterer_email || (f.cargo_source !== 'GUEST_INVITE' && f.counterparty_email)) && (
+                            <p className="text-[10px] text-indigo-700 font-mono font-semibold truncate">
+                              {f.client_email || f.charterer_email || f.counterparty_email}
+                            </p>
+                          )}
+                          {(f.charterer_phone || f.counterparty_phone) && (
+                            <p className="text-[10px] text-slate-500 font-mono">
+                              {f.charterer_phone || f.counterparty_phone}
+                            </p>
+                          )}
+                        </div>
+                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
+                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Armador & Buque:</span>
+                          <p className="font-bold text-slate-900 truncate">
+                            {f.linked_owner_name || f.owner_name || (f.cargo_source === 'GUEST_INVITE' ? f.counterparty_name : 'Armador')}
+                          </p>
+                          <p className="text-[10px] text-indigo-800 font-mono font-bold truncate">
+                            M/V {f.linked_vessel_name || f.vessel_name || 'TBN'}
+                            {(f.linked_vessel_imo || f.vessel_imo) && !f.is_tbn ? ` (IMO ${f.linked_vessel_imo || f.vessel_imo})` : ''}
+                          </p>
+                          {(f.owner_email || (f.cargo_source === 'GUEST_INVITE' && f.counterparty_email)) && (
+                            <p className="text-[10px] text-slate-600 font-mono truncate">
+                              {f.owner_email || f.counterparty_email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Ficha Resumen de la Operación */}
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
