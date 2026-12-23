@@ -8,10 +8,16 @@
 /api/dossiers/* /.netlify/functions/dossiers/:splat 200!
 /api/guest-quote-invite /.netlify/functions/guest-quote-invite 200!
 /api/guest-cargo-invite /.netlify/functions/guest-cargo-invite 200!
+/api/guest-deal-invite /.netlify/functions/guest-deal-invite 200!
+/api/guest-deal-invite/* /.netlify/functions/guest-deal-invite 200!
+/api/send-client-offer /.netlify/functions/send-client-offer 200!
+/api/send-client-offer/* /.netlify/functions/send-client-offer 200!
 /quote-invite /quote-invite.html 200!
 /quote-invite/* /quote-invite.html 200!
 /cargo-invite /cargo-invite.html 200!
 /cargo-invite/* /cargo-invite.html 200!
+/deal-invite /deal-invite.html 200!
+/deal-invite/* /deal-invite.html 200!
 /api/* /.netlify/functions/:splat 200
 /assets/* /assets/:splat 200
 /* /index.html 200

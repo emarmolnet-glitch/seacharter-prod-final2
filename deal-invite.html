@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Cronograma y Oferta Comercial (Invitado)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 25%, rgba(30, 64, 175, 0.28) 0%, rgba(11, 31, 58, 0.72) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-indigo-500 selection:text-white relative">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS DESENFOCADOS (ZERO-LEAK) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[12%] left-1/2 -translate-x-1/2 w-[750px] h-[450px] bg-blue-600/15 rounded-full blur-[120px]"></div>
+    <div class="absolute top-[28%] left-1/4 w-[500px] h-[350px] bg-indigo-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          Acceso Invitado Seguro · Circuito Doble Ciego
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO (SOBRE FONDO OSCURO) -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-indigo-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p class="text-slate-100 font-medium">Validando enlace y recuperando cronograma de operación...</p>
+      <p class="text-xs text-slate-400 mt-1 font-mono">Protocolo Zero-Leak · Acceso Deal Room</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO (MODAL TRANSLUCIDO) -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Enlace no disponible</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        Este enlace de cronograma y oferta es inválido, ha expirado o no se encuentra activo.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i>¿Necesita acceder a esta operación?</p>
+        <p>Póngase en contacto con su bróker de SeaCharter para solicitar el reenvío de la oferta comercial o un nuevo enlace verificado.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: ACTIVO (MODAL FLOTANTE TRANSLUCIDO ESTILO SEACHARTER) -->
+    <div id="state-active" class="hidden bg-white/90 backdrop-blur-xl border border-white/30 rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] p-6 sm:p-8 space-y-6">
+
+      <!-- 1. BANNER SUPERIOR: COMPAÑÍA + CONTADOR DE OPORTUNIDADES CON BARRA DE PROGRESO -->
+      <div class="p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 text-xs text-slate-500 font-semibold uppercase tracking-wider">
+            <i class="fa-solid fa-building text-indigo-600"></i>
+            <span>Empresa Invitada:</span>
+            <span id="inv-company" class="font-black text-slate-900 text-sm normal-case">--</span>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Acceso Deal Room cifrado para revisión de oferta y trazabilidad operativa.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div class="bg-white border border-slate-200 rounded-lg p-2.5 px-3 min-w-[210px] shadow-2xs">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
+              <span>Oportunidades de cortesía:</span>
+              <span id="inv-remaining-badge" class="text-indigo-700 font-black">9 de 10 restantes</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200">
+              <div id="inv-progress-bar" class="bg-gradient-to-r from-indigo-500 to-cyan-500 h-2 rounded-full transition-all duration-500" style="width: 90%;"></div>
+            </div>
+          </div>
+
+          <a href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#152e52] text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap">
+            <i class="fa-solid fa-crown text-amber-400 text-[11px]"></i>
+            <span>Suscribirse a Charter Core PRO</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- 2. RESUMEN DE LA OPERACIÓN Y OFERTA CIEGA RECIBIDA -->
+      <div class="rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200" id="card-offer-ref">
+                OFF-256
+              </span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <i class="fa-solid fa-shield-halved mr-1"></i> Circuito Doble Ciego · Zero-Leak
+              </span>
+            </div>
+            <h2 class="text-lg font-black text-slate-900 mt-1" id="card-route-title">
+              Cargando ruta...
+            </h2>
+          </div>
+
+          <div class="text-right">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Ofertada:</span>
+            <div class="text-2xl font-black text-emerald-700 font-mono" id="card-rate-usd">
+              $-- / MT
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Mercancía:</span>
+            <span class="font-bold text-slate-900 truncate block mt-0.5" id="card-commodity">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Volumen:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-tonnage">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Laycan:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-laycan">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-terms">FIOST 1/1</span>
+          </div>
+        </div>
+
+        <div id="card-notes-box" class="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900 hidden">
+          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i>Notas del Chartering Desk:</span>
+          <p id="card-notes-text" class="italic text-slate-700 leading-relaxed">--</p>
+        </div>
+      </div>
+
+      <!-- 3. CRONOGRAMA DE LA OPERACIÓN (TIMELINE VERTICAL) -->
+      <div class="rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
+              <i class="fa-solid fa-timeline"></i>
+            </div>
+            <h3 class="font-black text-sm text-slate-900 uppercase tracking-wide">
+              Cronograma de la Operación
+            </h3>
+          </div>
+          <span class="text-[11px] text-slate-500 font-medium">Trazabilidad en tiempo real</span>
+        </div>
+
+        <div id="timeline-container" class="space-y-4 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+          <!-- Hitos inyectados dinámicamente -->
+        </div>
+      </div>
+
+      <!-- 4. PANEL DE DECISIÓN DEL CLIENTE -->
+      <div id="decision-panel" class="rounded-xl bg-gradient-to-br from-indigo-50/90 to-slate-50 border-2 border-indigo-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">
+              <i class="fa-solid fa-gavel"></i>
+            </div>
+            <h4 class="font-black text-xs text-indigo-950 uppercase tracking-wider">
+              Panel de Decisión Comercial
+            </h4>
+          </div>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 uppercase">
+            Sujeto a Confirmación (On Subs)
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Usted puede aceptar la oferta para avanzar a la fase Bóveda NDA y preparación de Recap definitivo, remitir una contraoferta formal con su tarifa objetivo, o declinar la propuesta.
+        </p>
+
+        <!-- Botones de Acción -->
+        <div id="decision-actions" class="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="button"
+            id="btn-accept"
+            class="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-circle-check"></i>
+            <span>Aceptar Oferta (Subject to Recap)</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-toggle-counter"
+            class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-rotate text-xs"></i>
+            <span>Enviar Contraoferta</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-decline"
+            class="py-2.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <i class="fa-solid fa-xmark"></i>
+            <span>Declinar</span>
+          </button>
+        </div>
+
+        <!-- Formulario Desplegable de Contraoferta -->
+        <div id="counter-form" class="hidden p-4 bg-white rounded-xl border border-amber-300 shadow-2xs space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-xs text-amber-950 uppercase tracking-wide">
+              <i class="fa-solid fa-scale-balanced mr-1 text-amber-600"></i> Detalle de Contraoferta
+            </span>
+            <button type="button" id="btn-cancel-counter" class="text-xs text-slate-400 hover:text-slate-600">
+              <i class="fa-solid fa-xmark"></i> Cancelar
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-rate">
+                Tarifa Objetivo (USD / MT o Lumpsum) *
+              </label>
+              <div class="relative">
+                <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  id="input-counter-rate"
+                  class="w-full pl-7 pr-3 py-2 rounded-lg border border-slate-300 text-slate-900 font-mono text-xs focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                  placeholder="ej. 24.50"
+                />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-notes">
+                Comentarios / Justificación comercial (opcional)
+              </label>
+              <input
+                type="text"
+                id="input-counter-notes"
+                maxlength="250"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                placeholder="ej. Sujeto a mayor ritmo de descarga o laycan estrecho"
+              />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              id="btn-submit-counter"
+              class="py-2 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <i class="fa-solid fa-paper-plane text-[10px]"></i>
+              <span>Transmitir Contraoferta al Bróker</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Alerta de Respuesta Registrada -->
+        <div id="decision-completed" class="hidden p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 space-y-2">
+          <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
+            <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
+            <span id="decision-completed-title">Respuesta registrada con éxito</span>
+          </div>
+          <p id="decision-completed-desc" class="text-xs text-emerald-800">
+            Su confirmación ha sido recibida y notificada de inmediato al Chartering Desk.
+          </p>
+          <div class="pt-2 border-t border-emerald-200/80 flex items-center justify-between flex-wrap gap-2 text-[11px]">
+            <span class="text-emerald-700 font-medium">¿Desea operar con cuenta propia y acceder a contratos completos?</span>
+            <a href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-800 underline hover:text-indigo-950">
+              Activar suscripción PRO ➔
+            </a>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- PIE DE PAGINA AISLADO MINIMALISTA EDGE-TO-EDGE -->
+  <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] py-3 shrink-0 text-center text-xs text-slate-400" role="contentinfo" aria-label="Pie de página de la aplicación">
+    <div class="w-full max-w-none px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span class="text-slate-300 font-medium">SeaCharter Core PRO · Sistema de Fletamento y Gestión Marítima</span>
+      </div>
+      <div>
+        <span>Protocolo de Doble Ciego y Bóveda NDA Activo</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- SCRIPT DE LOGICA DE VISTA AISLADA -->
+  <script>
+    (function() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const token = urlParams.get('token');
+
+      const stateLoading = document.getElementById('state-loading');
+      const stateError = document.getElementById('state-error');
+      const stateActive = document.getElementById('state-active');
+
+      const errorTitle = document.getElementById('error-title');
+      const errorDesc = document.getElementById('error-desc');
+
+      if (!token) {
+        stateLoading.classList.add('hidden');
+        errorTitle.textContent = 'Token no proporcionado';
+        errorDesc.textContent = 'El enlace no incluye el token criptográfico de acceso al Deal Room.';
+        stateError.classList.remove('hidden');
+        return;
+      }
+
+      function renderTimeline(timeline) {
+        const container = document.getElementById('timeline-container');
+        container.innerHTML = '';
+
+        timeline.forEach((item, index) => {
+          const isCompleted = item.status === 'COMPLETED';
+          const dotColor = isCompleted ? 'bg-emerald-600 border-white text-white' : 'bg-indigo-600 border-white text-white animate-pulse';
+          const formattedDate = item.at ? new Date(item.at).toLocaleString('es-ES', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }) : 'En espera';
+
+          const el = document.createElement('div');
+          el.className = 'relative flex items-start gap-3';
+          el.innerHTML = `
+            <div class="w-6 h-6 rounded-full border-2 ${dotColor} flex items-center justify-center text-[10px] font-black shrink-0 -ml-[19px] shadow-2xs z-10">
+              ${isCompleted ? '<i class="fa-solid fa-check"></i>' : (index + 1)}
+            </div>
+            <div class="min-w-0 flex-1 bg-slate-50/80 border border-slate-200/80 rounded-lg p-3 text-xs">
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-1">
+                <span class="font-black text-slate-900">${item.title}</span>
+                <span class="text-[10px] font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
+                  ${formattedDate}
+                </span>
+              </div>
+              <p class="text-slate-600 text-[11px] leading-relaxed">${item.description}</p>
+            </div>
+          `;
+          container.appendChild(el);
+        });
+      }
+
+      // GET data
+      fetch('/api/guest-deal-invite?token=' + encodeURIComponent(token))
+        .then(res => res.json().then(data => ({ status: res.status, data })))
+        .then(({ status, data }) => {
+          stateLoading.classList.add('hidden');
+
+          if (status !== 200 || !data.ok) {
+            errorTitle.textContent = status === 410 ? 'Enlace expirado o agotado' : 'Enlace inválido';
+            errorDesc.textContent = data.error || 'No fue posible validar el enlace proporcionado.';
+            stateError.classList.remove('hidden');
+            return;
+          }
+
+          // Render active deal room
+          stateActive.classList.remove('hidden');
+
+          document.getElementById('inv-company').textContent = data.company_name || 'Empresa Cargadora';
+
+          const opp = data.opportunities || { used: 1, max: 10, remaining: 9 };
+          document.getElementById('inv-remaining-badge').textContent = `${opp.remaining} de ${opp.max} restantes`;
+          const pct = Math.min(100, Math.max(10, Math.round((opp.remaining / opp.max) * 100)));
+          document.getElementById('inv-progress-bar').style.width = pct + '%';
+
+          // Cargo & offer details
+          const cargo = data.cargo || {};
+          const offer = data.offer || {};
+
+          document.getElementById('card-offer-ref').textContent = offer.offer_ref || 'OFERTA CIEGA';
+          document.getElementById('card-route-title').textContent = `${cargo.pol || 'POL'} ➔ ${cargo.pod || 'POD'}`;
+
+          const rateBasis = offer.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (offer.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
+          document.getElementById('card-rate-usd').textContent = offer.rate_usd != null ? `$${Number(offer.rate_usd).toFixed(2)} / ${rateBasis}` : '--';
+
+          document.getElementById('card-commodity').textContent = cargo.commodity || 'Carga General';
+          document.getElementById('card-tonnage').textContent = cargo.tonnage ? `${Number(cargo.tonnage).toLocaleString()} MT` : 'A convenir';
+          document.getElementById('card-laycan').textContent = cargo.laycan || 'Spot / Abierto';
+          document.getElementById('card-terms').textContent = cargo.terms || 'FIOST 1/1';
+
+          if (offer.notes) {
+            document.getElementById('card-notes-text').textContent = offer.notes;
+            document.getElementById('card-notes-box').classList.remove('hidden');
+          }
+
+          renderTimeline(data.timeline || []);
+
+          // Decision panel status
+          const decisionActions = document.getElementById('decision-actions');
+          const decisionCompleted = document.getElementById('decision-completed');
+          const decisionCompletedTitle = document.getElementById('decision-completed-title');
+          const decisionCompletedDesc = document.getElementById('decision-completed-desc');
+
+          if (offer.response_status && offer.response_status !== 'PENDING') {
+            decisionActions.classList.add('hidden');
+            decisionCompleted.classList.remove('hidden');
+
+            if (offer.response_status === 'ACCEPTED_ON_SUBS') {
+              decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
+              decisionCompletedDesc.textContent = 'Usted ha aceptado esta oferta. El Chartering Desk está coordinando la confirmación con el armador y apertura de NDA.';
+            } else if (offer.response_status === 'COUNTER_OFFER') {
+              decisionCompletedTitle.textContent = `Contraoferta Remitida ($${Number(offer.counter_rate_usd || 0).toFixed(2)}/MT)`;
+              decisionCompletedDesc.textContent = 'Su contraoferta ha sido transmitida al bróker para negociación con el armador.';
+            } else if (offer.response_status === 'DECLINED') {
+              decisionCompletedTitle.textContent = 'Oferta Declinada';
+              decisionCompletedDesc.textContent = 'Ha declinado esta propuesta comercial. Su expediente queda archivado.';
+            }
+          }
+
+          // Handlers
+          const btnAccept = document.getElementById('btn-accept');
+          const btnToggleCounter = document.getElementById('btn-toggle-counter');
+          const counterForm = document.getElementById('counter-form');
+          const btnCancelCounter = document.getElementById('btn-cancel-counter');
+          const btnSubmitCounter = document.getElementById('btn-submit-counter');
+          const btnDecline = document.getElementById('btn-decline');
+
+          btnToggleCounter.addEventListener('click', function() {
+            counterForm.classList.toggle('hidden');
+            if (!counterForm.classList.contains('hidden')) {
+              document.getElementById('input-counter-rate').focus();
+            }
+          });
+
+          btnCancelCounter.addEventListener('click', function() {
+            counterForm.classList.add('hidden');
+          });
+
+          function sendDecision(action, counterRate, counterNotes) {
+            btnAccept.disabled = true;
+            btnToggleCounter.disabled = true;
+            btnDecline.disabled = true;
+            if (btnSubmitCounter) btnSubmitCounter.disabled = true;
+
+            const payload = {
+              token: token,
+              action: action,
+              counter_rate_usd: counterRate || undefined,
+              counter_notes: counterNotes || undefined,
+            };
+
+            fetch('/api/guest-deal-invite', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            })
+              .then(res => res.json().then(postData => ({ status: res.status, postData })))
+              .then(({ status, postData }) => {
+                if (status !== 200 || !postData.ok) {
+                  alert(postData.error || 'Error al registrar su decisión. Por favor reintente.');
+                  btnAccept.disabled = false;
+                  btnToggleCounter.disabled = false;
+                  btnDecline.disabled = false;
+                  if (btnSubmitCounter) btnSubmitCounter.disabled = false;
+                  return;
+                }
+
+                decisionActions.classList.add('hidden');
+                counterForm.classList.add('hidden');
+                decisionCompleted.classList.remove('hidden');
+
+                if (action === 'ACCEPT') {
+                  decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
+                  decisionCompletedDesc.textContent = 'Su aceptación ha sido registrada de forma inmediata. La operación pasa a fase Bóveda NDA.';
+                } else if (action === 'COUNTER') {
+                  decisionCompletedTitle.textContent = `Contraoferta Transmitida ($${Number(counterRate).toFixed(2)}/MT)`;
+                  decisionCompletedDesc.textContent = 'Su contraoferta ha sido transmitida al Chartering Desk para negociación con el armador.';
+                } else if (action === 'DECLINE') {
+                  decisionCompletedTitle.textContent = 'Oferta Declinada';
+                  decisionCompletedDesc.textContent = 'Ha declinado esta propuesta comercial. La operación queda registrada como declinada.';
+                }
+
+                // Refresh timeline live without page reload
+                fetch('/api/guest-deal-invite?token=' + encodeURIComponent(token))
+                  .then(r => r.json())
+                  .then(d => {
+                    if (d.ok && d.timeline) {
+                      renderTimeline(d.timeline);
+                    }
+                  })
+                  .catch(() => {});
+              })
+              .catch(err => {
+                console.error('[deal-invite] Error sending decision:', err);
+                alert('Error de conexión con el servidor.');
+                btnAccept.disabled = false;
+                btnToggleCounter.disabled = false;
+                btnDecline.disabled = false;
+                if (btnSubmitCounter) btnSubmitCounter.disabled = false;
+              });
+          }
+
+          btnAccept.addEventListener('click', function() {
+            if (confirm('¿Confirmar aceptación de la oferta sujeta a Fixture Recap (On Subs)?')) {
+              sendDecision('ACCEPT');
+            }
+          });
+
+          btnSubmitCounter.addEventListener('click', function() {
+            const rateVal = parseFloat(document.getElementById('input-counter-rate').value);
+            if (isNaN(rateVal) || rateVal <= 0) {
+              alert('Por favor introduzca una tarifa de contraoferta válida mayor a 0.');
+              return;
+            }
+            const notesVal = document.getElementById('input-counter-notes').value.trim();
+            sendDecision('COUNTER', rateVal, notesVal);
+          });
+
+          btnDecline.addEventListener('click', function() {
+            if (confirm('¿Está seguro de declinar esta oferta comercial?')) {
+              sendDecision('DECLINE');
+            }
+          });
+        })
+        .catch(err => {
+          console.error('[deal-invite] Initialization error:', err);
+          stateLoading.classList.add('hidden');
+          errorTitle.textContent = 'Error de conexión';
+          errorDesc.textContent = 'No fue posible conectar con el servidor de SeaCharter. Verifique su conexión.';
+          stateError.classList.remove('hidden');
+        });
+    })();
+  </script>
+</body>
+</html>

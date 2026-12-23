@@ -2045,6 +2045,15 @@ export default function BrokerDeskWorkspace() {
   const [pdaFormFile, setPdaFormFile] = useState(null);
   const [pdaFileError, setPdaFileError] = useState('');
 
+  // Estado para Envío de Oferta Ciega al Cliente por Email Automático (Resend)
+  const [clientOfferRate, setClientOfferRate] = useState('');
+  const [clientOfferEmail, setClientOfferEmail] = useState('');
+  const [clientOfferNotes, setClientOfferNotes] = useState('');
+  const [isSendingClientOffer, setIsSendingClientOffer] = useState(false);
+  const [clientOfferResult, setClientOfferResult] = useState(null);
+  const [isClientOfferFormOpen, setIsClientOfferFormOpen] = useState(false);
+  const [copiedDealUrl, setCopiedDealUrl] = useState(false);
+
   // Carga y sincronización de PDAs para el fixture activo en el Drawer
   useEffect(() => {
     if (drawerFixture?.id) {
@@ -3428,6 +3437,41 @@ export default function BrokerDeskWorkspace() {
       return bDate - aDate;
     });
   }, [openCargoes, brokerOrders, cargoQuickFilter, archivedCargoIds, hideTerminalCargoes]);
+
+  // Sincronizar campos de oferta ciega al cliente para el fixture activo en el Drawer
+  useEffect(() => {
+    if (drawerFixture?.id) {
+      const defaultRate = drawerFixture.client_offer_rate_usd || drawerFixture.freight_rate_usd || drawerFixture.freight_rate || '';
+      setClientOfferRate(defaultRate ? String(defaultRate) : '');
+
+      const fRef = normalizeCargoRef(drawerFixture.charterer_cargo_id || drawerFixture.expediente_id || drawerFixture.id);
+      const linkedCargo = (openCargoes || []).find((c) => {
+        const cRef = normalizeCargoRef(c.id || c.broker_fixture_id || c.brokerFixtureId);
+        return (cRef && fRef && cRef === fRef) ||
+               String(c.broker_fixture_id || c.brokerFixtureId) === String(drawerFixture.id) ||
+               String(c.id) === String(drawerFixture.charterer_cargo_id || drawerFixture.expediente_id);
+      }) || (combinedCargoes || []).find((c) => {
+        const cRef = normalizeCargoRef(c.id || c.broker_fixture_id || c.brokerFixtureId);
+        return (cRef && fRef && cRef === fRef) ||
+               String(c.broker_fixture_id || c.brokerFixtureId) === String(drawerFixture.id) ||
+               String(c.id) === String(drawerFixture.charterer_cargo_id || drawerFixture.expediente_id);
+      });
+      const resolvedClientEmail = drawerFixture.client_email || linkedCargo?.email || linkedCargo?.contact_email || linkedCargo?.charterer_email || '';
+
+      setClientOfferEmail(drawerFixture.client_email || resolvedClientEmail || '');
+      setClientOfferNotes(drawerFixture.client_offer_notes || '');
+      setClientOfferResult(null);
+      setIsClientOfferFormOpen(!drawerFixture.client_offer_sent_at);
+      setCopiedDealUrl(false);
+    } else {
+      setClientOfferRate('');
+      setClientOfferEmail('');
+      setClientOfferNotes('');
+      setClientOfferResult(null);
+      setIsClientOfferFormOpen(false);
+      setCopiedDealUrl(false);
+    }
+  }, [drawerFixture?.id, drawerFixture?.client_email, openCargoes, combinedCargoes]);
 
   // Contadores reactivos para pestañas de Cargas Disponibles y Limpieza
   const cargoCounts = useMemo(() => {
@@ -6482,6 +6526,85 @@ export default function BrokerDeskWorkspace() {
       showNotice(err.message || 'Error al enviar oferta ciega', 'error');
     } finally {
       setIsLoadingFixtures(false);
+    }
+  };
+
+  // Disparar envío formal de Oferta Ciega al Cliente por Email Automático (Resend) y generar Deal Room
+  const handleSendClientOffer = async (fixture, fallbackEmail = '') => {
+    if (!fixture || !fixture.id) return;
+    const rate = Number(clientOfferRate || fixture.client_offer_rate_usd || fixture.freight_rate_usd || fixture.freight_rate || 0);
+    if (!rate || rate <= 0) {
+      showNotice('Por favor indique una tarifa de flete ciega válida mayor a 0 USD/MT', 'error');
+      return;
+    }
+    const targetEmail = (clientOfferEmail || fallbackEmail || fixture.client_email || '').trim();
+    if (!targetEmail) {
+      showNotice('Por favor indique el email del cliente destinatario', 'error');
+      return;
+    }
+
+    setIsSendingClientOffer(true);
+    setClientOfferResult(null);
+
+    try {
+      const res = await fetch('/api/send-client-offer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify({
+          fixtureId: fixture.id,
+          offerRateUsd: rate,
+          rateBasis: fixture.rate_basis || 'PER_MT',
+          terms: 'FIOST 1/1',
+          validityHours: 48,
+          notes: clientOfferNotes || '',
+          recipientEmailOverride: targetEmail,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || 'Error al procesar el envío de la oferta al cliente', 'error');
+        setIsSendingClientOffer(false);
+        return;
+      }
+
+      setClientOfferResult(data);
+      if (data.email_sent) {
+        showNotice(`Oferta ciega enviada con éxito a ${data.client_email} vía Resend`, 'success');
+      } else {
+        showNotice(`Oferta registrada en base de datos. ${data.email_error ? 'Aviso Resend: ' + data.email_error : 'Email no enviado'}. Enlace directo generado disponible.`, 'info');
+      }
+
+      // Actualizar estado reactivo de fixtures
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === fixture.id
+            ? {
+                ...item,
+                client_offer_sent_at: new Date().toISOString(),
+                client_offer_rate_usd: rate,
+                client_offer_notes: clientOfferNotes || '',
+                client_email: data.client_email || targetEmail,
+                client_name: data.client_name || item.client_name,
+                client_is_registered: data.is_registered,
+                client_response_status: 'PENDING',
+                blind_status: 'sent_to_charterer',
+              }
+            : item
+        )
+      );
+
+      await loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending client offer:', err);
+      showNotice('Error de conexión al enviar la oferta al cliente', 'error');
+    } finally {
+      setIsSendingClientOffer(false);
     }
   };
 
@@ -11468,8 +11591,17 @@ export default function BrokerDeskWorkspace() {
                         const expired = !isClosedOrFailed && isExpired(f.offer_expires_at);
                         const expiryLabel = !isClosedOrFailed ? getExpiryLabel(f.offer_expires_at) : null;
 
-                        const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
-                        const isSentBlind = f.blind_status === 'sent_blind';
+                        const isAcceptedByCharterer =
+                          f.blind_status === 'accepted_by_charterer' ||
+                          f.blind_status === 'charterer_accepted' ||
+                          f.client_response_status === 'ACCEPTED_ON_SUBS' ||
+                          f.status === 'ON_SUBS';
+                        const isClientCounter = f.client_response_status === 'COUNTER_OFFER' || f.status === 'COUNTER';
+                        const isClientDeclined = f.client_response_status === 'DECLINED';
+                        const isSentBlind =
+                          f.blind_status === 'sent_blind' ||
+                          f.blind_status === 'sent_to_charterer' ||
+                          Boolean(f.client_offer_sent_at);
                         const isUnlocked = Boolean(f.nda_unlocked_at) ||
                           ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
                           f.blind_status === 'broker_identified_unlocked' ||
@@ -11647,6 +11779,16 @@ export default function BrokerDeskWorkspace() {
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
                                   <i className="fa-solid fa-circle-check text-emerald-600 text-[8px] animate-pulse"></i>
                                   <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
+                                </span>
+                              ) : isClientCounter ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
+                                  <i className="fa-solid fa-scale-balanced text-amber-600 text-[8px]"></i>
+                                  <span>CONTRAOFERTA CLIENTE: ${Number(f.client_counter_rate_usd || 0).toFixed(2)}/MT</span>
+                                </span>
+                              ) : isClientDeclined ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300 mb-1">
+                                  <i className="fa-solid fa-ban text-red-500 text-[8px]"></i>
+                                  <span>OFERTA DECLINADA POR CLIENTE</span>
                                 </span>
                               ) : isSentBlind ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300 mb-1">
@@ -11838,8 +11980,17 @@ export default function BrokerDeskWorkspace() {
             const expired = !isClosedOrFailed && isExpired(f.offer_expires_at);
             const countdownLabel = !isClosedOrFailed ? getCountdownLabel(f.offer_expires_at) : null;
 
-            const isAcceptedByCharterer = f.blind_status === 'accepted_by_charterer';
-            const isSentBlind = f.blind_status === 'sent_blind';
+            const isAcceptedByCharterer =
+              f.blind_status === 'accepted_by_charterer' ||
+              f.blind_status === 'charterer_accepted' ||
+              f.client_response_status === 'ACCEPTED_ON_SUBS' ||
+              f.status === 'ON_SUBS';
+            const isClientCounter = f.client_response_status === 'COUNTER_OFFER' || f.status === 'COUNTER';
+            const isClientDeclined = f.client_response_status === 'DECLINED';
+            const isSentBlind =
+              f.blind_status === 'sent_blind' ||
+              f.blind_status === 'sent_to_charterer' ||
+              Boolean(f.client_offer_sent_at);
             const isUnlocked = Boolean(f.nda_unlocked_at) ||
               ['broker_identified_unlocked', 'in_subs', 'fixed'].includes(f.blind_status) ||
               f.blind_status === 'broker_identified_unlocked' ||
@@ -11852,6 +12003,7 @@ export default function BrokerDeskWorkspace() {
               (c) => String(c.broker_fixture_id || c.brokerFixtureId) === String(f.id) ||
                      String(c.id) === String(f.charterer_cargo_id || f.cargo_inquiry_id)
             );
+            const resolvedClientEmail = f.client_email || linkedCargoInq?.email || linkedCargoInq?.contact_email || linkedCargoInq?.charterer_email || '';
 
             const ownerQuoteObj = f.ownerQuote || f.owner_quote || (
               (linkedCargoInq?.status === 'QUOTED_TO_BROKER' || linkedCargoInq?.vettingSnapshot?.ownerDecision?.decision === 'QUOTED_TO_BROKER' || linkedCargoInq?.counterOfferRate != null) ? {
@@ -11980,7 +12132,7 @@ export default function BrokerDeskWorkspace() {
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                     {/* Columna Izquierda (xl:col-span-5 space-y-4): Banners, Resumen Comercial, Armador & Buque, Cambio de Fase, Acciones Operativas, Notas Privadas */}
                     <div className="xl:col-span-5 space-y-4">
-                  {/* Banners de Doble Ciego */}
+                  {/* Banners de Doble Ciego y Respuestas del Cliente */}
                   {isAcceptedByCharterer && (
                     <div className="p-2.5 rounded-lg bg-emerald-500 text-white shadow-2xs space-y-2">
                       <div className="flex items-center justify-between">
@@ -11988,7 +12140,7 @@ export default function BrokerDeskWorkspace() {
                           <i className="fa-solid fa-circle-check animate-pulse"></i>
                           <span>OFERTA ACEPTADA POR CARGADOR · Acción Requerida</span>
                         </div>
-                        <span className="text-[9px] font-bold bg-emerald-700 px-1.5 py-0.2 rounded">Doble Ciego</span>
+                        <span className="text-[9px] font-bold bg-emerald-700 px-1.5 py-0.2 rounded">Cliente Aceptó (On Subs)</span>
                       </div>
                       <p className="text-[10px] leading-tight text-emerald-100">
                         El cargador ha aceptado la oferta ciega. Debes confirmar el NDA e identificarte para desbloquear los datos de contacto mutuos.
@@ -12014,6 +12166,240 @@ export default function BrokerDeskWorkspace() {
                       </div>
                     </div>
                   )}
+
+                  {/* Banner: Contraoferta del Cliente */}
+                  {isClientCounter && !isAcceptedByCharterer && (
+                    <div className="p-3 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 border-2 border-amber-400 text-amber-950 shadow-xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider text-amber-900">
+                          <i className="fa-solid fa-scale-balanced text-amber-600"></i>
+                          <span>Contraoferta del Cliente Recibida</span>
+                        </div>
+                        <span className="text-[10px] font-black font-mono bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
+                          ${Number(f.client_counter_rate_usd || 0).toFixed(2)}/MT
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700">
+                        El cliente solicita una tarifa objetivo de <strong>${Number(f.client_counter_rate_usd || 0).toFixed(2)}/MT</strong>
+                        {f.client_counter_notes ? ` con la nota: "${f.client_counter_notes}"` : '.'}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Banner: Oferta Declinada por el Cliente */}
+                  {isClientDeclined && (
+                    <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider text-slate-700">
+                        <i className="fa-solid fa-ban text-red-500"></i>
+                        <span>Oferta Ciega Declinada por el Cliente</span>
+                      </div>
+                      <p className="text-[10px] text-slate-600">
+                        El cliente ha declinado esta propuesta comercial.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* TARJETA OPERATIVA: ENVIAR OFERTA CIEGA AL CLIENTE (EMAIL AUTOMÁTICO VIA RESEND) */}
+                  <div className={`p-3.5 rounded-xl border shadow-xs space-y-3 ${
+                    f.client_offer_sent_at
+                      ? 'bg-slate-50/90 border-slate-200'
+                      : 'bg-gradient-to-br from-indigo-50/90 to-blue-50/70 border-indigo-300 ring-2 ring-indigo-400/30'
+                  }`}>
+                    <div className="flex items-center justify-between flex-wrap gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <div className={`w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold text-white shadow-2xs ${
+                          f.client_offer_sent_at ? 'bg-indigo-600' : 'bg-indigo-700'
+                        }`}>
+                          <i className="fa-solid fa-paper-plane"></i>
+                        </div>
+                        <div>
+                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wide">
+                            {f.client_offer_sent_at ? 'Oferta Ciega Enviada al Cliente' : 'Enviar Oferta Ciega al Cliente (Email Automático)'}
+                          </h4>
+                          <p className="text-[10px] text-slate-500 font-medium">
+                            {f.client_offer_sent_at
+                              ? `Enviada: ${new Date(f.client_offer_sent_at).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+                              : 'Paso 2/6 completado · Cotización del Armador recibida · Pendiente de envío al cliente'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider border ${
+                        f.client_offer_sent_at
+                          ? 'bg-indigo-100 text-indigo-900 border-indigo-200'
+                          : 'bg-amber-100 text-amber-900 border-amber-300'
+                      }`}>
+                        {f.client_offer_sent_at ? 'Paso 3/6 · Enviada' : 'Paso 2/6 · Pendiente Envío'}
+                      </span>
+                    </div>
+
+                    {/* Resumen de envío previo cuando ya está enviada */}
+                    {f.client_offer_sent_at && !isClientOfferFormOpen && (
+                      <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-xs space-y-2">
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-400 text-[10px] font-semibold uppercase block">Tarifa Ofrecida:</span>
+                            <span className="font-black text-emerald-700 font-mono text-sm">
+                              ${Number(f.client_offer_rate_usd || f.freight_rate_usd || 0).toFixed(2)} <span className="text-[10px] text-slate-600">/ MT</span>
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 text-[10px] font-semibold uppercase block">Destinatario:</span>
+                            <span className="font-bold text-slate-800 truncate block" title={f.client_email}>
+                              {f.client_email || resolvedClientEmail || 'Cliente'}
+                            </span>
+                            <span className="text-[9px] font-bold text-indigo-700">
+                              {f.client_is_registered ? 'Usuario Registrado' : 'Invitado (Magic Link)'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {f.client_offer_notes && (
+                          <div className="text-[10px] text-slate-600 italic border-t border-slate-100 pt-1">
+                            "{f.client_offer_notes}"
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => setIsClientOfferFormOpen(true)}
+                            className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 cursor-pointer flex items-center gap-1"
+                          >
+                            <i className="fa-solid fa-pen-to-square text-[10px]"></i>
+                            <span>Reenviar / Ajustar Tarifa</span>
+                          </button>
+
+                          {clientOfferResult?.cta_url && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(clientOfferResult.cta_url);
+                                setCopiedDealUrl(true);
+                                setTimeout(() => setCopiedDealUrl(false), 2500);
+                              }}
+                              className="text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer flex items-center gap-1"
+                              title="Copiar enlace del Deal Room"
+                            >
+                              <i className={`fa-solid ${copiedDealUrl ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                              <span>{copiedDealUrl ? 'Copiado!' : 'Copiar Enlace'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Formulario para enviar / ajustar oferta ciega */}
+                    {(!f.client_offer_sent_at || isClientOfferFormOpen) && (
+                      <div className="p-3 bg-white rounded-lg border border-indigo-200 text-xs space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                              Tarifa Ciega Cliente ($/MT) *
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-1.5 text-slate-400 font-bold text-xs">$</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                value={clientOfferRate}
+                                onChange={(e) => setClientOfferRate(e.target.value)}
+                                className="w-full pl-6 pr-2 py-1.5 rounded-lg border border-slate-300 text-slate-900 font-mono text-xs focus:ring-1 focus:ring-indigo-500"
+                                placeholder={ownerQuotedRate || f.freight_rate_usd || '25.00'}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                              Email del Cliente *
+                            </label>
+                            <input
+                              type="email"
+                              value={clientOfferEmail}
+                              onChange={(e) => setClientOfferEmail(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-1 focus:ring-indigo-500"
+                              placeholder="cliente@empresa.com"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                            Nota Comercial Ciega (sin datos del armador)
+                          </label>
+                          <input
+                            type="text"
+                            value={clientOfferNotes}
+                            onChange={(e) => setClientOfferNotes(e.target.value)}
+                            maxLength={200}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-1 focus:ring-indigo-500"
+                            placeholder="ej. Oferta en firme sujeta a recap y laycan confirmado"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={isSendingClientOffer}
+                            onClick={() => handleSendClientOffer(f, resolvedClientEmail)}
+                            className="flex-1 py-2 px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <i className={`fa-solid ${isSendingClientOffer ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                            <span>{isSendingClientOffer ? 'Enviando vía Resend...' : 'Enviar Oferta Ciega al Cliente (Email Automático)'}</span>
+                          </button>
+
+                          {f.client_offer_sent_at && (
+                            <button
+                              type="button"
+                              onClick={() => setIsClientOfferFormOpen(false)}
+                              className="py-2 px-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold text-xs"
+                            >
+                              Cancelar
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Resultado de envío con botón para copiar enlace */}
+                        {clientOfferResult && (
+                          <div className={`p-2.5 rounded-lg text-xs space-y-1.5 ${
+                            clientOfferResult.email_sent ? 'bg-emerald-50 border border-emerald-300 text-emerald-900' : 'bg-amber-50 border border-amber-300 text-amber-900'
+                          }`}>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold flex items-center gap-1">
+                                <i className={`fa-solid ${clientOfferResult.email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                                <span>{clientOfferResult.email_sent ? 'Correo entregado por Resend' : 'Oferta registrada (Aviso de envío)'}</span>
+                              </span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-white border border-slate-200">
+                                {clientOfferResult.is_registered ? 'Usuario Registrado' : 'Invitado Deal Room'}
+                              </span>
+                            </div>
+
+                            {clientOfferResult.cta_url && (
+                              <div className="pt-1 flex items-center justify-between gap-2">
+                                <span className="text-[10px] text-slate-600 font-mono truncate">
+                                  {clientOfferResult.cta_url}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(clientOfferResult.cta_url);
+                                    setCopiedDealUrl(true);
+                                    setTimeout(() => setCopiedDealUrl(false), 2500);
+                                  }}
+                                  className="px-2 py-1 rounded bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-[10px] shrink-0 cursor-pointer flex items-center gap-1"
+                                >
+                                  <i className={`fa-solid ${copiedDealUrl ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                  <span>{copiedDealUrl ? 'Copiado' : 'Copiar Enlace'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Banner: Consulta enviada al Armador / Cotización del Armador */}
                   {hasOwnerQuoted ? (
