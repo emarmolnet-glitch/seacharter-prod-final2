@@ -21,6 +21,8 @@ const legacyAssets = [
   "wpi.csv",
   "Ancla Load.svg",
   "Ancla Discharge.svg",
+  "quote-invite.html",
+  "cargo-invite.html",
 ];
 
 function copyLegacyAssets() {
@@ -58,7 +60,12 @@ export default defineConfig({
     target: "es2022",
     cssCodeSplit: true,
     rollupOptions: {
-      input: { main: resolve(process.cwd(), "index.html"), decisiones: resolve(process.cwd(), "decisiones.html") },
+      input: {
+        main: resolve(process.cwd(), "index.html"),
+        decisiones: resolve(process.cwd(), "decisiones.html"),
+        quoteInvite: resolve(process.cwd(), "quote-invite.html"),
+        cargoInvite: resolve(process.cwd(), "cargo-invite.html"),
+      },
       output: {
         manualChunks(id) {
           if (id.includes("jspdf") || id.includes("html2pdf") || id.includes("html2canvas") || id.includes("pdf-export-service")) {

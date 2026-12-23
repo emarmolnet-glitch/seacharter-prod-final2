@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Publicación de Carga (Invitado)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 25%, rgba(30, 64, 175, 0.28) 0%, rgba(11, 31, 58, 0.72) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+    .autocomplete-items {
+      position: absolute;
+      border: 1px solid #CBD5E1;
+      background-color: #FFFFFF;
+      z-index: 99;
+      top: 100%;
+      left: 0;
+      right: 0;
+      border-radius: 0.75rem;
+      max-height: 220px;
+      overflow-y: auto;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+    }
+    .autocomplete-item {
+      padding: 8px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #E2E8F0;
+      font-size: 0.825rem;
+      color: #0F172A;
+    }
+    .autocomplete-item:hover {
+      background-color: #EEF2FF;
+      color: #4338CA;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-indigo-500 selection:text-white relative">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS DESENFOCADOS (ZERO-LEAK) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[12%] left-1/2 -translate-x-1/2 w-[750px] h-[450px] bg-blue-600/15 rounded-full blur-[120px]"></div>
+    <div class="absolute top-[28%] left-1/4 w-[500px] h-[350px] bg-indigo-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          Acceso Invitado Seguro · Circuito Doble Ciego
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO (SOBRE FONDO OSCURO) -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-indigo-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p class="text-slate-100 font-medium">Validando enlace y resolviendo permisos de publicación...</p>
+      <p class="text-xs text-slate-400 mt-1 font-mono">Verificando protocolo Zero-Leak</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO (MODAL TRANSLUCIDO) -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Enlace no disponible</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        Este enlace de publicación de carga es inválido, ha caducado o ha agotado el número máximo de usos asignados.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i>¿Desea publicar nuevos mandatos?</p>
+        <p>Póngase en contacto con su bróker o agente de SeaCharter para solicitar la ampliación de usos o un nuevo enlace verificado.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: ACTIVO (VENTANA MODAL FLOTANTE TRANSLUCIDA ESTILO SEACHARTER) -->
+    <div id="state-active" class="hidden bg-white/90 backdrop-blur-xl border border-white/30 rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] p-6 sm:p-7 space-y-6">
+
+      <!-- BANNER DE COMPAÑIA Y USOS DISPONIBLES -->
+      <div class="p-3.5 rounded-xl bg-slate-50/85 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700">
+        <div class="flex items-center gap-2">
+          <span class="text-slate-500">Publicador:</span>
+          <span id="inv-company" class="font-semibold text-slate-900">--</span>
+          <span class="text-slate-400">|</span>
+          <span class="text-slate-500">Rol:</span>
+          <span id="inv-role" class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">CARGADOR / BRÓKER</span>
+        </div>
+        <div class="flex items-center gap-2 font-mono">
+          <span class="text-slate-500">Usos disponibles:</span>
+          <span id="inv-remaining-badge" class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">--</span>
+        </div>
+      </div>
+
+      <!-- 1. AVISO DESTACADO CIRCUITO DOBLE CIEGO -->
+      <div class="p-4 rounded-xl bg-amber-50/90 border border-amber-200/80 flex items-start gap-3.5 text-amber-900">
+        <div class="p-2 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 shrink-0">
+          <i class="fa-solid fa-user-secret text-lg"></i>
+        </div>
+        <div class="text-xs text-amber-900 leading-relaxed">
+          <p class="font-bold text-amber-900 mb-1 flex items-center gap-1.5 text-sm">
+            <span>Aviso de Seguridad Comercial · Circuito Doble Ciego</span>
+          </p>
+          <p class="text-amber-800">
+            <strong>Regla Zero-Leak:</strong> Queda estrictamente prohibido introducir el nombre, razón social o datos de contacto directo del cargador final o cliente productor. SeaCharter Core PRO custodia la identidad del cliente para blindar su comisión y proteger su derecho de nominación de agencia.
+          </p>
+        </div>
+      </div>
+
+      <!-- 2. FORMULARIO OPERATIVO (60s) -->
+      <div class="p-5 sm:p-6 rounded-xl bg-white/80 border border-slate-200/80" id="cargo-form-card">
+        <div class="flex items-center justify-between pb-3 mb-5 border-b border-slate-200/80">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Mandato de Carga para Fletamento</h3>
+            <p class="text-xs text-slate-500">Describa los requerimientos operativos de la orden para recibir ofertas de armadores.</p>
+          </div>
+          <span class="text-xs font-mono text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-200 font-medium">
+            ⏱️ ~60 segundos
+          </span>
+        </div>
+
+        <form id="cargo-form" class="space-y-5">
+
+          <!-- MERCANCIA, TONELAJE Y STOWAGE FACTOR -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label for="commodity" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Mercancía *</label>
+              <input type="text" id="commodity" name="commodity" required placeholder="p.ej. Clinker a granel, Trigo, Cemento"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+            </div>
+            <div>
+              <label for="quantity_mt" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Tonelaje (MT) *</label>
+              <input type="number" step="1" min="1" id="quantity_mt" name="quantity_mt" required placeholder="p.ej. 15000"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition font-mono">
+            </div>
+            <div>
+              <label for="stowage_factor" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Factor de Estiba (m³/MT) <span class="text-slate-400 font-normal lowercase">(opcional)</span></label>
+              <input type="number" step="0.01" min="0.1" id="stowage_factor" name="stowage_factor" placeholder="p.ej. 1.25"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition font-mono">
+            </div>
+          </div>
+
+          <!-- POL Y POD CON AUTOCOMPLETADO PROTEGIDO -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="relative">
+              <label for="pol_input" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Puerto de Carga (POL) *</label>
+              <div class="relative">
+                <input type="text" id="pol_input" required placeholder="Escriba para buscar puerto (p.ej. Sfax, Valencia)..." autocomplete="off"
+                  class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+                <span id="pol-draft-badge" class="hidden absolute right-3 top-2.5 text-[11px] font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded"></span>
+              </div>
+              <input type="hidden" id="pol_port_id">
+              <input type="hidden" id="pol_name">
+              <div id="pol-autocomplete" class="autocomplete-items hidden"></div>
+            </div>
+
+            <div class="relative">
+              <label for="pod_input" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Puerto de Descarga (POD) *</label>
+              <div class="relative">
+                <input type="text" id="pod_input" required placeholder="Escriba para buscar puerto (p.ej. Dakar, Oran)..." autocomplete="off"
+                  class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition">
+                <span id="pod-draft-badge" class="hidden absolute right-3 top-2.5 text-[11px] font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded"></span>
+              </div>
+              <input type="hidden" id="pod_port_id">
+              <input type="hidden" id="pod_name">
+              <div id="pod-autocomplete" class="autocomplete-items hidden"></div>
+            </div>
+          </div>
+
+          <!-- LAYCAN DESDE/HASTA Y RITMOS CARGA/DESCARGA -->
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div>
+              <label for="laycan_from" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Laycan Desde</label>
+              <input type="date" id="laycan_from" name="laycan_from"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-600 font-mono">
+            </div>
+            <div>
+              <label for="laycan_to" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Laycan Hasta</label>
+              <input type="date" id="laycan_to" name="laycan_to"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-600 font-mono">
+            </div>
+            <div>
+              <label for="load_rate" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Ritmo Carga (MT/Día)</label>
+              <input type="number" step="100" min="100" id="load_rate" name="load_rate" placeholder="p.ej. 2500"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono">
+            </div>
+            <div>
+              <label for="discharge_rate" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Ritmo Descarga (MT/Día)</label>
+              <input type="number" step="100" min="100" id="discharge_rate" name="discharge_rate" placeholder="p.ej. 2000"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono">
+            </div>
+          </div>
+
+          <!-- TERMINOS Y GRUAS PROPIAS -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <div>
+              <label for="terms" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Términos de Flete</label>
+              <select id="terms" name="terms" class="w-full rounded-xl bg-white/95 border border-slate-300 px-3 py-2.5 text-xs text-slate-700 focus:outline-none focus:border-indigo-600 font-mono">
+                <option value="FIOS" selected>FIOS (Free In and Out Stowed)</option>
+                <option value="FILO">FILO (Free In, Liner Out)</option>
+                <option value="FIOST">FIOST (Free In and Out Stowed and Trimmed)</option>
+                <option value="Liner Out">Liner Out</option>
+              </select>
+            </div>
+            <div class="pt-2 sm:pt-4">
+              <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                <input type="checkbox" id="geared_required" name="geared_required"
+                  class="h-4 w-4 rounded border-slate-300 bg-white text-indigo-600 focus:ring-indigo-500">
+                <span class="text-xs text-slate-700">
+                  <strong class="text-slate-900">Requiere buque con grúas propias (Geared)</strong>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- BLOQUE DE PROTECCION COMERCIAL -->
+          <div class="p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 space-y-3">
+            <span class="text-xs font-bold text-indigo-900 uppercase tracking-wider font-mono block flex items-center gap-1.5">
+              <i class="fa-solid fa-shield-halved text-emerald-600"></i>
+              Condiciones de Protección Comercial y Agencia
+            </span>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div>
+                <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input type="checkbox" id="protect_agency_nomination" name="protect_agency_nomination"
+                    class="mt-0.5 h-4 w-4 rounded border-slate-300 bg-white text-indigo-600 focus:ring-indigo-500">
+                  <span class="text-xs text-slate-700 leading-snug">
+                    <strong class="text-slate-900 block">Proteger nominación de agencia marítima</strong>
+                    Exigir cláusula de consignación a favor de sus agentes designados en POL / POD.
+                  </span>
+                </label>
+              </div>
+              <div>
+                <label for="broker_commission_pct" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Comisión de Intermediación (%) <span class="text-slate-400 font-normal lowercase">(opcional)</span></label>
+                <div class="relative">
+                  <input type="number" step="0.25" min="0" max="10" id="broker_commission_pct" name="broker_commission_pct" placeholder="p.ej. 1.25"
+                    class="w-full rounded-xl bg-white/95 border border-slate-300 pr-7 pl-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 font-mono">
+                  <span class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 text-xs font-mono">%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- NOTAS Y EMAIL DE CONTACTO -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="sm:col-span-2">
+              <label for="notes" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Observaciones Operativas (Sin datos de contacto) <span class="text-slate-400 font-normal lowercase">(opcional)</span></label>
+              <textarea id="notes" name="notes" rows="2" placeholder="Restricciones de manga, calado o manipulación requerida..."
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition"></textarea>
+            </div>
+            <div>
+              <label for="contact_email" class="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">Email de Notificaciones *</label>
+              <input type="email" id="contact_email" name="contact_email" required placeholder="operaciones@agencia.com"
+                class="w-full rounded-xl bg-white/95 border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition">
+              <p class="text-[10px] text-slate-500 mt-1">Recibirá las cotizaciones recibidas de armadores.</p>
+            </div>
+          </div>
+
+          <div id="form-error-msg" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700"></div>
+
+          <button type="submit" id="btn-submit"
+            class="w-full py-3 px-6 rounded-xl font-semibold text-sm bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-upload"></i>
+            <span>Publicar Mandato de Carga</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- 3. CONFIRMACION POST-ENVIO -->
+      <div id="state-submitted" class="hidden p-6 sm:p-8 rounded-xl bg-white/90 border border-emerald-200/80 text-center space-y-5">
+        <div class="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center mx-auto text-2xl">
+          <i class="fa-solid fa-check"></i>
+        </div>
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">¡Mandato de Carga Publicado Exitosamente!</h2>
+          <p class="text-sm text-slate-600 mt-1">La orden ha sido registrada en el circuito de fletamento bajo protocolo ciego.</p>
+        </div>
+
+        <div class="inline-block p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 text-left max-w-md w-full">
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-500">Referencia de Carga:</span>
+            <span class="font-mono font-bold text-indigo-700 text-sm" id="conf-cargo-ref">CRG-XXXX</span>
+          </div>
+          <div class="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-200">
+            <span class="text-slate-500">Usos restantes de este enlace:</span>
+            <span class="font-mono font-bold text-emerald-700 text-xs" id="conf-remaining-uses">--</span>
+          </div>
+          <p class="text-xs text-slate-600 mt-3">
+            <i class="fa-solid fa-envelope text-slate-400 mr-1.5"></i>
+            Nuestro chartering desk revisará el mandato y remitirá las ofertas verificadas a <strong class="text-slate-800" id="conf-email">--</strong>.
+          </p>
+        </div>
+
+        <div class="pt-2" id="action-another-cargo">
+          <button type="button" id="btn-another-cargo"
+            class="py-2.5 px-6 rounded-xl font-semibold text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition flex items-center justify-center gap-2 mx-auto">
+            <i class="fa-solid fa-plus"></i>
+            <span>Publicar otra carga con este enlace</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- PIE DE PAGINA AISLADO -->
+  <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] py-3 text-center text-xs shrink-0 w-full" style="background-color: #0B1F3A; border-top: 1px solid #1E293B;">
+    <div class="w-full max-w-none px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="footer-left text-center sm:text-left text-[#E2E8F0] truncate" style="color: #E2E8F0;">
+        &copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0;">SeaCharter Core PRO</span>. All rights reserved.
+      </div>
+      <div class="footer-right footer-tech-text text-[10px] sm:text-xs text-[#94A3B8] text-center sm:text-right truncate" style="color: #94A3B8;">
+        Enterprise Logistics &amp; Voyage Estimation Suite
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const token = urlParams.get('token');
+
+      const stateLoading = document.getElementById('state-loading');
+      const stateError = document.getElementById('state-error');
+      const stateActive = document.getElementById('state-active');
+      const stateSubmitted = document.getElementById('state-submitted');
+      const cargoFormCard = document.getElementById('cargo-form-card');
+
+      const errorTitle = document.getElementById('error-title');
+      const errorDesc = document.getElementById('error-desc');
+      const formErrorMsg = document.getElementById('form-error-msg');
+      const btnSubmit = document.getElementById('btn-submit');
+      const btnAnotherCargo = document.getElementById('btn-another-cargo');
+
+      let currentRemainingUses = 0;
+      let currentMaxUses = 1;
+
+      function showError(title, desc) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.add('hidden');
+        stateError.classList.remove('hidden');
+        if (title) errorTitle.textContent = title;
+        if (desc) errorDesc.textContent = desc;
+      }
+
+      if (!token) {
+        showError('Token de invitación no detectado', 'Este magic link requiere un token válido en los parámetros de la URL (?token=...).');
+        return;
+      }
+
+      // Fetch invite details
+      fetch('/api/guest-cargo-invite?token=' + encodeURIComponent(token))
+        .then(res => res.json().then(data => ({ status: res.status, data })))
+        .then(({ status, data }) => {
+          if (status !== 200 || !data.ok) {
+            showError('Enlace no disponible', data.error || 'El enlace ha caducado o no es válido.');
+            return;
+          }
+
+          renderActiveView(data.invite);
+        })
+        .catch(err => {
+          console.error('[cargo-invite] Error fetching invite:', err);
+          showError('Error de conexión', 'No se pudo verificar el estado de la invitación con el servidor. Por favor, reintente.');
+        });
+
+      function renderActiveView(invite) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.remove('hidden');
+
+        currentRemainingUses = invite.remaining_uses ?? (invite.max_uses - invite.use_count);
+        currentMaxUses = invite.max_uses ?? 1;
+
+        document.getElementById('inv-company').textContent = invite.company_name || 'Compañía Verificada';
+        document.getElementById('inv-role').textContent = invite.invited_role || 'SHIPPER / BROKER';
+        document.getElementById('inv-remaining-badge').textContent = currentRemainingUses + ' de ' + currentMaxUses;
+
+        if (invite.protect_agency_nomination) {
+          document.getElementById('protect_agency_nomination').checked = true;
+        }
+
+        if (invite.invited_email) {
+          document.getElementById('contact_email').value = invite.invited_email;
+        }
+      }
+
+      // Port Autocomplete helper
+      function setupPortAutocomplete(inputId, hiddenNameId, hiddenPortId, badgeId, dropdownId) {
+        const input = document.getElementById(inputId);
+        const hiddenName = document.getElementById(hiddenNameId);
+        const hiddenPort = document.getElementById(hiddenPortId);
+        const badge = document.getElementById(badgeId);
+        const dropdown = document.getElementById(dropdownId);
+
+        let debounceTimer;
+
+        input.addEventListener('input', function() {
+          clearTimeout(debounceTimer);
+          const val = input.value.trim();
+          hiddenName.value = val;
+          badge.classList.add('hidden');
+
+          if (val.length < 2) {
+            dropdown.classList.add('hidden');
+            dropdown.innerHTML = '';
+            return;
+          }
+
+          debounceTimer = setTimeout(() => {
+            fetch('/api/guest-cargo-invite?token=' + encodeURIComponent(token) + '&port_query=' + encodeURIComponent(val))
+              .then(r => r.json())
+              .then(res => {
+                if (!res.ok || !res.ports || res.ports.length === 0) {
+                  dropdown.classList.add('hidden');
+                  dropdown.innerHTML = '';
+                  return;
+                }
+
+                dropdown.innerHTML = '';
+                res.ports.forEach(p => {
+                  const div = document.createElement('div');
+                  div.className = 'autocomplete-item flex items-center justify-between';
+                  const draftText = p.berth_draft_m ? 'Calado: ' + p.berth_draft_m + 'm' : '';
+                  div.innerHTML = `
+                    <div>
+                      <strong class="text-slate-900">${p.port_name}</strong>
+                      <span class="text-slate-500 text-xs ml-1 font-mono">(${p.country_code}${p.unlocode ? ' · ' + p.unlocode : ''})</span>
+                    </div>
+                    ${draftText ? '<span class="text-[10px] text-indigo-700 font-mono font-semibold">' + draftText + '</span>' : ''}
+                  `;
+                  div.addEventListener('click', () => {
+                    input.value = p.port_name + ' (' + p.country_code + ')';
+                    hiddenName.value = p.port_name + ' (' + p.country_code + ')';
+                    hiddenPort.value = p.id;
+                    if (p.berth_draft_m) {
+                      badge.textContent = p.berth_draft_m + 'm';
+                      badge.classList.remove('hidden');
+                    } else {
+                      badge.classList.add('hidden');
+                    }
+                    dropdown.classList.add('hidden');
+                  });
+                  dropdown.appendChild(div);
+                });
+                dropdown.classList.remove('hidden');
+              })
+              .catch(() => {
+                dropdown.classList.add('hidden');
+              });
+          }, 250);
+        });
+
+        document.addEventListener('click', function(e) {
+          if (!input.contains(e.target) && !dropdown.contains(e.target)) {
+            dropdown.classList.add('hidden');
+          }
+        });
+      }
+
+      setupPortAutocomplete('pol_input', 'pol_name', 'pol_port_id', 'pol-draft-badge', 'pol-autocomplete');
+      setupPortAutocomplete('pod_input', 'pod_name', 'pod_port_id', 'pod-draft-badge', 'pod-autocomplete');
+
+      // Form submission
+      const form = document.getElementById('cargo-form');
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        formErrorMsg.classList.add('hidden');
+
+        const polName = document.getElementById('pol_name').value.trim() || document.getElementById('pol_input').value.trim();
+        const podName = document.getElementById('pod_name').value.trim() || document.getElementById('pod_input').value.trim();
+
+        if (!polName || !podName) {
+          formErrorMsg.textContent = 'Debe especificar el puerto de carga (POL) y puerto de descarga (POD).';
+          formErrorMsg.classList.remove('hidden');
+          return;
+        }
+
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Publicando mandato...';
+
+        const payload = {
+          token: token,
+          commodity: document.getElementById('commodity').value.trim(),
+          quantity_mt: parseFloat(document.getElementById('quantity_mt').value),
+          stowage_factor: document.getElementById('stowage_factor').value ? parseFloat(document.getElementById('stowage_factor').value) : null,
+          pol_port_id: document.getElementById('pol_port_id').value ? parseInt(document.getElementById('pol_port_id').value, 10) : null,
+          pol_name: polName,
+          pod_port_id: document.getElementById('pod_port_id').value ? parseInt(document.getElementById('pod_port_id').value, 10) : null,
+          pod_name: podName,
+          laycan_from: document.getElementById('laycan_from').value || null,
+          laycan_to: document.getElementById('laycan_to').value || null,
+          load_rate: document.getElementById('load_rate').value ? parseFloat(document.getElementById('load_rate').value) : null,
+          discharge_rate: document.getElementById('discharge_rate').value ? parseFloat(document.getElementById('discharge_rate').value) : null,
+          terms: document.getElementById('terms').value,
+          geared_required: document.getElementById('geared_required').checked,
+          protect_agency_nomination: document.getElementById('protect_agency_nomination').checked,
+          broker_commission_pct: document.getElementById('broker_commission_pct').value ? parseFloat(document.getElementById('broker_commission_pct').value) : null,
+          notes: document.getElementById('notes').value.trim(),
+          contact_email: document.getElementById('contact_email').value.trim()
+        };
+
+        fetch('/api/guest-cargo-invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        })
+        .then(res => res.json().then(data => ({ status: res.status, data })))
+        .then(({ status, data }) => {
+          if (status !== 200 || !data.ok) {
+            formErrorMsg.textContent = data.error || 'Error publicando la carga. Por favor reintente.';
+            formErrorMsg.classList.remove('hidden');
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = '<i class="fa-solid fa-upload mr-2"></i> Publicar Mandato de Carga';
+            return;
+          }
+
+          // Show submitted state
+          cargoFormCard.classList.add('hidden');
+          stateSubmitted.classList.remove('hidden');
+
+          document.getElementById('conf-cargo-ref').textContent = data.cargo_ref || 'CRG-OK';
+          document.getElementById('conf-email').textContent = payload.contact_email;
+
+          currentRemainingUses = data.remaining_uses ?? 0;
+          document.getElementById('conf-remaining-uses').textContent = currentRemainingUses + ' de ' + currentMaxUses;
+          document.getElementById('inv-remaining-badge').textContent = currentRemainingUses + ' de ' + currentMaxUses;
+
+          const actionAnother = document.getElementById('action-another-cargo');
+          if (currentRemainingUses > 0) {
+            actionAnother.classList.remove('hidden');
+          } else {
+            actionAnother.classList.add('hidden');
+          }
+        })
+        .catch(err => {
+          console.error('[cargo-invite] Submission error:', err);
+          formErrorMsg.textContent = 'Error de conexión con el servidor. Por favor verifique su conexión.';
+          formErrorMsg.classList.remove('hidden');
+          btnSubmit.disabled = false;
+          btnSubmit.innerHTML = '<i class="fa-solid fa-upload mr-2"></i> Publicar Mandato de Carga';
+        });
+      });
+
+      // Handle "Publicar otra carga con este enlace"
+      btnAnotherCargo.addEventListener('click', function() {
+        // Reset form
+        document.getElementById('commodity').value = '';
+        document.getElementById('quantity_mt').value = '';
+        document.getElementById('stowage_factor').value = '';
+        document.getElementById('pol_input').value = '';
+        document.getElementById('pol_name').value = '';
+        document.getElementById('pol_port_id').value = '';
+        document.getElementById('pol-draft-badge').classList.add('hidden');
+        document.getElementById('pod_input').value = '';
+        document.getElementById('pod_name').value = '';
+        document.getElementById('pod_port_id').value = '';
+        document.getElementById('pod-draft-badge').classList.add('hidden');
+        document.getElementById('laycan_from').value = '';
+        document.getElementById('laycan_to').value = '';
+        document.getElementById('load_rate').value = '';
+        document.getElementById('discharge_rate').value = '';
+        document.getElementById('geared_required').checked = false;
+        document.getElementById('notes').value = '';
+
+        btnSubmit.disabled = false;
+        btnSubmit.innerHTML = '<i class="fa-solid fa-upload mr-2"></i> Publicar Mandato de Carga';
+
+        stateSubmitted.classList.add('hidden');
+        cargoFormCard.classList.remove('hidden');
+      });
+    })();
+  </script>
+</body>
+</html>
