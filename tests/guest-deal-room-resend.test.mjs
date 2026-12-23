@@ -781,6 +781,7 @@ test('6. PATCH /api/broker-fixtures: Bróker desbloquea NDA sobre fixture GUEST_
   assert.equal(ndaMilestone.status, 'COMPLETED');
 
   assert.ok(postInviteData.broker_contact, 'Debe devolver broker_contact con la identidad del bróker');
+  assert.equal(postInviteData.nda_unlocked, true, 'GET /api/guest-deal-invite debe incluir nda_unlocked: true tras desbloqueo');
   assert.equal(postInviteData.broker_contact.company_name, 'SeaCharter & Iberia Desk');
   assert.equal(postInviteData.broker_contact.contact_name, 'Carlos <Broker> & Co');
   assert.equal(postInviteData.broker_contact.email, 'carlos@seacharter.com');

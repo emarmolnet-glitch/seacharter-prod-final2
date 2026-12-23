@@ -377,6 +377,7 @@ export default async (request: Request, _context: Context) => {
           offer: offerData,
           timeline,
           broker_contact: brokerContact,
+          nda_unlocked: Boolean(isNdaUnlocked),
         },
         { status: 200, headers: CORS_HEADERS }
       );

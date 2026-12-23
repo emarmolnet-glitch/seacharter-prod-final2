@@ -5,6 +5,12 @@
 /api/dossiers/* /.netlify/functions/dossiers/:splat 200!
 /api/broker-fixtures /.netlify/functions/broker-fixtures 200!
 /api/broker-fixtures/* /.netlify/functions/broker-fixtures 200!
+/api/send-owner-recap /.netlify/functions/send-owner-recap 200!
+/api/send-owner-recap/* /.netlify/functions/send-owner-recap 200!
+/api/guest-recap-invite /.netlify/functions/guest-recap-invite 200!
+/api/guest-recap-invite/* /.netlify/functions/guest-recap-invite 200!
+/recap-invite /recap-invite.html 200!
+/recap-invite/* /recap-invite.html 200!
 /api/* /.netlify/functions/:splat 200
 /assets/* /assets/:splat 200
 /* /index.html 200

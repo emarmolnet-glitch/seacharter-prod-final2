@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Borrador de Recap y Nominación de Buque (Armador)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 25%, rgba(30, 64, 175, 0.28) 0%, rgba(11, 31, 58, 0.72) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-indigo-500 selection:text-white relative">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS DESENFOCADOS (ZERO-LEAK) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[12%] left-1/2 -translate-x-1/2 w-[750px] h-[450px] bg-blue-600/15 rounded-full blur-[120px]"></div>
+    <div class="absolute top-[28%] left-1/4 w-[500px] h-[350px] bg-indigo-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA #0B1F3A -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-950/70 text-indigo-300 border border-indigo-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+          Acceso Armador Seguro · Nominación de Buque & Recap
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-indigo-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p class="text-slate-100 font-medium">Validando enlace y recuperando borrador de Recap...</p>
+      <p class="text-xs text-slate-400 mt-1 font-mono">Protocolo Zero-Leak · Acceso Nominación Armador</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Enlace no disponible</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        Este enlace de borrador de Recap es inválido, ha expirado o no se encuentra activo.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i>¿Necesita acceder a esta operación?</p>
+        <p>Póngase en contacto con su bróker asignado en SeaCharter para solicitar un nuevo enlace verificado del borrador de Recap.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: ACTIVO (TARJETA BLANCA TRANSLÚCIDA ESTILO SEACHARTER) -->
+    <div id="state-active" class="hidden bg-white/90 backdrop-blur-xl border border-white/30 rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] p-6 sm:p-8 space-y-6">
+
+      <!-- 1. BANNER SUPERIOR: COMPAÑÍA + REFERENCIA -->
+      <div class="p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 text-xs text-slate-500 font-semibold uppercase tracking-wider">
+            <i class="fa-solid fa-anchor text-indigo-600"></i>
+            <span>Armador / Operador:</span>
+            <span id="inv-company" class="font-black text-slate-900 text-sm normal-case">--</span>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Revisión bilateral del Borrador de Fixture Recap y nominación formal de buque.
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-1 rounded text-xs font-mono font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+            <i class="fa-solid fa-file-contract mr-1 text-indigo-600"></i> GENCON 94 Ready
+          </span>
+        </div>
+      </div>
+
+      <!-- 2. RESUMEN DEL BORRADOR DE RECAP -->
+      <div class="rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200" id="card-offer-ref">
+                OFF-256
+              </span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <i class="fa-solid fa-shield-halved mr-1"></i> Borrador de Recap Protegido · Zero-Leak
+              </span>
+            </div>
+            <h2 class="text-lg font-black text-slate-900 mt-1" id="card-route-title">
+              Cargando ruta...
+            </h2>
+          </div>
+
+          <div class="text-right">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Acordada Armador:</span>
+            <div class="text-2xl font-black text-emerald-700 font-mono" id="card-rate-usd">
+              $-- / MT
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Mercancía:</span>
+            <span class="font-bold text-slate-900 truncate block mt-0.5" id="card-commodity">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Volumen:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-tonnage">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Laycan:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-laycan">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos Flete:</span>
+            <span class="font-bold text-slate-900 block mt-0.5" id="card-terms">FIOST 1/1</span>
+          </div>
+        </div>
+
+        <!-- Cláusulas Operativas -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ritmos Carga / Descarga:</span>
+            <span class="font-medium text-slate-800 block mt-0.5" id="card-laytime-rates">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
+            <span class="font-mono text-slate-800 block mt-0.5" id="card-demurrage">--</span>
+          </div>
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
+            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Arbitraje:</span>
+            <span class="font-medium text-slate-800 truncate block mt-0.5" id="card-law-arbitration">--</span>
+          </div>
+        </div>
+
+        <div id="card-notes-box" class="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900 hidden">
+          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i>Notas del Bróker:</span>
+          <p id="card-notes-text" class="italic text-slate-700 leading-relaxed">--</p>
+        </div>
+      </div>
+
+      <!-- 3. CRONOGRAMA DE LA OPERACIÓN -->
+      <div class="rounded-xl bg-white border border-slate-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">
+              <i class="fa-solid fa-timeline"></i>
+            </div>
+            <h3 class="font-black text-sm text-slate-900 uppercase tracking-wide">
+              Cronograma Contractual
+            </h3>
+          </div>
+          <span class="text-[11px] text-slate-500 font-medium">Trazabilidad en tiempo real</span>
+        </div>
+
+        <div id="timeline-container" class="space-y-4 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+          <!-- Hitos inyectados dinámicamente -->
+        </div>
+      </div>
+
+      <!-- 4. FICHA DEL BRÓKER ASIGNADO (ZERO-LEAK) -->
+      <div id="broker-contact-box" class="hidden rounded-xl bg-gradient-to-br from-indigo-50/70 to-slate-50 border border-indigo-100 p-4 sm:p-5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-black text-indigo-900 uppercase tracking-wider flex items-center gap-1.5">
+            <i class="fa-solid fa-user-tie text-indigo-600"></i>
+            Bróker Marítimo Asignado a la Operación
+          </span>
+          <span class="text-[9px] font-bold px-2 py-0.5 rounded bg-indigo-200/60 text-indigo-900">
+            Canal Exclusivo
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700 pt-1">
+          <div>
+            <p class="font-bold text-slate-900" id="broker-company">--</p>
+            <p class="text-slate-600" id="broker-contact-name">--</p>
+          </div>
+          <div class="space-y-0.5 sm:text-right">
+            <p><a id="broker-email-link" href="#" class="text-indigo-700 hover:text-indigo-900 font-semibold underline">--</a></p>
+            <p class="text-slate-600 font-mono" id="broker-phone">--</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. PANEL DE NOMINACIÓN DE BUQUE Y DECISIÓN DEL ARMADOR -->
+      <div id="decision-panel" class="rounded-xl bg-gradient-to-br from-indigo-50/90 to-slate-50 border-2 border-indigo-200 shadow-xs p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">
+              <i class="fa-solid fa-ship"></i>
+            </div>
+            <h4 class="font-black text-xs text-indigo-950 uppercase tracking-wider">
+              Nominación de Buque y Decisión del Armador
+            </h4>
+          </div>
+          <span id="decision-stage-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 uppercase">
+            Sujeto a Nominación
+          </span>
+        </div>
+
+        <p id="decision-intro-text" class="text-xs text-slate-600 leading-relaxed">
+          Para formalizar el Fixture Recap y avanzar a la emisión definitiva del Charter Party, introduzca la nominación formal del buque designado y confirme el borrador, o solicite enmiendas específicas a las cláusulas.
+        </p>
+
+        <!-- Formulario Editable de Nominación -->
+        <div id="nomination-form" class="p-4 bg-white rounded-xl border border-slate-300 shadow-2xs space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-vessel-name">
+                Nombre del Buque *
+              </label>
+              <input
+                type="text"
+                id="input-vessel-name"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs font-bold uppercase focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                placeholder="ej. M/V ATLANTIC VOYAGER"
+                required
+              />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-vessel-imo">
+                Número IMO
+              </label>
+              <input
+                type="text"
+                id="input-vessel-imo"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                placeholder="ej. 9412345"
+              />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-eta-pol">
+                ETA Puerto de Carga
+              </label>
+              <input
+                type="text"
+                id="input-eta-pol"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                placeholder="ej. YYYY-MM-DD o ventana"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-recap-notes">
+              Observaciones / Cláusulas / Enmiendas
+            </label>
+            <textarea
+              id="input-recap-notes"
+              rows="3"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 text-slate-900 text-xs focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              placeholder="Indique cláusulas específicas o enmiendas requeridas para el Recap..."
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Botones de Acción -->
+        <div id="decision-actions" class="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="button"
+            id="btn-confirm-nomination"
+            class="flex-1 min-w-[220px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-circle-check"></i>
+            <span>Confirmar Recap y Nominar Buque</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-request-amendment"
+            class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-pen-to-square text-xs"></i>
+            <span>Solicitar Enmiendas</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-decline"
+            class="py-2.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <i class="fa-solid fa-xmark"></i>
+            <span>Declinar</span>
+          </button>
+        </div>
+
+        <!-- Mensaje de Estado / Decisión Completada -->
+        <div id="decision-completed" class="hidden p-4 rounded-xl bg-white border border-slate-200 shadow-2xs space-y-1">
+          <p class="font-black text-xs text-slate-900 flex items-center gap-1.5" id="decision-completed-title">
+            <i class="fa-solid fa-check-circle text-emerald-600"></i>
+            Decisión Registrada
+          </p>
+          <p class="text-xs text-slate-600" id="decision-completed-desc">
+            Su respuesta ha sido registrada en Bóveda Comercial.
+          </p>
+        </div>
+
+        <!-- Alertas de Feedback -->
+        <div id="decision-alert" class="hidden p-3 rounded-lg text-xs font-semibold"></div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- PIE CORPORATIVO #0B1F3A -->
+  <footer class="app-footer bg-[#0B1F3A] border-t border-[#1E293B] py-4 text-center text-xs text-slate-400 shrink-0">
+    <p>© SeaCharter Core PRO · Sistema de Inteligencia y Fletamento Marítimo</p>
+    <p class="text-[10px] text-slate-500 mt-1">Ambiente Cifrado B2B · Protección Bilateral Anti-Puenteo Zero-Leak</p>
+  </footer>
+
+  <!-- SCRIPT DE CARGA Y GESTIÓN DE NOMINACIÓN -->
+  <script>
+    (function() {
+      var rawToken = new URLSearchParams(window.location.search).get('token') || '';
+
+      var stateLoading = document.getElementById('state-loading');
+      var stateError = document.getElementById('state-error');
+      var stateActive = document.getElementById('state-active');
+      var errorTitle = document.getElementById('error-title');
+      var errorDesc = document.getElementById('error-desc');
+
+      function showError(title, desc) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.add('hidden');
+        stateError.classList.remove('hidden');
+        if (title) errorTitle.textContent = title;
+        if (desc) errorDesc.textContent = desc;
+      }
+
+      function showAlert(msg, isError) {
+        var alertEl = document.getElementById('decision-alert');
+        alertEl.textContent = msg;
+        alertEl.className = 'p-3 rounded-lg text-xs font-semibold ' + (isError ? 'bg-red-50 text-red-800 border border-red-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-300');
+        alertEl.classList.remove('hidden');
+      }
+
+      if (!rawToken.trim()) {
+        showError('Enlace Inválido', 'No se ha proporcionado un token de acceso válido en la dirección web.');
+        return;
+      }
+
+      fetch('/api/guest-recap-invite?token=' + encodeURIComponent(rawToken.trim()))
+        .then(function(res) {
+          return res.json().then(function(data) {
+            return { status: res.status, ok: res.ok, data: data };
+          });
+        })
+        .then(function(result) {
+          if (!result.ok || !result.data.ok) {
+            showError(
+              result.status === 410 ? 'Enlace Caducado o Revocado' : 'Enlace No Encontrado',
+              result.data.error || 'No fue posible validar este enlace de borrador de Recap.'
+            );
+            return;
+          }
+
+          var data = result.data;
+          var op = data.operation || {};
+
+          // Populate Company Name
+          document.getElementById('inv-company').textContent = data.company_name || 'Armador Invitado';
+
+          // Populate Operation Card
+          document.getElementById('card-offer-ref').textContent = op.offer_ref || 'OFF-RECAP';
+          document.getElementById('card-route-title').textContent = (op.load_port || 'POL') + ' ➔ ' + (op.discharge_port || 'POD');
+
+          var rateBasis = op.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (op.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
+          if (op.rate_usd != null && Number(op.rate_usd) > 0) {
+            document.getElementById('card-rate-usd').textContent = '$' + Number(op.rate_usd).toFixed(2) + ' / ' + rateBasis;
+          } else {
+            document.getElementById('card-rate-usd').textContent = 'A convenir';
+          }
+
+          document.getElementById('card-commodity').textContent = op.commodity || 'Carga General';
+          document.getElementById('card-tonnage').textContent = op.quantity_mt ? Number(op.quantity_mt).toLocaleString() + ' MT' : 'A convenir';
+          document.getElementById('card-laycan').textContent = op.laycan || 'A convenir';
+          document.getElementById('card-terms').textContent = op.terms || 'FIOST 1/1';
+
+          var loadRate = op.load_rate || '2500 MT/d';
+          var dischRate = op.discharge_rate || '2000 MT/d';
+          document.getElementById('card-laytime-rates').textContent = 'L: ' + loadRate + ' / D: ' + dischRate + ' (' + (op.laytime_terms || 'SHINC') + ')';
+          document.getElementById('card-demurrage').textContent = '$' + (op.demurrage_rate_usd || 4500) + ' / $' + (op.despatch_rate_usd || 2250);
+          document.getElementById('card-law-arbitration').textContent = op.law_arbitration || 'English Law, London Arbitration';
+
+          if (op.broker_notes) {
+            document.getElementById('card-notes-text').textContent = op.broker_notes;
+            document.getElementById('card-notes-box').classList.remove('hidden');
+          }
+
+          // Populate Timeline
+          var tlContainer = document.getElementById('timeline-container');
+          tlContainer.innerHTML = '';
+          (data.timeline || []).forEach(function(item) {
+            var el = document.createElement('div');
+            el.className = 'relative flex items-start gap-3 text-xs';
+
+            var dotColor = item.status === 'COMPLETED' ? 'bg-emerald-500 ring-4 ring-emerald-100' : (item.status === 'IN_PROGRESS' ? 'bg-indigo-600 ring-4 ring-indigo-100 animate-pulse' : 'bg-slate-300');
+            var badgeColor = item.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-indigo-50 text-indigo-800 border-indigo-200';
+
+            var timeText = item.at ? new Date(item.at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'Pendiente';
+
+            el.innerHTML = [
+              '<span class="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full ' + dotColor + '"></span>',
+              '<div class="flex-1 bg-slate-50/80 p-3 rounded-lg border border-slate-200">',
+              '  <div class="flex items-center justify-between gap-2 mb-1">',
+              '    <span class="font-bold text-slate-900">' + item.title + '</span>',
+              '    <span class="px-2 py-0.5 rounded text-[10px] font-bold border ' + badgeColor + '">' + (item.badge || '') + '</span>',
+              '  </div>',
+              '  <p class="text-slate-600 leading-relaxed mb-1.5">' + item.description + '</p>',
+              '  <span class="text-[10px] font-mono text-slate-400 block">' + timeText + '</span>',
+              '</div>'
+            ].join('');
+
+            tlContainer.appendChild(el);
+          });
+
+          // Populate Broker Contact if available
+          if (data.broker_contact) {
+            var bc = data.broker_contact;
+            var companyEl = document.getElementById('broker-company');
+            var contactEl = document.getElementById('broker-contact-name');
+            var emailLink = document.getElementById('broker-email-link');
+            var phoneEl = document.getElementById('broker-phone');
+
+            if (companyEl) companyEl.textContent = bc.company_name || '';
+            if (contactEl) contactEl.textContent = bc.contact_name || '';
+            if (emailLink) {
+              if (bc.email) {
+                emailLink.textContent = bc.email;
+                emailLink.href = 'mailto:' + bc.email.trim();
+                emailLink.classList.remove('hidden');
+              } else {
+                emailLink.classList.add('hidden');
+              }
+            }
+            if (phoneEl) {
+              if (bc.phone) {
+                phoneEl.textContent = bc.phone;
+                phoneEl.classList.remove('hidden');
+              } else {
+                phoneEl.classList.add('hidden');
+              }
+            }
+            document.getElementById('broker-contact-box').classList.remove('hidden');
+          }
+
+          // Pre-populate input fields
+          if (op.vessel_name) {
+            document.getElementById('input-vessel-name').value = op.vessel_name;
+          }
+          if (op.vessel_imo) {
+            document.getElementById('input-vessel-imo').value = op.vessel_imo;
+          }
+
+          // Check if already responded
+          var decisionActions = document.getElementById('decision-actions');
+          var decisionCompleted = document.getElementById('decision-completed');
+          var decisionCompletedTitle = document.getElementById('decision-completed-title');
+          var decisionCompletedDesc = document.getElementById('decision-completed-desc');
+          var stageBadge = document.getElementById('decision-stage-badge');
+
+          if (op.owner_recap_status && op.owner_recap_status !== 'PENDING') {
+            decisionActions.classList.add('hidden');
+            decisionCompleted.classList.remove('hidden');
+            document.getElementById('input-vessel-name').disabled = true;
+            document.getElementById('input-vessel-imo').disabled = true;
+            document.getElementById('input-eta-pol').disabled = true;
+            document.getElementById('input-recap-notes').disabled = true;
+
+            if (op.owner_recap_status === 'OWNER_CONFIRMED') {
+              stageBadge.textContent = 'Recap Confirmado · Buque Nominado';
+              stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase';
+              decisionCompletedTitle.textContent = 'Borrador de Recap Confirmado · Buque: ' + (op.vessel_name || 'Nominado');
+              decisionCompletedDesc.textContent = 'Ha confirmado el borrador de Recap y nominado buque formal. La operación avanza a emisión de Charter Party con su bróker.';
+            } else if (op.owner_recap_status === 'AMENDMENT_REQUESTED') {
+              stageBadge.textContent = 'Enmiendas Solicitadas';
+              stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 uppercase';
+              decisionCompletedTitle.textContent = 'Enmiendas Contractuales Solicitadas';
+              decisionCompletedDesc.textContent = 'Sus observaciones han sido remitidas al bróker para revisión de cláusulas.';
+            } else if (op.owner_recap_status === 'DECLINED') {
+              stageBadge.textContent = 'Recap Declinado';
+              stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800 uppercase';
+              decisionCompletedTitle.textContent = 'Operación Declinada';
+              decisionCompletedDesc.textContent = 'Ha declinado este borrador de Recap.';
+            }
+          }
+
+          // Switch to active state
+          stateLoading.classList.add('hidden');
+          stateActive.classList.remove('hidden');
+
+          // Action Handlers
+          function handleAction(action) {
+            var vName = document.getElementById('input-vessel-name').value.trim();
+            var vImo = document.getElementById('input-vessel-imo').value.trim();
+            var etaPol = document.getElementById('input-eta-pol').value.trim();
+            var notes = document.getElementById('input-recap-notes').value.trim();
+
+            if (action === 'CONFIRM_NOMINATION' && !vName) {
+              showAlert('Por favor introduzca el nombre del buque designado para confirmar la nominación.', true);
+              document.getElementById('input-vessel-name').focus();
+              return;
+            }
+
+            if (action === 'REQUEST_AMENDMENT' && !notes) {
+              showAlert('Por favor especifique en el campo de observaciones las cláusulas o enmiendas requeridas.', true);
+              document.getElementById('input-recap-notes').focus();
+              return;
+            }
+
+            var btnConfirm = document.getElementById('btn-confirm-nomination');
+            var btnAmend = document.getElementById('btn-request-amendment');
+            var btnDec = document.getElementById('btn-decline');
+
+            btnConfirm.disabled = true;
+            btnAmend.disabled = true;
+            btnDec.disabled = true;
+
+            fetch('/api/guest-recap-invite', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                token: rawToken.trim(),
+                action: action,
+                vessel_name: vName,
+                vessel_imo: vImo,
+                eta_pol: etaPol,
+                notes: notes,
+              }),
+            })
+              .then(function(res) {
+                return res.json().then(function(d) {
+                  return { ok: res.ok, data: d };
+                });
+              })
+              .then(function(postResult) {
+                if (!postResult.ok || !postResult.data.ok) {
+                  showAlert(postResult.data.error || 'Error al procesar la respuesta.', true);
+                  btnConfirm.disabled = false;
+                  btnAmend.disabled = false;
+                  btnDec.disabled = false;
+                  return;
+                }
+
+                showAlert(postResult.data.message || 'Decisión registrada con éxito.', false);
+                decisionActions.classList.add('hidden');
+                decisionCompleted.classList.remove('hidden');
+
+                if (action === 'CONFIRM_NOMINATION') {
+                  stageBadge.textContent = 'Recap Confirmado · Buque Nominado';
+                  stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase';
+                  decisionCompletedTitle.textContent = 'Borrador de Recap Confirmado · Buque: ' + vName;
+                  decisionCompletedDesc.textContent = 'Nominación registrada con éxito. Su bróker formalizará ahora el Charter Party.';
+                } else if (action === 'REQUEST_AMENDMENT') {
+                  stageBadge.textContent = 'Enmiendas Solicitadas';
+                  stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 uppercase';
+                  decisionCompletedTitle.textContent = 'Enmiendas Contractuales Solicitadas';
+                  decisionCompletedDesc.textContent = 'Sus observaciones han sido remitidas al bróker.';
+                } else if (action === 'DECLINE') {
+                  stageBadge.textContent = 'Recap Declinado';
+                  stageBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-800 uppercase';
+                  decisionCompletedTitle.textContent = 'Operación Declinada';
+                  decisionCompletedDesc.textContent = 'Ha declinado el borrador de Recap.';
+                }
+              })
+              .catch(function(err) {
+                showAlert(err.message || 'Error de comunicación con el servidor.', true);
+                btnConfirm.disabled = false;
+                btnAmend.disabled = false;
+                btnDec.disabled = false;
+              });
+          }
+
+          document.getElementById('btn-confirm-nomination').addEventListener('click', function() {
+            handleAction('CONFIRM_NOMINATION');
+          });
+
+          document.getElementById('btn-request-amendment').addEventListener('click', function() {
+            handleAction('REQUEST_AMENDMENT');
+          });
+
+          document.getElementById('btn-decline').addEventListener('click', function() {
+            if (confirm('¿Confirma que desea declinar este borrador de Recap?')) {
+              handleAction('DECLINE');
+            }
+          });
+        })
+        .catch(function(fetchErr) {
+          showError('Error de Conexión', fetchErr.message || 'No fue posible comunicar con el servidor.');
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -2471,6 +2471,13 @@ export default function BrokerDeskWorkspace() {
   const [forceIssueChecked, setForceIssueChecked] = useState(false);
   const [isDispatchingWorkflow, setIsDispatchingWorkflow] = useState(false);
 
+  // State: Enviar Borrador de Recap al Armador vía Resend / Magic Link
+  const [ownerRecapEmailOverrides, setOwnerRecapEmailOverrides] = useState({});
+  const [ownerRecapNotesMap, setOwnerRecapNotesMap] = useState({});
+  const [isSendingOwnerRecapMap, setIsSendingOwnerRecapMap] = useState({});
+  const [ownerRecapResultMap, setOwnerRecapResultMap] = useState({});
+  const [copiedOwnerRecapMap, setCopiedOwnerRecapMap] = useState({});
+
   // State: Modal Nueva / Editar Orden Privada
   const [brokerOrderModalOpen, setBrokerOrderModalOpen] = useState(false);
   const [isEditingBrokerOrder, setIsEditingBrokerOrder] = useState(false);
@@ -6616,6 +6623,86 @@ export default function BrokerDeskWorkspace() {
       showNotice('Error de conexión al enviar la oferta al cliente', 'error');
     } finally {
       setIsSendingClientOffer(false);
+    }
+  };
+
+  // Enviar Borrador de Recap al Armador vía Resend / Magic Link
+  const handleSendOwnerRecapEmail = async (fixture) => {
+    if (!fixture) return;
+    const fixId = fixture.id;
+    const targetEmail = (
+      ownerRecapEmailOverrides[fixId] !== undefined
+        ? ownerRecapEmailOverrides[fixId]
+        : (fixture.recap_owner_email || fixture.counterparty_email || fixture.owner_email || '')
+    ).trim();
+
+    if (!targetEmail) {
+      showNotice('Por favor indique el email del armador destinatario', 'error');
+      return;
+    }
+
+    setIsSendingOwnerRecapMap((prev) => ({ ...prev, [fixId]: true }));
+    setOwnerRecapResultMap((prev) => ({ ...prev, [fixId]: null }));
+
+    try {
+      const activeWf = pipelineWorkflowsMap[fixId];
+      const br = activeWf?.broker_draft_json || {};
+
+      const res = await fetch('/api/send-owner-recap', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify({
+          fixtureId: fixId,
+          ownerEmailOverride: targetEmail,
+          recapNotes: ownerRecapNotesMap[fixId] || br.notes || '',
+          vesselName: fixture.vessel_name || fixture.linked_vessel_name || '',
+          vesselImo: fixture.vessel_imo || fixture.linked_vessel_imo || '',
+          laycan: fixture.laycan_start && fixture.laycan_end ? `${fixture.laycan_start} - ${fixture.laycan_end}` : undefined,
+          terms: br.freightTerms || fixture.rate_basis || 'FIOST',
+          rateUsd: br.freightRateUsd ?? fixture.owner_quoted_rate_usd ?? fixture.freight_rate_usd,
+          rateBasis: fixture.rate_basis || 'PER_MT',
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || 'Error al enviar el borrador de recap al armador', 'error');
+        setIsSendingOwnerRecapMap((prev) => ({ ...prev, [fixId]: false }));
+        return;
+      }
+
+      setOwnerRecapResultMap((prev) => ({ ...prev, [fixId]: data }));
+      if (data.email_sent) {
+        showNotice(`Borrador de Recap enviado con éxito a ${data.owner_email} vía Resend`, 'success');
+      } else {
+        showNotice(`Borrador de Recap registrado. ${data.email_error ? 'Aviso Resend: ' + data.email_error : 'Email no enviado'}. Enlace disponible.`, 'info');
+      }
+
+      // Actualizar reactivamente el listado de fixtures
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === fixId
+            ? {
+                ...item,
+                recap_owner_sent_at: new Date().toISOString(),
+                recap_owner_email: data.owner_email || targetEmail,
+                owner_recap_status: 'PENDING',
+              }
+            : item
+        )
+      );
+
+      await loadFixturesData();
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending owner recap:', err);
+      showNotice('Error de conexión al enviar borrador de recap', 'error');
+    } finally {
+      setIsSendingOwnerRecapMap((prev) => ({ ...prev, [fixId]: false }));
     }
   };
 
@@ -13491,6 +13578,134 @@ export default function BrokerDeskWorkspace() {
                               </span>
                             )}
                           </div>
+                        </div>
+
+                        {/* BANNERS DE ESTADO DEL ARMADOR */}
+                        {f.owner_recap_status === 'OWNER_CONFIRMED' && (
+                          <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-300 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-emerald-900 text-xs flex items-center gap-1.5">
+                                <i className="fa-solid fa-circle-check text-emerald-600"></i>
+                                Armador Confirmó Recap y Nominó Buque
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900 uppercase">
+                                Nominación Confirmada
+                              </span>
+                            </div>
+                            <p className="text-xs text-emerald-800">
+                              Buque Nominado: <strong className="font-mono text-emerald-950">{f.vessel_name || f.linked_vessel_name || 'Buque Confirmado'}</strong> {f.vessel_imo || f.linked_vessel_imo ? `(IMO ${f.vessel_imo || f.linked_vessel_imo})` : ''}
+                            </p>
+                            {f.owner_recap_notes && (
+                              <p className="text-[11px] text-emerald-700 italic">Notas del Armador: {f.owner_recap_notes}</p>
+                            )}
+                          </div>
+                        )}
+
+                        {f.owner_recap_status === 'AMENDMENT_REQUESTED' && (
+                          <div className="p-3 bg-amber-50 rounded-lg border border-amber-300 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-amber-900 text-xs flex items-center gap-1.5">
+                                <i className="fa-solid fa-pen-to-square text-amber-600"></i>
+                                Armador Solicitó Enmiendas al Borrador de Recap
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 uppercase">
+                                Enmiendas Solicitadas
+                              </span>
+                            </div>
+                            <p className="text-xs text-amber-900">
+                              Comentarios del Armador: <span className="italic">{f.owner_recap_notes || 'Sin notas'}</span>
+                            </p>
+                          </div>
+                        )}
+
+                        {/* BLOQUE COMPACTO: ENVIAR / REENVIAR BORRADOR DE RECAP AL ARMADOR (EMAIL AUTOMÁTICO VÍA RESEND) */}
+                        <div className="p-3 bg-white rounded-lg border border-indigo-200 space-y-2.5 shadow-2xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-indigo-950 text-xs flex items-center gap-1.5">
+                              <i className="fa-solid fa-paper-plane text-indigo-600"></i>
+                              Enviar / Reenviar Borrador de Recap al Armador (Email Automático)
+                            </span>
+                            {f.recap_owner_sent_at && (
+                              <span className="text-[9px] font-mono text-slate-500">
+                                Enviado: {new Date(f.recap_owner_sent_at).toLocaleDateString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email del Armador / Operador *</label>
+                              <input
+                                type="email"
+                                value={ownerRecapEmailOverrides[f.id] !== undefined ? ownerRecapEmailOverrides[f.id] : (f.recap_owner_email || f.counterparty_email || f.owner_email || '')}
+                                onChange={(e) => setOwnerRecapEmailOverrides({ ...ownerRecapEmailOverrides, [f.id]: e.target.value })}
+                                placeholder="armador@naviera.com"
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nota Opcional para el Correo</label>
+                              <input
+                                type="text"
+                                value={ownerRecapNotesMap[f.id] || ''}
+                                onChange={(e) => setOwnerRecapNotesMap({ ...ownerRecapNotesMap, [f.id]: e.target.value })}
+                                placeholder="ej. Favor nominar buque con ETA 15-Ene..."
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSendOwnerRecapEmail(f)}
+                              disabled={isSendingOwnerRecapMap[f.id]}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <i className={`fa-solid ${isSendingOwnerRecapMap[f.id] ? 'fa-spinner fa-spin' : 'fa-envelope'}`}></i>
+                              <span>{isSendingOwnerRecapMap[f.id] ? 'Enviando...' : (f.recap_owner_sent_at ? 'Reenviar Borrador al Armador' : 'Enviar Borrador de Recap')}</span>
+                            </button>
+                          </div>
+
+                          {/* Resultado del Envío */}
+                          {ownerRecapResultMap[f.id] && (
+                            <div className={`p-2.5 rounded-md text-xs space-y-1.5 ${ownerRecapResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold flex items-center gap-1">
+                                  <i className={`fa-solid ${ownerRecapResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                                  {ownerRecapResultMap[f.id].email_sent ? 'Correo entregado vía Resend' : 'Borrador Registrado'}
+                                </span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
+                                  {ownerRecapResultMap[f.id].is_registered ? 'Usuario Registrado' : 'Invitado Recap'}
+                                </span>
+                              </div>
+                              {ownerRecapResultMap[f.id].email_error && (
+                                <p className="text-[11px] text-amber-800 font-mono">{ownerRecapResultMap[f.id].email_error}</p>
+                              )}
+                              {ownerRecapResultMap[f.id].cta_url && (
+                                <div className="flex items-center gap-2 pt-1">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={ownerRecapResultMap[f.id].cta_url}
+                                    className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(ownerRecapResultMap[f.id].cta_url);
+                                      setCopiedOwnerRecapMap((prev) => ({ ...prev, [f.id]: true }));
+                                      setTimeout(() => setCopiedOwnerRecapMap((prev) => ({ ...prev, [f.id]: false })), 2500);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <i className={`fa-solid ${copiedOwnerRecapMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                    <span>{copiedOwnerRecapMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Recap Armador'}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {!currentWorkflow ? (
