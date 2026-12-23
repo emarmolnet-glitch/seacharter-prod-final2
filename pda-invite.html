@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Cotización de Proforma PDA (Agencia Consignataria)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 20%, rgba(37, 99, 235, 0.22) 0%, rgba(11, 31, 58, 0.75) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-blue-600 selection:text-white relative font-sans">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS (ZERO-LEAK) -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[10%] left-1/2 -translate-x-1/2 w-[800px] h-[450px] bg-blue-600/15 rounded-full blur-[130px]"></div>
+    <div class="absolute top-[30%] left-1/3 w-[500px] h-[350px] bg-sky-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA #0B1F3A -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-950/80 text-blue-200 border border-blue-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+          Agency Portal · Proforma de Costes Portuarios (PDA)
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-blue-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p class="text-slate-100 font-medium">Validando enlace y recuperando datos de escala...</p>
+      <p class="text-xs text-slate-400 mt-1 font-mono">Protocolo Zero-Leak · Acceso Seguro Consignatario</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Enlace no disponible</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        Este enlace de solicitud de PDA es inválido, ha expirado o no se encuentra activo.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-blue-600 mr-1.5"></i>¿Necesita presentar cotización para esta escala?</p>
+        <p>Póngase en contacto con el solicitante en SeaCharter para requerir un nuevo enlace activo de cotización PDA.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: CONFIRMACIÓN EXITOSA -->
+    <div id="state-success" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center mx-auto text-3xl shadow-inner">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <h2 class="text-2xl font-black text-slate-900 tracking-tight">Proforma PDA Registrada con Éxito</h2>
+        <p class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+          Su cotización de costes portuarios ha sido transmitida de forma segura a la mesa de fletamentos.
+        </p>
+      </div>
+
+      <!-- TARJETA RESUMEN DE LA COTIZACIÓN ENVIADA -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span class="text-slate-500 font-bold uppercase">Referencia de Expediente:</span>
+          <span id="succ-ref" class="font-mono font-bold text-slate-900 text-sm">--</span>
+        </div>
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span class="text-slate-500 font-bold uppercase">Puerto / Escala:</span>
+          <span id="succ-port" class="font-bold text-slate-800">--</span>
+        </div>
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span class="text-slate-500 font-bold uppercase">Total Proforma Cotizada:</span>
+          <span id="succ-total" class="font-mono font-black text-emerald-700 text-base">--</span>
+        </div>
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span class="text-slate-500 font-bold uppercase">Tiempo de Respuesta:</span>
+          <span id="succ-response-time" class="font-mono font-bold text-slate-800">--</span>
+        </div>
+        <div class="flex items-center justify-between pt-1" id="succ-pdf-row">
+          <span class="text-slate-500 font-bold uppercase">Documento Adjunto:</span>
+          <span id="succ-pdf-name" class="font-semibold text-blue-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-file-pdf"></i>
+            <span>--</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- TARJETA DISCRETA DE CAPTACIÓN PARA CONSIGNATARIOS -->
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-[#0B1F3A] to-blue-950 text-white border border-blue-500/30 shadow-xl space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-blue-600/40 border border-blue-400/40 flex items-center justify-center text-blue-300 text-base">
+              <i class="fa-solid fa-building-columns"></i>
+            </div>
+            <div>
+              <h4 class="font-black text-sm text-white uppercase tracking-wider">Portal para Agencias Consignatarias</h4>
+              <p class="text-[11px] text-blue-200/80">Plataforma internacional de fletamentos SeaCharter Core PRO</p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30">1-Clic</span>
+        </div>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Recibe solicitudes directas de PDA en tu puerto, acumula historial verificado y destaca tu agencia ante brókers y armadores internacionales.
+        </p>
+        <div class="pt-1">
+          <a
+            id="succ-agent-capture-cta"
+            href="/?register=1&role=AGENT"
+            class="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition duration-150 shadow-md hover:shadow-blue-500/20"
+          >
+            <i class="fa-solid fa-key"></i>
+            <span>Activar Portal Consignatario</span>
+            <i class="fa-solid fa-arrow-right text-[10px]"></i>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESTADO: FORMULARIO ACTIVO (ZERO-LEAK) -->
+    <div id="state-active" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl shadow-[0_25px_70px_-15px_rgba(0,0,0,0.75)] p-5 sm:p-8 space-y-6">
+
+      <!-- CABECERA DE ESCALA -->
+      <div class="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 text-xs text-slate-500 font-semibold uppercase tracking-wider">
+            <i class="fa-solid fa-anchor text-blue-600"></i>
+            <span>Escala Portuaria:</span>
+            <span id="scale-port" class="font-black text-slate-900 text-sm normal-case">--</span>
+            <span id="scale-role-badge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 uppercase">--</span>
+          </div>
+          <p class="text-xs text-slate-600">
+            Operación de <strong id="scale-operation" class="text-slate-900 font-bold">--</strong> de <span id="scale-commodity" class="font-semibold text-slate-800">--</span> (<span id="scale-tonnage" class="font-mono font-bold text-slate-900">--</span>)
+          </p>
+        </div>
+        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-right">
+          <div class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-left sm:text-right shadow-2xs">
+            <span class="block text-[10px] uppercase font-bold text-slate-400">Ventana Laycan</span>
+            <span id="scale-laycan" class="text-xs font-mono font-black text-slate-800">--</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-left sm:text-right shadow-2xs">
+            <span class="block text-[10px] uppercase font-bold text-blue-600">Referencia</span>
+            <span id="scale-ref" class="text-xs font-mono font-black text-blue-900">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- AVISO DE PROTECCIÓN DE NOMINACIÓN DE AGENCIA (SI APLICA) -->
+      <div id="protect-nomination-banner" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-2.5 text-xs">
+        <i class="fa-solid fa-shield-halved text-emerald-600 text-sm mt-0.5 shrink-0"></i>
+        <div>
+          <strong class="font-bold">Protección de Nominación Activa:</strong> Esta solicitud cuenta con reserva de nominación contractual preferente para su agencia en el Fixture Recap y Charter Party.
+        </div>
+      </div>
+
+      <!-- ESPECIFICACIONES TÉCNICAS DEL BUQUE (ZERO-LEAK: SOLO DATOS NÁUTICOS) -->
+      <div class="p-4 rounded-xl bg-slate-100/80 border border-slate-200 text-xs space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-black uppercase text-slate-600 flex items-center gap-1.5">
+            <i class="fa-solid fa-ship text-blue-600"></i>
+            <span>Buque Designado y Características Técnicas</span>
+          </span>
+          <span id="vessel-name-display" class="font-bold text-slate-900 font-mono text-xs">M/V TBN</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+          <div class="p-2 rounded bg-white border border-slate-200">
+            <span class="block text-[9px] uppercase text-slate-400 font-sans font-bold">DWT</span>
+            <span id="spec-dwt" class="font-bold text-slate-800">--</span>
+          </div>
+          <div class="p-2 rounded bg-white border border-slate-200">
+            <span class="block text-[9px] uppercase text-slate-400 font-sans font-bold">GT / NT</span>
+            <span id="spec-gt" class="font-bold text-slate-800">--</span>
+          </div>
+          <div class="p-2 rounded bg-white border border-slate-200">
+            <span class="block text-[9px] uppercase text-slate-400 font-sans font-bold">Eslora (LOA)</span>
+            <span id="spec-loa" class="font-bold text-slate-800">--</span>
+          </div>
+          <div class="p-2 rounded bg-white border border-slate-200">
+            <span class="block text-[9px] uppercase text-slate-400 font-sans font-bold">Calado Máx</span>
+            <span id="spec-draft" class="font-bold text-slate-800">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- FORMULARIO LIMPIO EN 1 PANTALLA -->
+      <form id="pda-form" class="space-y-5" onsubmit="return false;">
+
+        <!-- SECCIÓN 1: DATOS DE LA AGENCIA Y CONTACTO -->
+        <div class="space-y-3">
+          <div class="border-b border-slate-200 pb-1 flex items-center gap-2">
+            <i class="fa-solid fa-address-card text-blue-600 text-xs"></i>
+            <h3 class="font-black text-xs uppercase text-slate-800 tracking-wider">1. Datos de la Agencia Consignataria</h3>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Nombre de la Agencia *</label>
+              <input
+                type="text"
+                id="input-agency-name"
+                required
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold text-slate-900 bg-slate-50"
+                placeholder="ej. Marítima Portuaria S.L."
+              />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Persona de Contacto / Agente</label>
+              <input
+                type="text"
+                id="input-contact-name"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white"
+                placeholder="ej. Juan Pérez (Operations Desk)"
+              />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Teléfono Directo / Guardia 24h</label>
+              <input
+                type="tel"
+                id="input-contact-phone"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white font-mono"
+                placeholder="+34 600 000 000"
+              />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Puerto Base / Sede Principal</label>
+              <input
+                type="text"
+                id="input-port-base"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white"
+                placeholder="ej. Puerto de Valencia / Castellón"
+              />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Dirección de Oficina</label>
+              <input
+                type="text"
+                id="input-office-address"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white"
+                placeholder="ej. Muelle de Poniente, Edificio Tinglados, 46024"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- SECCIÓN 2: COTIZACIÓN ECONÓMICA DE LA PDA -->
+        <div class="space-y-3 pt-2">
+          <div class="border-b border-slate-200 pb-1 flex items-center gap-2">
+            <i class="fa-solid fa-calculator text-blue-600 text-xs"></i>
+            <h3 class="font-black text-xs uppercase text-slate-800 tracking-wider">2. Cotización Proforma PDA (Costes de Escala)</h3>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div class="sm:col-span-2">
+              <label class="block font-black text-slate-900 text-xs mb-1">
+                Importe Total Estimado de la PDA *
+              </label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3 flex items-center font-bold text-slate-500">$</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  id="input-total-pda"
+                  required
+                  class="w-full pl-8 pr-3 py-2.5 rounded-lg border-2 border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-600 font-mono font-black text-base text-slate-900 bg-blue-50/40"
+                  placeholder="ej. 14500.00"
+                />
+              </div>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 text-[11px] mb-1">Días Previstos en Muelle</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0.5"
+                id="input-turnaround-days"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 bg-white font-mono"
+                placeholder="ej. 2.5"
+              />
+            </div>
+          </div>
+
+          <!-- DESGLOSE RÁPIDO OPCIONAL -->
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+            <div class="flex items-center justify-between cursor-pointer" id="toggle-breakdown-btn">
+              <span class="font-bold text-slate-700 text-[11px] flex items-center gap-1.5">
+                <i class="fa-solid fa-list-check text-slate-500"></i>
+                <span>Desglose de Partidas Principales (Opcional)</span>
+              </span>
+              <span class="text-[10px] text-blue-600 font-semibold hover:underline" id="toggle-breakdown-label">Mostrar desglose</span>
+            </div>
+            <div id="breakdown-fields" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200 font-mono text-xs">
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Tasas Pto. (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-port-dues" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Prácticos (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-pilotage" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Remolcadores (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-towage" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Amarre (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-mooring" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Agency Fee (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-agency-fee" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 mb-0.5">Otros Costes (USD)</label>
+                <input type="number" step="0.01" min="0" id="input-other" class="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white" placeholder="0.00" />
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBIDA OPCIONAL DE PDA FORMAL EN PDF -->
+          <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2 text-xs">
+            <label class="block font-black text-slate-800 text-[11px] flex items-center gap-1.5">
+              <i class="fa-solid fa-file-arrow-up text-blue-600"></i>
+              <span>Adjuntar Documento Formal de PDA (PDF o Imagen)</span>
+              <span class="text-[10px] font-normal text-slate-500">(Opcional · Recomendado)</span>
+            </label>
+            <p class="text-[11px] text-slate-600 leading-normal">
+              Adjuntar la proforma oficial en PDF con membrete de la agencia agiliza la validación y nominación contractual ante el bróker y armador.
+            </p>
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+              <input
+                type="file"
+                id="input-pdf-file"
+                accept="application/pdf,image/png,image/jpeg,image/webp"
+                class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+              />
+              <span id="pdf-file-status" class="text-[11px] text-slate-500 italic shrink-0">Máx. 4 MB</span>
+            </div>
+          </div>
+
+          <!-- OBSERVACIONES / NOTAS OPERATIVAS -->
+          <div>
+            <label class="block font-bold text-slate-700 text-[11px] mb-1">
+              Observaciones Operativas / Restricciones de Calado / Condiciones Locales
+            </label>
+            <textarea
+              id="input-notes"
+              rows="3"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs text-slate-800 bg-white"
+              placeholder="Indique cualquier restricción de calado aéreo o de fondo, turnos de remolque, suplementos por festivos o detalles de muelle..."
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- ALERTA DE ERROR EN FORMULARIO -->
+        <div id="form-alert" class="hidden p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs"></div>
+
+        <!-- BOTÓN DE ENVÍO -->
+        <div class="pt-2">
+          <button
+            type="button"
+            id="btn-submit-pda"
+            class="w-full py-3 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-sm shadow-lg hover:shadow-blue-600/30 transition duration-150 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-paper-plane"></i>
+            <span id="btn-submit-label">Enviar Proforma de Costes Portuarios (PDA)</span>
+            <span id="btn-submit-spinner" class="hidden"><i class="fa-solid fa-spinner fa-spin"></i></span>
+          </button>
+          <p class="text-center text-[10px] text-slate-400 mt-2">
+            Al enviar, la proforma queda vinculada a la escala de forma confidencial.
+          </p>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- PIE DE PÁGINA INSTITUCIONAL -->
+  <footer class="mt-8 py-4 border-t border-slate-800 text-center text-xs text-slate-500">
+    <p>SeaCharter Core PRO · Protocolo Zero-Leak de Contratación y Escalas Portuarias</p>
+  </footer>
+
+  <!-- SCRIPT DE CLIENTE -->
+  <script>
+    (function() {
+      var urlParams = new URLSearchParams(window.location.search);
+      var rawToken = urlParams.get('token');
+
+      var stateLoading = document.getElementById('state-loading');
+      var stateError = document.getElementById('state-error');
+      var stateActive = document.getElementById('state-active');
+      var stateSuccess = document.getElementById('state-success');
+
+      var errorTitle = document.getElementById('error-title');
+      var errorDesc = document.getElementById('error-desc');
+      var formAlert = document.getElementById('form-alert');
+
+      var btnSubmit = document.getElementById('btn-submit-pda');
+      var btnSubmitLabel = document.getElementById('btn-submit-label');
+      var btnSubmitSpinner = document.getElementById('btn-submit-spinner');
+
+      var selectedPdfDataUrl = null;
+      var selectedPdfMime = null;
+      var selectedPdfName = null;
+
+      function showError(title, desc) {
+        stateLoading.classList.add('hidden');
+        stateActive.classList.add('hidden');
+        stateSuccess.classList.add('hidden');
+        stateError.classList.remove('hidden');
+        errorTitle.textContent = title || 'Enlace no disponible';
+        errorDesc.textContent = desc || 'Este enlace es inválido o ha caducado.';
+      }
+
+      function showFormError(msg) {
+        formAlert.textContent = msg;
+        formAlert.classList.remove('hidden');
+      }
+
+      function hideFormError() {
+        formAlert.textContent = '';
+        formAlert.classList.add('hidden');
+      }
+
+      if (!rawToken || !rawToken.trim()) {
+        showError('Token Requerido', 'No se ha facilitado un token de acceso seguro en el enlace de invitación.');
+        return;
+      }
+
+      // Manejador del acordeón de desglose
+      var toggleBtn = document.getElementById('toggle-breakdown-btn');
+      var breakdownFields = document.getElementById('breakdown-fields');
+      var toggleLabel = document.getElementById('toggle-breakdown-label');
+
+      if (toggleBtn && breakdownFields) {
+        toggleBtn.addEventListener('click', function() {
+          var isHidden = breakdownFields.classList.contains('hidden');
+          if (isHidden) {
+            breakdownFields.classList.remove('hidden');
+            toggleLabel.textContent = 'Ocultar desglose';
+          } else {
+            breakdownFields.classList.add('hidden');
+            toggleLabel.textContent = 'Mostrar desglose';
+          }
+        });
+      }
+
+      // Manejador de archivo adjunto
+      var fileInput = document.getElementById('input-pdf-file');
+      var fileStatus = document.getElementById('pdf-file-status');
+
+      if (fileInput) {
+        fileInput.addEventListener('change', function(e) {
+          var file = e.target.files && e.target.files[0];
+          if (!file) {
+            selectedPdfDataUrl = null;
+            selectedPdfMime = null;
+            selectedPdfName = null;
+            fileStatus.textContent = 'Máx. 4 MB';
+            fileStatus.className = 'text-[11px] text-slate-500 italic shrink-0';
+            return;
+          }
+
+          if (file.size > 4 * 1024 * 1024) {
+            alert('El archivo seleccionado supera el límite máximo de 4 MB.');
+            fileInput.value = '';
+            selectedPdfDataUrl = null;
+            fileStatus.textContent = 'Archivo demasiado grande (>4MB)';
+            fileStatus.className = 'text-[11px] text-red-600 font-bold shrink-0';
+            return;
+          }
+
+          var reader = new FileReader();
+          reader.onload = function(evt) {
+            selectedPdfDataUrl = evt.target.result;
+            selectedPdfMime = file.type || 'application/pdf';
+            selectedPdfName = file.name;
+            fileStatus.textContent = file.name + ' (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)';
+            fileStatus.className = 'text-[11px] text-emerald-700 font-bold shrink-0';
+          };
+          reader.onerror = function() {
+            alert('Error al leer el archivo adjunto.');
+            fileInput.value = '';
+            selectedPdfDataUrl = null;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // Cargar datos de escala vía GET /api/guest-pda-invite?token=...
+      fetch('/api/guest-pda-invite?token=' + encodeURIComponent(rawToken.trim()))
+        .then(function(res) {
+          return res.json().then(function(data) {
+            return { status: res.status, data: data };
+          });
+        })
+        .then(function(result) {
+          if (result.status === 410) {
+            showError('Enlace Caducado (410)', result.data.error || 'Este enlace de cotización de escala ha expirado.');
+            return;
+          }
+          if (result.status !== 200 || !result.data.ok) {
+            showError('Enlace Inválido (404)', result.data.error || 'No se encontró la solicitud de escala correspondiente a este enlace.');
+            return;
+          }
+
+          var scale = result.data;
+
+          // Rellenar cabecera de escala
+          document.getElementById('scale-port').textContent = scale.port || 'Puerto designado';
+          document.getElementById('scale-role-badge').textContent = (scale.port_role || 'POL') + ' · ' + (scale.operation || 'Escala');
+          document.getElementById('scale-operation').textContent = scale.operation || 'Operación';
+          document.getElementById('scale-commodity').textContent = scale.commodity || 'Carga General';
+          document.getElementById('scale-tonnage').textContent = scale.quantity_mt ? (Number(scale.quantity_mt).toLocaleString() + ' MT') : 'A convenir';
+          document.getElementById('scale-laycan').textContent = scale.laycan_formatted || 'A convenir';
+          document.getElementById('scale-ref').textContent = scale.reference || 'OFF-EXP';
+
+          // Protección de nominación
+          if (scale.protect_agency_nomination) {
+            document.getElementById('protect-nomination-banner').classList.remove('hidden');
+          }
+
+          // Especificaciones del buque
+          var vSpecs = scale.vessel_specs || {};
+          document.getElementById('vessel-name-display').textContent = (vSpecs.vessel_name || 'M/V TBN') + (vSpecs.vessel_imo ? ' (IMO: ' + vSpecs.vessel_imo + ')' : '');
+          document.getElementById('spec-dwt').textContent = vSpecs.dwt ? (Number(vSpecs.dwt).toLocaleString() + ' MT') : '--';
+          document.getElementById('spec-gt').textContent = vSpecs.gt ? (Number(vSpecs.gt).toLocaleString() + (vSpecs.nrt ? ' / ' + Number(vSpecs.nrt).toLocaleString() : '')) : '--';
+          document.getElementById('spec-loa').textContent = vSpecs.loa ? (vSpecs.loa + ' m') : '--';
+          document.getElementById('spec-draft').textContent = vSpecs.draft ? (vSpecs.draft + ' m') : '--';
+
+          // Pre-rellenar agencia
+          if (scale.invited_company) {
+            document.getElementById('input-agency-name').value = scale.invited_company;
+          }
+
+          // Mostrar formulario
+          stateLoading.classList.add('hidden');
+          stateActive.classList.remove('hidden');
+
+          // Manejador del botón Enviar
+          btnSubmit.addEventListener('click', function() {
+            hideFormError();
+
+            var agencyName = document.getElementById('input-agency-name').value.trim();
+            if (!agencyName) {
+              showFormError('Por favor indique el nombre de la agencia consignataria.');
+              document.getElementById('input-agency-name').focus();
+              return;
+            }
+
+            var totalPdaVal = parseFloat(document.getElementById('input-total-pda').value);
+            if (isNaN(totalPdaVal) || totalPdaVal <= 0) {
+              showFormError('Por favor introduzca un importe total de PDA numérico mayor a 0 USD.');
+              document.getElementById('input-total-pda').focus();
+              return;
+            }
+
+            var contactName = document.getElementById('input-contact-name').value.trim();
+            var contactPhone = document.getElementById('input-contact-phone').value.trim();
+            var portBase = document.getElementById('input-port-base').value.trim();
+            var officeAddress = document.getElementById('input-office-address').value.trim();
+            var turnaroundDays = parseFloat(document.getElementById('input-turnaround-days').value) || null;
+            var notes = document.getElementById('input-notes').value.trim();
+
+            var portDues = parseFloat(document.getElementById('input-port-dues').value) || null;
+            var pilotage = parseFloat(document.getElementById('input-pilotage').value) || null;
+            var towage = parseFloat(document.getElementById('input-towage').value) || null;
+            var mooring = parseFloat(document.getElementById('input-mooring').value) || null;
+            var agencyFee = parseFloat(document.getElementById('input-agency-fee').value) || null;
+            var otherCost = parseFloat(document.getElementById('input-other').value) || null;
+
+            btnSubmit.disabled = true;
+            btnSubmitLabel.textContent = 'Transmitiendo proforma segura...';
+            btnSubmitSpinner.classList.remove('hidden');
+
+            var postPayload = {
+              token: rawToken.trim(),
+              action: 'SUBMIT_PDA',
+              agency_name: agencyName,
+              contact_name: contactName,
+              contact_phone: contactPhone,
+              port_base: portBase,
+              office_address: officeAddress,
+              total_pda_usd: totalPdaVal,
+              currency: 'USD',
+              estimated_turnaround_days: turnaroundDays,
+              port_dues_usd: portDues,
+              pilotage_usd: pilotage,
+              towage_usd: towage,
+              mooring_usd: mooring,
+              agency_fee_usd: agencyFee,
+              other_usd: otherCost,
+              notes: notes,
+              pdf_file_name: selectedPdfName,
+              pdf_mime_type: selectedPdfMime,
+              pdf_data_url: selectedPdfDataUrl,
+            };
+
+            fetch('/api/guest-pda-invite', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(postPayload),
+            })
+              .then(function(pRes) {
+                return pRes.json().then(function(pData) {
+                  return { status: pRes.status, data: pData };
+                });
+              })
+              .then(function(pResult) {
+                if (pResult.status === 410) {
+                  showError('Enlace Caducado (410)', pResult.data.error || 'El enlace caducó antes de enviar.');
+                  return;
+                }
+                if (pResult.status !== 200 || !pResult.data.ok) {
+                  showFormError(pResult.data.error || 'Error al registrar la PDA.');
+                  btnSubmit.disabled = false;
+                  btnSubmitLabel.textContent = 'Enviar Proforma de Costes Portuarios (PDA)';
+                  btnSubmitSpinner.classList.add('hidden');
+                  return;
+                }
+
+                // Éxito: ocultar formulario y mostrar pantalla de confirmación
+                stateActive.classList.add('hidden');
+                stateSuccess.classList.remove('hidden');
+
+                document.getElementById('succ-ref').textContent = pResult.data.reference || scale.reference || 'OFF-EXP';
+                document.getElementById('succ-port').textContent = (pResult.data.port || scale.port) + ' (' + (pResult.data.port_role || scale.port_role) + ')';
+                document.getElementById('succ-total').textContent = '$' + Number(totalPdaVal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+                document.getElementById('succ-response-time').textContent = (pResult.data.response_hours != null ? pResult.data.response_hours : '0') + ' horas';
+
+                if (pResult.data.has_pdf && pResult.data.pdf_file_name) {
+                  document.getElementById('succ-pdf-name').textContent = pResult.data.pdf_file_name;
+                  document.getElementById('succ-pdf-row').classList.remove('hidden');
+                } else {
+                  document.getElementById('succ-pdf-row').classList.add('hidden');
+                }
+
+                // Configurar el botón CTA de captación de consignatario
+                var safeEmail = encodeURIComponent(scale.invited_email || '');
+                var safeRef = encodeURIComponent(scale.reference || '');
+                var captureUrl = '/?register=1&role=AGENT&email=' + safeEmail + '&ref=' + safeRef;
+                document.getElementById('succ-agent-capture-cta').setAttribute('href', captureUrl);
+              })
+              .catch(function(err) {
+                showFormError(err.message || 'Error de comunicación con el servidor.');
+                btnSubmit.disabled = false;
+                btnSubmitLabel.textContent = 'Enviar Proforma de Costes Portuarios (PDA)';
+                btnSubmitSpinner.classList.add('hidden');
+              });
+          });
+        })
+        .catch(function(err) {
+          showError('Error de Conexión', err.message || 'No fue posible comunicar con el servidor.');
+        });
+    })();
+  </script>
+</body>
+</html>

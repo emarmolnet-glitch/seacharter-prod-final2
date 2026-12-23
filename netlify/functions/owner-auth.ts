@@ -127,7 +127,7 @@ export default async (request: Request, _context: Context) => {
         const passwordHash = `scrypt:${salt}:${derivedKey}`;
 
         const roleCandidate = String(body.role || 'CHARTERER').trim().toUpperCase();
-        const allowedRoles = ['CHARTERER', 'OWNER', 'BROKER'];
+        const allowedRoles = ['CHARTERER', 'OWNER', 'BROKER', 'AGENT'];
         const targetRole = allowedRoles.includes(roleCandidate) ? roleCandidate : 'CHARTERER';
         const rawFullName = String(body.full_name || body.fullName || body.name || '').trim();
         const requestedRef = String(body.ref || url.searchParams.get('ref') || '').trim();
@@ -137,7 +137,7 @@ export default async (request: Request, _context: Context) => {
           body.company_name ||
           body.companyName ||
           rawFullName ||
-          (targetRole === 'OWNER' ? 'Naviera Atlántico Flota' : targetRole === 'CHARTERER' ? 'Compañía Cargadora' : 'SeaCharter Broker Desk')
+          (targetRole === 'OWNER' ? 'Naviera Atlántico Flota' : targetRole === 'CHARTERER' ? 'Compañía Cargadora' : targetRole === 'AGENT' ? 'Agencia Marítima y Consignaciones' : 'SeaCharter Broker Desk')
         ).trim();
         const orgType = targetRole === 'SUPER_ADMIN' ? 'ADMIN' : targetRole;
 
