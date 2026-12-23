@@ -57,15 +57,59 @@ export default async (request: Request, _context: Context) => {
       fixtures = upstreamData;
     }
 
-    // Fallback or enrichment from local Neon database
+    // Query from local Neon database:
+    // For BROKER / ADMIN users or desk query, include broker's own rows PLUS incoming Magic Link guest offers
+    // (cargo_source = 'GUEST_INVITE' OR broker_user_id IN ('DataBridge CRM', 'GUEST_INVITE', 'system')).
+    // This ensures existing offer id=256 (OFF-256, expediente_id='86', broker_user_id='DataBridge CRM') is returned.
+    const brokerUserIdParam =
+      url.searchParams.get('brokerUserId') ||
+      url.searchParams.get('broker_user_id') ||
+      request.headers.get('x-user-id') ||
+      '';
+    const chartererCargoIdParam = url.searchParams.get('chartererCargoId');
+
     try {
-      if (fixtures.length === 0) {
-        const localRes = await pool.query('SELECT * FROM broker_fixtures ORDER BY id DESC LIMIT 100;');
-        if (localRes.rows && localRes.rows.length > 0) {
+      let localRes: any = null;
+      if (chartererCargoIdParam) {
+        localRes = await pool.query(
+          `SELECT * FROM broker_fixtures
+           WHERE charterer_cargo_id = $1 OR expediente_id = $1 OR id::text = $1
+           ORDER BY id DESC LIMIT 100;`,
+          [chartererCargoIdParam]
+        );
+      } else if (brokerUserIdParam) {
+        localRes = await pool.query(
+          `SELECT * FROM broker_fixtures
+           WHERE (
+             broker_user_id = $1
+             OR cargo_source = 'GUEST_INVITE'
+             OR broker_user_id IN ('DataBridge CRM', 'GUEST_INVITE', 'system')
+           )
+           ORDER BY id DESC LIMIT 200;`,
+          [brokerUserIdParam]
+        );
+      } else {
+        localRes = await pool.query(
+          `SELECT * FROM broker_fixtures ORDER BY id DESC LIMIT 200;`
+        );
+      }
+
+      if (localRes?.rows && localRes.rows.length > 0) {
+        if (fixtures.length === 0) {
           fixtures = localRes.rows;
+        } else {
+          const existingIds = new Set(fixtures.map((f: any) => String(f.id)));
+          for (const row of localRes.rows) {
+            if (!existingIds.has(String(row.id))) {
+              fixtures.push(row);
+              existingIds.add(String(row.id));
+            }
+          }
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[broker-fixtures] Error querying local broker_fixtures:', err);
+    }
 
     // RESILIENT ENRICHMENT: Reconcile linked cargo_inquiries where owner quoted & propagate charterer mandate proof
     // Guarantees that operations like Fixture #249 display the owner's quote and verified mandate status
@@ -75,9 +119,25 @@ export default async (request: Request, _context: Context) => {
           const fixId = String(f.id || '');
           const chartererCargoId = String(f.charterer_cargo_id || f.cargo_inquiry_id || f.inquiry_id || '');
 
-          if (!fixId && !chartererCargoId) return f;
+          let enriched = {
+            ...f,
+            id: f.id != null ? (isNaN(Number(f.id)) ? f.id : Number(f.id)) : null,
+            expediente_id: f.expediente_id ?? null,
+            charterer_cargo_id: f.charterer_cargo_id ?? null,
+            cargo_route_id: f.cargo_route_id ?? null,
+            cargo_source: f.cargo_source ?? null,
+            counterparty_name: f.counterparty_name || 'Contraparte',
+            vessel_name: f.vessel_name || f.linked_vessel_name || 'TBN',
+            vessel_imo: f.vessel_imo || f.linked_vessel_imo || null,
+            freight_rate_usd: f.freight_rate_usd != null ? Number(f.freight_rate_usd) : (f.freight_rate != null ? Number(f.freight_rate) : null),
+            rate_basis: f.rate_basis || 'PER_MT',
+            status: f.status || 'FIRM_OFFER',
+            is_blind_offer: f.is_blind_offer !== undefined ? Boolean(f.is_blind_offer) : true,
+            invite_id: f.invite_id != null ? Number(f.invite_id) : null,
+            created_at: f.created_at || new Date().toISOString(),
+          };
 
-          let enriched = { ...f };
+          if (!fixId && !chartererCargoId) return enriched;
 
           // 1. Owner quote reconciliation
           try {

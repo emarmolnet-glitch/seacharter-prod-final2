@@ -71,7 +71,19 @@ import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
-export { resolveMaritimeLegGeometry };
+import {
+  normalizeCargoRef,
+  isCargoMatchingFixture,
+  getOffersForCargo,
+  formatOfferBadgeLabel,
+} from '../utils/cargoOfferMatchingHelper.mjs';
+export {
+  resolveMaritimeLegGeometry,
+  normalizeCargoRef,
+  isCargoMatchingFixture,
+  getOffersForCargo,
+  formatOfferBadgeLabel,
+};
 
 export function formatAisRelativeTime(dateString) {
   if (!dateString) return '';
@@ -1951,10 +1963,35 @@ export default function BrokerDeskWorkspace() {
 
   // State: Navegación Principal Mesa Bróker (2 Pestañas de Trabajo)
   const [workspaceTab, setWorkspaceTab] = useState('market_matching'); // 'market_matching' | 'pipeline'
+  const [highlightedFixtureId, setHighlightedFixtureId] = useState(null);
   const [isMarketFiltersDropdownOpen, setIsMarketFiltersDropdownOpen] = useState(false);
   const [drawerFixtureId, setDrawerFixtureId] = useState(null);
   const [drawerNotes, setDrawerNotes] = useState('');
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
+
+  // Salto directo a la oferta en Pipeline Fixtures con foco visual temporal y apertura del Drawer
+  const handleJumpToOffers = useCallback((targetOffers) => {
+    if (!targetOffers || targetOffers.length === 0) return;
+    const targetFixture = targetOffers[0];
+    if (!targetFixture) return;
+
+    setHighlightedFixtureId(targetFixture.id);
+    setDrawerFixtureId(targetFixture.id);
+    setDrawerNotes(targetFixture.notes || '');
+    setFixtureStatusFilter('ALL');
+    setWorkspaceTab('pipeline');
+
+    setTimeout(() => {
+      const rowEl = document.querySelector(`[data-fixture-id="${targetFixture.id}"]`);
+      if (rowEl) {
+        rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+
+    setTimeout(() => {
+      setHighlightedFixtureId((curr) => (curr === targetFixture.id ? null : curr));
+    }, 3200);
+  }, []);
 
   // Fixture activo en el Drawer derecho
   const drawerFixture = useMemo(() => {
@@ -9682,6 +9719,32 @@ export default function BrokerDeskWorkspace() {
                             }
                             return null;
                           })()}
+
+                          {/* Pastilla / Aviso Clicable de Ofertas Recibidas en broker_fixtures */}
+                          {(() => {
+                            const cargoOffers = getOffersForCargo(cargo, fixtures);
+                            const badgeLabel = formatOfferBadgeLabel(cargoOffers);
+                            if (!badgeLabel || cargoOffers.length === 0) return null;
+                            return (
+                              <div className="mt-2 pt-1.5 border-t border-emerald-100/80">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleJumpToOffers(cargoOffers);
+                                  }}
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow-xs hover:shadow-sm transition flex items-center justify-between gap-1.5 cursor-pointer group"
+                                  title="Ver oferta(s) recibida(s) en Pipeline Fixtures"
+                                >
+                                  <span className="flex items-center gap-1.5 truncate">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
+                                    <span className="truncate">{badgeLabel}</span>
+                                  </span>
+                                  <i className="fa-solid fa-arrow-right text-[10px] opacity-80 group-hover:translate-x-0.5 transition-transform shrink-0"></i>
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
@@ -10454,6 +10517,8 @@ export default function BrokerDeskWorkspace() {
             {selectedCargo && (() => {
               const isPortalCargo = selectedCargo.cargo_source === 'charterer_portal' || (!selectedCargo.isPrivateOrder && !selectedCargo.is_private && !selectedCargo.chartererName);
               const isProCargo = isPortalCargo && (selectedCargo.shipper_plan_tier === 'pro' || selectedCargo.is_pro || selectedCargo.plan_tier === 'pro');
+              const activeCargoOffers = getOffersForCargo(selectedCargo, fixtures);
+              const activeCargoBadgeLabel = formatOfferBadgeLabel(activeCargoOffers);
               return (
                 <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200 flex flex-col gap-1.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
@@ -10464,7 +10529,21 @@ export default function BrokerDeskWorkspace() {
                         {Number(selectedCargo.cargoQtyMt || selectedCargo.quantity_mt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || selectedCargo.cargoType || ''})
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                      {activeCargoBadgeLabel && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleJumpToOffers(activeCargoOffers);
+                          }}
+                          className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                          title="Abrir oferta(s) recibida(s) de esta carga en Pipeline Fixtures"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
+                          <span>{activeCargoBadgeLabel}</span>
+                        </button>
+                      )}
                       {isProCargo && (
                         <button
                           type="button"
@@ -11456,12 +11535,15 @@ export default function BrokerDeskWorkspace() {
                         return (
                           <tr
                             key={f.id}
+                            data-fixture-id={f.id}
                             onClick={() => {
                               setDrawerFixtureId(f.id);
                               setDrawerNotes(f.notes || '');
                             }}
                             className={`transition cursor-pointer hover:bg-slate-50/80 ${
-                              isSelectedInDrawer
+                              highlightedFixtureId === f.id
+                                ? 'bg-emerald-50/90 ring-2 ring-emerald-500 border-emerald-400 font-bold shadow-md'
+                                : isSelectedInDrawer
                                 ? 'bg-indigo-50/70 ring-1 ring-inset ring-indigo-300 font-medium'
                                 : isAcceptedByCharterer
                                 ? 'bg-emerald-50/30'
@@ -11538,6 +11620,12 @@ export default function BrokerDeskWorkspace() {
 
                             {/* Columna 3: Contraparte (estado doble ciego) */}
                             <td className="py-2.5 px-3 align-top min-w-[200px]">
+                              {f.cargo_source === 'GUEST_INVITE' && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-violet-100 text-violet-800 border border-violet-300 mb-1 shadow-2xs">
+                                  <i className="fa-solid fa-wand-magic-sparkles text-violet-600 text-[8px]"></i>
+                                  <span>Invitado · Magic Link</span>
+                                </span>
+                              )}
                               {hasOwnerQuoted && ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 mb-1">
                                   <i className="fa-solid fa-circle-check text-emerald-600 text-[8px]"></i>
