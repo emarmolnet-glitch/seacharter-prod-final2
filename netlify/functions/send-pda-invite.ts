@@ -103,7 +103,12 @@ export default async (request: Request, _context: Context) => {
     notes = '',
     vesselSpecs = {},
     vessel_specs = {},
+    lang: inputLang,
+    language: inputLanguage,
   } = body;
+
+  const rawLang = String(inputLang || inputLanguage || 'en').trim().toLowerCase();
+  const lang: 'en' | 'es' = rawLang === 'es' ? 'es' : 'en';
 
   const effectiveFixtureId = fixtureId || fixture_id;
   const normalizedPortRole = String(portRole || port_role || 'POL').trim().toUpperCase();
@@ -222,7 +227,9 @@ export default async (request: Request, _context: Context) => {
     const resolvedPortName = String(
       portName || port_name || (normalizedPortRole === 'POL' ? fixture.load_port : fixture.discharge_port) || ''
     ).trim();
-    const operationName = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
+    const operationNameEn = normalizedPortRole === 'POL' ? 'Loading' : 'Discharging';
+    const operationNameEs = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
+    const operationName = lang === 'en' ? operationNameEn : operationNameEs;
 
     // 3. Resolve Vessel Technical Specs (ZERO-LEAK: Only technical characteristics)
     const effectiveVesselName = (
@@ -264,15 +271,24 @@ export default async (request: Request, _context: Context) => {
       draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
     };
 
-    // 4. Base URL Resolution
-    const origin = request.headers.get('origin') || request.headers.get('referer');
-    let baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
-    if (origin) {
-      try {
-        const u = new URL(origin);
-        baseUrl = u.origin;
-      } catch (_) {}
+    // 4. Base URL Resolution (Prioritize MAGIC_LINK_BASE_URL if starting with https://)
+    let baseUrl = '';
+    const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
+    if (magicLinkBase.startsWith('https://')) {
+      baseUrl = magicLinkBase.replace(/\/+$/, '');
+    } else {
+      const origin = request.headers.get('origin') || request.headers.get('referer');
+      if (origin) {
+        try {
+          const u = new URL(origin);
+          baseUrl = u.origin;
+        } catch (_) {}
+      }
+      if (!baseUrl) {
+        baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
+      }
     }
+    baseUrl = baseUrl.replace(/\/+$/, '');
 
     // 5. Generate Secure Token in guest_invites (SHA-256, validity 15 days, max_uses = 20)
     const rawToken = crypto.randomBytes(32).toString('hex');
@@ -362,149 +378,245 @@ export default async (request: Request, _context: Context) => {
       [JSON.stringify([timelineEvent]), fixture.id]
     );
 
-    // 7. Dispatch HTML email via Resend (Aesthetic #0B1F3A, Outlook compatible button, strict Zero-Leak)
+    // 7. Dispatch HTML email via Resend (Aesthetic #0f172a, Outlook compatible button, strict Zero-Leak)
     const resendApiKey = process.env.RESEND_API_KEY;
-    const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'SeaCharter Core PRO <onboarding@resend.dev>';
+    const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'Chartering Desk · Charter Core PRO <chartering@chartercorepro.com>';
 
     let emailSent = false;
     let emailError: string | null = null;
 
     const offerRef = `OFF-${fixture.id}`;
-    const commodity = fixture.cargo_type || 'Carga General';
+    const commodity = fixture.cargo_type || (lang === 'en' ? 'General Cargo' : 'Carga General');
     const quantityMt = fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null;
-    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end);
+    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end, lang === 'en' ? 'TBN / Prompt' : 'A convenir');
+
+    const emailSubject = lang === 'en'
+      ? `Charter Core PRO — Port PDA Proforma Request · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
+      : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`;
+
+    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
 
     const emailHtml = `
 <!DOCTYPE html>
-<html lang="es">
+<html lang="${lang}">
 <head>
   <meta charset="UTF-8">
-  <title>Solicitud de Proforma de Costes Portuarios (PDA) · SeaCharter Core PRO</title>
+  <title>${escapeHtml(emailSubject)}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 32px 16px;">
     <tr>
       <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <!-- CABECERA EDGE-TO-EDGE #0B1F3A -->
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #e2e8f0;">
+          <!-- CABECERA #0f172a EN TABLA -->
           <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Agency Desk · Solicitud Oficial de Proforma de Costes Portuarios (PDA)
-              </p>
+            <td style="background-color: #0f172a; padding: 24px 28px;">
+              <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td align="left" valign="middle">
+                    <img src="${escapeHtml(logoUrl)}" alt="Charter Core PRO" width="175" border="0" style="display:block;border:0;outline:none;text-decoration:none;max-width:190px;height:auto;color:#ffffff;font-weight:800;" />
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:4px 10px;font-size:10px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fef3c7;background-color:#78350f;border:1px solid #b45309;border-radius:9999px;">
+                      PDA REQUEST · AGENCY
+                    </span>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
           <!-- CUERPO PRINCIPAL -->
           <tr>
-            <td style="padding: 32px 32px 24px;">
-              <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
-                Estimados/as Sres./Sras. de ${escapeHtml(effectiveAgencyName)},
+            <td style="padding: 28px 32px 20px;">
+              <p style="font-size: 15px; color: #0f172a; margin: 0 0 14px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                ${lang === 'en' ? `Dear ${escapeHtml(effectiveAgencyName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(effectiveAgencyName)},`}
               </p>
-              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px;">
-                Se solicita su proforma de costes de escala (<strong style="color: #0B1F3A;">Port Disbursement Account - PDA</strong>) para la siguiente escala prevista en <strong style="color: #2563EB;">${escapeHtml(resolvedPortName || 'Puerto de escala')}</strong> (${escapeHtml(operationName)}):
+              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                ${lang === 'en'
+                  ? `We kindly request your official Port Disbursement Account (<strong style="color: #0f172a;">PDA</strong>) proforma quotation for the upcoming port call in <strong style="color: #0284c7;">${escapeHtml(resolvedPortName || 'Port of Call')}</strong> (${escapeHtml(operationNameEn)}):`
+                  : `Se solicita su proforma de costes de escala (<strong style="color: #0f172a;">Port Disbursement Account - PDA</strong>) para la siguiente escala prevista en <strong style="color: #0284c7;">${escapeHtml(resolvedPortName || 'Puerto de escala')}</strong> (${escapeHtml(operationNameEs)}):`
+                }
               </p>
 
-              <!-- TARJETA DE DATOS DE ESCALA (ZERO-LEAK) -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 18px 20px; margin-bottom: 24px;">
+              <!-- TABLA DE DATOS DE ESCALA (ZERO-LEAK) -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Referencia:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${escapeHtml(offerRef)}</td>
+                  <td colspan="2" style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Port Call Particulars' : 'Datos de la Escala'}
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Puerto / Rol:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${escapeHtml(resolvedPortName)} (${escapeHtml(normalizedPortRole)} · ${escapeHtml(operationName)})</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Reference:' : 'Referencia:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(offerRef)}
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Operación:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(operationName)} de Mercancía</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Port / Role:' : 'Puerto / Rol:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(resolvedPortName)} (${escapeHtml(normalizedPortRole)} · ${escapeHtml(operationName)})
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Mercancía:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(commodity)}</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Operation:' : 'Operación:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(lang === 'en' ? `${operationNameEn} of Cargo` : `${operationNameEs} de Mercancía`)}
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Volumen a operar:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${quantityMt ? escapeHtml(Number(quantityMt).toLocaleString()) + ' MT' : 'A convenir'}</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Commodity:' : 'Mercancía:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(commodity)}
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Ventana Laycan:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(effectiveLaycan)}</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Cargo Quantity:' : 'Volumen a operar:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${quantityMt ? escapeHtml(Number(quantityMt).toLocaleString()) + ' MT' : (lang === 'en' ? 'TBN / As agreed' : 'A convenir')}
+                  </td>
                 </tr>
                 <tr>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #1E293B; font-weight: 700; text-transform: uppercase;">Buque / Tipo:</td>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Laycan Window:' : 'Ventana Laycan:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(effectiveLaycan)}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #1e293b; font-weight: 700; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Vessel / Type:' : 'Buque / Tipo:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.vesselName)}${technicalSpecs.vesselImo ? ' (IMO: ' + escapeHtml(technicalSpecs.vesselImo) + ')' : ''}
                   </td>
                 </tr>
                 ${technicalSpecs.dwt ? `
                 <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #64748B; font-weight: 600;">DWT:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #0F172A; font-weight: 600; text-align: right; font-family: monospace;">${escapeHtml(Number(technicalSpecs.dwt).toLocaleString())} MT</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Summer DWT:' : 'DWT:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(Number(technicalSpecs.dwt).toLocaleString())} MT
+                  </td>
                 </tr>` : ''}
                 ${technicalSpecs.gt ? `
                 <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #64748B; font-weight: 600;">GT:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #0F172A; font-weight: 600; text-align: right; font-family: monospace;">${escapeHtml(Number(technicalSpecs.gt).toLocaleString())}</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Gross Tonnage (GT):' : 'GT:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(Number(technicalSpecs.gt).toLocaleString())}
+                  </td>
                 </tr>` : ''}
                 ${technicalSpecs.loa ? `
                 <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #64748B; font-weight: 600;">Eslora (LOA):</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #0F172A; font-weight: 600; text-align: right; font-family: monospace;">${escapeHtml(technicalSpecs.loa)} m</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Length Overall (LOA):' : 'Eslora (LOA):'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(technicalSpecs.loa)} m
+                  </td>
                 </tr>` : ''}
                 ${technicalSpecs.draft ? `
                 <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #64748B; font-weight: 600;">Calado máximo:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #0F172A; font-weight: 600; text-align: right; font-family: monospace;">${escapeHtml(technicalSpecs.draft)} m</td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Max Draft:' : 'Calado máximo:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(technicalSpecs.draft)} m
+                  </td>
                 </tr>` : ''}
                 ${notes ? `
                 <tr>
-                  <td colspan="2" style="padding-top: 12px; border-top: 1px dashed #CBD5E1; font-size: 12px; color: #475569; font-style: italic;">
-                    <strong>Instrucciones de escala:</strong> ${escapeHtml(notes)}
+                  <td colspan="2" style="padding: 8px 14px; font-size: 12px; color: #475569; font-style: italic; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    <strong>${lang === 'en' ? 'Port Instructions:' : 'Instrucciones de escala:'}</strong> ${escapeHtml(notes)}
                   </td>
                 </tr>` : ''}
               </table>
 
               ${effectiveProtectAgencyNomination ? `
               <!-- AVISO DE PROTECCIÓN DE NOMINACIÓN -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F0FDF4; border: 1px solid #86EFAC; border-radius: 8px; margin: 0 auto 20px auto;">
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f0fdf4; border: 1px solid #86efac; border-radius: 8px; margin: 0 auto 20px auto;">
                 <tr>
                   <td style="padding: 12px 16px; font-size: 12px; line-height: 1.5; color: #166534; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <strong>Protección de Nominación de Agencia Activa:</strong> su agencia está priorizada para la nominación contractual en el Fixture Recap y Charter Party correspondiente a esta escala.
+                    <strong>${lang === 'en' ? 'Agency Nomination Protection Active:' : 'Protección de Nominación de Agencia Activa:'}</strong>
+                    ${lang === 'en'
+                      ? 'Your agency is prioritized for contractual nomination in the Fixture Recap and Charter Party for this port call.'
+                      : 'su agencia está priorizada para la nominación contractual en el Fixture Recap y Charter Party correspondiente a esta escala.'
+                    }
                   </td>
                 </tr>
               </table>` : ''}
 
-              <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK (bgcolor="#2563EB") -->
-              <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto 24px auto;">
+              <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK (bgcolor="#0284c7") -->
+              <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto;">
                 <tr>
-                  <td align="center" bgcolor="#2563EB" style="background-color:#2563EB; border-radius:8px; padding:14px 28px;">
-                    <a href="${escapeHtml(ctaUrl)}" target="_blank" style="color:#FFFFFF; font-weight:700; text-decoration:none; display:inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                      Cotizar Proforma de Costes Portuarios (PDA) ➔
-                    </a>
+                  <td align="center" style="padding: 20px 0 12px 0;">
+                    <table border="0" cellspacing="0" cellpadding="0">
+                      <tr>
+                        <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
+                          <a href="${escapeHtml(ctaUrl)}" target="_blank" style="color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
+                            ${lang === 'en' ? 'SUBMIT PORT PDA PROFORMA →' : 'COTIZAR PROFORMA PDA →'}
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
                 </tr>
               </table>
 
-              <p style="font-size: 12px; line-height: 1.5; color: #64748B; margin: 0 0 12px; text-align: center;">
-                O copie y pegue este enlace seguro en su navegador:<br>
-                <a href="${escapeHtml(ctaUrl)}" style="color: #2563EB; word-break: break-all; font-size: 11px;">${escapeHtml(ctaUrl)}</a>
+              <!-- ENLACE CORTO DE RESPALDO (SIN TOKEN VISIBLE) -->
+              <p style="font-size: 12px; line-height: 1.5; color: #64748b; margin: 0 0 16px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                <a href="${escapeHtml(ctaUrl)}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
+                  ${lang === 'en' ? 'Or open the secure PDA desk link here.' : 'O acceda directamente mediante este enlace seguro de mesa.'}
+                </a>
               </p>
             </td>
           </tr>
 
-          <!-- PIE INSTITUCIONAL -->
+          <!-- PIE INSTITUCIONAL CORPORATIVO (SIN IMG DUPLICADO) -->
           <tr>
-            <td style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 20px 32px; text-align: center;">
-              <p style="font-size: 11px; color: #64748B; margin: 0 0 4px;">
-                Mensaje generado por la Mesa de Fletamentos de <strong>SeaCharter Core PRO</strong>.
+            <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 24px 32px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+              <p style="font-size: 13px; font-weight: 800; color: #0f172a; margin: 0 0 4px;">
+                Chartering Desk · Charter Core PRO
               </p>
-              <p style="font-size: 10px; color: #94A3B8; margin: 0;">
-                Protocolo Zero-Leak: Este correo contiene exclusivamente especificaciones náuticas de la escala sin divulgación de contrapartes comerciales ni tarifas de flete.
+              <p style="font-size: 11px; font-weight: 600; color: #0284c7; margin: 0 0 10px;">
+                SeaCharter Core PRO · LandCharter Core PRO · Reefer Charter Core PRO · DataBridge Core PRO
               </p>
+              <p style="font-size: 11px; line-height: 1.6; color: #475569; margin: 0 0 4px;">
+                Email: <a href="mailto:chartering@chartercorepro.com" style="color:#0284c7;text-decoration:none;font-weight:600;">chartering@chartercorepro.com</a> | Web: <a href="https://chartercorepro.com" style="color:#0284c7;text-decoration:none;font-weight:600;">https://chartercorepro.com</a>
+              </p>
+              <p style="font-size: 11px; line-height: 1.6; color: #475569; margin: 0 0 4px;">
+                Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
+              </p>
+              <p style="font-size: 11px; line-height: 1.6; color: #475569; margin: 0 0 14px;">
+                Hours: Monday to Friday, 9:00 to 18:00 (CET)
+              </p>
+
+              <!-- AVISO ZERO-LEAK EN BLOQUE #f8fafc CON BORDE IZQUIERDO #0284c7 -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border-left: 4px solid #0284c7; border-radius: 0 6px 6px 0;">
+                <tr>
+                  <td style="padding: 10px 14px; font-size: 11px; line-height: 1.5; color: #334155;">
+                    <strong>${lang === 'en' ? 'Zero-Leak Confidentiality Notice:' : 'Aviso breve de confidencialidad Zero-Leak:'}</strong>
+                    ${lang === 'en'
+                      ? 'This communication contains purely nautical and operational vessel particulars for port proforma calculation purposes. Commercial counterparties, negotiations, and freight rates are strictly shielded under the Charter Core PRO Zero-Leak protocol.'
+                      : 'Esta comunicación contiene exclusivamente especificaciones náuticas y operativas del buque para el cálculo de la proforma portuaria. Las contrapartes comerciales, negociaciones y tarifas de flete permanecen estrictamente blindadas bajo el protocolo Zero-Leak de Charter Core PRO.'
+                    }
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
         </table>
@@ -515,13 +627,78 @@ export default async (request: Request, _context: Context) => {
 </html>
     `;
 
+    const emailText = lang === 'en'
+      ? `Charter Core PRO — Port PDA Proforma Request
+Ref: ${offerRef}
+
+Dear ${effectiveAgencyName},
+
+We kindly request your official Port Disbursement Account (PDA) proforma quotation for the upcoming port call in ${resolvedPortName || 'Port'} (${normalizedPortRole} · ${operationNameEn}):
+
+PORT CALL PARTICULARS:
+- Reference: ${offerRef}
+- Port / Role: ${resolvedPortName || 'Port'} (${normalizedPortRole} · ${operationNameEn})
+- Operation: ${operationNameEn} of Cargo
+- Commodity: ${commodity}
+- Cargo Quantity: ${quantityMt ? Number(quantityMt).toLocaleString() + ' MT' : 'TBN / As agreed'}
+- Laycan Window: ${effectiveLaycan}
+- Vessel / Type: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
+${technicalSpecs.dwt ? `- Summer DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- Gross Tonnage (GT): ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Length Overall (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.draft ? `- Max Draft: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Port Instructions: ${notes}\n` : ''}
+${effectiveProtectAgencyNomination ? 'Agency Nomination Protection Active: Your agency is prioritized for contractual nomination in the Fixture Recap and Charter Party for this port call.\n\n' : ''}
+Submit Port PDA Proforma:
+${ctaUrl}
+
+Or open the secure PDA desk link here:
+${ctaUrl}
+
+---
+Chartering Desk · Charter Core PRO
+SeaCharter Core PRO · LandCharter Core PRO · Reefer Charter Core PRO · DataBridge Core PRO
+Email: chartering@chartercorepro.com | Web: https://chartercorepro.com
+Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
+Hours: Monday to Friday, 9:00 to 18:00 (CET)
+
+Zero-Leak Confidentiality Notice: This communication contains purely nautical and operational vessel particulars for port proforma calculation purposes. Commercial counterparties, negotiations, and freight rates are strictly shielded under the Charter Core PRO Zero-Leak protocol.`
+      : `Charter Core PRO — Solicitud de Proforma PDA
+Ref: ${offerRef}
+
+Estimados/as Sres./Sras. de ${effectiveAgencyName},
+
+Se solicita su proforma de costes de escala (Port Disbursement Account - PDA) para la siguiente escala prevista en ${resolvedPortName || 'Puerto'} (${normalizedPortRole} · ${operationNameEs}):
+
+DATOS DE LA ESCALA:
+- Referencia: ${offerRef}
+- Puerto / Rol: ${resolvedPortName || 'Puerto'} (${normalizedPortRole} · ${operationNameEs})
+- Operación: ${operationNameEs} de Mercancía
+- Mercancía: ${commodity}
+- Volumen a operar: ${quantityMt ? Number(quantityMt).toLocaleString() + ' MT' : 'A convenir'}
+- Ventana Laycan: ${effectiveLaycan}
+- Buque / Tipo: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
+${technicalSpecs.dwt ? `- DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- GT: ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Eslora (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.draft ? `- Calado máximo: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Instrucciones de escala: ${notes}\n` : ''}
+${effectiveProtectAgencyNomination ? 'Protección de Nominación de Agencia Activa: su agencia está priorizada para la nominación contractual en el Fixture Recap y Charter Party correspondiente a esta escala.\n\n' : ''}
+Cotizar Proforma PDA:
+${ctaUrl}
+
+O acceda directamente mediante este enlace seguro de mesa:
+${ctaUrl}
+
+---
+Chartering Desk · Charter Core PRO
+SeaCharter Core PRO · LandCharter Core PRO · Reefer Charter Core PRO · DataBridge Core PRO
+Email: chartering@chartercorepro.com | Web: https://chartercorepro.com
+Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
+Hours: Monday to Friday, 9:00 to 18:00 (CET)
+
+Aviso breve de confidencialidad Zero-Leak: Esta comunicación contiene exclusivamente especificaciones náuticas y operativas del buque para el cálculo de la proforma portuaria. Las contrapartes comerciales, negociaciones y tarifas de flete permanecen estrictamente blindadas bajo el protocolo Zero-Leak de Charter Core PRO.`;
+
     if (resendApiKey) {
       try {
         const emailPayload = {
           from: resendFromEmail,
           to: [normalizedAgencyEmail],
-          subject: `Solicitud de Proforma PDA · ${resolvedPortName} (${normalizedPortRole}) · Ref: ${offerRef}`,
+          subject: emailSubject,
           html: emailHtml,
+          text: emailText,
         };
 
         const resendRes = await fetch('https://api.resend.com/emails', {
@@ -558,6 +735,7 @@ export default async (request: Request, _context: Context) => {
         email_error: emailError,
         invite_id: inviteId,
         fixture_id: fixture.id,
+        lang,
       },
       { status: 200, headers: CORS_HEADERS }
     );
