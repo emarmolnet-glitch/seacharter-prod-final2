@@ -86,24 +86,26 @@ export default async (request: Request, _context: Context) => {
 
   const {
     fixtureId,
+    fixture_id,
     portRole,
+    port_role,
     portName,
+    port_name,
     agencyName,
+    agency_name,
     agencyEmail,
+    agency_email,
     companyId,
+    company_id,
     protectAgencyNomination,
+    protect_agency_nomination,
     notes = '',
     vesselSpecs = {},
+    vessel_specs = {},
   } = body;
 
-  if (!fixtureId) {
-    return Response.json(
-      { ok: false, error: 'El campo fixtureId es obligatorio.' },
-      { status: 400, headers: CORS_HEADERS }
-    );
-  }
-
-  const normalizedPortRole = String(portRole || 'POL').trim().toUpperCase();
+  const effectiveFixtureId = fixtureId || fixture_id;
+  const normalizedPortRole = String(portRole || port_role || 'POL').trim().toUpperCase();
   if (!['POL', 'POD'].includes(normalizedPortRole)) {
     return Response.json(
       { ok: false, error: 'El campo portRole debe ser "POL" o "POD".' },
@@ -111,7 +113,7 @@ export default async (request: Request, _context: Context) => {
     );
   }
 
-  const normalizedAgencyEmail = String(agencyEmail || '').trim().toLowerCase();
+  const normalizedAgencyEmail = String(agencyEmail || agency_email || '').trim().toLowerCase();
   if (!normalizedAgencyEmail || !normalizedAgencyEmail.includes('@')) {
     return Response.json(
       { ok: false, error: 'Se requiere un correo electrónico de agencia válido en agencyEmail.' },
@@ -119,31 +121,112 @@ export default async (request: Request, _context: Context) => {
     );
   }
 
-  try {
-    // 1. Resolve fixture in broker_fixtures
-    const fixRes = await pool.query(
-      `SELECT * FROM broker_fixtures WHERE id::text = $1 LIMIT 1;`,
-      [String(fixtureId)]
-    );
+  const effectiveAgencyName = String(agencyName || agency_name || 'Agencia Consignataria').trim();
+  const effectiveProtectAgencyNomination = Boolean(
+    protectAgencyNomination != null ? protectAgencyNomination : protect_agency_nomination
+  );
+  const effectiveVesselSpecs = { ...vesselSpecs, ...vessel_specs };
+  const effectiveCompanyId = companyId != null ? companyId : company_id;
 
-    if (!fixRes.rows || fixRes.rows.length === 0) {
-      return Response.json(
-        { ok: false, error: `Fixture con id ${fixtureId} no encontrado.` },
-        { status: 404, headers: CORS_HEADERS }
+  try {
+    // 1. Resolve or Draft fixture in broker_fixtures
+    let fixture: any = null;
+
+    if (effectiveFixtureId) {
+      const fixRes = await pool.query(
+        `SELECT * FROM broker_fixtures WHERE id::text = $1 LIMIT 1;`,
+        [String(effectiveFixtureId)]
       );
+      if (fixRes.rows && fixRes.rows.length > 0) {
+        fixture = fixRes.rows[0];
+      }
     }
 
-    const fixture = fixRes.rows[0];
+    // If fixture not found or not provided (e.g. opened from an estimation), create lightweight draft
+    if (!fixture) {
+      const draftBrokerUserId = (request.headers.get('x-user-id') || 'broker').trim();
+      const draftPortName = String(portName || port_name || '').trim();
+      const draftLoadPort = (normalizedPortRole === 'POL' ? draftPortName : (body.load_port || body.loadPort || 'TBN')).trim() || 'TBN';
+      const draftDischargePort = (normalizedPortRole === 'POD' ? draftPortName : (body.discharge_port || body.dischargePort || 'TBN')).trim() || 'TBN';
+      const draftCargoType = (body.cargo_type || body.cargoType || 'Dry Bulk').trim() || 'Dry Bulk';
+      const draftQuantityMt = Number(body.quantity_mt || body.quantityMt || 0) || null;
+
+      const draftVesselName = (
+        effectiveVesselSpecs.vesselName ||
+        effectiveVesselSpecs.vessel_name ||
+        'M/V TBN'
+      ).trim();
+
+      const draftVesselImo = (
+        effectiveVesselSpecs.vesselImo ||
+        effectiveVesselSpecs.vessel_imo ||
+        ''
+      ).trim() || null;
+
+      const draftDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || null;
+      const draftGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
+      const draftNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
+      const draftLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
+      const draftBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
+      const draftDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
+
+      const insertDraftRes = await pool.query(
+        `INSERT INTO broker_fixtures (
+           broker_user_id,
+           company_id,
+           counterparty_name,
+           counterparty_email,
+           load_port,
+           discharge_port,
+           cargo_type,
+           quantity_mt,
+           vessel_name,
+           vessel_imo,
+           vessel_dwt,
+           vessel_gt,
+           vessel_nrt,
+           vessel_loa,
+           vessel_beam,
+           vessel_draft,
+           status,
+           timeline_events_json,
+           created_at,
+           updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'INDICATION', '[]'::jsonb, NOW(), NOW()
+         ) RETURNING *;`,
+        [
+          draftBrokerUserId,
+          effectiveCompanyId ? Number(effectiveCompanyId) : null,
+          effectiveAgencyName,
+          normalizedAgencyEmail,
+          draftLoadPort,
+          draftDischargePort,
+          draftCargoType,
+          draftQuantityMt,
+          draftVesselName,
+          draftVesselImo,
+          draftDwt && Number(draftDwt) > 0 ? Number(draftDwt) : null,
+          draftGt && Number(draftGt) > 0 ? Number(draftGt) : null,
+          draftNrt && Number(draftNrt) > 0 ? Number(draftNrt) : null,
+          draftLoa && Number(draftLoa) > 0 ? Number(draftLoa) : null,
+          draftBeam && Number(draftBeam) > 0 ? Number(draftBeam) : null,
+          draftDraft && Number(draftDraft) > 0 ? Number(draftDraft) : null,
+        ]
+      );
+      fixture = insertDraftRes.rows[0];
+    }
 
     // 2. Resolve Port Name & Operation
     const resolvedPortName = String(
-      portName || (normalizedPortRole === 'POL' ? fixture.load_port : fixture.discharge_port) || ''
+      portName || port_name || (normalizedPortRole === 'POL' ? fixture.load_port : fixture.discharge_port) || ''
     ).trim();
     const operationName = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
 
     // 3. Resolve Vessel Technical Specs (ZERO-LEAK: Only technical characteristics)
     const effectiveVesselName = (
-      vesselSpecs.vesselName ||
+      effectiveVesselSpecs.vesselName ||
+      effectiveVesselSpecs.vessel_name ||
       fixture.vessel_name ||
       fixture.linked_vessel_name ||
       ''
@@ -155,21 +238,29 @@ export default async (request: Request, _context: Context) => {
     );
 
     const effectiveImo = (
-      vesselSpecs.vesselImo ||
+      effectiveVesselSpecs.vesselImo ||
+      effectiveVesselSpecs.vessel_imo ||
       fixture.vessel_imo ||
       fixture.linked_vessel_imo ||
       ''
     ).trim();
 
+    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || fixture.vessel_dwt || fixture.dwt || fixture.quantity_mt || null;
+    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || fixture.vessel_gt || fixture.gt || null;
+    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || fixture.vessel_nrt || fixture.nrt || null;
+    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || fixture.vessel_loa || fixture.loa || null;
+    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || fixture.vessel_beam || fixture.beam || null;
+    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || fixture.vessel_draft || fixture.draft || null;
+
     const technicalSpecs = {
       vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
       vesselImo: isNominated && effectiveImo ? effectiveImo : null,
-      dwt: vesselSpecs.dwt || vesselSpecs.vesselDwt || fixture.vessel_dwt || fixture.dwt || fixture.quantity_mt || null,
-      gt: vesselSpecs.gt || vesselSpecs.vesselGt || fixture.vessel_gt || fixture.gt || null,
-      nrt: vesselSpecs.nrt || vesselSpecs.vesselNrt || fixture.vessel_nrt || fixture.nrt || null,
-      loa: vesselSpecs.loa || vesselSpecs.vesselLoa || fixture.vessel_loa || fixture.loa || null,
-      beam: vesselSpecs.beam || vesselSpecs.vesselBeam || fixture.vessel_beam || fixture.beam || null,
-      draft: vesselSpecs.draft || vesselSpecs.vesselDraft || fixture.vessel_draft || fixture.draft || null,
+      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
+      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
+      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
+      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
+      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
+      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
     };
 
     // 4. Base URL Resolution
@@ -185,9 +276,6 @@ export default async (request: Request, _context: Context) => {
     // 5. Generate Secure Token in guest_invites (SHA-256, validity 15 days, max_uses = 20)
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-    const effectiveAgencyName = (agencyName || 'Agencia Consignataria').trim();
-    const effectiveProtectAgencyNomination = Boolean(protectAgencyNomination);
 
     const insertInvRes = await pool.query(
       `INSERT INTO guest_invites (
@@ -209,7 +297,7 @@ export default async (request: Request, _context: Context) => {
       [
         tokenHash,
         String(fixture.id),
-        companyId ? Number(companyId) : (fixture.company_id || null),
+        effectiveCompanyId ? Number(effectiveCompanyId) : (fixture.company_id || null),
         effectiveAgencyName,
         normalizedAgencyEmail,
         effectiveProtectAgencyNomination,
@@ -430,10 +518,13 @@ export default async (request: Request, _context: Context) => {
     return Response.json(
       {
         ok: true,
+        invite_url: ctaUrl,
         pda_cta_url: ctaUrl,
         email_sent: emailSent,
+        warning: emailError || undefined,
         email_error: emailError,
         invite_id: inviteId,
+        fixture_id: fixture.id,
       },
       { status: 200, headers: CORS_HEADERS }
     );

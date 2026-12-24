@@ -544,10 +544,19 @@
           document.getElementById('spec-loa').textContent = vSpecs.loa ? (vSpecs.loa + ' m') : '--';
           document.getElementById('spec-draft').textContent = vSpecs.draft ? (vSpecs.draft + ' m') : '--';
 
-          // Pre-rellenar agencia
+          // Pre-rellenar agencia y preconfigurar enlace CTA de captación
           if (scale.invited_company) {
             document.getElementById('input-agency-name').value = scale.invited_company;
           }
+          var initEmail = encodeURIComponent(scale.invited_email || '');
+          var initRef = encodeURIComponent(scale.reference || '');
+          var initCompany = encodeURIComponent(scale.invited_company || '');
+          var initCaptureUrl = '/?register=1&role=AGENT' +
+            (initEmail ? '&email=' + initEmail : '') +
+            (initCompany ? '&company=' + initCompany : '') +
+            (initRef ? '&ref=' + initRef : '');
+          var ctaEl = document.getElementById('succ-agent-capture-cta');
+          if (ctaEl) ctaEl.setAttribute('href', initCaptureUrl);
 
           // Mostrar formulario
           stateLoading.classList.add('hidden');
@@ -651,10 +660,14 @@
                   document.getElementById('succ-pdf-row').classList.add('hidden');
                 }
 
-                // Configurar el botón CTA de captación de consignatario
+                // Configurar el botón CTA de captación de consignatario con email, company y ref
                 var safeEmail = encodeURIComponent(scale.invited_email || '');
-                var safeRef = encodeURIComponent(scale.reference || '');
-                var captureUrl = '/?register=1&role=AGENT&email=' + safeEmail + '&ref=' + safeRef;
+                var safeRef = encodeURIComponent(pResult.data.reference || scale.reference || '');
+                var safeCompany = encodeURIComponent(agencyName || scale.invited_company || '');
+                var captureUrl = '/?register=1&role=AGENT' +
+                  (safeEmail ? '&email=' + safeEmail : '') +
+                  (safeCompany ? '&company=' + safeCompany : '') +
+                  (safeRef ? '&ref=' + safeRef : '');
                 document.getElementById('succ-agent-capture-cta').setAttribute('href', captureUrl);
               })
               .catch(function(err) {

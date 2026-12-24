@@ -7,6 +7,31 @@ import {
 } from './_shared/owner-auth-helper.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
+function computeTrialEndsAt(trialEndsAt: any, createdAt?: any): string | null {
+  if (trialEndsAt) {
+    const d = new Date(trialEndsAt);
+    if (!isNaN(d.getTime())) return d.toISOString();
+  }
+  if (createdAt) {
+    const created = new Date(createdAt);
+    if (!isNaN(created.getTime())) {
+      return new Date(created.getTime() + 15 * 24 * 60 * 60 * 1000).toISOString();
+    }
+  }
+  return new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+async function ensureAgentConstraint(pool: any) {
+  try {
+    await pool.query(`ALTER TABLE organizations DROP CONSTRAINT IF EXISTS organizations_org_type_check;`);
+    await pool.query(`ALTER TABLE organizations ADD CONSTRAINT organizations_org_type_check CHECK (org_type = ANY (ARRAY['ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text, 'SHIPPER'::text, 'FREIGHT_FORWARDER'::text, 'AGENT'::text, 'PORT_AGENT'::text]));`);
+    await pool.query(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;`);
+    await pool.query(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role = ANY (ARRAY['SUPER_ADMIN'::text, 'ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text, 'AGENT'::text, 'PORT_AGENT'::text]));`);
+  } catch (cErr: any) {
+    console.warn('[owner-auth] Note ensuring agent constraints:', cErr?.message || cErr);
+  }
+}
+
 export default async (request: Request, _context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
@@ -34,6 +59,11 @@ export default async (request: Request, _context: Context) => {
         return Response.json({ success: false, error: auth.error }, { status: auth.status });
       }
 
+      const subStatus = auth.session.subscriptionStatus || 'TRIAL';
+      const trialEndsAt = subStatus === 'TRIAL'
+        ? computeTrialEndsAt(auth.session.trialEndsAt)
+        : (auth.session.trialEndsAt ? new Date(auth.session.trialEndsAt).toISOString() : null);
+
       return Response.json({
         success: true,
         user: {
@@ -46,8 +76,8 @@ export default async (request: Request, _context: Context) => {
           id: auth.session.organizationId,
           name: auth.session.orgName,
           orgType: auth.session.orgType,
-          subscriptionStatus: auth.session.subscriptionStatus,
-          trialEndsAt: auth.session.trialEndsAt,
+          subscriptionStatus: subStatus,
+          trialEndsAt,
           vettingStatus: auth.session.vettingStatus,
           taxIdVat: auth.session.taxIdVat || null,
           fiscalAddress: auth.session.fiscalAddress || null,
@@ -85,6 +115,7 @@ export default async (request: Request, _context: Context) => {
           u.email,
           u.full_name,
           u.role,
+          u.created_at as user_created_at,
           o.name as org_name,
           o.org_type,
           o.subscription_status,
@@ -142,9 +173,12 @@ export default async (request: Request, _context: Context) => {
         ).trim();
         const orgType = targetRole === 'SUPER_ADMIN' ? 'ADMIN' : targetRole;
 
+        // Garantizar que la restricción CHECK admita AGENT / PORT_AGENT antes del INSERT
+        await ensureAgentConstraint(pool);
+
         const orgRes = await pool.query(`
           INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at)
-          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '14 days')
+          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days')
           RETURNING id, name, org_type, subscription_status, trial_ends_at, vetting_status;
         `, [companyName, orgType]);
         const org = orgRes.rows[0];
@@ -247,7 +281,8 @@ export default async (request: Request, _context: Context) => {
             email: user.email,
             fullName: user.full_name,
             orgName: user.org_name,
-            subscriptionStatus: user.subscription_status,
+            subscriptionStatus: user.subscription_status || 'TRIAL',
+            trialEndsAt: computeTrialEndsAt(user.trial_ends_at),
           },
           user: {
             id: user.user_id,
@@ -259,8 +294,8 @@ export default async (request: Request, _context: Context) => {
             id: user.organization_id,
             name: user.org_name,
             orgType: user.org_type,
-            subscriptionStatus: user.subscription_status,
-            trialEndsAt: user.trial_ends_at,
+            subscriptionStatus: user.subscription_status || 'TRIAL',
+            trialEndsAt: computeTrialEndsAt(user.trial_ends_at),
             vettingStatus: user.vetting_status,
           },
           linked_expedientes_count,
@@ -296,6 +331,10 @@ export default async (request: Request, _context: Context) => {
       }
 
       const user = rows[0];
+      const subStatus = user.subscription_status || 'TRIAL';
+      const trialEndsAt = subStatus === 'TRIAL'
+        ? computeTrialEndsAt(user.trial_ends_at, user.user_created_at)
+        : (user.trial_ends_at ? new Date(user.trial_ends_at).toISOString() : null);
 
       return Response.json({
         success: true,
@@ -308,7 +347,22 @@ export default async (request: Request, _context: Context) => {
           email: user.email,
           fullName: user.full_name,
           orgName: user.org_name,
-          subscriptionStatus: user.subscription_status,
+          subscriptionStatus: subStatus,
+          trialEndsAt,
+        },
+        user: {
+          id: user.user_id,
+          email: user.email,
+          fullName: user.full_name,
+          role: user.role,
+        },
+        organization: {
+          id: user.organization_id,
+          name: user.org_name,
+          orgType: user.org_type,
+          subscriptionStatus: subStatus,
+          trialEndsAt,
+          vettingStatus: user.vetting_status,
         }
       }, {
         headers: {

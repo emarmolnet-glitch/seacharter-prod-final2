@@ -552,3 +552,475 @@ test('5. zipFunction confirma routes: [] en send-pda-invite.ts y guest-pda-invit
   assert.ok(Array.isArray(zipGuest.routes), 'routes debe ser un array');
   assert.equal(zipGuest.routes.length, 0, 'guest-pda-invite.ts no debe exportar export const config con routes');
 });
+
+// -----------------------------------------------------------------------------
+// TEST 6: Flujo completo E2E (Crear invitación -> GET datos Zero-Leak -> SUBMIT_PDA)
+// -----------------------------------------------------------------------------
+test('6. Flujo completo E2E: send-pda-invite -> guest-pda-invite GET -> SUBMIT_PDA POST (con y sin fixture_id)', async () => {
+  const db = await setupTestDb();
+
+  // Insertar fixture inicial para prueba con fixture_id
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt,
+      freight_rate_usd, owner_quoted_rate_usd, client_offer_rate_usd
+    ) VALUES (
+      801, 'broker_e2e', 'Cargill Ocean', 'owner_secret@cargill.com',
+      'M/V NORDIC BULKER', '9123456', 'Algeciras', 'Genoa', 'Mineral de Hierro', 25000,
+      21.50, 19.00, 20.50
+    );
+  `);
+
+  // Paso 6.1: Crear invitación con fixture_id y parámetros snake_case
+  const sendReq = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'broker_e2e',
+    },
+    body: JSON.stringify({
+      fixture_id: 801,
+      port_role: 'POL',
+      port_name: 'Algeciras',
+      agency_name: 'Marítima del Sur S.A.',
+      agency_email: 'pda@maritimadelsur.es',
+      protect_agency_nomination: true,
+      vessel_specs: {
+        vesselName: 'M/V NORDIC BULKER',
+        vesselImo: '9123456',
+        dwt: 28000,
+        loa: 165,
+        draft: 9.8,
+      },
+      notes: 'Requiere remolcadores y practicaje de entrada en muelle este',
+    }),
+  });
+
+  const sendRes = await sendPdaInviteHandler(sendReq, {});
+  const sendData = await sendRes.json();
+
+  assert.equal(sendRes.status, 200);
+  assert.equal(sendData.ok, true);
+  assert.ok(sendData.invite_url, 'Debe devolver invite_url');
+  assert.ok(sendData.invite_url.includes('/pda-invite?token='));
+
+  const rawToken = new URL(sendData.invite_url).searchParams.get('token');
+  assert.ok(rawToken, 'Token extraído correctamente');
+
+  // Paso 6.2: Consignatario abre GET /api/guest-pda-invite?token=...
+  const getReq = new Request(`http://localhost/api/guest-pda-invite?token=${rawToken}`, {
+    method: 'GET',
+  });
+  const getRes = await guestPdaInviteHandler(getReq, {});
+  const getData = await getRes.json();
+
+  assert.equal(getRes.status, 200);
+  assert.equal(getData.ok, true);
+  assert.equal(getData.fixture_id, 801);
+  assert.equal(getData.port, 'Algeciras');
+  assert.equal(getData.port_role, 'POL');
+  assert.equal(getData.operation, 'Carga');
+  assert.equal(getData.commodity, 'Mineral de Hierro');
+  assert.equal(getData.protect_agency_nomination, true);
+  assert.equal(getData.has_submitted_pda, false);
+  // Zero-Leak: no debe tener campos de flete ni emails de armadores
+  assert.equal(getData.freight_rate_usd, undefined);
+  assert.equal(getData.owner_quoted_rate_usd, undefined);
+  assert.equal(getData.client_email, undefined);
+
+  // Paso 6.3: Consignatario envía SUBMIT_PDA
+  const submitReq = new Request('http://localhost/api/guest-pda-invite', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: rawToken,
+      action: 'SUBMIT_PDA',
+      agency_name: 'Marítima del Sur S.A.',
+      contact_name: 'Carlos Mendoza',
+      contact_phone: '+34 956 000 111',
+      total_pda_usd: 14500,
+      currency: 'USD',
+      estimated_turnaround_days: 2.5,
+      port_dues_usd: 6200,
+      pilotage_usd: 3100,
+      towage_usd: 3400,
+      mooring_usd: 800,
+      agency_fee_usd: 1000,
+      notes: 'Cotización sujeta a disponibilidad de atraque.',
+    }),
+  });
+
+  const submitRes = await guestPdaInviteHandler(submitReq, {});
+  const submitData = await submitRes.json();
+
+  assert.equal(submitRes.status, 200);
+  assert.equal(submitData.ok, true);
+  assert.equal(submitData.total_pda_usd, 14500);
+
+  // Paso 6.4: Al volver a consultar GET, se comprueba que has_submitted_pda es true
+  const getReqAfter = new Request(`http://localhost/api/guest-pda-invite?token=${rawToken}`, {
+    method: 'GET',
+  });
+  const getResAfter = await guestPdaInviteHandler(getReqAfter, {});
+  const getDataAfter = await getResAfter.json();
+
+  assert.equal(getDataAfter.ok, true);
+  assert.equal(getDataAfter.has_submitted_pda, true);
+  assert.equal(getDataAfter.submitted_pda.total_pda_usd, 14500);
+
+  // Paso 6.5: Caso Estimación SIN fixture_id (crea borrador automático)
+  const draftReq = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'broker_draft_test',
+    },
+    body: JSON.stringify({
+      port_role: 'POD',
+      port_name: 'Cartagena',
+      agency_name: 'Agencia Portuaria Cartagena',
+      agency_email: 'pda@cartagena-port.es',
+      protect_agency_nomination: false,
+      cargo_type: 'Fertilizantes',
+      quantity_mt: 8000,
+      vessel_specs: {
+        vesselName: 'M/V TBN',
+        dwt: 9000,
+        loa: 120,
+        draft: 7.5,
+      },
+    }),
+  });
+
+  const draftRes = await sendPdaInviteHandler(draftReq, {});
+  const draftData = await draftRes.json();
+
+  assert.equal(draftRes.status, 200);
+  assert.equal(draftData.ok, true);
+  assert.ok(draftData.fixture_id, 'Debe haber creado un borrador ligero en broker_fixtures con fixture_id');
+  assert.ok(draftData.invite_url, 'Debe devolver invite_url para el borrador');
+
+  const draftRawToken = new URL(draftData.invite_url).searchParams.get('token');
+  const draftGetReq = new Request(`http://localhost/api/guest-pda-invite?token=${draftRawToken}`, {
+    method: 'GET',
+  });
+  const draftGetRes = await guestPdaInviteHandler(draftGetReq, {});
+  const draftGetData = await draftGetRes.json();
+
+  assert.equal(draftGetRes.status, 200);
+  assert.equal(draftGetData.ok, true);
+  assert.equal(draftGetData.port, 'Cartagena');
+  assert.equal(draftGetData.port_role, 'POD');
+  assert.equal(draftGetData.operation, 'Descarga');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 7: buildPdaRequestTemplateText normaliza DWT, LOA, Draft a TBN cuando son 0 o vacíos
+// -----------------------------------------------------------------------------
+test('7. buildPdaRequestTemplateText muestra TBN cuando DWT, LOA o Draft son 0 o vacíos', () => {
+  const wsCode = readFileSync('src/components/BrokerDeskWorkspace.jsx', 'utf8');
+  const compiled = esbuild.transformSync(wsCode, { loader: 'jsx', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  const fn = new Function('module', 'exports', 'require', compiled);
+  fn(mod, mod.exports, (p) => {
+    if (p === 'react') return { useState: () => [null, () => {}], useEffect: () => {}, useRef: () => ({ current: null }) };
+    return {};
+  });
+
+  const { buildPdaRequestTemplateText } = mod.exports;
+  assert.equal(typeof buildPdaRequestTemplateText, 'function');
+
+  // Caso 7.1: Valores 0 o vacíos -> TBN
+  const textZero = buildPdaRequestTemplateText({
+    portName: 'Castellón',
+    operation: 'LOADING',
+    vesselName: 'M/V TBN',
+    vesselDwt: 0,
+    vesselLoa: '0',
+    vesselDraft: '',
+    vesselGt: '0',
+    vesselNrt: 0,
+    lang: 'ES',
+  });
+
+  assert.ok(!textZero.includes('0 MT'), 'No debe mostrar "0 MT"');
+  assert.ok(!textZero.includes('0 m'), 'No debe mostrar "0 m"');
+  assert.ok(textZero.includes('DWT / Calado Máx.: TBN / TBN'), 'Debe mostrar TBN / TBN');
+  assert.ok(textZero.includes('Eslora (LOA): TBN'), 'Debe mostrar Eslora (LOA): TBN');
+
+  // Caso 7.2: Valores válidos -> formato formateado
+  const textValid = buildPdaRequestTemplateText({
+    portName: 'Tarragona',
+    operation: 'DISCHARGING',
+    vesselName: 'M/V BLUE OCEAN',
+    vesselDwt: 32000,
+    vesselLoa: '175.5',
+    vesselDraft: '9.2',
+    lang: 'EN',
+  });
+
+  assert.ok(textValid.includes('32,000 MT'), 'Debe formatear DWT a 32,000 MT');
+  assert.ok(textValid.includes('175.5 m'), 'Debe mostrar LOA a 175.5 m');
+  assert.ok(textValid.includes('9.2 m'), 'Debe mostrar Calado a 9.2 m');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 8: Selector de Consignatarios DataBridge & Persistencia de company_id
+// -----------------------------------------------------------------------------
+test('8. POST /api/send-pda-invite persiste company_id y BrokerDeskWorkspace contiene el selector híbrido', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      850, 'broker_company_test', 'Owner Co', 'owner@example.com',
+      'M/V TEST BULK', 'Valencia', 'Rotterdam', 'Wheat', 10000
+    );
+  `);
+
+  const req = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'broker_company_test',
+    },
+    body: JSON.stringify({
+      fixture_id: 850,
+      port_role: 'POL',
+      port_name: 'Valencia',
+      agency_name: 'Marmedsa Valencia Agency S.A.',
+      agency_email: 'pda.valencia@marmedsa.com',
+      company_id: 4288,
+      protect_agency_nomination: true,
+    }),
+  });
+
+  const res = await sendPdaInviteHandler(req, {});
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+  assert.ok(data.invite_id);
+
+  // Verificar que company_id se insertó en guest_invites
+  const invRes = await db.query(`SELECT company_id, company_name, invited_email FROM guest_invites WHERE id = $1;`, [data.invite_id]);
+  assert.equal(invRes.rows.length, 1);
+  assert.equal(invRes.rows[0].company_id, 4288, 'company_id debe ser 4288');
+  assert.equal(invRes.rows[0].company_name, 'Marmedsa Valencia Agency S.A.');
+  assert.equal(invRes.rows[0].invited_email, 'pda.valencia@marmedsa.com');
+
+  // Verificar que BrokerDeskWorkspace contiene los textos y elementos del selector híbrido
+  const wsCode = readFileSync('src/components/BrokerDeskWorkspace.jsx', 'utf8');
+  assert.ok(
+    wsCode.includes('Seleccionar Consignatario (DataBridge'),
+    'Debe contener la etiqueta del selector híbrido de consignatarios DataBridge'
+  );
+  assert.ok(
+    wsCode.includes('— Escribir consignatario manualmente (no registrado) —'),
+    'Debe contener la opción por defecto para entrada manual'
+  );
+  assert.ok(
+    wsCode.includes('<optgroup'),
+    'Debe estructurar las opciones en grupos (<optgroup>)'
+  );
+  assert.ok(
+    wsCode.includes('loadDataBridgeAgentsForPort'),
+    'Debe implementar la carga y filtrado de agentes DataBridge por puerto'
+  );
+  assert.ok(
+    wsCode.includes('handleSelectDataBridgeAgent'),
+    'Debe implementar el handler de selección y autocompletado'
+  );
+  assert.ok(
+    wsCode.includes('pdaInviteCompanyIdMap'),
+    'Debe almacenar company_id en pdaInviteCompanyIdMap'
+  );
+});
+
+// -----------------------------------------------------------------------------
+// TEST 9: Muro de registro bloqueante en /?register=1 sin sesión y acceso público /pda-invite
+// -----------------------------------------------------------------------------
+test('9. /?register=1 activa el muro bloqueante sin sesión y /pda-invite?token= sigue accesible libremente', async () => {
+  const { parseRegisterInviteParams, sanitizeRole } = await import('../src/utils/registerInviteParams.mjs');
+  const hookModule = await import('../src/utils/registerCaptureHook.mjs');
+  const { isUserAuthenticated, openRegisterModal, activateRegisterGate, deactivateRegisterGate } = hookModule;
+
+  // 9.1 Verificar parseo de query string con role=AGENT, email codificado, ref con slash y company con +
+  const testUrl = '?register=1&role=AGENT&email=pda.prueba%40sogemco.dz&company=Sogemco+SpA&ref=RDM%2F2026-8116';
+  const parsed = parseRegisterInviteParams(testUrl);
+  assert.equal(parsed.isRegister, true);
+  assert.equal(parsed.role, 'AGENT');
+  assert.equal(parsed.email, 'pda.prueba@sogemco.dz', 'email con %40 debe decodificarse a @');
+  assert.equal(parsed.ref, 'RDM/2026-8116', 'ref con %2F debe decodificarse a /');
+  assert.equal(parsed.company, 'Sogemco SpA', 'company con + debe convertirse a espacio');
+
+  // 9.2 Simular entorno DOM sin sesión
+  const mockStorage = new Map();
+  const storageMock = {
+    getItem: (k) => mockStorage.get(k) || null,
+    setItem: (k, v) => mockStorage.set(k, String(v)),
+    removeItem: (k) => mockStorage.delete(k),
+    clear: () => mockStorage.clear(),
+  };
+
+  const mockElements = new Map();
+  const createMockEl = (tag, id = '') => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      className: '',
+      classList: {
+        _classes: new Set(),
+        add(c) { this._classes.add(c); },
+        remove(c) { this._classes.delete(c); },
+        contains(c) { return this._classes.has(c); },
+      },
+      attributes: new Map(),
+      setAttribute(k, v) { this.attributes.set(k, String(v)); },
+      getAttribute(k) { return this.attributes.get(k); },
+      value: '',
+      textContent: '',
+      children: [],
+      appendChild(child) { this.children.push(child); return child; },
+      querySelector(selector) {
+        if (selector.startsWith('#')) {
+          return mockElements.get(selector.slice(1)) || null;
+        }
+        return null;
+      },
+      remove() {
+        if (id) mockElements.delete(id);
+      }
+    };
+    if (id) mockElements.set(id, el);
+    return el;
+  };
+
+  const docEl = createMockEl('html');
+  const bodyEl = createMockEl('body');
+  const headEl = createMockEl('head');
+
+  bodyEl.appendChild = (child) => {
+    [
+      'register-close-btn',
+      'register-ref-banner-container',
+      'register-ref-banner',
+      'register-ref-banner-text',
+      'seacharter-register-form',
+      'seacharter-login-form',
+      'register-error-msg',
+      'login-error-msg',
+      'register-input-email',
+      'login-input-email',
+      'register-input-password',
+      'login-input-password',
+      'register-input-fullname',
+      'register-select-role',
+      'register-input-ref',
+      'register-submit-btn',
+      'register-submit-label',
+      'register-submit-spinner',
+      'login-submit-btn',
+      'login-submit-label',
+      'login-submit-spinner',
+      'register-header-icon',
+      'seacharter-register-modal-title',
+      'tab-btn-register',
+      'tab-btn-login',
+      'switch-to-login-link',
+      'switch-to-register-link',
+    ].forEach((id) => {
+      if (!mockElements.has(id)) {
+        createMockEl('div', id);
+      }
+    });
+    return child;
+  };
+
+  const origWindow = globalThis.window;
+  const origDocument = globalThis.document;
+  const origSession = globalThis.sessionStorage;
+  const origLocal = globalThis.localStorage;
+
+  const mockDoc = {
+    documentElement: docEl,
+    body: bodyEl,
+    head: headEl,
+    getElementById: (id) => mockElements.get(id) || null,
+    createElement: (tag) => createMockEl(tag),
+  };
+
+  const mockWindow = {
+    location: {
+      search: '?register=1&role=AGENT&email=pda@agencia.com&ref=OFF-256&company=Agencia%20Levante%20S.L.',
+      href: 'http://localhost/?register=1&role=AGENT&email=pda@agencia.com&ref=OFF-256&company=Agencia%20Levante%20S.L.',
+      pathname: '/',
+    },
+    history: { replaceState: () => {} },
+    sessionStorage: storageMock,
+    localStorage: storageMock,
+    document: mockDoc,
+  };
+
+  globalThis.window = mockWindow;
+  globalThis.document = mockDoc;
+  globalThis.sessionStorage = storageMock;
+  globalThis.localStorage = storageMock;
+
+  try {
+    // Sin sesión: isUserAuthenticated es false
+    assert.equal(isUserAuthenticated(), false);
+
+    // Activación del muro bloqueante
+    activateRegisterGate();
+    assert.ok(docEl.classList.contains('seacharter-register-gate-active'), 'Debe añadir clase seacharter-register-gate-active');
+
+    // Apertura del muro con datos precargados
+    openRegisterModal(parsed);
+
+    const emailInput = mockDoc.getElementById('register-input-email');
+    assert.equal(emailInput.value, 'pda.prueba@sogemco.dz');
+
+    const loginEmailInput = mockDoc.getElementById('login-input-email');
+    assert.equal(loginEmailInput.value, 'pda.prueba@sogemco.dz');
+
+    const roleSelect = mockDoc.getElementById('register-select-role');
+    assert.equal(roleSelect.value, 'AGENT');
+
+    const refInput = mockDoc.getElementById('register-input-ref');
+    assert.equal(refInput.value, 'RDM/2026-8116');
+
+    const fullnameInput = mockDoc.getElementById('register-input-fullname');
+    assert.equal(fullnameInput.value, 'Sogemco SpA');
+
+    const bannerText = mockDoc.getElementById('register-ref-banner-text');
+    assert.ok(bannerText.textContent.includes('RDM/2026-8116'));
+
+    // Verificar que index.html y App.jsx contienen las salvaguardas del gate
+    const indexHtml = readFileSync('index.html', 'utf8');
+    assert.ok(indexHtml.includes('seacharter-register-gate-active'), 'index.html debe incluir el escudo bloqueante temprano');
+    assert.ok(indexHtml.includes('registerCaptureHook.js'), 'index.html debe cargar registerCaptureHook.js');
+
+    const appJsx = readFileSync('src/App.jsx', 'utf8');
+    assert.ok(appJsx.includes('seacharter-register-gate-active'), 'App.jsx debe bloquear el render del workspace ante el gate');
+
+    const pdaHtml = readFileSync('pda-invite.html', 'utf8');
+    assert.ok(pdaHtml.includes('succ-agent-capture-cta'), 'pda-invite.html debe contener el botón CTA de captación');
+    assert.ok(pdaHtml.includes('&company='), 'pda-invite.html debe construir el enlace con &company=');
+    assert.ok(pdaHtml.includes('&ref='), 'pda-invite.html debe construir el enlace con &ref=');
+
+    deactivateRegisterGate();
+    assert.ok(!docEl.classList.contains('seacharter-register-gate-active'));
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.document = origDocument;
+    globalThis.sessionStorage = origSession;
+    globalThis.localStorage = origLocal;
+  }
+});

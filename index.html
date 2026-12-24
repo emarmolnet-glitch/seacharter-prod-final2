@@ -18,6 +18,32 @@
             }
         })();
     </script>
+    <!-- Muro bloqueante de registro para /?register=1 sin sesión previa -->
+    <script>
+        (function() {
+            if (typeof window !== 'undefined' && window.location) {
+                var p = window.location.pathname || '';
+                var s = window.location.search || '';
+                var isReg = /[?&]register=(1|true)/i.test(s);
+                var isPublicTokenRoute = p.indexOf('-invite') !== -1;
+                if (isReg && !isPublicTokenRoute) {
+                    var isAuth = false;
+                    try {
+                        isAuth = sessionStorage.getItem('seacharter_authenticated') === 'true' ||
+                                 localStorage.getItem('seacharter_authenticated') === 'true' ||
+                                 Boolean(sessionStorage.getItem('seacharter_user_id') || localStorage.getItem('seacharter_user_id'));
+                    } catch (_) {}
+                    if (!isAuth) {
+                        document.documentElement.classList.add('seacharter-register-gate-active');
+                        var style = document.createElement('style');
+                        style.id = 'seacharter-gate-shield';
+                        style.textContent = 'html.seacharter-register-gate-active, body.seacharter-register-gate-active { overflow: hidden !important; height: 100vh !important; } body.seacharter-register-gate-active > *:not(#seacharter-register-modal), html.seacharter-register-gate-active body > *:not(#seacharter-register-modal) { display: none !important; visibility: hidden !important; pointer-events: none !important; } .seacharter-register-gate-active .seacharter-core-pro-app, .seacharter-register-gate-active #sidebar-main, .seacharter-register-gate-active .app-header, .seacharter-register-gate-active #main-container, .seacharter-register-gate-active #view-owner, .seacharter-register-gate-active #view-shipper, .seacharter-register-gate-active #view-broker, .seacharter-register-gate-active #global-view-mode-switch, .seacharter-register-gate-active #superadmin-role-switcher { display: none !important; visibility: hidden !important; pointer-events: none !important; } #seacharter-register-modal { background: radial-gradient(circle at top, #0f172a 0%, #020617 100%) !important; position: fixed !important; inset: 0 !important; z-index: 99999 !important; display: flex !important; flex-direction: column !important; align-items: stretch !important; justify-content: space-between !important; overflow-y: auto !important; padding: 0 !important; margin: 0 !important; width: 100vw !important; min-height: 100vh !important; box-sizing: border-box !important; } #seacharter-register-modal.hidden { display: none !important; } #seacharter-register-modal #seacharter-modal-corporate-header { background-color: #0B1F3A !important; border-bottom: 1px solid #1E293B !important; height: 56px !important; min-height: 56px !important; max-height: 56px !important; width: 100% !important; margin: 0 !important; border-radius: 0 !important; box-sizing: border-box !important; } #seacharter-register-modal #seacharter-modal-corporate-footer { background-color: #0B1F3A !important; border-top: 1px solid #1E293B !important; width: 100% !important; margin: 0 !important; border-radius: 0 !important; box-sizing: border-box !important; } #seacharter-register-modal #seacharter-register-modal-title { color: #ffffff !important; font-size: 1rem !important; font-weight: 700 !important; letter-spacing: -0.01em !important; } #seacharter-register-modal #register-submit-btn, #seacharter-register-modal #login-submit-btn { background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: none !important; border-radius: 0.75rem !important; padding: 0.65rem 1rem !important; cursor: pointer !important; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1) !important; } #seacharter-register-modal #register-submit-btn:hover, #seacharter-register-modal #login-submit-btn:hover { background-color: #4338ca !important; background-image: none !important; color: #ffffff !important; } #seacharter-register-modal #switch-to-login-link, #seacharter-register-modal #switch-to-register-link { background: transparent !important; background-color: transparent !important; background-image: none !important; border: none !important; color: #4f46e5 !important; -webkit-text-fill-color: #4f46e5 !important; text-decoration: underline !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.25rem 0.5rem !important; box-shadow: none !important; } #seacharter-register-modal #tab-btn-register, #seacharter-register-modal #tab-btn-login { background: transparent !important; background-color: transparent !important; background-image: none !important; border-top: none !important; border-left: none !important; border-right: none !important; border-bottom: 2px solid transparent !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.65rem 0.75rem !important; color: #475569 !important; -webkit-text-fill-color: #475569 !important; box-shadow: none !important; } #seacharter-register-modal #tab-btn-register.tab-active, #seacharter-register-modal #tab-btn-login.tab-active { background-color: #ffffff !important; background-image: none !important; color: #4f46e5 !important; -webkit-text-fill-color: #4f46e5 !important; border-bottom: 2px solid #4f46e5 !important; }';
+                        document.head.appendChild(style);
+                    }
+                }
+            }
+        })();
+    </script>
     <!-- Blindaje Anti-Crash de React frente a mutaciones <font> de Google Translate -->
     <script>
         (function installReactGoogleTranslateShield() {
@@ -1202,6 +1228,7 @@
     <script type="module" src="./src/counter-offer-generator.js"></script>
     <script type="module" src="./src/utils/maritimeTranslateGuard.mjs"></script>
     <script type="module" src="./src/diagnostic-360-entry.js"></script>
+    <script type="module" src="./src/utils/registerCaptureHook.js"></script>
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
@@ -1243,6 +1270,16 @@
             position: static;
             margin-left: auto;
             font-size: 10px;
+        }
+
+        body.mode-charterer-60 #global-view-mode-switch,
+        body.mode-charterer-60 #superadmin-role-switcher,
+        body.mode-charterer-60 #btn-toggle-databridge,
+        body.mode-charterer-60 #view-owner,
+        body.mode-charterer-60 #view-broker {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
         }
 
         .core-pro-unified-toolbar {
@@ -3415,28 +3452,28 @@
             color: #212529 !important;
         }
 
-        .theme-light .bg-slate-950:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/85:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/70:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-950\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-900\/20:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-800:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-800\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-800\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-slate-800\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-indigo-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-blue-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]),
-        .theme-light .bg-amber-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]) {
+        .theme-light .bg-slate-950:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/85:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/70:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-950\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/50:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/30:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-900\/20:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-800:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-800\/80:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-800\/60:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-slate-800\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-indigo-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-blue-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .bg-amber-950\/40:not(.sc-modal-backdrop):not([data-modal-backdrop="true"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)) {
             background-color: #FFFFFF !important;
             color: #212529 !important;
         }
@@ -3506,7 +3543,7 @@
             border-color: #CBD5E1 !important;
         }
 
-        .theme-light .text-white:not([data-solid-action="true"]):not([data-solid-action="true"] *):not([class*="sc-btn-solid-"]):not([class*="sc-btn-solid-"] *):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *)),
+        .theme-light .text-white:not([data-solid-action="true"]):not([data-solid-action="true"] *):not([class*="sc-btn-solid-"]):not([class*="sc-btn-solid-"] *):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, header.app-header, header.app-header *, #seacharter-register-modal, #seacharter-register-modal *)),
         .theme-light .text-slate-200,
         .theme-light .text-slate-300 {
             color: #212529 !important;
@@ -3522,10 +3559,10 @@
             background-color: transparent !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)),
-        .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary,
-        .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]),
-        .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]) {
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)) {
             background-color: #FFFFFF !important;
             background-image: none !important;
             color: #212529 !important;
@@ -3533,10 +3570,10 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *)):hover,
-        .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:hover,
-        .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover,
-        .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):hover {
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)):hover,
+        .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover,
+        .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover,
+        .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover {
             background-color: #F8F9FA !important;
             color: #212529 !important;
             border-color: #94A3B8 !important;
@@ -18067,6 +18104,8 @@
         </div>
 
         <div id="view-shipper" class="view-section absolute inset-0 overflow-hidden hidden flex-1 min-h-0 flex flex-col" aria-label="Portal del Cargador (Shipper Portal)">
+            <!-- BANNER RECORDATORIO PERIODO DE PRUEBA (MODO CARGADOR 60€) -->
+            <div id="seacharter-trial-banner" class="hidden w-full shrink-0 z-40 transition-all select-none" style="display: none;"></div>
             <div id="shipper-portal-root" class="w-full h-full flex-1 min-h-0 flex flex-col"></div>
         </div>
 
@@ -36840,7 +36879,8 @@ function createRouteAnchorElement(type) {
 
             window.isCharterer60Mode = function() {
                 try {
-                    return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
+                    return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60' ||
+                           localStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
                 } catch (_) {
                     return false;
                 }
@@ -37216,6 +37256,21 @@ function createRouteAnchorElement(type) {
                     if (window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
                         window.setGlobalViewMode('charterer');
                     }
+                    const modeSwitch = document.getElementById('global-view-mode-switch');
+                    if (modeSwitch) {
+                        modeSwitch.style.setProperty('display', 'none', 'important');
+                        modeSwitch.classList.add('hidden');
+                    }
+                    const superSwitch = document.getElementById('superadmin-role-switcher');
+                    if (superSwitch) {
+                        superSwitch.style.setProperty('display', 'none', 'important');
+                        superSwitch.classList.add('hidden');
+                    }
+                    const dataBridgeBtn = document.getElementById('btn-toggle-databridge');
+                    if (dataBridgeBtn) {
+                        dataBridgeBtn.style.setProperty('display', 'none', 'important');
+                        dataBridgeBtn.classList.add('hidden');
+                    }
                     if (btnOwn) {
                         btnOwn.setAttribute('data-role-locked', 'true');
                         btnOwn.setAttribute('title', 'Plan 60 €: Rol Armador restringido. Requiere plan superior.');
@@ -37295,12 +37350,14 @@ function createRouteAnchorElement(type) {
                 try {
                     if (enabled) {
                         sessionStorage.setItem(STORAGE_KEY, 'CHARTERER_60');
+                        try { localStorage.setItem(STORAGE_KEY, 'CHARTERER_60'); } catch (_) {}
                         document.body?.classList.add('mode-charterer-60');
                         if (typeof switchTab === 'function') {
                             switchTab('SHIPPER');
                         }
                     } else {
                         sessionStorage.setItem(STORAGE_KEY, 'FULL');
+                        try { localStorage.setItem(STORAGE_KEY, 'FULL'); } catch (_) {}
                         document.body?.classList.remove('mode-charterer-60');
                     }
                     window.dispatchEvent(new CustomEvent('seacharter:access-mode-change', {
@@ -37353,7 +37410,7 @@ function createRouteAnchorElement(type) {
             }
 
             // Hidratación automática no intrusiva desde la sesión autenticada
-            (async function hydrateAccountRoleLock() {
+            async function hydrateAccountRoleLock() {
                 try {
                     const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
                     if (res.ok) {
@@ -37362,10 +37419,43 @@ function createRouteAnchorElement(type) {
                             const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' || data.user?.id === '11111111-1111-1111-1111-111111111111';
                             const userRole = String(data.user?.role || '').toUpperCase();
                             const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
+                            const subStatus = String(data.organization?.subscriptionStatus || data.session?.subscriptionStatus || '').toUpperCase();
                             const isSuperOrDemo = isDemoAccount || userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
 
                             if (isSuperOrDemo) {
                                 try { sessionStorage.setItem(PRIVILEGED_KEY, 'true'); } catch (_) {}
+                            }
+
+                            // Cuentas de captación / TRIAL / Consignatarios: ancladas estrictamente en Modo Cargador 60€
+                            if (!isSuperOrDemo && userRole !== 'BROKER' && (userRole === 'AGENT' || userRole === 'PORT_AGENT' || orgType === 'AGENT' || orgType === 'PORT_AGENT' || (userRole === 'CHARTERER' && (subStatus === 'TRIAL' || !subStatus || subStatus === 'PENDING')))) {
+                                window.setAccountRoleLock('charterer');
+                                window.setCharterer60Mode(true);
+                                try {
+                                    sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
+                                    localStorage.setItem('seacharter_charterer_plan', 'BASIC');
+                                    sessionStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+                                    localStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+                                    sessionStorage.setItem('seacharter_account_role', 'charterer');
+                                    localStorage.setItem('seacharter_account_role', 'charterer');
+                                    sessionStorage.setItem('seacharter_user_role', userRole);
+                                    localStorage.setItem('seacharter_user_role', userRole);
+                                    if (subStatus) {
+                                        sessionStorage.setItem('seacharter_subscription_status', subStatus);
+                                        localStorage.setItem('seacharter_subscription_status', subStatus);
+                                    }
+                                    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+                                    if (trialEndsAt) {
+                                        sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+                                        localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+                                    }
+                                } catch (_) {}
+                                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                                    window.applyRoleAndPlanRestrictions();
+                                }
+                                if (typeof window.updateChartererTrialBanner === 'function') {
+                                    window.updateChartererTrialBanner();
+                                }
+                                return;
                             }
 
                             const currentStoredRole = sessionStorage.getItem(ROLE_LOCK_KEY);
@@ -37389,7 +37479,108 @@ function createRouteAnchorElement(type) {
                 } catch (_) {
                     // Fallback silencioso a 'broker'
                 }
-            })();
+            }
+            // Banner recordatorio de periodo de prueba (Modo Cargador 60€)
+            function updateChartererTrialBanner() {
+                const banner = document.getElementById('seacharter-trial-banner');
+                if (!banner) return;
+
+                const isSuper = isPrivilegedSession();
+                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                if (isSuper || accountRole === 'broker' || accountRole === 'owner' || accountRole === 'super_admin') {
+                    banner.style.display = 'none';
+                    banner.classList.add('hidden');
+                    banner.innerHTML = '';
+                    return;
+                }
+
+                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                const storedSub = (sessionStorage.getItem('seacharter_subscription_status') || localStorage.getItem('seacharter_subscription_status') || '').toUpperCase();
+                const storedRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+
+                const isTrialCandidate = isMode60 || ['AGENT', 'PORT_AGENT', 'CHARTERER'].includes(storedRole);
+                const isTrial = storedSub === 'TRIAL' || !storedSub || storedSub === 'PENDING';
+
+                if (!isTrialCandidate || !isTrial) {
+                    banner.style.display = 'none';
+                    banner.classList.add('hidden');
+                    banner.innerHTML = '';
+                    return;
+                }
+
+                const trialEndsRaw = sessionStorage.getItem('seacharter_trial_ends_at') || localStorage.getItem('seacharter_trial_ends_at') || '';
+                let daysRemaining = 15;
+                if (trialEndsRaw) {
+                    const endMs = new Date(trialEndsRaw).getTime();
+                    if (!isNaN(endMs)) {
+                        daysRemaining = Math.max(0, Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)));
+                    }
+                }
+
+                if (daysRemaining > 0) {
+                    banner.innerHTML = `
+                        <div class="w-full bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-amber-500/15 border-b border-amber-300/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-800 shadow-2xs">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500 text-white font-bold text-xs shrink-0 shadow-xs">⏱️</span>
+                                <div class="leading-tight">
+                                    <span class="font-extrabold text-amber-950">Prueba gratuita: te quedan <span class="underline decoration-amber-500 decoration-2 font-black">${daysRemaining} de 15 días</span> en Modo Cargador 60 €</span>
+                                    <span class="text-[11px] text-slate-600 block sm:inline sm:ml-2">Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO.</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+                                <button
+                                    type="button"
+                                    data-solid-action="true"
+                                    data-allow-charterer-60="true"
+                                    onclick="window.openPlanUpgradeModal ? window.openPlanUpgradeModal('Suscripción Modo Cargador') : window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', { detail: { moduleLabel: 'Suscripción Modo Cargador' } }))"
+                                    style="background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: 1px solid #4338ca !important; border-radius: 0.5rem !important; padding: 0.35rem 0.75rem !important; cursor: pointer !important; font-size: 0.75rem !important; text-shadow: none !important;"
+                                    class="sc-btn-solid-blue px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors flex items-center gap-1.5 shrink-0"
+                                    title="Activar Suscripción"
+                                >
+                                    <span>Activar Modo Cargador (60€ o PRO)</span>
+                                    <span>→</span>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    banner.innerHTML = `
+                        <div class="w-full bg-gradient-to-r from-rose-600/20 via-rose-500/15 to-rose-600/20 border-b border-rose-400 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-rose-950 shadow-sm">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs shrink-0 shadow-xs">⚠️</span>
+                                <div class="leading-tight">
+                                    <span class="font-extrabold text-rose-900">Periodo de prueba de 15 días finalizado.</span>
+                                    <span class="text-[11px] text-rose-800 block sm:inline sm:ml-2">Tu acceso en prueba ha concluido. Para continuar operando y emitiendo órdenes, contrata <strong>Modo Cargador 60 €</strong> o actualiza a <strong>Modo Cargador PRO</strong>.</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+                                <button
+                                    type="button"
+                                    data-solid-action="true"
+                                    data-allow-charterer-60="true"
+                                    onclick="window.openPlanUpgradeModal ? window.openPlanUpgradeModal('Suscripción Modo Cargador') : window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', { detail: { moduleLabel: 'Suscripción Modo Cargador' } }))"
+                                    style="background-color: #e11d48 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: 1px solid #be123c !important; border-radius: 0.5rem !important; padding: 0.35rem 0.75rem !important; cursor: pointer !important; font-size: 0.75rem !important; text-shadow: none !important;"
+                                    class="sc-btn-solid-blue px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-xs cursor-pointer transition-colors flex items-center gap-1.5 shrink-0"
+                                    title="Contratar Modo Cargador"
+                                >
+                                    <span>Contratar Modo Cargador (60€ o PRO)</span>
+                                    <span>→</span>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                banner.classList.remove('hidden');
+                banner.style.display = 'block';
+            }
+            window.updateChartererTrialBanner = updateChartererTrialBanner;
+
+            window.addEventListener('seacharter:auth-changed', updateChartererTrialBanner);
+            window.addEventListener('seacharter:access-mode-change', updateChartererTrialBanner);
+
+            window.hydrateAccountRoleLock = hydrateAccountRoleLock;
+            hydrateAccountRoleLock();
 
             // Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 € o rol restringido
             document.addEventListener('click', function(e) {

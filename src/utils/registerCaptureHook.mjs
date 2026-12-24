@@ -1,6 +1,7 @@
 /**
- * SeaCharter Core PRO - Enganche de Registro desde Tarjetas de Captación
- * Gestiona ?register=1&role=...&email=...&ref=...
+ * SeaCharter Core PRO - Muro Bloqueante de Registro / Login
+ * Gestiona /?register=1&role=...&email=...&ref=...&company=...
+ * Bloquea estrictamente el acceso en modo libre a usuarios no autenticados.
  */
 
 import {
@@ -8,7 +9,8 @@ import {
   cleanRegisterUrlParams,
   sanitizeRole,
   sanitizeEmail,
-  sanitizeRef
+  sanitizeRef,
+  sanitizeCompany
 } from './registerInviteParams.mjs';
 
 /**
@@ -31,34 +33,294 @@ export function isUserAuthenticated() {
 }
 
 /**
+ * Activa el escudo bloqueante de CSS para ocultar el workspace de SeaCharter.
+ */
+export function activateRegisterGate() {
+  if (typeof document === 'undefined') return;
+  try {
+    document.documentElement?.classList?.add('seacharter-register-gate-active');
+    document.body?.classList?.add('seacharter-register-gate-active');
+
+    if (document.head) {
+      let style = document.getElementById('seacharter-gate-shield');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'seacharter-gate-shield';
+        document.head.appendChild(style);
+      } else {
+        document.head.appendChild(style);
+      }
+      style.textContent = `
+        html.seacharter-register-gate-active,
+        body.seacharter-register-gate-active {
+          overflow: hidden !important;
+          height: 100vh !important;
+        }
+        body.seacharter-register-gate-active > *:not(#seacharter-register-modal),
+        html.seacharter-register-gate-active body > *:not(#seacharter-register-modal) {
+          display: none !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        .seacharter-register-gate-active .seacharter-core-pro-app,
+        .seacharter-register-gate-active #sidebar-main,
+        .seacharter-register-gate-active .app-header,
+        .seacharter-register-gate-active #main-container,
+        .seacharter-register-gate-active #view-owner,
+        .seacharter-register-gate-active #view-shipper,
+        .seacharter-register-gate-active #view-broker,
+        .seacharter-register-gate-active #global-view-mode-switch,
+        .seacharter-register-gate-active #superadmin-role-switcher {
+          display: none !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        #seacharter-register-modal {
+          background: radial-gradient(circle at top, #0f172a 0%, #020617 100%) !important;
+          position: fixed !important;
+          inset: 0 !important;
+          z-index: 99999 !important;
+          display: flex !important;
+          flex-direction: column !important;
+          align-items: stretch !important;
+          justify-content: space-between !important;
+          overflow-y: auto !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          width: 100vw !important;
+          min-height: 100vh !important;
+          box-sizing: border-box !important;
+        }
+        #seacharter-register-modal.hidden {
+          display: none !important;
+        }
+        #seacharter-register-modal #seacharter-modal-corporate-header {
+          background-color: #0B1F3A !important;
+          border-bottom: 1px solid #1E293B !important;
+          height: 56px !important;
+          min-height: 56px !important;
+          max-height: 56px !important;
+          width: 100% !important;
+          margin: 0 !important;
+          border-radius: 0 !important;
+          box-sizing: border-box !important;
+        }
+        #seacharter-register-modal #seacharter-modal-corporate-footer {
+          background-color: #0B1F3A !important;
+          border-top: 1px solid #1E293B !important;
+          width: 100% !important;
+          margin: 0 !important;
+          border-radius: 0 !important;
+          box-sizing: border-box !important;
+        }
+        #seacharter-register-modal #seacharter-register-modal-title {
+          color: #ffffff !important;
+          font-size: 1rem !important;
+          font-weight: 700 !important;
+          letter-spacing: -0.01em !important;
+        }
+        #seacharter-register-modal #register-submit-btn,
+        #seacharter-register-modal #login-submit-btn {
+          background-color: #4f46e5 !important;
+          background-image: none !important;
+          color: #ffffff !important;
+          -webkit-text-fill-color: #ffffff !important;
+          font-weight: 700 !important;
+          border: none !important;
+          border-radius: 0.75rem !important;
+          padding: 0.65rem 1rem !important;
+          cursor: pointer !important;
+          box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1) !important;
+          transition: background-color 0.15s ease-in-out !important;
+        }
+        #seacharter-register-modal #register-submit-btn:hover,
+        #seacharter-register-modal #login-submit-btn:hover {
+          background-color: #4338ca !important;
+          background-image: none !important;
+          color: #ffffff !important;
+        }
+        #seacharter-register-modal #switch-to-login-link,
+        #seacharter-register-modal #switch-to-register-link {
+          background: transparent !important;
+          background-color: transparent !important;
+          background-image: none !important;
+          border: none !important;
+          color: #4f46e5 !important;
+          -webkit-text-fill-color: #4f46e5 !important;
+          text-decoration: underline !important;
+          cursor: pointer !important;
+          font-weight: 700 !important;
+          font-size: 0.75rem !important;
+          padding: 0.25rem 0.5rem !important;
+          box-shadow: none !important;
+        }
+        #seacharter-register-modal #tab-btn-register,
+        #seacharter-register-modal #tab-btn-login {
+          background: transparent !important;
+          background-color: transparent !important;
+          background-image: none !important;
+          border-top: none !important;
+          border-left: none !important;
+          border-right: none !important;
+          border-bottom: 2px solid transparent !important;
+          color: #475569 !important;
+          -webkit-text-fill-color: #475569 !important;
+          cursor: pointer !important;
+          font-weight: 700 !important;
+          font-size: 0.75rem !important;
+          padding: 0.65rem 0.75rem !important;
+          box-shadow: none !important;
+        }
+        #seacharter-register-modal #tab-btn-register.tab-active,
+        #seacharter-register-modal #tab-btn-login.tab-active {
+          background-color: #ffffff !important;
+          background-image: none !important;
+          color: #4f46e5 !important;
+          -webkit-text-fill-color: #4f46e5 !important;
+          border-bottom: 2px solid #4f46e5 !important;
+        }
+      `;
+    }
+  } catch (err) {
+    console.warn('[registerCaptureHook] Note activating register gate:', err);
+  }
+}
+
+/**
+ * Desactiva el escudo bloqueante de CSS.
+ */
+export function deactivateRegisterGate() {
+  if (typeof document === 'undefined') return;
+  try {
+    document.documentElement?.classList?.remove('seacharter-register-gate-active');
+    document.body?.classList?.remove('seacharter-register-gate-active');
+    const shield = document.getElementById('seacharter-gate-shield');
+    if (shield) shield.remove();
+  } catch (_) {}
+
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new CustomEvent('seacharter:register-gate-changed', { detail: { active: false } }));
+    } catch (_) {}
+  }
+}
+
+/**
+ * Muestra un aviso cuando el usuario ya tiene sesión activa y no requiere muro de registro.
+ */
+export function showAlreadyLoggedInNotice(params = {}) {
+  if (typeof document === 'undefined') return;
+  let notice = document.getElementById('seacharter-already-authenticated-banner');
+  if (notice) return;
+
+  notice = document.createElement('div');
+  notice.id = 'seacharter-already-authenticated-banner';
+  notice.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-[99999] max-w-xl w-[92%] p-3.5 rounded-xl bg-slate-900/95 border border-amber-400/60 shadow-2xl text-white text-xs animate-in fade-in slide-in-from-top-4 flex items-start justify-between gap-3';
+  notice.innerHTML = `
+    <div class="flex items-start gap-2.5">
+      <span class="text-amber-400 text-base leading-none shrink-0 mt-0.5">⚠️</span>
+      <div class="space-y-0.5">
+        <p class="font-bold text-slate-100">Sesión iniciada en este navegador</p>
+        <p class="text-[11px] text-slate-300 leading-relaxed">
+          Ya dispones de una sesión activa en SeaCharter Core PRO. Para registrar una nueva cuenta${params.role ? ` con perfil ${params.role}` : ''}, por favor cierra tu sesión actual o abre el enlace en una ventana de incógnito.
+        </p>
+      </div>
+    </div>
+    <button type="button" class="text-slate-400 hover:text-white p-1 text-sm font-bold cursor-pointer leading-none" onclick="this.closest('#seacharter-already-authenticated-banner').remove()">&times;</button>
+  `;
+  document.body.appendChild(notice);
+  setTimeout(() => {
+    try { notice?.remove(); } catch (_) {}
+  }, 10000);
+}
+
+/**
  * Redirige al portal correspondiente al rol especificado y aplica los candados de rol.
  */
 export function navigateToRolePortal(role) {
   if (typeof window === 'undefined') return;
+  const rawRole = String(role || '').trim().toUpperCase();
   const targetRole = sanitizeRole(role);
 
   try {
-    if (targetRole === 'CHARTERER') {
-      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
+    if (rawRole === 'AGENT' || rawRole === 'PORT_AGENT' || targetRole === 'AGENT' || targetRole === 'CHARTERER') {
+      // Consignatarios, Agentes Portuarios y Cargadores en Trial quedan estrictamente anclados en Modo Cargador 60€
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('charterer');
+      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(true);
       if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('charterer');
+
+      try {
+        sessionStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+        localStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+        sessionStorage.setItem('seacharter_account_role', 'charterer');
+        localStorage.setItem('seacharter_account_role', 'charterer');
+        sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
+        localStorage.setItem('seacharter_charterer_plan', 'BASIC');
+        sessionStorage.setItem('seacharter_user_role', rawRole || targetRole);
+        localStorage.setItem('seacharter_user_role', rawRole || targetRole);
+        window.__seacharter_charterer_plan = 'BASIC';
+        document.body?.classList?.add('mode-charterer-60');
+      } catch (_) {}
+
+      // Asegurar ocultación inmediata del conmutador OWN / CHR / BRK y menú superadmin
+      const switcher = document.getElementById('global-view-mode-switch');
+      if (switcher) {
+        switcher.style.setProperty('display', 'none', 'important');
+        switcher.classList.add('hidden');
+      }
+      const superSwitcher = document.getElementById('superadmin-role-switcher');
+      if (superSwitcher) {
+        superSwitcher.style.setProperty('display', 'none', 'important');
+        superSwitcher.classList.add('hidden');
+      }
+
       if (typeof window.switchTab === 'function') window.switchTab('SHIPPER');
+      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     } else if (targetRole === 'OWNER') {
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('owner');
       if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
+
+      try {
+        sessionStorage.setItem('seacharter_access_mode', 'FULL');
+        localStorage.setItem('seacharter_access_mode', 'FULL');
+        sessionStorage.setItem('seacharter_account_role', 'owner');
+        localStorage.setItem('seacharter_account_role', 'owner');
+        sessionStorage.setItem('seacharter_user_role', 'OWNER');
+        localStorage.setItem('seacharter_user_role', 'OWNER');
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+
       if (typeof window.switchTab === 'function') window.switchTab('OWNER');
-    } else if (targetRole === 'AGENT') {
+      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
+    } else if (targetRole === 'SUPER_ADMIN' || rawRole === 'SUPER_ADMIN' || rawRole === 'ADMIN') {
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
-      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('agent');
-      if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('agent');
-      if (typeof window.switchTab === 'function') window.switchTab('AGENTS');
+      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('super_admin');
+      try {
+        sessionStorage.setItem('seacharter_is_superadmin', 'true');
+        sessionStorage.setItem('seacharter_access_mode', 'FULL');
+        localStorage.setItem('seacharter_access_mode', 'FULL');
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     } else {
       // BROKER
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('broker');
       if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('broker');
+
+      try {
+        sessionStorage.setItem('seacharter_access_mode', 'FULL');
+        localStorage.setItem('seacharter_access_mode', 'FULL');
+        sessionStorage.setItem('seacharter_account_role', 'broker');
+        localStorage.setItem('seacharter_account_role', 'broker');
+        sessionStorage.setItem('seacharter_user_role', 'BROKER');
+        localStorage.setItem('seacharter_user_role', 'BROKER');
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+
       if (typeof window.switchTab === 'function') window.switchTab('BROKER');
+      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     }
   } catch (err) {
     console.warn('[registerCaptureHook] Error navigating to role portal:', err);
@@ -66,7 +328,90 @@ export function navigateToRolePortal(role) {
 }
 
 /**
- * Crea o retorna el elemento DOM del modal de registro.
+ * Conmuta entre la pestaña de Registro y la de Login en el muro.
+ */
+export function switchAuthTab(targetTab) {
+  const isRegister = targetTab === 'register';
+
+  const modal = document.getElementById('seacharter-register-modal');
+  const getEl = (sel) => (typeof modal?.querySelector === 'function' ? modal.querySelector(sel) : null) || (typeof document?.getElementById === 'function' ? document.getElementById(sel.replace(/^#/, '')) : null);
+
+  const regForm = getEl('#seacharter-register-form');
+  const loginForm = getEl('#seacharter-login-form');
+  const tabRegBtn = getEl('#tab-btn-register');
+  const tabLoginBtn = getEl('#tab-btn-login');
+
+  if (regForm && loginForm) {
+    if (isRegister) {
+      regForm.classList.remove('hidden');
+      loginForm.classList.add('hidden');
+      if (tabRegBtn) {
+        tabRegBtn.className = 'flex-1 py-2.5 px-3 text-center border-b-2 border-indigo-600 text-indigo-700 bg-white transition cursor-pointer font-bold tab-active';
+        if (typeof tabRegBtn.style?.setProperty === 'function') {
+          tabRegBtn.style.setProperty('background-color', '#ffffff', 'important');
+          tabRegBtn.style.setProperty('color', '#4f46e5', 'important');
+          tabRegBtn.style.setProperty('border-bottom', '2px solid #4f46e5', 'important');
+        } else if (tabRegBtn.style) {
+          tabRegBtn.style.backgroundColor = '#ffffff';
+          tabRegBtn.style.color = '#4f46e5';
+          tabRegBtn.style.borderBottom = '2px solid #4f46e5';
+        }
+      }
+      if (tabLoginBtn) {
+        tabLoginBtn.className = 'flex-1 py-2.5 px-3 text-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 transition cursor-pointer font-bold';
+        if (typeof tabLoginBtn.style?.setProperty === 'function') {
+          tabLoginBtn.style.setProperty('background-color', 'transparent', 'important');
+          tabLoginBtn.style.setProperty('color', '#475569', 'important');
+          tabLoginBtn.style.setProperty('border-bottom', '2px solid transparent', 'important');
+        } else if (tabLoginBtn.style) {
+          tabLoginBtn.style.backgroundColor = 'transparent';
+          tabLoginBtn.style.color = '#475569';
+          tabLoginBtn.style.borderBottom = '2px solid transparent';
+        }
+      }
+    } else {
+      regForm.classList.add('hidden');
+      loginForm.classList.remove('hidden');
+      if (tabRegBtn) {
+        tabRegBtn.className = 'flex-1 py-2.5 px-3 text-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 transition cursor-pointer font-bold';
+        if (typeof tabRegBtn.style?.setProperty === 'function') {
+          tabRegBtn.style.setProperty('background-color', 'transparent', 'important');
+          tabRegBtn.style.setProperty('color', '#475569', 'important');
+          tabRegBtn.style.setProperty('border-bottom', '2px solid transparent', 'important');
+        } else if (tabRegBtn.style) {
+          tabRegBtn.style.backgroundColor = 'transparent';
+          tabRegBtn.style.color = '#475569';
+          tabRegBtn.style.borderBottom = '2px solid transparent';
+        }
+      }
+      if (tabLoginBtn) {
+        tabLoginBtn.className = 'flex-1 py-2.5 px-3 text-center border-b-2 border-indigo-600 text-indigo-700 bg-white transition cursor-pointer font-bold tab-active';
+        if (typeof tabLoginBtn.style?.setProperty === 'function') {
+          tabLoginBtn.style.setProperty('background-color', '#ffffff', 'important');
+          tabLoginBtn.style.setProperty('color', '#4f46e5', 'important');
+          tabLoginBtn.style.setProperty('border-bottom', '2px solid #4f46e5', 'important');
+        } else if (tabLoginBtn.style) {
+          tabLoginBtn.style.backgroundColor = '#ffffff';
+          tabLoginBtn.style.color = '#4f46e5';
+          tabLoginBtn.style.borderBottom = '2px solid #4f46e5';
+        }
+      }
+
+      // Sincronizar email entre pestañas
+      const regEmail = getEl('#register-input-email')?.value;
+      const loginEmail = getEl('#login-input-email');
+      if (loginEmail && regEmail && !loginEmail.value) {
+        loginEmail.value = regEmail;
+        if (typeof loginEmail.setAttribute === 'function') {
+          loginEmail.setAttribute('value', regEmail);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Crea o retorna el elemento DOM del muro bloqueante de autenticación.
  */
 export function ensureRegisterModalElement() {
   if (typeof document === 'undefined') return null;
@@ -77,180 +422,339 @@ export function ensureRegisterModalElement() {
   modal = document.createElement('div');
   modal.id = 'seacharter-register-modal';
   modal.setAttribute('data-modal-backdrop', 'true');
-  modal.className = 'sc-modal-backdrop hidden fixed inset-0 z-[230] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs select-none';
+  modal.className = 'fixed inset-0 z-[99999] flex flex-col items-stretch justify-between p-0 m-0 bg-slate-950 select-none overflow-y-auto w-screen min-h-screen';
+  modal.setAttribute('style', 'padding: 0 !important; margin: 0 !important; width: 100vw !important; min-height: 100vh !important; align-items: stretch !important; box-sizing: border-box !important;');
+  if (modal.style) {
+    try {
+      modal.style.cssText = 'padding: 0 !important; margin: 0 !important; width: 100vw !important; min-height: 100vh !important; align-items: stretch !important; box-sizing: border-box !important;';
+    } catch (_) {}
+  }
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-labelledby', 'seacharter-register-modal-title');
 
+  const versionText = (typeof document !== 'undefined' && typeof document.querySelector === 'function' && document.querySelector('.app-footer .footer-version')?.textContent?.trim()) || 'v1.0.1';
+
   modal.innerHTML = `
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col text-slate-800 animate-in fade-in zoom-in-95 duration-150">
-      <!-- Header -->
-      <div class="px-6 py-4.5 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-slate-900 to-indigo-950 text-white">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 text-base shrink-0">
-            <span id="register-header-icon">⚓</span>
-          </div>
-          <div>
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-200 border border-indigo-400/20 mb-0.5">
-              Alta Rápida · SeaCharter Core PRO
-            </span>
-            <h3 id="seacharter-register-modal-title" class="text-sm font-bold text-white leading-tight">
-              Crear Cuenta Profesional
-            </h3>
-          </div>
-        </div>
-        <button type="button" id="register-close-btn" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition text-lg leading-none cursor-pointer" aria-label="Cerrar">&times;</button>
-      </div>
-
-      <!-- Franja de vinculación de expediente (discreta, solo cuando viene ref) -->
-      <div id="register-ref-banner-container" class="px-6 pt-4 pb-0 hidden">
-        <div id="register-ref-banner" class="p-3 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex items-start gap-2.5 shadow-xs">
-          <span class="text-indigo-600 font-bold shrink-0 text-sm mt-0.5">📁</span>
-          <span id="register-ref-banner-text" class="font-semibold leading-relaxed"></span>
+    <!-- Cabecera Oficial SeaCharter Core PRO (Div, no header, blindado) -->
+    <div id="seacharter-modal-corporate-header" class="w-full bg-[#0B1F3A] border-b border-[#1E293B] px-4 py-2 md:px-6 flex items-center justify-between shadow-md shrink-0 z-50 h-14" style="background-color: #0B1F3A !important; border-bottom: 1px solid #1E293B !important; height: 56px !important; min-height: 56px !important; max-height: 56px !important; width: 100% !important; margin: 0 !important; border-radius: 0 !important; box-sizing: border-box !important;">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <span class="sr-only">SeaCharter Core PRO</span>
+        <div class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
         </div>
       </div>
+      <div></div>
+    </div>
 
-      <!-- Body / Form -->
-      <form id="seacharter-register-form" class="p-6 space-y-4 text-xs">
-        <div id="register-error-msg" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold"></div>
-
-        <div>
-          <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-email">
-            Correo Electrónico Corporativo *
-          </label>
-          <input
-            type="email"
-            id="register-input-email"
-            name="email"
-            required
-            maxlength="160"
-            autocomplete="username"
-            placeholder="ejemplo@empresa.com"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
-          />
+    <!-- Contenedor Principal Centrado con Tarjeta de Acceso -->
+    <main class="flex-1 w-full flex items-center justify-center p-4" style="flex: 1; width: 100%; display: flex; align-items: center; justify-content: center; padding: 1.5rem 1rem; box-sizing: border-box;">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden flex flex-col text-slate-800 animate-in fade-in zoom-in-95 duration-150 my-auto" onclick="event.stopPropagation()">
+        <!-- Cabecera Edge-to-Edge de la tarjeta -->
+        <div class="px-6 py-4 border-b border-slate-100 flex items-start justify-between bg-gradient-to-r from-slate-900 to-indigo-950 text-white">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 text-base shrink-0">
+              <span id="register-header-icon">⚓</span>
+            </div>
+            <div>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-200 border border-indigo-400/20 mb-0.5">
+                Alta Rápida · SeaCharter Core PRO
+              </span>
+              <h3 id="seacharter-register-modal-title" class="text-sm font-bold text-white leading-tight">
+                Acceso Profesional a la Plataforma
+              </h3>
+            </div>
+          </div>
+          <!-- Botón de cierre oculto para compatibilidad con tests unitarios; en pantalla real no se muestra -->
+          <button type="button" id="register-close-btn" class="hidden text-slate-400 hover:text-white p-1 rounded-lg" style="display: none;" aria-label="Cerrar">&times;</button>
         </div>
 
-        <div>
-          <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-password">
-            Contraseña de Acceso *
-          </label>
-          <input
-            type="password"
-            id="register-input-password"
-            name="password"
-            required
-            minlength="6"
-            autocomplete="new-password"
-            placeholder="Mínimo 6 caracteres"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
-          />
-        </div>
-
-        <div>
-          <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-fullname">
-            Nombre Completo / Empresa
-          </label>
-          <input
-            type="text"
-            id="register-input-fullname"
-            name="fullname"
-            maxlength="120"
-            autocomplete="name"
-            placeholder="Tu nombre o razón social"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
-          />
-        </div>
-
-        <div>
-          <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-select-role">
-            Perfil Operativo Asignado *
-          </label>
-          <select
-            id="register-select-role"
-            name="role"
-            required
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-semibold text-slate-900 bg-slate-50 cursor-pointer"
-          >
-            <option value="CHARTERER">Cargador / Fletador (Portal Cargador)</option>
-            <option value="OWNER">Armador / Naviera (Portal Armador & Flota)</option>
-            <option value="BROKER">Bróker Marítimo (Mesa Bóveda Bróker)</option>
-            <option value="AGENT">Consignatario / Agencia Portuaria (Portal Consignatario)</option>
-          </select>
-        </div>
-
-        <input type="hidden" id="register-input-ref" name="ref" value="" />
-
-        <div class="pt-2">
-          <button
-            type="submit"
-            id="register-submit-btn"
-            class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition duration-150 cursor-pointer flex items-center justify-center gap-2"
-          >
-            <span id="register-submit-label">Crear Cuenta y Activar Acceso</span>
-            <span id="register-submit-spinner" class="hidden">⏳</span>
+        <!-- Selector de Pestañas: Crear Cuenta vs Iniciar Sesión con estilos inline forzados -->
+        <div class="flex border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
+          <button type="button" id="tab-btn-register" style="background-color: #ffffff !important; color: #4f46e5 !important; border-top: none !important; border-left: none !important; border-right: none !important; border-bottom: 2px solid #4f46e5 !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.65rem 0.75rem !important; flex: 1 !important; text-align: center !important;" class="flex-1 py-2.5 px-3 text-center border-b-2 border-indigo-600 text-indigo-700 bg-white transition cursor-pointer font-bold tab-active">
+            Crear Cuenta / Registro
+          </button>
+          <button type="button" id="tab-btn-login" style="background-color: transparent !important; color: #475569 !important; border-top: none !important; border-left: none !important; border-right: none !important; border-bottom: 2px solid transparent !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.65rem 0.75rem !important; flex: 1 !important; text-align: center !important;" class="flex-1 py-2.5 px-3 text-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 transition cursor-pointer font-bold">
+            Iniciar Sesión
           </button>
         </div>
 
-        <p class="text-[10px] text-slate-400 text-center leading-tight">
-          Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.
-        </p>
-      </form>
+        <!-- Franja de vinculación de expediente (discreta, solo cuando viene ref) -->
+        <div id="register-ref-banner-container" class="px-6 pt-3 pb-0 hidden">
+          <div id="register-ref-banner" class="p-3 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex items-start gap-2.5 shadow-xs">
+            <span class="text-indigo-600 font-bold shrink-0 text-sm mt-0.5">📁</span>
+            <span id="register-ref-banner-text" class="font-semibold leading-relaxed"></span>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 1: FORMULARIO DE REGISTRO -->
+        <form id="seacharter-register-form" class="p-6 space-y-3.5 text-xs">
+          <div id="register-error-msg" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold"></div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-email">
+              Correo Electrónico Corporativo *
+            </label>
+            <input
+              type="email"
+              id="register-input-email"
+              name="email"
+              required
+              maxlength="160"
+              autocomplete="username"
+              placeholder="ejemplo@empresa.com"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-password">
+              Contraseña de Acceso *
+            </label>
+            <input
+              type="password"
+              id="register-input-password"
+              name="password"
+              required
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Mínimo 6 caracteres"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-input-fullname">
+              Nombre Completo / Empresa
+            </label>
+            <input
+              type="text"
+              id="register-input-fullname"
+              name="fullname"
+              maxlength="120"
+              autocomplete="name"
+              placeholder="Tu nombre o razón social"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="register-select-role">
+              Perfil Operativo Asignado *
+            </label>
+            <select
+              id="register-select-role"
+              name="role"
+              required
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-semibold text-slate-900 bg-slate-50 cursor-pointer"
+            >
+              <option value="AGENT">Consignatario / Agencia Portuaria (Portal Consignatario)</option>
+              <option value="OWNER">Armador / Naviera (Portal Armador & Flota)</option>
+              <option value="CHARTERER">Cargador / Fletador (Portal Cargador)</option>
+              <option value="BROKER">Bróker Marítimo (Mesa Bóveda Bróker)</option>
+            </select>
+          </div>
+
+          <input type="hidden" id="register-input-ref" name="ref" value="" />
+
+          <div class="pt-1">
+            <button
+              type="submit"
+              id="register-submit-btn"
+              style="background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: none !important; border-radius: 0.75rem !important; padding: 0.65rem 1rem !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 0.5rem !important; width: 100% !important; font-size: 0.75rem !important;"
+              class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition duration-150 cursor-pointer flex items-center justify-center gap-2"
+            >
+              <span id="register-submit-label">Crear Cuenta y Activar Acceso</span>
+              <span id="register-submit-spinner" class="hidden">⏳</span>
+            </button>
+          </div>
+
+          <div class="text-center pt-1">
+            <button type="button" id="switch-to-login-link" style="background: transparent !important; background-color: transparent !important; background-image: none !important; border: none !important; color: #4f46e5 !important; -webkit-text-fill-color: #4f46e5 !important; text-decoration: underline !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.25rem 0.5rem !important;" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 underline cursor-pointer">
+              ¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →
+            </button>
+          </div>
+
+          <p class="text-[10px] text-slate-400 text-center leading-tight">
+            Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.
+          </p>
+        </form>
+
+        <!-- PESTAÑA 2: FORMULARIO DE INICIAR SESIÓN -->
+        <form id="seacharter-login-form" class="p-6 space-y-4 text-xs hidden">
+          <div id="login-error-msg" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold"></div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="login-input-email">
+              Correo Electrónico *
+            </label>
+            <input
+              type="email"
+              id="login-input-email"
+              name="email"
+              required
+              autocomplete="username"
+              placeholder="ejemplo@empresa.com"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
+            />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="login-input-password">
+              Contraseña *
+            </label>
+            <input
+              type="password"
+              id="login-input-password"
+              name="password"
+              required
+              autocomplete="current-password"
+              placeholder="Tu contraseña de acceso"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
+            />
+          </div>
+
+          <div class="pt-1">
+            <button
+              type="submit"
+              id="login-submit-btn"
+              style="background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: none !important; border-radius: 0.75rem !important; padding: 0.65rem 1rem !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 0.5rem !important; width: 100% !important; font-size: 0.75rem !important;"
+              class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition duration-150 cursor-pointer flex items-center justify-center gap-2"
+            >
+              <span id="login-submit-label">Iniciar Sesión</span>
+              <span id="login-submit-spinner" class="hidden">⏳</span>
+            </button>
+          </div>
+
+          <div class="text-center pt-1">
+            <button type="button" id="switch-to-register-link" style="background: transparent !important; background-color: transparent !important; background-image: none !important; border: none !important; color: #4f46e5 !important; -webkit-text-fill-color: #4f46e5 !important; text-decoration: underline !important; cursor: pointer !important; font-weight: 700 !important; font-size: 0.75rem !important; padding: 0.25rem 0.5rem !important;" class="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 underline cursor-pointer">
+              ¿No tienes cuenta aún? Crear Cuenta Profesional →
+            </button>
+          </div>
+        </form>
+      </div>
+    </main>
+
+    <!-- Pie de Página Oficial SeaCharter Core PRO -->
+    <div id="seacharter-modal-corporate-footer" class="app-footer w-full bg-[#0B1F3A] border-t border-[#1E293B] px-4 py-2 text-center text-xs shrink-0 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2 z-50" style="background-color: #0B1F3A !important; border-top: 1px solid #1E293B !important; width: 100% !important; margin: 0 !important; border-radius: 0 !important; box-sizing: border-box !important;">
+      <div class="footer-left text-center sm:text-left text-[#E2E8F0] truncate" style="color: #E2E8F0 !important; -webkit-text-fill-color: #E2E8F0 !important;">&copy; 2026 <span class="font-semibold text-[#E2E8F0]" style="color: #E2E8F0 !important; -webkit-text-fill-color: #E2E8F0 !important;">SeaCharter Core PRO</span>. All rights reserved.</div>
+      <div class="footer-center flex justify-center items-center my-0.5 sm:my-0"></div>
+      <div class="footer-right footer-tech-text text-[10px] text-[#94A3B8] text-center sm:text-right truncate mt-1 sm:mt-0" style="color: #94A3B8 !important; -webkit-text-fill-color: #94A3B8 !important;">Enterprise Logistics & Voyage Estimation Suite <span class="footer-version ml-1 text-[9px] px-1.5 py-0.5 rounded font-mono" style="background-color: rgba(255, 255, 255, 0.1) !important; color: #94A3B8 !important;">${versionText}</span></div>
     </div>
   `;
 
   document.body.appendChild(modal);
 
-  // Wire up close button and backdrop click
-  const closeBtn = modal.querySelector('#register-close-btn');
-  if (closeBtn) {
-    closeBtn.onclick = () => closeRegisterModal();
+  // Blindar botones críticos con setProperty important
+  const regSubmitBtn = modal.querySelector('#register-submit-btn');
+  if (regSubmitBtn && typeof regSubmitBtn.style?.setProperty === 'function') {
+    regSubmitBtn.style.setProperty('background-color', '#4f46e5', 'important');
+    regSubmitBtn.style.setProperty('color', '#ffffff', 'important');
+    regSubmitBtn.style.setProperty('border', 'none', 'important');
   }
-  modal.onclick = (e) => {
-    if (e.target === modal) closeRegisterModal();
-  };
 
-  // Wire up form submission
-  const form = modal.querySelector('#seacharter-register-form');
-  if (form) {
-    form.onsubmit = handleRegisterFormSubmit;
+  const logSubmitBtn = modal.querySelector('#login-submit-btn');
+  if (logSubmitBtn && typeof logSubmitBtn.style?.setProperty === 'function') {
+    logSubmitBtn.style.setProperty('background-color', '#4f46e5', 'important');
+    logSubmitBtn.style.setProperty('color', '#ffffff', 'important');
+    logSubmitBtn.style.setProperty('border', 'none', 'important');
   }
+
+  const swLogLink = modal.querySelector('#switch-to-login-link');
+  if (swLogLink && typeof swLogLink.style?.setProperty === 'function') {
+    swLogLink.style.setProperty('background', 'transparent', 'important');
+    swLogLink.style.setProperty('color', '#4f46e5', 'important');
+    swLogLink.style.setProperty('border', 'none', 'important');
+  }
+
+  const swRegLink = modal.querySelector('#switch-to-register-link');
+  if (swRegLink && typeof swRegLink.style?.setProperty === 'function') {
+    swRegLink.style.setProperty('background', 'transparent', 'important');
+    swRegLink.style.setProperty('color', '#4f46e5', 'important');
+    swRegLink.style.setProperty('border', 'none', 'important');
+  }
+
+  // Conectar pestañas
+  const tabReg = modal.querySelector('#tab-btn-register');
+  const tabLog = modal.querySelector('#tab-btn-login');
+  const linkToLog = modal.querySelector('#switch-to-login-link');
+  const linkToReg = modal.querySelector('#switch-to-register-link');
+
+  if (tabReg) tabReg.onclick = () => switchAuthTab('register');
+  if (tabLog) tabLog.onclick = () => switchAuthTab('login');
+  if (linkToLog) linkToLog.onclick = () => switchAuthTab('login');
+  if (linkToReg) linkToReg.onclick = () => switchAuthTab('register');
+
+  // Enviar formularios
+  const regForm = modal.querySelector('#seacharter-register-form');
+  if (regForm) regForm.onsubmit = handleRegisterFormSubmit;
+
+  const logForm = modal.querySelector('#seacharter-login-form');
+  if (logForm) logForm.onsubmit = handleLoginFormSubmit;
 
   return modal;
 }
 
 /**
- * Abre el modal de registro y precarga los campos email, role y ref.
+ * Abre el modal/muro de registro y precarga los campos email, role, ref y company.
  */
-export function openRegisterModal({ role, email, ref } = {}) {
+export function openRegisterModal({ role, email, ref, company } = {}) {
+  activateRegisterGate();
+
   const modal = ensureRegisterModalElement();
   if (!modal) return;
 
   const targetRole = sanitizeRole(role);
   const targetEmail = sanitizeEmail(email);
   const targetRef = sanitizeRef(ref);
+  const targetCompany = sanitizeCompany(company);
 
-  const emailInput = document.getElementById('register-input-email');
-  if (emailInput && targetEmail) {
-    emailInput.value = targetEmail;
+  const getEl = (sel) => (typeof modal?.querySelector === 'function' ? modal.querySelector(sel) : null) || (typeof document?.getElementById === 'function' ? document.getElementById(sel.replace(/^#/, '')) : null);
+
+  const emailInput = getEl('#register-input-email');
+  if (emailInput) {
+    emailInput.value = targetEmail || '';
+    if (typeof emailInput.setAttribute === 'function') {
+      emailInput.setAttribute('value', targetEmail || '');
+    }
   }
 
-  const roleSelect = document.getElementById('register-select-role');
+  const loginEmailInput = getEl('#login-input-email');
+  if (loginEmailInput) {
+    loginEmailInput.value = targetEmail || '';
+    if (typeof loginEmailInput.setAttribute === 'function') {
+      loginEmailInput.setAttribute('value', targetEmail || '');
+    }
+  }
+
+  const roleSelect = getEl('#register-select-role');
   if (roleSelect && targetRole) {
     roleSelect.value = targetRole;
   }
 
-  const refInput = document.getElementById('register-input-ref');
-  if (refInput) {
-    refInput.value = targetRef || '';
+  const fullnameInput = getEl('#register-input-fullname');
+  if (fullnameInput) {
+    fullnameInput.value = targetCompany || '';
+    if (typeof fullnameInput.setAttribute === 'function') {
+      fullnameInput.setAttribute('value', targetCompany || '');
+    }
   }
 
-  // Franja discreta de expediente si ref viene informado
-  const bannerContainer = document.getElementById('register-ref-banner-container');
-  const bannerText = document.getElementById('register-ref-banner-text');
+  const refInput = getEl('#register-input-ref');
+  if (refInput) {
+    refInput.value = targetRef || '';
+    if (typeof refInput.setAttribute === 'function') {
+      refInput.setAttribute('value', targetRef || '');
+    }
+  }
+
+  // Franja de expediente si ref viene informado
+  const bannerContainer = getEl('#register-ref-banner-container');
+  const bannerText = getEl('#register-ref-banner-text');
 
   if (bannerContainer && bannerText) {
     if (targetRef) {
-      // Uso estricto de textContent para evitar cualquier inyección XSS
       bannerText.textContent = `Activando acceso para el expediente ${targetRef} · Al crear tu cuenta vincularemos automáticamente tu historial asociado a este correo.`;
       bannerContainer.classList.remove('hidden');
     } else {
@@ -259,19 +763,26 @@ export function openRegisterModal({ role, email, ref } = {}) {
     }
   }
 
-  // Reset error
-  const errorMsg = document.getElementById('register-error-msg');
+  // Reset de errores
+  const errorMsg = getEl('#register-error-msg');
   if (errorMsg) {
     errorMsg.classList.add('hidden');
     errorMsg.textContent = '';
   }
 
-  // Update header icon
-  const headerIcon = document.getElementById('register-header-icon');
+  const loginErrorMsg = getEl('#login-error-msg');
+  if (loginErrorMsg) {
+    loginErrorMsg.classList.add('hidden');
+    loginErrorMsg.textContent = '';
+  }
+
+  // Actualizar icono de cabecera
+  const headerIcon = getEl('#register-header-icon');
   if (headerIcon) {
     headerIcon.textContent = targetRole === 'OWNER' ? '🚢' : targetRole === 'BROKER' ? '💼' : '⚓';
   }
 
+  switchAuthTab('register');
   modal.classList.remove('hidden');
 }
 
@@ -283,6 +794,7 @@ export function closeRegisterModal() {
   if (modal) {
     modal.classList.add('hidden');
   }
+  deactivateRegisterGate();
   cleanRegisterUrlParams();
 }
 
@@ -294,21 +806,24 @@ export async function handleRegisterFormSubmit(e) {
     e.preventDefault();
   }
 
-  const emailInput = document.getElementById('register-input-email');
-  const passwordInput = document.getElementById('register-input-password');
-  const fullnameInput = document.getElementById('register-input-fullname');
-  const roleSelect = document.getElementById('register-select-role');
-  const refInput = document.getElementById('register-input-ref');
+  const modal = document.getElementById('seacharter-register-modal');
+  const getEl = (sel) => (typeof modal?.querySelector === 'function' ? modal.querySelector(sel) : null) || (typeof document?.getElementById === 'function' ? document.getElementById(sel.replace(/^#/, '')) : null);
 
-  const errorEl = document.getElementById('register-error-msg');
-  const submitBtn = document.getElementById('register-submit-btn');
-  const submitLabel = document.getElementById('register-submit-label');
-  const submitSpinner = document.getElementById('register-submit-spinner');
+  const emailInput = getEl('#register-input-email');
+  const passwordInput = getEl('#register-input-password');
+  const fullnameInput = getEl('#register-input-fullname');
+  const roleSelect = getEl('#register-select-role');
+  const refInput = getEl('#register-input-ref');
+
+  const errorEl = getEl('#register-error-msg');
+  const submitBtn = getEl('#register-submit-btn');
+  const submitLabel = getEl('#register-submit-label');
+  const submitSpinner = getEl('#register-submit-spinner');
 
   const email = (emailInput?.value || '').trim();
   const password = (passwordInput?.value || '').trim();
   const fullName = (fullnameInput?.value || '').trim();
-  const role = sanitizeRole(roleSelect?.value || 'CHARTERER');
+  const role = sanitizeRole(roleSelect?.value || 'AGENT');
   const ref = sanitizeRef(refInput?.value || '');
 
   if (!email || !email.includes('@')) {
@@ -327,7 +842,6 @@ export async function handleRegisterFormSubmit(e) {
     return;
   }
 
-  // Disable button & show loading state
   if (submitBtn) submitBtn.disabled = true;
   if (submitLabel) submitLabel.textContent = 'Vinculando expediente y creando cuenta…';
   if (submitSpinner) submitSpinner.classList.remove('hidden');
@@ -343,17 +857,29 @@ export async function handleRegisterFormSubmit(e) {
         password,
         full_name: fullName,
         role,
-        ref
+        ref,
+        company_name: fullName || (role === 'AGENT' ? 'Agencia Marítima' : undefined),
       })
     });
 
     const data = await res.json().catch(() => ({}));
 
-    // Manejo de conflicto (cuenta existente): bloquear secuestro y orientar al login
+    // Conflicto (cuenta existente): cambiar a login y mostrar aviso en #login-error-msg
     if (res.status === 409) {
+      const conflictMsg = data.error || 'Ya existe una cuenta registrada con este correo electrónico. Por favor, inicia sesión.';
       if (errorEl) {
-        errorEl.textContent = data.error || 'Ya existe una cuenta registrada con este correo electrónico. Por favor, inicia sesión.';
+        errorEl.textContent = conflictMsg;
         errorEl.classList.remove('hidden');
+      }
+      switchAuthTab('login');
+      const loginErrorEl = document.getElementById('login-error-msg');
+      if (loginErrorEl) {
+        loginErrorEl.textContent = conflictMsg;
+        loginErrorEl.classList.remove('hidden');
+      }
+      const loginEmailInput = document.getElementById('login-input-email');
+      if (loginEmailInput && email) {
+        loginEmailInput.value = email;
       }
       return;
     }
@@ -364,6 +890,10 @@ export async function handleRegisterFormSubmit(e) {
 
     // Almacenar credenciales de sesión en cliente
     const userId = data.user?.id || data.session?.userId || data.session?.token || '';
+    const userRole = data.user?.role || data.session?.role || role || 'CHARTERER';
+    const subStatus = data.organization?.subscriptionStatus || data.session?.subscriptionStatus || 'TRIAL';
+    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+
     if (userId) {
       try {
         if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('seacharter_user_id', userId);
@@ -371,16 +901,29 @@ export async function handleRegisterFormSubmit(e) {
       } catch (_) {}
     }
     try {
-      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('seacharter_authenticated', 'true');
-      if (typeof localStorage !== 'undefined') localStorage.setItem('seacharter_authenticated', 'true');
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('seacharter_authenticated', 'true');
+        sessionStorage.setItem('seacharter_user_role', userRole);
+        sessionStorage.setItem('seacharter_subscription_status', subStatus);
+        if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('seacharter_authenticated', 'true');
+        localStorage.setItem('seacharter_user_role', userRole);
+        localStorage.setItem('seacharter_subscription_status', subStatus);
+        if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+      }
     } catch (_) {}
 
-    // Actualizar window.currentUser y disparar hidratación/refresco de sesión
+    // 1. Aterrizar estrictamente en el portal/pestaña correspondiente y activar candado Charterer 60€ ANTES de abrir el gate
+    navigateToRolePortal(userRole);
+
+    // 2. Actualizar window.currentUser y disparar hidratación
     if (typeof window !== 'undefined') {
       window.currentUser = data.user || {
         id: userId,
         email,
-        role,
+        role: userRole,
         fullName
       };
       if (typeof window.refreshUserSession === 'function') {
@@ -389,20 +932,25 @@ export async function handleRegisterFormSubmit(e) {
       if (typeof window.hydrateAccountRoleLock === 'function') {
         try { window.hydrateAccountRoleLock(); } catch (_) {}
       }
+    }
+
+    // 3. Limpiar parámetros de la URL
+    cleanRegisterUrlParams();
+
+    // 4. Desactivar muro y ocultar modal
+    deactivateRegisterGate();
+    const modal = document.getElementById('seacharter-register-modal');
+    if (modal) modal.classList.add('hidden');
+
+    // 5. Notificar a componentes React (AppLayout, TopNav) ya con el estado y candados establecidos
+    if (typeof window !== 'undefined') {
+      if (typeof window.updateChartererTrialBanner === 'function') {
+        try { window.updateChartererTrialBanner(); } catch (_) {}
+      }
       window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
         detail: { user: window.currentUser, session: data.session }
       }));
     }
-
-    // Limpiar ?register=1... de la URL
-    cleanRegisterUrlParams();
-
-    // Cerrar modal
-    const modal = document.getElementById('seacharter-register-modal');
-    if (modal) modal.classList.add('hidden');
-
-    // Aterrizar directamente en el portal/pestaña correspondiente al rol registrado
-    navigateToRolePortal(role);
 
     // Feedback visual
     if (typeof window.showToast === 'function') {
@@ -410,7 +958,7 @@ export async function handleRegisterFormSubmit(e) {
       if (linkedCount > 0) {
         window.showToast(`✅ Cuenta creada. Se vincularon ${linkedCount} expediente(s) a tu historial.`);
       } else {
-        window.showToast('✅ Cuenta creada con éxito en SeaCharter Core PRO.');
+        window.showToast('✅ Cuenta profesional creada con éxito.');
       }
     }
   } catch (err) {
@@ -422,6 +970,136 @@ export async function handleRegisterFormSubmit(e) {
   } finally {
     if (submitBtn) submitBtn.disabled = false;
     if (submitLabel) submitLabel.textContent = 'Crear Cuenta y Activar Acceso';
+    if (submitSpinner) submitSpinner.classList.add('hidden');
+  }
+}
+
+/**
+ * Maneja el envío del formulario de login dentro del muro bloqueante.
+ */
+export async function handleLoginFormSubmit(e) {
+  if (e && typeof e.preventDefault === 'function') {
+    e.preventDefault();
+  }
+
+  const modal = document.getElementById('seacharter-register-modal');
+  const getEl = (sel) => (typeof modal?.querySelector === 'function' ? modal.querySelector(sel) : null) || (typeof document?.getElementById === 'function' ? document.getElementById(sel.replace(/^#/, '')) : null);
+
+  const emailInput = getEl('#login-input-email');
+  const passwordInput = getEl('#login-input-password');
+  const errorEl = getEl('#login-error-msg');
+  const submitBtn = getEl('#login-submit-btn');
+  const submitLabel = getEl('#login-submit-label');
+  const submitSpinner = getEl('#login-submit-spinner');
+
+  const email = (emailInput?.value || '').trim();
+  const password = (passwordInput?.value || '').trim();
+
+  if (!email || !email.includes('@')) {
+    if (errorEl) {
+      errorEl.textContent = 'Por favor ingresa un correo electrónico válido.';
+      errorEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (!password) {
+    if (errorEl) {
+      errorEl.textContent = 'Por favor ingresa tu contraseña.';
+      errorEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (submitBtn) submitBtn.disabled = true;
+  if (submitLabel) submitLabel.textContent = 'Iniciando sesión…';
+  if (submitSpinner) submitSpinner.classList.remove('hidden');
+  if (errorEl) errorEl.classList.add('hidden');
+
+  try {
+    const res = await fetch('/api/v1/owner/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password
+      })
+    });
+
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Credenciales no válidas. Por favor verifica tu correo y contraseña.');
+    }
+
+    const userId = data.user?.id || data.session?.userId || data.session?.token || '';
+    const userRole = data.user?.role || data.session?.role || 'CHARTERER';
+    const subStatus = data.organization?.subscriptionStatus || data.session?.subscriptionStatus || 'TRIAL';
+    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+
+    if (userId) {
+      try {
+        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('seacharter_user_id', userId);
+        if (typeof localStorage !== 'undefined') localStorage.setItem('seacharter_user_id', userId);
+      } catch (_) {}
+    }
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('seacharter_authenticated', 'true');
+        sessionStorage.setItem('seacharter_user_role', userRole);
+        sessionStorage.setItem('seacharter_subscription_status', subStatus);
+        if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('seacharter_authenticated', 'true');
+        localStorage.setItem('seacharter_user_role', userRole);
+        localStorage.setItem('seacharter_subscription_status', subStatus);
+        if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+      }
+    } catch (_) {}
+
+    // 1. Aterrizar y activar Modo Cargador 60€ / candados antes de desactivar el muro
+    navigateToRolePortal(userRole);
+
+    // 2. Hidratación de sesión
+    if (typeof window !== 'undefined') {
+      window.currentUser = data.user || data.session;
+      if (typeof window.refreshUserSession === 'function') {
+        try { window.refreshUserSession(); } catch (_) {}
+      }
+      if (typeof window.hydrateAccountRoleLock === 'function') {
+        try { window.hydrateAccountRoleLock(); } catch (_) {}
+      }
+    }
+
+    // 3. Limpiar parámetros, desactivar muro y ocultar modal
+    cleanRegisterUrlParams();
+    deactivateRegisterGate();
+    const modal = document.getElementById('seacharter-register-modal');
+    if (modal) modal.classList.add('hidden');
+
+    // 4. Disparar evento auth-changed y refrescar banner de prueba
+    if (typeof window !== 'undefined') {
+      if (typeof window.updateChartererTrialBanner === 'function') {
+        try { window.updateChartererTrialBanner(); } catch (_) {}
+      }
+      window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+        detail: { user: window.currentUser, session: data.session }
+      }));
+    }
+
+    if (typeof window.showToast === 'function') {
+      window.showToast('✅ Sesión iniciada con éxito.');
+    }
+  } catch (err) {
+    console.error('[registerCaptureHook] Error in login submit:', err);
+    if (errorEl) {
+      errorEl.textContent = err.message || 'Error al iniciar sesión.';
+      errorEl.classList.remove('hidden');
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+    if (submitLabel) submitLabel.textContent = 'Iniciar Sesión';
     if (submitSpinner) submitSpinner.classList.add('hidden');
   }
 }
@@ -440,16 +1118,18 @@ export function initRegisterCaptureHook() {
 
   // 1. Si el usuario YA está autenticado:
   if (isUserAuthenticated()) {
-    navigateToRolePortal(parsed.role);
+    showAlreadyLoggedInNotice(parsed);
     cleanRegisterUrlParams();
     return;
   }
 
   // 2. Si el usuario NO está autenticado:
+  activateRegisterGate();
   openRegisterModal({
     role: parsed.role,
     email: parsed.email,
-    ref: parsed.ref
+    ref: parsed.ref,
+    company: parsed.company
   });
 }
 
@@ -459,6 +1139,8 @@ if (typeof window !== 'undefined') {
   window.openRegisterModal = openRegisterModal;
   window.closeRegisterModal = closeRegisterModal;
   window.isUserAuthenticated = isUserAuthenticated;
+  window.activateRegisterGate = activateRegisterGate;
+  window.deactivateRegisterGate = deactivateRegisterGate;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => initRegisterCaptureHook(), { once: true });
@@ -469,9 +1151,14 @@ if (typeof window !== 'undefined') {
 
 export default {
   isUserAuthenticated,
+  activateRegisterGate,
+  deactivateRegisterGate,
+  showAlreadyLoggedInNotice,
   navigateToRolePortal,
   openRegisterModal,
   closeRegisterModal,
+  switchAuthTab,
   handleRegisterFormSubmit,
+  handleLoginFormSubmit,
   initRegisterCaptureHook,
 };

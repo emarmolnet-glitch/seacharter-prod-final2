@@ -407,12 +407,30 @@ export function buildPdaRequestTemplateText(data = {}) {
   const laycan = (data.laycan || (isEs ? 'Pronto / Prompt' : 'Prompt / PPT')).trim();
   const currency = (data.currency || 'USD').toUpperCase();
 
-  const dwt = data.vesselDwt ? `${Number(data.vesselDwt).toLocaleString('en-US')} MT` : 'TBN';
-  const gt = data.vesselGt ? String(data.vesselGt) : 'TBN';
-  const nrt = data.vesselNrt ? String(data.vesselNrt) : 'TBN';
-  const loa = data.vesselLoa ? `${data.vesselLoa} m` : 'TBN';
-  const beam = data.vesselBeam ? `${data.vesselBeam} m` : '';
-  const draft = data.vesselDraft ? `${data.vesselDraft} m` : 'TBN';
+  const parsedDwt = Number(data.vesselDwt);
+  const dwt = (data.vesselDwt != null && data.vesselDwt !== '' && !isNaN(parsedDwt) && parsedDwt > 0)
+    ? `${parsedDwt.toLocaleString('en-US')} MT`
+    : 'TBN';
+  const parsedGt = Number(data.vesselGt);
+  const gt = (data.vesselGt != null && data.vesselGt !== '' && !isNaN(parsedGt) && parsedGt > 0)
+    ? String(parsedGt)
+    : (data.vesselGt && String(data.vesselGt).trim() && data.vesselGt !== '0' ? String(data.vesselGt).trim() : 'TBN');
+  const parsedNrt = Number(data.vesselNrt);
+  const nrt = (data.vesselNrt != null && data.vesselNrt !== '' && !isNaN(parsedNrt) && parsedNrt > 0)
+    ? String(parsedNrt)
+    : (data.vesselNrt && String(data.vesselNrt).trim() && data.vesselNrt !== '0' ? String(data.vesselNrt).trim() : 'TBN');
+  const parsedLoa = Number(data.vesselLoa);
+  const loa = (data.vesselLoa != null && data.vesselLoa !== '' && !isNaN(parsedLoa) && parsedLoa > 0)
+    ? `${parsedLoa} m`
+    : 'TBN';
+  const parsedBeam = Number(data.vesselBeam);
+  const beam = (data.vesselBeam != null && data.vesselBeam !== '' && !isNaN(parsedBeam) && parsedBeam > 0)
+    ? `${parsedBeam} m`
+    : '';
+  const parsedDraft = Number(data.vesselDraft);
+  const draft = (data.vesselDraft != null && data.vesselDraft !== '' && !isNaN(parsedDraft) && parsedDraft > 0)
+    ? `${parsedDraft} m`
+    : 'TBN';
 
   if (isEs) {
     return [
@@ -2064,6 +2082,7 @@ export default function BrokerDeskWorkspace() {
   const [drawerPdaOverrides, setDrawerPdaOverrides] = useState({});
   const [activePdaLeg, setActivePdaLeg] = useState('ORIGIN'); // 'ORIGIN' | 'DESTINATION'
   const [isAddingPda, setIsAddingPda] = useState(false);
+  const [isInvitingAgentPda, setIsInvitingAgentPda] = useState(false);
   const [pdaFormAgentName, setPdaFormAgentName] = useState('');
   const [pdaFormAgentEmail, setPdaFormAgentEmail] = useState('');
   const [pdaFormAmount, setPdaFormAmount] = useState('');
@@ -2517,6 +2536,11 @@ export default function BrokerDeskWorkspace() {
   const [pdaInvitePortRoleMap, setPdaInvitePortRoleMap] = useState({});
   const [pdaInviteAgencyNameMap, setPdaInviteAgencyNameMap] = useState({});
   const [pdaInviteAgencyEmailMap, setPdaInviteAgencyEmailMap] = useState({});
+  const [pdaInviteCompanyIdMap, setPdaInviteCompanyIdMap] = useState({});
+  const [pdaInviteSelectedAgentKeyMap, setPdaInviteSelectedAgentKeyMap] = useState({});
+  const [pdaInviteAgentFilterMap, setPdaInviteAgentFilterMap] = useState({});
+  const [pdaPortAgentsMap, setPdaPortAgentsMap] = useState({});
+  const [isLoadingPdaPortAgentsMap, setIsLoadingPdaPortAgentsMap] = useState({});
   const [pdaInviteProtectMap, setPdaInviteProtectMap] = useState({});
   const [isSendingPdaInviteMap, setIsSendingPdaInviteMap] = useState({});
   const [pdaInviteResultMap, setPdaInviteResultMap] = useState({});
@@ -2902,6 +2926,9 @@ export default function BrokerDeskWorkspace() {
 
   // State: Modal Solicitud de PDA (Costes Portuarios)
   const [pdaRequestModalOpen, setPdaRequestModalOpen] = useState(false);
+  const [isSendingModalPdaInvite, setIsSendingModalPdaInvite] = useState(false);
+  const [modalPdaInviteResult, setModalPdaInviteResult] = useState(null);
+  const [copiedModalPdaInvite, setCopiedModalPdaInvite] = useState(false);
   const [pdaRequestData, setPdaRequestData] = useState({
     portName: '',
     operation: 'LOADING',
@@ -6915,6 +6942,7 @@ export default function BrokerDeskWorkspace() {
     const agencyEmail = (pdaInviteAgencyEmailMap[fixId] || '').trim();
     const agencyName = (pdaInviteAgencyNameMap[fixId] || '').trim();
     const protectAgencyNomination = Boolean(pdaInviteProtectMap[fixId]);
+    const companyId = pdaInviteCompanyIdMap[fixId] || null;
 
     if (!agencyEmail) {
       showNotice('Por favor indique el email de la agencia consignataria', 'error');
@@ -6934,11 +6962,19 @@ export default function BrokerDeskWorkspace() {
         },
         body: JSON.stringify({
           fixtureId: fixId,
+          fixture_id: fixId,
           portRole,
+          port_role: portRole,
           portName,
+          port_name: portName,
           agencyName: agencyName || 'Agencia Consignataria',
+          agency_name: agencyName || 'Agencia Consignataria',
           agencyEmail,
+          agency_email: agencyEmail,
+          companyId,
+          company_id: companyId,
           protectAgencyNomination,
+          protect_agency_nomination: protectAgencyNomination,
         }),
       });
 
@@ -6951,10 +6987,17 @@ export default function BrokerDeskWorkspace() {
       }
 
       setPdaInviteResultMap((prev) => ({ ...prev, [fixId]: data }));
+      const legToUpdate = portRole === 'POL' ? 'ORIGIN' : 'DESTINATION';
+      updateFixturePdaStatus(fixId, legToUpdate, 'REQUESTED', {
+        agentName: agencyName || 'Agencia Consignataria',
+        date: new Date().toISOString(),
+      }, brokerUserId);
+      setDrawerPdasList((prev) => [...prev]);
+
       if (data.email_sent) {
         showNotice(`Solicitud de PDA enviada con éxito a ${agencyEmail} vía Resend`, 'success');
       } else {
-        showNotice(`Solicitud de PDA registrada. ${data.email_error ? 'Aviso Resend: ' + data.email_error : 'Email no enviado'}. Enlace disponible.`, 'info');
+        showNotice(`Solicitud de PDA registrada. ${data.warning || data.email_error ? 'Aviso Resend: ' + (data.warning || data.email_error) : 'Email no enviado'}. Enlace disponible para copiar o WhatsApp.`, 'info');
       }
 
       await loadFixturesData();
@@ -6963,6 +7006,196 @@ export default function BrokerDeskWorkspace() {
       showNotice('Error de conexión al enviar la solicitud de PDA', 'error');
     } finally {
       setIsSendingPdaInviteMap((prev) => ({ ...prev, [fixId]: false }));
+    }
+  };
+
+  // Cargar / Filtrar Agentes Consignatarios de DataBridge para el puerto activo de la PDA
+  const loadDataBridgeAgentsForPort = useCallback(async (portName, role = 'POL', secondaryPort = '') => {
+    const cleanPort = String(portName || '').trim();
+    if (!cleanPort || cleanPort.toUpperCase() === 'POL' || cleanPort.toUpperCase() === 'POD') return;
+
+    if (pdaPortAgentsMap[cleanPort] && pdaPortAgentsMap[cleanPort].length > 0) {
+      return;
+    }
+
+    setIsLoadingPdaPortAgentsMap((prev) => ({ ...prev, [cleanPort]: true }));
+
+    try {
+      const isPol = role === 'POL';
+      const cleanSecondary = String(secondaryPort || '').trim();
+      const matchParams = {
+        polName: isPol ? cleanPort : (cleanSecondary && cleanSecondary.toUpperCase() !== 'POL' && cleanSecondary.toUpperCase() !== 'POD' ? cleanSecondary : undefined),
+        podName: !isPol ? cleanPort : (cleanSecondary && cleanSecondary.toUpperCase() !== 'POL' && cleanSecondary.toUpperCase() !== 'POD' ? cleanSecondary : undefined),
+        limit: 50,
+      };
+
+      const res = await fetchBrokerMatch(matchParams);
+      let activeAgents = [];
+      let otherPortAgents = [];
+
+      if (res?.success) {
+        const rawLoad = Array.isArray(res.loadAgents) ? res.loadAgents : [];
+        const rawDisch = Array.isArray(res.dischargeAgents) ? res.dischargeAgents : [];
+
+        if (isPol) {
+          activeAgents = rawLoad.map((a) => ({ ...a, port_name: a.port_name || a.port || cleanPort }));
+          otherPortAgents = rawDisch.map((a) => ({ ...a, port_name: a.port_name || a.port || cleanSecondary || 'Destino' }));
+        } else {
+          activeAgents = rawDisch.map((a) => ({ ...a, port_name: a.port_name || a.port || cleanPort }));
+          otherPortAgents = rawLoad.map((a) => ({ ...a, port_name: a.port_name || a.port || cleanSecondary || 'Origen' }));
+        }
+      }
+
+      // Complementar activeAgents con contactos locales de la cartera si coinciden con el puerto
+      if (Array.isArray(contacts)) {
+        const portLower = cleanPort.toLowerCase();
+        const matchingLocal = contacts.filter((c) => {
+          const isAgent = ['PORT_AGENT', 'AGENT_ORIGIN', 'AGENT_DESTINATION', 'LOAD_AGENT', 'DISCHARGE_AGENT'].includes(c.contact_role);
+          if (!isAgent) return false;
+          const tags = Array.isArray(c.tags) ? c.tags.join(' ').toLowerCase() : String(c.tags || '').toLowerCase();
+          const notes = String(c.private_notes || '').toLowerCase();
+          const name = String(c.custom_name || '').toLowerCase();
+          return tags.includes(portLower) || notes.includes(portLower) || name.includes(portLower);
+        }).map((c) => ({
+          company_id: c.company_id || c.id,
+          company_name: c.custom_name,
+          effective_email: c.resolved_email || c.email,
+          email: c.resolved_email || c.email,
+          databridge_trust_rating: c.is_favorite ? 5.0 : null,
+          port_name: cleanPort,
+        }));
+
+        matchingLocal.forEach((loc) => {
+          if (!activeAgents.some((fa) => (fa.company_id && fa.company_id === loc.company_id) || fa.company_name?.toLowerCase() === loc.company_name?.toLowerCase())) {
+            activeAgents.push(loc);
+          }
+        });
+      }
+
+      setPdaPortAgentsMap((prev) => {
+        const next = { ...prev, [cleanPort]: activeAgents };
+        if (cleanSecondary && otherPortAgents.length > 0 && !prev[cleanSecondary]) {
+          next[cleanSecondary] = otherPortAgents;
+        }
+        return next;
+      });
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice loading DataBridge port agents for PDA:', err);
+    } finally {
+      setIsLoadingPdaPortAgentsMap((prev) => ({ ...prev, [cleanPort]: false }));
+    }
+  }, [pdaPortAgentsMap, contacts]);
+
+  // Selección de Agencia DataBridge en el mini-formulario
+  const handleSelectDataBridgeAgent = (fixtureId, agentKey, availableAgents) => {
+    setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [fixtureId]: agentKey }));
+
+    if (!agentKey || agentKey === 'MANUAL') {
+      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [fixtureId]: null }));
+      return;
+    }
+
+    const selected = (Array.isArray(availableAgents) ? availableAgents : []).find(
+      (a) => String(a.company_id || a.id || a.company_name) === String(agentKey)
+    );
+
+    if (selected) {
+      const agName = selected.company_name || selected.custom_name || selected.name || '';
+      const agEmail = selected.effective_email || selected.resolved_email || selected.counterparty_email || selected.email || '';
+      const agCompanyId = selected.company_id || selected.id || null;
+
+      setPdaInviteAgencyNameMap((prev) => ({ ...prev, [fixtureId]: agName }));
+      setPdaInviteAgencyEmailMap((prev) => ({ ...prev, [fixtureId]: agEmail }));
+      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [fixtureId]: agCompanyId }));
+    }
+  };
+
+  // Enviar Solicitud de PDA a Consignatario desde el Modal (Portal PDA / Resend)
+  const handleSendPdaPortalInviteFromModal = async () => {
+    const agencyEmail = (pdaRequestData.agentEmail || '').trim();
+    if (!agencyEmail) {
+      showNotice('Por favor indique el email de la agencia consignataria', 'error');
+      return;
+    }
+
+    setIsSendingModalPdaInvite(true);
+    setModalPdaInviteResult(null);
+
+    const fixId = drawerFixture?.id || selectedCargo?.fixture_id || (selectedCargo?.status ? selectedCargo?.id : null);
+    const portRole = (pdaRequestData.operation === 'DISCHARGING' || isDischargeAgentSubTab) ? 'POD' : 'POL';
+    const portName = (pdaRequestData.portName || (portRole === 'POL' ? (drawerFixture?.load_port || selectedCargo?.loadPort || 'POL') : (drawerFixture?.discharge_port || selectedCargo?.dischargePort || 'POD'))).trim();
+    const agencyName = (pdaRequestData.agentName || 'Agencia Consignataria').trim();
+
+    try {
+      const res = await fetch('/api/send-pda-invite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify({
+          fixture_id: fixId || undefined,
+          fixtureId: fixId || undefined,
+          port_role: portRole,
+          portRole: portRole,
+          port_name: portName,
+          portName: portName,
+          agency_name: agencyName,
+          agencyName: agencyName,
+          agency_email: agencyEmail,
+          agencyEmail: agencyEmail,
+          protect_agency_nomination: Boolean(pdaRequestData.protectAgencyNomination),
+          cargo_type: pdaRequestData.cargoType,
+          quantity_mt: pdaRequestData.quantityMt,
+          vessel_specs: {
+            vesselName: pdaRequestData.vesselName,
+            vesselImo: pdaRequestData.vesselImo,
+            dwt: pdaRequestData.vesselDwt,
+            gt: pdaRequestData.vesselGt,
+            nrt: pdaRequestData.vesselNrt,
+            loa: pdaRequestData.vesselLoa,
+            beam: pdaRequestData.vesselBeam,
+            draft: pdaRequestData.vesselDraft,
+          },
+          notes: pdaRequestText || '',
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+        showNotice(data.error || 'Error al enviar la solicitud de PDA al consignatario', 'error');
+        setIsSendingModalPdaInvite(false);
+        return;
+      }
+
+      setModalPdaInviteResult(data);
+
+      const effectiveFixId = fixId || data.fixture_id;
+      if (effectiveFixId) {
+        const leg = portRole === 'POD' ? 'DESTINATION' : 'ORIGIN';
+        updateFixturePdaStatus(effectiveFixId, leg, 'REQUESTED', {
+          agentName: agencyName,
+          date: new Date().toISOString(),
+        }, brokerUserId);
+        setDrawerPdasList((prev) => [...prev]);
+      }
+
+      if (data.email_sent) {
+        showNotice(`Invitación PDA enviada con éxito a ${agencyEmail} vía Resend`, 'success');
+      } else {
+        showNotice(`Invitación PDA registrada. ${data.warning || data.email_error ? 'Aviso Resend: ' + (data.warning || data.email_error) : 'Email no enviado'}. Enlace disponible para copiar o WhatsApp.`, 'info');
+      }
+
+      if (typeof loadFixturesData === 'function') {
+        await loadFixturesData();
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending PDA invite from modal:', err);
+      showNotice('Error de conexión al enviar la invitación de PDA', 'error');
+    } finally {
+      setIsSendingModalPdaInvite(false);
     }
   };
 
@@ -8536,6 +8769,8 @@ export default function BrokerDeskWorkspace() {
     setPdaRequestData(initial);
     setPdaRequestText(buildPdaRequestTemplateText(initial));
     setPdaCopyFeedback('');
+    setModalPdaInviteResult(null);
+    setCopiedModalPdaInvite(false);
     setPdaRequestModalOpen(true);
   };
 
@@ -13541,10 +13776,35 @@ export default function BrokerDeskWorkspace() {
                           return null;
                         })()}
 
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddingPda(false);
+                            const currentRole = activePdaLeg === 'ORIGIN' ? 'POL' : 'POD';
+                            setPdaInvitePortRoleMap((prev) => ({ ...prev, [f.id]: currentRole }));
+                            const targetPort = currentRole === 'POL' ? f.load_port : f.discharge_port;
+                            const otherPort = currentRole === 'POL' ? f.discharge_port : f.load_port;
+                            loadDataBridgeAgentsForPort(targetPort, currentRole, otherPort);
+                            setIsInvitingAgentPda((prev) => !prev);
+                          }}
+                          className={`px-2 py-1 rounded-md font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs border ${
+                            isInvitingAgentPda
+                              ? 'bg-blue-600 text-white border-blue-700'
+                              : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
+                          }`}
+                          title="Invitar consignatario a cotizar PDA mediante enlace mágico Zero-Leak"
+                        >
+                          <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                          <span>Invitar Consignatario (Enlace PDA)</span>
+                        </button>
+
                         {!isAddingPda && (
                           <button
                             type="button"
-                            onClick={() => setIsAddingPda(true)}
+                            onClick={() => {
+                              setIsAddingPda(true);
+                              setIsInvitingAgentPda(false);
+                            }}
                             className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
                           >
                             <i className="fa-solid fa-plus text-[9px]"></i>
@@ -13553,6 +13813,299 @@ export default function BrokerDeskWorkspace() {
                         )}
                       </div>
                     </div>
+
+                    {/* Mini-Formulario Invitar Consignatario (Enlace PDA) */}
+                    {isInvitingAgentPda && (() => {
+                      const currentRole = pdaInvitePortRoleMap[f.id] || (activePdaLeg === 'ORIGIN' ? 'POL' : 'POD');
+                      const currentPortName = String(currentRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD')).trim();
+                      const secondaryPortName = String(currentRole === 'POL' ? (f.discharge_port || 'POD') : (f.load_port || 'POL')).trim();
+
+                      // Grupo 1: Agencias del puerto activo del tramo (POL o POD)
+                      const fallbackActive = currentRole === 'POL' ? (matchingResults.loadAgents || []) : (matchingResults.dischargeAgents || []);
+                      const loadedActive = pdaPortAgentsMap[currentPortName] || [];
+                      const rawActiveAgents = (loadedActive.length > 0 ? loadedActive : fallbackActive).map((ag) => ({
+                        ...ag,
+                        port_name: ag.port_name || ag.port || currentPortName,
+                      }));
+
+                      const activeKeys = new Set(
+                        rawActiveAgents.map((ag) => String(ag.company_id || ag.id || ag.company_name).toLowerCase().trim())
+                      );
+
+                      // Grupo 2: Resto de agencias consignatarias disponibles en DataBridge que coincidan con el filtro
+                      const otherPortAgents = (pdaPortAgentsMap[secondaryPortName] || (currentRole === 'POL' ? (matchingResults.dischargeAgents || []) : (matchingResults.loadAgents || []))).map((ag) => ({
+                        ...ag,
+                        port_name: ag.port_name || ag.port || secondaryPortName,
+                      }));
+
+                      const rawContactsAgents = Array.isArray(contacts) ? contacts.filter((c) =>
+                        ['PORT_AGENT', 'AGENT_ORIGIN', 'AGENT_DESTINATION', 'LOAD_AGENT', 'DISCHARGE_AGENT'].includes(c.contact_role)
+                      ).map((c) => ({
+                        company_id: c.company_id || c.id,
+                        company_name: c.custom_name,
+                        effective_email: c.resolved_email || c.email,
+                        email: c.resolved_email || c.email,
+                        databridge_trust_rating: c.is_favorite ? 5.0 : null,
+                        port_name: c.city || c.port || c.country_code || 'Nacional',
+                      })) : [];
+
+                      const rawOtherAgents = [];
+                      const otherKeys = new Set();
+
+                      [...otherPortAgents, ...rawContactsAgents].forEach((ag) => {
+                        const key = String(ag.company_id || ag.id || ag.company_name).toLowerCase().trim();
+                        if (!activeKeys.has(key) && !otherKeys.has(key)) {
+                          otherKeys.add(key);
+                          rawOtherAgents.push(ag);
+                        }
+                      });
+
+                      // Filtro rápido de búsqueda por nombre, puerto o email
+                      const filterQ = String(pdaInviteAgentFilterMap[f.id] || '').trim().toLowerCase();
+                      const matchesFilter = (ag) => {
+                        if (!filterQ) return true;
+                        const name = String(ag.company_name || ag.custom_name || ag.name || '').toLowerCase();
+                        const port = String(ag.port_name || ag.port || '').toLowerCase();
+                        const email = String(ag.effective_email || ag.resolved_email || ag.counterparty_email || ag.email || '').toLowerCase();
+                        return name.includes(filterQ) || port.includes(filterQ) || email.includes(filterQ);
+                      };
+
+                      const filteredActiveAgents = rawActiveAgents.filter(matchesFilter);
+                      const filteredOtherAgents = rawOtherAgents.filter(matchesFilter);
+                      const allAvailableAgents = [...rawActiveAgents, ...rawOtherAgents];
+
+                      const isLoadingPortAgents = Boolean(isLoadingPdaPortAgentsMap[currentPortName]);
+
+                      const formatAgentOptionText = (ag, defaultPort) => {
+                        const name = (ag.company_name || ag.custom_name || ag.name || 'Agencia').trim();
+                        const port = (ag.port_name || ag.port || defaultPort || 'Nacional').trim();
+                        const email = (ag.effective_email || ag.resolved_email || ag.counterparty_email || ag.email || 'Sin email').trim();
+                        const ratingVal = ag.databridge_trust_rating ?? ag.trust_rating ?? ag.rating;
+                        const ratingStr = (ratingVal != null && Number(ratingVal) > 0) ? ` ★ ${Number(ratingVal).toFixed(1)}/5` : '';
+                        return `${name} · ${port} · ${email}${ratingStr}`;
+                      };
+
+                      return (
+                        <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2.5 text-xs animate-in fade-in">
+                          <div className="flex items-center justify-between border-b border-blue-200 pb-1.5">
+                            <span className="font-bold text-blue-950 text-[11px] flex items-center gap-1.5">
+                              <i className="fa-solid fa-paper-plane text-blue-600"></i>
+                              Solicitud de PDA a Consignatario (Portal Seguro Zero-Leak)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setIsInvitingAgentPda(false)}
+                              className="text-[10px] text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
+                            >
+                              Cerrar
+                            </button>
+                          </div>
+
+                          {/* Fila Superior Completa: Selector / Buscador Híbrido de Consignatarios DataBridge */}
+                          <div className="bg-white p-2.5 rounded-lg border border-blue-200 space-y-1.5 shadow-2xs">
+                            <div className="flex items-center justify-between flex-wrap gap-1">
+                              <label className="text-[11px] font-black text-blue-950 flex items-center gap-1.5">
+                                <i className="fa-solid fa-building-circle-check text-blue-600"></i>
+                                <span>Seleccionar Consignatario (DataBridge)</span>
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                                  {currentPortName} ({currentRole})
+                                </span>
+                              </label>
+                              <span className="text-[10px] text-slate-500 font-medium">
+                                {isLoadingPortAgents ? (
+                                  <span className="text-blue-600 font-bold flex items-center gap-1">
+                                    <i className="fa-solid fa-spinner fa-spin"></i>
+                                    <span>Cargando de DataBridge...</span>
+                                  </span>
+                                ) : (
+                                  <span>{filteredActiveAgents.length + filteredOtherAgents.length} agencias disponibles</span>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <div className="flex-1 min-w-0">
+                                <select
+                                  value={pdaInviteSelectedAgentKeyMap[f.id] || 'MANUAL'}
+                                  onChange={(e) => handleSelectDataBridgeAgent(f.id, e.target.value, allAvailableAgents)}
+                                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-medium focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-2xs truncate"
+                                >
+                                  <option value="MANUAL">— Escribir consignatario manualmente (no registrado) —</option>
+
+                                  {filteredActiveAgents.length > 0 && (
+                                    <optgroup label={`Agencias en ${currentPortName} (${currentRole})`}>
+                                      {filteredActiveAgents.map((ag) => {
+                                        const keyVal = String(ag.company_id || ag.id || ag.company_name);
+                                        return (
+                                          <option key={`act_${keyVal}`} value={keyVal}>
+                                            {formatAgentOptionText(ag, currentPortName)}
+                                          </option>
+                                        );
+                                      })}
+                                    </optgroup>
+                                  )}
+
+                                  {filteredOtherAgents.length > 0 && (
+                                    <optgroup label="Otras agencias consignatarias disponibles (DataBridge)">
+                                      {filteredOtherAgents.map((ag) => {
+                                        const keyVal = String(ag.company_id || ag.id || ag.company_name);
+                                        return (
+                                          <option key={`oth_${keyVal}`} value={keyVal}>
+                                            {formatAgentOptionText(ag, 'Nacional')}
+                                          </option>
+                                        );
+                                      })}
+                                    </optgroup>
+                                  )}
+                                </select>
+                              </div>
+
+                              <div className="sm:w-64 shrink-0 relative">
+                                <input
+                                  type="text"
+                                  value={pdaInviteAgentFilterMap[f.id] || ''}
+                                  onChange={(e) => setPdaInviteAgentFilterMap({ ...pdaInviteAgentFilterMap, [f.id]: e.target.value })}
+                                  placeholder="Buscar por nombre, puerto o email..."
+                                  className="w-full pl-7 pr-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:ring-1 focus:ring-blue-500 shadow-2xs"
+                                />
+                                <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Fila del Grid con anchos ajustados: POL/POD 5/12, Nombre 3/12, Email 4/12 */}
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+                            <div className="sm:col-span-5">
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Tramo / Puerto *</label>
+                              <select
+                                value={currentRole}
+                                onChange={(e) => {
+                                  const nextRole = e.target.value;
+                                  setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: nextRole });
+                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                  const nextPort = nextRole === 'POL' ? f.load_port : f.discharge_port;
+                                  const nextSecondary = nextRole === 'POL' ? f.discharge_port : f.load_port;
+                                  loadDataBridgeAgentsForPort(nextPort, nextRole, nextSecondary);
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-bold focus:ring-1 focus:ring-blue-500"
+                              >
+                                <option value="POL">POL: {f.load_port || 'Origen'}</option>
+                                <option value="POD">POD: {f.discharge_port || 'Destino'}</option>
+                              </select>
+                            </div>
+                            <div className="sm:col-span-3">
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Agencia</label>
+                              <input
+                                type="text"
+                                value={pdaInviteAgencyNameMap[f.id] || ''}
+                                onChange={(e) => {
+                                  setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value });
+                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                }}
+                                placeholder="ej. Marítima Portuaria S.L."
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email Consignatario *</label>
+                              <input
+                                type="email"
+                                value={pdaInviteAgencyEmailMap[f.id] || ''}
+                                onChange={(e) => {
+                                  setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value });
+                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                }}
+                                placeholder="agencia@puerto.com"
+                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(pdaInviteProtectMap[f.id])}
+                              onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
+                              className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+                            />
+                            <span className="text-[11px] font-medium text-slate-700">Protección de Nominación de Agencia en CP</span>
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSendPdaInvite(f)}
+                            disabled={isSendingPdaInviteMap[f.id]}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                            <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
+                          </button>
+                        </div>
+
+                        {/* Resultado Inmediato del Envío de Solicitud de PDA */}
+                        {pdaInviteResultMap[f.id] && (
+                          <div className={`p-2.5 rounded-md text-xs space-y-2 mt-2 ${pdaInviteResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold flex items-center gap-1.5">
+                                <i className={`fa-solid ${pdaInviteResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                                {pdaInviteResultMap[f.id].email_sent ? 'Solicitud PDA enviada con éxito vía Resend' : 'Solicitud Registrada (Enlace Disponible)'}
+                              </span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
+                                Token Activo (15d)
+                              </span>
+                            </div>
+                            {(pdaInviteResultMap[f.id].warning || pdaInviteResultMap[f.id].email_error) && (
+                              <p className="text-[11px] text-amber-800 font-mono">{pdaInviteResultMap[f.id].warning || pdaInviteResultMap[f.id].email_error}</p>
+                            )}
+                            {(pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url) && (() => {
+                              const shareUrl = pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url;
+                              const selectedRole = pdaInvitePortRoleMap[f.id] || (activePdaLeg === 'ORIGIN' ? 'POL' : 'POD');
+                              const selectedPort = selectedRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD');
+                              const waMessage = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala prevista en ${selectedPort} (${selectedRole}) a través del siguiente enlace seguro de SeaCharter Core PRO: ${shareUrl}`;
+
+                              return (
+                                <div className="space-y-1.5 pt-1">
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      value={shareUrl}
+                                      className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(shareUrl);
+                                        setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
+                                        setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                                    >
+                                      <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                      <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMessage)}`, '_blank');
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                                    >
+                                      <i className="fa-brands fa-whatsapp"></i>
+                                      <span>Enviar por WhatsApp</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    ); })()}
 
                     {/* Formulario Añadir PDA */}
                     {isAddingPda && (
@@ -14162,7 +14715,11 @@ export default function BrokerDeskWorkspace() {
                                   <input
                                     type="text"
                                     value={pdaInviteAgencyNameMap[f.id] || ''}
-                                    onChange={(e) => setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value })}
+                                    onChange={(e) => {
+                                      setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value });
+                                      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                      setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                    }}
                                     placeholder="ej. Marítima Portuaria"
                                     className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-blue-500"
                                   />
@@ -14172,7 +14729,11 @@ export default function BrokerDeskWorkspace() {
                                   <input
                                     type="email"
                                     value={pdaInviteAgencyEmailMap[f.id] || ''}
-                                    onChange={(e) => setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value })}
+                                    onChange={(e) => {
+                                      setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value });
+                                      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                      setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                    }}
                                     placeholder="agencia@puerto.com"
                                     className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-blue-500"
                                   />
@@ -14216,28 +14777,45 @@ export default function BrokerDeskWorkspace() {
                                   {pdaInviteResultMap[f.id].email_error && (
                                     <p className="text-[11px] text-amber-800 font-mono">{pdaInviteResultMap[f.id].email_error}</p>
                                   )}
-                                  {pdaInviteResultMap[f.id].pda_cta_url && (
-                                    <div className="flex items-center gap-2 pt-1">
-                                      <input
-                                        type="text"
-                                        readOnly
-                                        value={pdaInviteResultMap[f.id].pda_cta_url}
-                                        className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          navigator.clipboard.writeText(pdaInviteResultMap[f.id].pda_cta_url);
-                                          setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
-                                          setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
-                                        }}
-                                        className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                                      >
-                                        <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                                        <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Solicitud PDA'}</span>
-                                      </button>
-                                    </div>
-                                  )}
+                                  {(pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url) && (() => {
+                                    const shareUrl = pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url;
+                                    const selectedRole = pdaInvitePortRoleMap[f.id] || 'POL';
+                                    const selectedPort = selectedRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD');
+                                    const waMsg = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala en ${selectedPort} (${selectedRole}) a través del enlace seguro de SeaCharter Core PRO: ${shareUrl}`;
+
+                                    return (
+                                      <div className="flex items-center gap-2 pt-1">
+                                        <input
+                                          type="text"
+                                          readOnly
+                                          value={shareUrl}
+                                          className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            navigator.clipboard.writeText(shareUrl);
+                                            setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
+                                            setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
+                                          }}
+                                          className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                                        >
+                                          <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                          <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Solicitud PDA'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMsg)}`, '_blank');
+                                          }}
+                                          className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                                        >
+                                          <i className="fa-brands fa-whatsapp"></i>
+                                          <span>Enviar por WhatsApp</span>
+                                        </button>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               )}
 
@@ -17415,6 +17993,21 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
+              {/* Checkbox Protección de Nominación */}
+              <div className="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
+                <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(pdaRequestData.protectAgencyNomination)}
+                    onChange={(e) => handleUpdatePdaRequestField('protectAgencyNomination', e.target.checked)}
+                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  />
+                  <span className="font-bold text-[11px] text-slate-700">
+                    Proteger nominación de agencia en Charter Party (Protocolo Zero-Leak)
+                  </span>
+                </label>
+              </div>
+
               {/* Vista previa editable de la Solicitud */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
@@ -17435,6 +18028,63 @@ export default function BrokerDeskWorkspace() {
                   className="w-full min-h-[120px] max-h-[180px] bg-slate-950 text-teal-300 font-mono text-xs rounded-lg p-2.5 border border-slate-700 focus:ring-1 focus:ring-sky-500 focus:outline-none leading-relaxed resize-y"
                 />
               </div>
+
+              {/* Resultado del Envío de Solicitud de PDA vía Resend / Magic Link */}
+              {modalPdaInviteResult && (
+                <div className={`p-3 rounded-xl text-xs space-y-2 border animate-in fade-in ${modalPdaInviteResult.email_sent ? 'bg-emerald-50 border-emerald-200 text-emerald-950' : 'bg-amber-50 border-amber-200 text-amber-950'}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <i className={`fa-solid ${modalPdaInviteResult.email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                      {modalPdaInviteResult.email_sent ? 'Invitación de PDA enviada con éxito vía Resend' : 'Invitación de PDA Registrada (Enlace Disponible)'}
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 font-bold">
+                      Portal Zero-Leak
+                    </span>
+                  </div>
+                  {(modalPdaInviteResult.warning || modalPdaInviteResult.email_error) && (
+                    <p className="text-[11px] text-amber-800 font-mono">{modalPdaInviteResult.warning || modalPdaInviteResult.email_error}</p>
+                  )}
+                  {(modalPdaInviteResult.invite_url || modalPdaInviteResult.pda_cta_url) && (() => {
+                    const shareUrl = modalPdaInviteResult.invite_url || modalPdaInviteResult.pda_cta_url;
+                    const waMsg = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala en ${pdaRequestData.portName || 'puerto'} a través del portal oficial seguro de SeaCharter Core PRO: ${shareUrl}`;
+
+                    return (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={shareUrl}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-[11px] font-mono text-slate-800 select-all"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(shareUrl);
+                              setCopiedModalPdaInvite(true);
+                              setTimeout(() => setCopiedModalPdaInvite(false), 2500);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <i className={`fa-solid ${copiedModalPdaInvite ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                            <span>{copiedModalPdaInvite ? '¡Copiado!' : 'Copiar Enlace'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMsg)}`, '_blank');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                          >
+                            <i className="fa-brands fa-whatsapp"></i>
+                            <span>Enviar por WhatsApp</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </div>
 
             {/* Pie de Acciones Fijo */}
@@ -17472,6 +18122,16 @@ export default function BrokerDeskWorkspace() {
               >
                 <i className="fa-solid fa-envelope text-white"></i>
                 <span>Enviar por Email (mailto / Outlook)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSendPdaPortalInviteFromModal}
+                disabled={isSendingModalPdaInvite}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <i className={`fa-solid ${isSendingModalPdaInvite ? 'fa-spinner fa-spin' : 'fa-paper-plane'} text-white`}></i>
+                <span>{isSendingModalPdaInvite ? 'Enviando...' : 'Enviar Invitación Portal PDA (Resend)'}</span>
               </button>
             </div>
           </div>

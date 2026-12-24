@@ -277,8 +277,8 @@ export default async (request: Request, _context: Context) => {
   const headerOrg = request.headers.get('x-organization-id')?.trim();
 
   // Multi-Tenant validation:
-  // If user is CHARTERER, they can ONLY access their own organization.
-  if (session.role === 'CHARTERER') {
+  // If user is CHARTERER, AGENT or PORT_AGENT, they can ONLY access their own organization.
+  if (session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT') {
     if (queryOrg && queryOrg !== session.organizationId) {
       return Response.json({
         success: false,
@@ -317,7 +317,7 @@ export default async (request: Request, _context: Context) => {
       // Default fallback for owner browsing charterer portal: demo charterer or most recent charterer
       const latestChartRes = await pool.query(`
         SELECT id FROM organizations
-        WHERE org_type = 'CHARTERER'
+        WHERE org_type IN ('CHARTERER', 'SHIPPER', 'FREIGHT_FORWARDER', 'AGENT', 'PORT_AGENT')
         ORDER BY created_at DESC
         LIMIT 1;
       `);
@@ -352,8 +352,9 @@ export default async (request: Request, _context: Context) => {
 
       const org = orgRes.rows[0];
 
-      // Strict restriction: for non-admin users, org_type MUST be 'CHARTERER'
-      if (!isAdmin && org.org_type !== 'CHARTERER') {
+      // Permite organizaciones cargadoras, shippers, transitarios y agencias portuarias
+      const allowedChartererOrgTypes = ['CHARTERER', 'SHIPPER', 'FREIGHT_FORWARDER', 'AGENT', 'PORT_AGENT', 'ADMIN'];
+      if (!isAdmin && !allowedChartererOrgTypes.includes(org.org_type)) {
         return Response.json({ success: false, error: t('Organización cargadora no encontrada.') }, { status: 404 });
       }
       let isSynced = false;
@@ -426,7 +427,7 @@ export default async (request: Request, _context: Context) => {
         const listRes = await pool.query(`
           SELECT id, name, org_type, tax_id_vat, country_code, kyc_level, kyc_status
           FROM organizations
-          WHERE org_type = 'CHARTERER'
+          WHERE org_type IN ('CHARTERER', 'SHIPPER', 'FREIGHT_FORWARDER', 'AGENT', 'PORT_AGENT')
           ORDER BY created_at DESC;
         `);
         availableChartererOrgs = listRes.rows;
@@ -832,7 +833,7 @@ export default async (request: Request, _context: Context) => {
 
       // Multi-tenant check on payload
       const requestedOrgId = body.charterer_org_id || body.chartererOrgId || body.organization_id || body.organizationId;
-      if (session.role === 'CHARTERER' && requestedOrgId && requestedOrgId !== session.organizationId) {
+      if ((session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT') && requestedOrgId && requestedOrgId !== session.organizationId) {
         return Response.json({
           success: false,
           error: t('Acceso denegado: No tiene permisos para publicar cargas en nombre de otra organización (HTTP 403 Forbidden).')
@@ -1341,7 +1342,7 @@ export default async (request: Request, _context: Context) => {
       }
       const existing = existingRes.rows[0];
 
-      if (session.role === 'CHARTERER' && existing.charterer_org_id !== session.organizationId) {
+      if ((session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT') && existing.charterer_org_id !== session.organizationId) {
         return Response.json({
           success: false,
           error: t('Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).')
@@ -1752,14 +1753,4 @@ export default async (request: Request, _context: Context) => {
       error: t(`Error interno de servidor: ${error?.message || 'Error desconocido'}`)
     }, { status: 500 });
   }
-};
-
-export const config: Config = {
-  path: [
-    '/api/v1/charterer/profile',
-    '/api/v1/charterer/inquiries',
-    '/api/v1/charterer/inquiries/*',
-    '/api/v1/charterer/recaps',
-    '/api/v1/charterer',
-  ],
 };
