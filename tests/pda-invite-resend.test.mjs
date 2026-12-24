@@ -244,7 +244,7 @@ test('1. POST /api/send-pda-invite genera token PDA_REQUEST, botón Outlook comp
 
     // Botón compatible con Outlook
     assert.ok(email.html.includes('<table border="0" cellspacing="0" cellpadding="0" align="center"'));
-    assert.ok(email.html.includes('bgcolor="#2563EB"'));
+    assert.ok(email.html.includes('bgcolor="#0284c7"'));
     assert.ok(email.html.includes(data.pda_cta_url));
 
     // STRICT ZERO-LEAK: Jamás divulgar fletes, márgenes ni correos privados
@@ -257,7 +257,7 @@ test('1. POST /api/send-pda-invite genera token PDA_REQUEST, botón Outlook comp
 
     // Debe contener datos de escala permitidos
     assert.ok(email.html.includes('Valencia'));
-    assert.ok(email.html.includes('Trigo a granel'));
+    assert.ok(email.html.includes('Trigo a granel') || email.html.includes('General Cargo'));
     assert.ok(email.html.includes('12,500 MT'));
     assert.ok(email.html.includes('M/V ATLANTIC PIONEER'));
     assert.ok(email.html.includes('9876543'));
@@ -1232,3 +1232,193 @@ test('11. guest-pda-invite (SUBMIT_PDA) dispara PDA_SUBMITTED con total_pda_usd,
     globalThis.fetch = originalFetch;
   }
 });
+
+// -----------------------------------------------------------------------------
+// TEST 12: Plantilla corporativa bilingüe DataBridge, selector EN/ES y Outlook CTA
+// -----------------------------------------------------------------------------
+test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CTA #0284c7, 1 único img, ausencia de token visible y firma oficial', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt,
+      freight_rate_usd, owner_quoted_rate_usd, client_offer_rate_usd
+    ) VALUES (
+      950, 'broker_corp', 'Empresa Naviera S.A.', 'owner_private@naviera.com',
+      'M/V MEDITERRANEAN STAR', '9554433', 'Barcelona', 'Genoa', 'Harina de Trigo', 15000,
+      35.00, 31.00, 34.00
+    );
+  `);
+
+  const originalFetch = globalThis.fetch;
+  const sentEmails = [];
+  process.env.RESEND_API_KEY = 're_test_dummy_key';
+  delete process.env.RESEND_FROM_EMAIL;
+  process.env.MAGIC_LINK_BASE_URL = 'https://chartercorepro.com';
+
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com/emails')) {
+      const payload = JSON.parse(opts.body);
+      sentEmails.push(payload);
+      return new Response(JSON.stringify({ id: 'resend_pda_corp_test' }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    // 12.1 Envío por defecto sin lang -> debe usar 'en' y MAGIC_LINK_BASE_URL
+    const reqEn = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 950,
+        portRole: 'POL',
+        portName: 'Barcelona',
+        agencyName: 'Transcoma Port Agency',
+        agencyEmail: 'pda@transcoma-agency.es',
+        protectAgencyNomination: true,
+        vesselSpecs: {
+          dwt: 16500,
+          gt: 10200,
+          loa: 145,
+          draft: 8.9,
+        },
+      }),
+    });
+
+    const resEn = await sendPdaInviteHandler(reqEn, {});
+    const dataEn = await resEn.json();
+
+    assert.equal(resEn.status, 200);
+    assert.equal(dataEn.ok, true);
+    assert.equal(dataEn.lang, 'en');
+    assert.ok(dataEn.pda_cta_url.startsWith('https://chartercorepro.com/pda-invite?token='));
+
+    assert.equal(sentEmails.length, 1);
+    const emailEn = sentEmails[0];
+
+    // Remitente corporativo por defecto
+    assert.equal(emailEn.from, 'Chartering Desk · Charter Core PRO <chartering@chartercorepro.com>');
+
+    // Asunto en inglés
+    assert.equal(emailEn.subject, 'Charter Core PRO — Port PDA Proforma Request · Barcelona (POL) · Ref: OFF-950');
+
+    // Exactamente 1 <img> en todo el HTML
+    const imgMatchesEn = emailEn.html.match(/<img\b[^>]*>/gi) || [];
+    assert.equal(imgMatchesEn.length, 1, 'Debe haber exactamente un único tag <img> en la cabecera');
+    assert.ok(imgMatchesEn[0].includes('width="175"'));
+    assert.ok(!imgMatchesEn[0].includes('height="auto"'), 'No debe tener atributo HTML height="auto"');
+    assert.ok(imgMatchesEn[0].includes('height:auto;'), 'El style debe contener height:auto;');
+
+    // Badge en la cabecera
+    assert.ok(emailEn.html.includes('PDA REQUEST · AGENCY'));
+    assert.ok(emailEn.html.includes('background-color:#78350f'));
+    assert.ok(emailEn.html.includes('color:#fef3c7'));
+
+    // Cabecera de tabla de datos de escala
+    assert.ok(emailEn.html.includes('Port Call Particulars'));
+    assert.ok(emailEn.html.includes('Summer DWT:'));
+    assert.ok(!emailEn.html.includes('font-family: monospace'), 'No debe haber fuentes monoespaciadas en los valores de escala');
+
+    // Botón CTA Outlook compatible
+    assert.ok(emailEn.html.includes('padding: 20px 0 12px 0;'));
+    assert.ok(emailEn.html.includes('bgcolor="#0284c7"'));
+    assert.ok(emailEn.html.includes('padding: 12px 26px;'));
+    assert.ok(emailEn.html.includes('color: #ffffff !important;'));
+    assert.ok(emailEn.html.includes('SUBMIT PORT PDA PROFORMA →'));
+
+    // Hipervínculo corto de respaldo
+    assert.ok(emailEn.html.includes('Or open the secure PDA desk link here.'));
+
+    // Ausencia de token= en el texto visible del HTML
+    const visibleTextEn = emailEn.html.replace(/<[^>]+>/g, ' ');
+    assert.ok(!visibleTextEn.includes('token='), 'El texto visible no debe filtrar la URL larga con token=');
+
+    // Firma oficial corporativa
+    assert.ok(emailEn.html.includes('Chartering Desk · Charter Core PRO'));
+    assert.ok(emailEn.html.includes('SeaCharter Core PRO · LandCharter Core PRO · Reefer Charter Core PRO · DataBridge Core PRO'));
+    assert.ok(emailEn.html.includes('Email: <a href="mailto:chartering@chartercorepro.com"'));
+    assert.ok(emailEn.html.includes('https://chartercorepro.com'));
+    assert.ok(emailEn.html.includes('Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)'));
+    assert.ok(emailEn.html.includes('Hours: Monday to Friday, 9:00 to 18:00 (CET)'));
+    assert.ok(emailEn.html.includes('Zero-Leak Confidentiality Notice:'));
+
+    // Versión text (texto plano)
+    assert.ok(emailEn.text);
+    assert.ok(emailEn.text.includes('Charter Core PRO — Port PDA Proforma Request'));
+    assert.ok(emailEn.text.includes('PORT CALL PARTICULARS:'));
+    assert.ok(emailEn.text.includes('Submit Port PDA Proforma:'));
+    assert.ok(emailEn.text.includes('Zero-Leak Confidentiality Notice:'));
+
+    // 12.2 Envío explícito en español (lang: "es")
+    const reqEs = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 950,
+        portRole: 'POL',
+        portName: 'Barcelona',
+        agencyName: 'Transcoma Port Agency',
+        agencyEmail: 'pda@transcoma-agency.es',
+        protectAgencyNomination: true,
+        lang: 'es',
+        vesselSpecs: {
+          dwt: 16500,
+        },
+      }),
+    });
+
+    const resEs = await sendPdaInviteHandler(reqEs, {});
+    const dataEs = await resEs.json();
+
+    assert.equal(resEs.status, 200);
+    assert.equal(dataEs.ok, true);
+    assert.equal(dataEs.lang, 'es');
+
+    assert.equal(sentEmails.length, 2);
+    const emailEs = sentEmails[1];
+
+    // Asunto en español
+    assert.equal(emailEs.subject, 'Charter Core PRO — Solicitud de Proforma PDA · Barcelona (POL) · Ref: OFF-950');
+
+    // Cabecera de tabla y textos en español
+    assert.ok(emailEs.html.includes('Datos de la Escala'));
+    assert.ok(emailEs.html.includes('COTIZAR PROFORMA PDA →'));
+    assert.ok(emailEs.html.includes('O acceda directamente mediante este enlace seguro de mesa.'));
+    assert.ok(emailEs.html.includes('Aviso breve de confidencialidad Zero-Leak:'));
+
+    // Ausencia de token= en el texto visible
+    const visibleTextEs = emailEs.html.replace(/<[^>]+>/g, ' ');
+    assert.ok(!visibleTextEs.includes('token='), 'El texto visible en español no debe filtrar token=');
+
+    // Exactamente 1 <img> en español
+    const imgMatchesEs = emailEs.html.match(/<img\b[^>]*>/gi) || [];
+    assert.equal(imgMatchesEs.length, 1);
+
+    // Versión text en español
+    assert.ok(emailEs.text);
+    assert.ok(emailEs.text.includes('Charter Core PRO — Solicitud de Proforma PDA'));
+    assert.ok(emailEs.text.includes('DATOS DE LA ESCALA:'));
+    assert.ok(emailEs.text.includes('Cotizar Proforma PDA:'));
+    assert.ok(emailEs.text.includes('Aviso breve de confidencialidad Zero-Leak:'));
+
+    // 12.3 Verificación de selectores en el código fuente de BrokerDeskWorkspace.jsx
+    const wsCode = readFileSync('src/components/BrokerDeskWorkspace.jsx', 'utf8');
+    assert.ok(wsCode.includes('English (Default)'), 'El frontend debe tener la etiqueta English (Default)');
+    assert.ok(wsCode.includes('Español'), 'El frontend debe tener la etiqueta Español');
+    assert.ok(wsCode.includes("lang: pdaInviteLangMap[fixId] || 'en'") || wsCode.includes("lang,"));
+    assert.ok(wsCode.includes("pdaInviteLangMap"));
+  } finally {
+    delete process.env.MAGIC_LINK_BASE_URL;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+

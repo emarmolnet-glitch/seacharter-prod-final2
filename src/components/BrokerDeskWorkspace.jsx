@@ -2565,6 +2565,7 @@ export default function BrokerDeskWorkspace() {
   const [pdaPortAgentsMap, setPdaPortAgentsMap] = useState({});
   const [isLoadingPdaPortAgentsMap, setIsLoadingPdaPortAgentsMap] = useState({});
   const [pdaInviteProtectMap, setPdaInviteProtectMap] = useState({});
+  const [pdaInviteLangMap, setPdaInviteLangMap] = useState({});
   const [isSendingPdaInviteMap, setIsSendingPdaInviteMap] = useState({});
   const [pdaInviteResultMap, setPdaInviteResultMap] = useState({});
   const [copiedPdaInviteMap, setCopiedPdaInviteMap] = useState({});
@@ -2973,7 +2974,7 @@ export default function BrokerDeskWorkspace() {
     agentEmail: '',
     bccEmails: [],
     currency: 'USD',
-    lang: 'EN',
+    lang: 'en',
     isMultiBcc: false,
   });
   const [pdaRequestText, setPdaRequestText] = useState('');
@@ -6966,6 +6967,7 @@ export default function BrokerDeskWorkspace() {
     const agencyName = (pdaInviteAgencyNameMap[fixId] || '').trim();
     const protectAgencyNomination = Boolean(pdaInviteProtectMap[fixId]);
     const companyId = pdaInviteCompanyIdMap[fixId] || null;
+    const lang = pdaInviteLangMap[fixId] || 'en';
 
     if (!agencyEmail) {
       showNotice('Por favor indique el email de la agencia consignataria', 'error');
@@ -6998,6 +7000,7 @@ export default function BrokerDeskWorkspace() {
           company_id: companyId,
           protectAgencyNomination,
           protect_agency_nomination: protectAgencyNomination,
+          lang,
         }),
       });
 
@@ -7171,6 +7174,7 @@ export default function BrokerDeskWorkspace() {
           protect_agency_nomination: Boolean(pdaRequestData.protectAgencyNomination),
           cargo_type: pdaRequestData.cargoType,
           quantity_mt: pdaRequestData.quantityMt,
+          lang: String(pdaRequestData.lang || 'en').toLowerCase() === 'es' ? 'es' : 'en',
           vessel_specs: {
             vesselName: pdaRequestData.vesselName,
             vesselImo: pdaRequestData.vesselImo,
@@ -14205,26 +14209,53 @@ export default function BrokerDeskWorkspace() {
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                          <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(pdaInviteProtectMap[f.id])}
-                              onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
-                              className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                            />
-                            <span className="text-[11px] font-medium text-slate-700">Protección de Nominación de Agencia en CP</span>
-                          </label>
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(pdaInviteProtectMap[f.id])}
+                                  onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
+                                  className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+                                />
+                                <span className="text-[11px] font-medium text-slate-700">Protección de Nominación de Agencia en CP</span>
+                              </label>
 
-                          <button
-                            type="button"
-                            onClick={() => handleSendPdaInvite(f)}
-                            disabled={isSendingPdaInviteMap[f.id]}
-                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          >
-                            <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
-                            <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
-                          </button>
-                        </div>
+                              <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'en' }))}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                    (pdaInviteLangMap[f.id] || 'en') === 'en'
+                                      ? 'bg-sky-700 text-white shadow-2xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  English (Default)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'es' }))}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                    pdaInviteLangMap[f.id] === 'es'
+                                      ? 'bg-sky-700 text-white shadow-2xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  Español
+                                </button>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSendPdaInvite(f)}
+                              disabled={isSendingPdaInviteMap[f.id]}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                              <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
+                            </button>
+                          </div>
 
                         {/* Resultado Inmediato del Envío de Solicitud de PDA */}
                         {pdaInviteResultMap[f.id] && (
@@ -14950,15 +14981,42 @@ export default function BrokerDeskWorkspace() {
                               </div>
 
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                                <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(pdaInviteProtectMap[f.id])}
-                                    onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
-                                    className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                  />
-                                  <span className="text-[11px] font-medium text-slate-600">Proteger nominación de agencia en CP</span>
-                                </label>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                  <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(pdaInviteProtectMap[f.id])}
+                                      onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
+                                      className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+                                    />
+                                    <span className="text-[11px] font-medium text-slate-600">Proteger nominación de agencia en CP</span>
+                                  </label>
+
+                                  <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-[11px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'en' }))}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                        (pdaInviteLangMap[f.id] || 'en') === 'en'
+                                          ? 'bg-sky-700 text-white shadow-2xs'
+                                          : 'text-slate-600 hover:text-slate-900'
+                                      }`}
+                                    >
+                                      English (Default)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'es' }))}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                        pdaInviteLangMap[f.id] === 'es'
+                                          ? 'bg-sky-700 text-white shadow-2xs'
+                                          : 'text-slate-600 hover:text-slate-900'
+                                      }`}
+                                    >
+                                      Español
+                                    </button>
+                                  </div>
+                                </div>
 
                                 <button
                                   type="button"
@@ -17982,20 +18040,20 @@ export default function BrokerDeskWorkspace() {
                   <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
                     <button
                       type="button"
-                      onClick={() => handleUpdatePdaRequestField('lang', 'EN')}
+                      onClick={() => handleUpdatePdaRequestField('lang', 'en')}
                       className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
-                        pdaRequestData.lang === 'EN'
+                        String(pdaRequestData.lang || 'en').toLowerCase() === 'en'
                           ? 'bg-sky-700 text-white shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      English (Standard)
+                      English (Default)
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleUpdatePdaRequestField('lang', 'ES')}
+                      onClick={() => handleUpdatePdaRequestField('lang', 'es')}
                       className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
-                        pdaRequestData.lang === 'ES'
+                        String(pdaRequestData.lang || 'en').toLowerCase() === 'es'
                           ? 'bg-sky-700 text-white shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
