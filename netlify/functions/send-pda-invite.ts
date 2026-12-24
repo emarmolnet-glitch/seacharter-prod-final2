@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { emitReputationEvent } from './_shared/databridge-reputation.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -306,6 +307,38 @@ export default async (request: Request, _context: Context) => {
 
     const inviteId = insertInvRes.rows?.[0]?.id || null;
     const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+
+    // 5.1 Emit PDA_REQUESTED event to DataBridge (non-blocking)
+    try {
+      const realFixtureRef =
+        String(
+          fixture.reference ||
+          fixture.fixture_reference ||
+          fixture.expediente_ref ||
+          fixture.expediente_id ||
+          ''
+        ).trim() || `FIX-${fixture.id}`;
+
+      await emitReputationEvent({
+        source_app: 'SEACHARTER',
+        event_type: 'PDA_REQUESTED',
+        company_id: effectiveCompanyId ? Number(effectiveCompanyId) : undefined,
+        email: normalizedAgencyEmail,
+        company_name: effectiveAgencyName,
+        port_base: resolvedPortName,
+        expediente_ref: realFixtureRef,
+        metadata: {
+          port: resolvedPortName,
+          port_name: resolvedPortName,
+          port_role: normalizedPortRole,
+          fixture_id: fixture.id,
+          invite_id: inviteId,
+          protect_agency_nomination: effectiveProtectAgencyNomination,
+        },
+      });
+    } catch (repErr) {
+      console.warn('[send-pda-invite] Non-blocking reputation sync notice:', repErr);
+    }
 
     // 6. Record timeline event in broker_fixtures
     const timelineEvent = {

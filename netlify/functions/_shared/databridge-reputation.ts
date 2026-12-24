@@ -12,9 +12,10 @@ declare const process: { env: Record<string, string | undefined> };
 
 export interface ReputationEventPayload {
   event_type: string;
+  source_app?: string;
   role?: string;
-  expediente_ref?: string;
-  company_id?: string | null;
+  expediente_ref?: string | null;
+  company_id?: string | number | null;
   email?: string | null;
   company_name?: string | null;
   contact_name?: string | null;
@@ -22,6 +23,7 @@ export interface ReputationEventPayload {
   office_address?: string | null;
   website?: string | null;
   port_base?: string | null;
+  allow_profile_update?: boolean;
   metadata?: Record<string, any> | null;
   [key: string]: any;
 }
@@ -80,7 +82,7 @@ export async function emitReputationEvent(
     }
 
     const body = JSON.stringify({
-      source_app: 'SEACHARTER',
+      source_app: payload.source_app || 'SEACHARTER',
       ...payload,
     });
 
