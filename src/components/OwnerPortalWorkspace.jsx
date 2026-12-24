@@ -733,6 +733,58 @@ export function OwnerPortalWorkspace() {
   const [ownerCorrectionRemarks, setOwnerCorrectionRemarks] = useState('');
   const [isSubmittingOwnerAction, setIsSubmittingOwnerAction] = useState(false);
 
+  // Estado para PDAs compartidas por el Bróker con el Armador
+  const [sharedPdas, setSharedPdas] = useState([]);
+  const [isLoadingSharedPdas, setIsLoadingSharedPdas] = useState(false);
+  const [appliedPdaId, setAppliedPdaId] = useState(null);
+
+  const fetchSharedPdasForInquiry = useCallback(async (inq) => {
+    if (!inq) {
+      setSharedPdas([]);
+      return;
+    }
+    const fixId = inq.brokerFixtureId || inq.broker_fixture_id || inq.fixture_id || inq.id;
+    const ownerEmail = inq.ownerEmail || session?.user?.email || '';
+    const polName = inq.polName || '';
+    const podName = inq.podName || '';
+
+    setIsLoadingSharedPdas(true);
+    try {
+      const params = new URLSearchParams();
+      if (fixId) params.append('fixture_id', String(fixId));
+      if (ownerEmail) params.append('owner_email', String(ownerEmail));
+      if (polName) params.append('pol_name', String(polName));
+      if (podName) params.append('pod_name', String(podName));
+
+      const res = await fetch(`/api/share-pda-owner?${params.toString()}`);
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.shares)) {
+        const targetPorts = [polName, podName].map((p) => String(p || '').trim().toLowerCase()).filter(Boolean);
+        const filtered = data.shares.filter((s) => {
+          if (fixId && String(s.fixture_id) === String(fixId)) return true;
+          const pName = String(s.port_name || s.payload_json?.port_name || '').trim().toLowerCase();
+          return targetPorts.length > 0 && targetPorts.includes(pName);
+        });
+        setSharedPdas(filtered);
+      } else {
+        setSharedPdas([]);
+      }
+    } catch (err) {
+      console.warn('[OwnerPortal] fetchSharedPdas error:', err);
+      setSharedPdas([]);
+    } finally {
+      setIsLoadingSharedPdas(false);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (selectedInquiry) {
+      fetchSharedPdasForInquiry(selectedInquiry);
+    } else {
+      setSharedPdas([]);
+    }
+  }, [selectedInquiry, fetchSharedPdasForInquiry]);
+
   const fetchWorkflowForOwnerInquiry = useCallback(async (inqOrId) => {
     const inquiryId = typeof inqOrId === 'object' && inqOrId !== null ? inqOrId.id : inqOrId;
     if (!inquiryId) return;
@@ -3708,6 +3760,70 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     }
   };
 
+  // Volcar PDA compartida por el Bróker a la Calculadora del Armador (POL o POD)
+  const handleApplySharedPdaToCalculator = (share) => {
+    if (!share) return;
+    const p = share.payload_json || {};
+    const role = String(share.port_role || p.port_role || 'POL').toUpperCase();
+    const amountVal = Number(p.total_pda_usd || share.total_pda_usd || 0);
+    if (!amountVal || amountVal <= 0) return;
+
+    const inputId = role === 'POL' ? 'pda-pol' : 'pda-pod';
+    const targetInput = document.getElementById(inputId);
+    if (targetInput) {
+      targetInput.value = String(amountVal);
+      targetInput.dataset.manualOverride = 'true';
+      targetInput.dataset.pdaManualOverride = 'true';
+      try {
+        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (_) {}
+    }
+
+    if (typeof window !== 'undefined' && window.State) {
+      if (role === 'POL') {
+        window.State.pdaPolManualOverride = true;
+        window.State.pdaPolOverrideValue = amountVal;
+        window.State.pdaPol = amountVal;
+      } else {
+        window.State.pdaPodManualOverride = true;
+        window.State.pdaPodOverrideValue = amountVal;
+        window.State.pdaPod = amountVal;
+      }
+      const finalPol = Number(window.State.pdaPol || 0);
+      const finalPod = Number(window.State.pdaPod || 0);
+      const newTotal = finalPol + finalPod;
+      window.State.costPda = newTotal;
+
+      const resCostPda = document.getElementById('res-cost-pda');
+      if (resCostPda) {
+        resCostPda.innerText = `$${Math.round(newTotal).toLocaleString('en-US')}`;
+      }
+
+      if (typeof window.getPortPdaBreakdown === 'function') {
+        window.getPortPdaBreakdown(role === 'POL' ? 'pol' : 'pod', amountVal);
+      }
+      if (typeof window.recalcularDiasPuerto === 'function') {
+        window.recalcularDiasPuerto();
+      }
+      if (typeof window.runEngine === 'function') {
+        window.runEngine();
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('calculator:state-updated'));
+        window.dispatchEvent(new CustomEvent('voyage-params:updated'));
+      } catch (_) {}
+    }
+
+    setAppliedPdaId(share.id);
+    if (typeof window.showToast === 'function') {
+      window.showToast(`✨ PDA de ${share.port_name || role} ($${amountVal.toLocaleString()}) aplicada a ${role} en la Calculadora`);
+    }
+  };
+
   // Confirm quotation and persist decision (POST /api/v1/owner/inquiries/:id/decision)
   const handleConfirmAndQuote = async (est) => {
     if (!est) return;
@@ -6649,6 +6765,170 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                               {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
                               <OwnerChartererTrustBadge inquiry={inq} />
+
+                              {/* BLOQUE: PDAS PORTUARIAS COMPARTIDAS POR EL BRÓKER CON CONTROL MANUAL */}
+                              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs">
+                                      <i className="fa-solid fa-file-invoice-dollar"></i>
+                                    </div>
+                                    <div>
+                                      <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                                        <span>{tPortal('Costes Portuarios / PDAs Compartidas por el Bróker', lang)}</span>
+                                        {sharedPdas.length > 0 && (
+                                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                                            {sharedPdas.length}
+                                          </span>
+                                        )}
+                                      </h4>
+                                      <p className="text-[10px] text-slate-500">
+                                        {tPortal('Proformas oficiales o estimaciones Zero-Leak compartidas directamente desde el Broker Desk', lang)}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  {isLoadingSharedPdas && (
+                                    <span className="text-[10px] text-indigo-600 flex items-center gap-1">
+                                      <i className="fa-solid fa-spinner fa-spin"></i>
+                                      <span>{tPortal('Consultando...', lang)}</span>
+                                    </span>
+                                  )}
+                                </div>
+
+                                {sharedPdas.length === 0 ? (
+                                  <div className="p-3 bg-white rounded-lg border border-slate-200 text-center text-slate-500 text-[11px]">
+                                    {tPortal('No hay proformas de PDA compartidas por el Bróker para este expediente todavía.', lang)}
+                                  </div>
+                                ) : (
+                                  <div className="space-y-2.5">
+                                    {sharedPdas.map((share) => {
+                                      const p = share.payload_json || {};
+                                      const isBlind = share.visibility_mode === 'BLIND_ZERO_LEAK';
+                                      const role = share.port_role || p.port_role || 'POL';
+                                      const portName = share.port_name || p.port_name || (role === 'POL' ? inq.polName : inq.podName);
+                                      const totalUsd = Number(p.total_pda_usd || share.total_pda_usd || 0);
+                                      const currency = p.currency || 'USD';
+                                      const breakdown = p.breakdown || {};
+                                      const isApplied = appliedPdaId === share.id;
+
+                                      return (
+                                        <div
+                                          key={share.id}
+                                          className={`p-3 rounded-lg border text-xs space-y-2 transition ${
+                                            isApplied ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs' : 'bg-white border-slate-200 hover:border-slate-300'
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between flex-wrap gap-2">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span className="font-bold text-slate-900 text-xs">
+                                                {portName}
+                                              </span>
+                                              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-100 text-blue-800 uppercase">
+                                                {role}
+                                              </span>
+                                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
+                                                isBlind
+                                                  ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                                  : 'bg-purple-50 text-purple-800 border-purple-300'
+                                              }`}>
+                                                <i className={`fa-solid ${isBlind ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
+                                                <span>{isBlind ? 'Modo Ciego Zero-Leak · Solo Cifras' : 'Proforma Oficial'}</span>
+                                              </span>
+                                              {p.estimated_turnaround_days != null && (
+                                                <span className="text-[10px] text-slate-500 font-mono">
+                                                  ⏱ {p.estimated_turnaround_days} d de escala
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="flex items-center gap-2">
+                                              <span className="font-mono font-black text-sm text-emerald-800">
+                                                ${Number(totalUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {currency}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                data-solid-action="true"
+                                                onClick={() => handleApplySharedPdaToCalculator(share)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 !text-white ${
+                                                  isApplied
+                                                    ? 'bg-emerald-600 hover:bg-emerald-700 !bg-emerald-600'
+                                                    : 'bg-indigo-600 hover:bg-indigo-700 !bg-indigo-600'
+                                                }`}
+                                                style={{ color: '#ffffff' }}
+                                                title={`Volcar $${totalUsd.toLocaleString()} a los gastos portuarios de ${role} en la Calculadora`}
+                                              >
+                                                <i className={`fa-solid ${isApplied ? 'fa-check' : 'fa-calculator'} text-[10px]`}></i>
+                                                <span>{isApplied ? '✓ Aplicada a mi Calculadora' : 'Aplicar a mi Calculadora'}</span>
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          {/* Desglose Numérico de Partidas */}
+                                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-1.5 bg-slate-50/70 p-2 rounded border border-slate-100 text-[11px]">
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Tasas Pto.</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.port_dues_usd != null ? `$${Number(breakdown.port_dues_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Practicaje</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.pilotage_usd != null ? `$${Number(breakdown.pilotage_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Remolque</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.towage_usd != null ? `$${Number(breakdown.towage_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Amarre</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.mooring_usd != null ? `$${Number(breakdown.mooring_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Agencia</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.agency_fee_usd != null ? `$${Number(breakdown.agency_fee_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                            <div>
+                                              <span className="text-[9px] text-slate-400 font-bold uppercase block">Otros</span>
+                                              <span className="font-mono font-bold text-slate-800">{breakdown.other_usd != null ? `$${Number(breakdown.other_usd).toLocaleString()}` : '—'}</span>
+                                            </div>
+                                          </div>
+
+                                          {/* Datos adicionales de la PDA respetando Zero-Leak */}
+                                          <div className="flex items-center justify-between text-[11px] text-slate-600 flex-wrap gap-2 pt-0.5">
+                                            {!isBlind && p.agency_name ? (
+                                              <div className="flex items-center gap-2">
+                                                <span>Consignatario: <strong className="text-slate-800">{p.agency_name}</strong></span>
+                                                {p.agency_email && <span className="font-mono text-slate-500">({p.agency_email})</span>}
+                                                {p.contact_phone && <span className="font-mono text-slate-500">Tel: {p.contact_phone}</span>}
+                                                {p.has_pdf && p.pdf_data_url && (
+                                                  <a
+                                                    href={p.pdf_data_url}
+                                                    download={p.pdf_file_name || `PDA_${p.agency_name}.pdf`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-1 font-bold text-blue-700 hover:text-blue-900 underline ml-2"
+                                                  >
+                                                    <i className="fa-solid fa-file-pdf text-red-600"></i>
+                                                    <span>{p.pdf_file_name || 'Descargar Proforma'}</span>
+                                                  </a>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <span className="text-[10px] text-slate-400 italic">
+                                                🔒 Datos de contacto y archivo oficial custodiados por el Bróker (Zero-Leak).
+                                              </span>
+                                            )}
+
+                                            {p.notes && (
+                                              <span className="text-[11px] text-slate-500 italic">
+                                                Notas: {p.notes}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
 
                               {/* Cerebro.ia Estimation summary badge if already calculated */}
                               {inquiryEstimations[inq.id] && (
