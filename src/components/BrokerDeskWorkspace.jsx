@@ -2101,6 +2101,17 @@ export default function BrokerDeskWorkspace() {
   const [isClientOfferFormOpen, setIsClientOfferFormOpen] = useState(false);
   const [copiedDealUrl, setCopiedDealUrl] = useState(false);
 
+  // Estado para Envío de PDAs al Armador con Control Manual (Zero-Leak vs Completo)
+  const [fixturePdaShares, setFixturePdaShares] = useState([]);
+  const [sharePdaModalOpen, setSharePdaModalOpen] = useState(false);
+  const [selectedPdaToShare, setSelectedPdaToShare] = useState(null);
+  const [shareVisibilityMode, setShareVisibilityMode] = useState('BLIND_ZERO_LEAK'); // 'BLIND_ZERO_LEAK' | 'FULL_OFFICIAL'
+  const [shareOwnerEmail, setShareOwnerEmail] = useState('');
+  const [shareOwnerName, setShareOwnerName] = useState('');
+  const [isSharingPda, setIsSharingPda] = useState(false);
+  const [sharePdaResult, setSharePdaResult] = useState(null);
+  const [copiedShareSummary, setCopiedShareSummary] = useState(false);
+
   // Carga y sincronización de PDAs para el fixture activo en el Drawer
   useEffect(() => {
     if (drawerFixture?.id) {
@@ -2114,9 +2125,21 @@ export default function BrokerDeskWorkspace() {
       setPdaFormAmount('');
       setPdaFormNotes('');
       setPdaFormFile(null);
+
+      fetch(`/api/share-pda-owner?fixture_id=${drawerFixture.id}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok && Array.isArray(d.shares)) {
+            setFixturePdaShares(d.shares);
+          } else {
+            setFixturePdaShares([]);
+          }
+        })
+        .catch(() => setFixturePdaShares([]));
     } else {
       setDrawerPdasList([]);
       setDrawerPdaOverrides({});
+      setFixturePdaShares([]);
     }
   }, [drawerFixture?.id, brokerUserId]);
 
@@ -8941,6 +8964,163 @@ export default function BrokerDeskWorkspace() {
     showNotice('Costes de puerto revertidos a la estimación algorítmica original', 'success');
   };
 
+  // Handlers para Compartir PDA con el Armador (Modo Ciego Zero-Leak vs Modo Completo Oficial)
+  const handleOpenSharePdaModal = (pda, fixture) => {
+    const fix = fixture || drawerFixture;
+    if (!fix) return;
+
+    const role = pda.port_role || (pda.leg === 'ORIGIN' ? 'POL' : (pda.leg === 'DESTINATION' ? 'POD' : 'POL')) || 'POL';
+    const port = pda.port || (role === 'POL' ? fix.load_port : fix.discharge_port) || (role === 'POL' ? 'POL' : 'POD');
+    const amountVal = Number(pda.total_pda_usd || pda.amount || 0);
+    const curr = pda.currency || 'USD';
+    const sourceId = pda.invite_id || pda.id || pda.submitted_at || null;
+
+    const prefilledEmail = fix.recap_owner_email || fix.owner_email || (fix.counterparty_role === 'OWNER' ? fix.counterparty_email : '') || '';
+    const prefilledName = fix.recap_owner_name || fix.owner_name || '';
+
+    setSelectedPdaToShare({
+      fixtureId: fix.id,
+      pdaSourceId: sourceId,
+      portRole: role,
+      portName: port,
+      totalUsd: amountVal,
+      currency: curr,
+      estimatedTurnaroundDays: pda.estimated_turnaround_days || null,
+      breakdown: pda.breakdown || null,
+      notes: pda.notes || '',
+      agencyName: pda.agency_name || pda.agentName || '',
+      agencyEmail: pda.agency_email || pda.agentEmail || '',
+      contactName: pda.contact_name || '',
+      contactPhone: pda.contact_phone || '',
+      companyId: pda.company_id || null,
+      officeAddress: pda.office_address || null,
+      website: pda.website || null,
+      hasPdf: Boolean(pda.has_pdf || pda.pdf_data_url || pda.fileName || pda.fileData),
+      pdfFileName: pda.pdf_file_name || pda.fileName || '',
+      pdfDataUrl: pda.pdf_data_url || pda.fileData || '',
+    });
+
+    setShareVisibilityMode('BLIND_ZERO_LEAK');
+    setShareOwnerEmail(prefilledEmail);
+    setShareOwnerName(prefilledName);
+    setSharePdaResult(null);
+    setCopiedShareSummary(false);
+    setSharePdaModalOpen(true);
+  };
+
+  const handleSendPdaToOwner = async () => {
+    if (!selectedPdaToShare) return;
+    if (!shareOwnerEmail || !shareOwnerEmail.trim() || !shareOwnerEmail.includes('@')) {
+      showNotice('Introduce un correo electrónico válido para el Armador', 'error');
+      return;
+    }
+
+    setIsSharingPda(true);
+    try {
+      const res = await fetch('/api/share-pda-owner', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-id': brokerUserId || 'broker_user',
+        },
+        body: JSON.stringify({
+          fixture_id: String(selectedPdaToShare.fixtureId),
+          pda_source_id: selectedPdaToShare.pdaSourceId,
+          port_role: selectedPdaToShare.portRole,
+          port_name: selectedPdaToShare.portName,
+          owner_email: shareOwnerEmail.trim(),
+          owner_name: shareOwnerName.trim() || undefined,
+          visibility_mode: shareVisibilityMode,
+          total_pda_usd: selectedPdaToShare.totalUsd,
+          currency: selectedPdaToShare.currency,
+          estimated_turnaround_days: selectedPdaToShare.estimatedTurnaroundDays,
+          breakdown: selectedPdaToShare.breakdown,
+          notes: selectedPdaToShare.notes,
+          agency_name: selectedPdaToShare.agencyName,
+          agency_email: selectedPdaToShare.agencyEmail,
+          contact_name: selectedPdaToShare.contactName,
+          contact_phone: selectedPdaToShare.contactPhone,
+          company_id: selectedPdaToShare.companyId,
+          office_address: selectedPdaToShare.officeAddress,
+          website: selectedPdaToShare.website,
+          has_pdf: selectedPdaToShare.hasPdf,
+          pdf_file_name: selectedPdaToShare.pdfFileName,
+          pdf_data_url: selectedPdaToShare.pdfDataUrl,
+          shared_by_user_id: brokerUserId,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.ok) {
+        setSharePdaResult(data);
+        if (data.share) {
+          setFixturePdaShares((prev) => [data.share, ...prev]);
+        }
+        showNotice(
+          data.email_sent
+            ? 'PDA enviada al Armador con éxito vía Resend'
+            : 'PDA registrada en el expediente. Resumen listo para copiar o WhatsApp.',
+          data.email_sent ? 'success' : 'info'
+        );
+      } else {
+        showNotice(data.error || 'Error al enviar la PDA al Armador', 'error');
+      }
+    } catch (err) {
+      showNotice('Error de conexión al enviar la PDA al Armador', 'error');
+    } finally {
+      setIsSharingPda(false);
+    }
+  };
+
+  const getPdaShareBadge = (pda, fixture) => {
+    const role = pda.port_role || (pda.leg === 'ORIGIN' ? 'POL' : 'POD');
+    const amt = Number(pda.total_pda_usd || pda.amount || 0);
+    const pdaId = String(pda.invite_id || pda.id || pda.submitted_at || '');
+
+    const matchedShare = fixturePdaShares.find((s) => {
+      if (pdaId && s.pda_source_id && String(s.pda_source_id) === pdaId) return true;
+      if (s.port_role === role && Math.abs(Number(s.payload_json?.total_pda_usd || 0) - amt) < 0.01) return true;
+      return false;
+    });
+
+    if (matchedShare) {
+      const isBlind = matchedShare.visibility_mode === 'BLIND_ZERO_LEAK';
+      const dateStr = matchedShare.created_at ? new Date(matchedShare.created_at).toLocaleDateString() : '';
+      return {
+        shared: true,
+        mode: isBlind ? 'BLIND_ZERO_LEAK' : 'FULL_OFFICIAL',
+        label: isBlind ? `Compartida con Armador · Ciego${dateStr ? ` (${dateStr})` : ''}` : `Compartida · Oficial${dateStr ? ` (${dateStr})` : ''}`,
+        dateStr,
+      };
+    }
+
+    let timeline = [];
+    try {
+      timeline = Array.isArray(fixture?.timeline_events_json)
+        ? fixture.timeline_events_json
+        : (typeof fixture?.timeline_events_json === 'string' ? JSON.parse(fixture.timeline_events_json || '[]') : []);
+    } catch (_) {}
+
+    const evMatch = timeline.slice().reverse().find((ev) =>
+      ev.type === 'PDA_SHARED_WITH_OWNER' &&
+      ev.port_role === role &&
+      (ev.pda_source_id === pdaId || Math.abs(Number(ev.total_pda_usd || 0) - amt) < 0.01)
+    );
+
+    if (evMatch) {
+      const isBlind = evMatch.visibility_mode === 'BLIND_ZERO_LEAK';
+      const dateStr = evMatch.at ? new Date(evMatch.at).toLocaleDateString() : '';
+      return {
+        shared: true,
+        mode: isBlind ? 'BLIND_ZERO_LEAK' : 'FULL_OFFICIAL',
+        label: isBlind ? `Compartida con Armador · Ciego${dateStr ? ` (${dateStr})` : ''}` : `Compartida · Oficial${dateStr ? ` (${dateStr})` : ''}`,
+        dateStr,
+      };
+    }
+
+    return { shared: false };
+  };
+
   // Toggle favorite on a matching card (Candado in-flight + Optimistic + Rollback en error + Upsert DataBridge)
   const handleToggleFavoriteMatching = async (item) => {
     const key = String(item.company_id || item.id || item.company_name || '');
@@ -14332,24 +14512,53 @@ export default function BrokerDeskWorkspace() {
                                 </p>
                               )}
 
-                              {/* Botón de Aplicar / Estado */}
-                              <div className="pt-1 flex items-center justify-end">
-                                {isApplied ? (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                    <i className="fa-solid fa-check text-[9px]"></i>
-                                    <span>Aplicado a Calculadora</span>
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleApplyPdaFromDrawer(pda)}
-                                    className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-sky-700 hover:bg-sky-800 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
-                                    title="Inyectar este importe en la Calculadora de viaje"
-                                  >
-                                    <i className="fa-solid fa-calculator text-[9px]"></i>
-                                    <span>Aplicar a Calculadora</span>
-                                  </button>
-                                )}
+                              {/* Botón de Aplicar / Estado & Enviar al Armador */}
+                              <div className="pt-1 flex items-center justify-between flex-wrap gap-1.5 border-t border-slate-100 mt-1">
+                                {(() => {
+                                  const shareBadge = getPdaShareBadge(pda, f);
+                                  return (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {shareBadge.shared && (
+                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
+                                          shareBadge.mode === 'BLIND_ZERO_LEAK'
+                                            ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                            : 'bg-purple-50 text-purple-800 border-purple-300'
+                                        }`}>
+                                          <i className={`fa-solid ${shareBadge.mode === 'BLIND_ZERO_LEAK' ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
+                                          <span>{shareBadge.label}</span>
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenSharePdaModal(pda, f)}
+                                        className="px-2 py-1 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                        title="Enviar esta PDA al Armador con control manual de visibilidad"
+                                      >
+                                        <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                                        <span>Enviar al Armador</span>
+                                      </button>
+                                    </div>
+                                  );
+                                })()}
+
+                                <div>
+                                  {isApplied ? (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                      <i className="fa-solid fa-check text-[9px]"></i>
+                                      <span>Aplicado a Calculadora</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyPdaFromDrawer(pda)}
+                                      className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-sky-700 hover:bg-sky-800 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                      title="Inyectar este importe en la Calculadora de viaje"
+                                    >
+                                      <i className="fa-solid fa-calculator text-[9px]"></i>
+                                      <span>Aplicar a Calculadora</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
@@ -14871,6 +15080,32 @@ export default function BrokerDeskWorkspace() {
                                               <span>{pda.pdf_file_name || 'Descargar Proforma'}</span>
                                             </a>
                                           )}
+                                          {(() => {
+                                            const shareBadge = getPdaShareBadge(pda, f);
+                                            return (
+                                              <div className="flex items-center gap-1.5 pt-1">
+                                                {shareBadge.shared && (
+                                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
+                                                    shareBadge.mode === 'BLIND_ZERO_LEAK'
+                                                      ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                                      : 'bg-purple-50 text-purple-800 border-purple-300'
+                                                  }`}>
+                                                    <i className={`fa-solid ${shareBadge.mode === 'BLIND_ZERO_LEAK' ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
+                                                    <span>{shareBadge.label}</span>
+                                                  </span>
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleOpenSharePdaModal(pda, f)}
+                                                  className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                                  title="Enviar esta PDA al Armador con control manual de visibilidad"
+                                                >
+                                                  <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                                                  <span>Enviar al Armador</span>
+                                                </button>
+                                              </div>
+                                            );
+                                          })()}
                                         </div>
                                       </div>
                                     ))}
@@ -19576,6 +19811,287 @@ export default function BrokerDeskWorkspace() {
           </div>
         );
       })()}
+
+      {/* MODAL: COMPARTIR PDA CON EL ARMADOR (MODO CIEGO ZERO-LEAK VS OFICIAL COMPLETO) */}
+      {sharePdaModalOpen && selectedPdaToShare && (
+        <div
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs pt-20 pb-4 px-3"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSharePdaModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div
+              data-modal-header="true"
+              className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center text-sm font-bold">
+                  <i className="fa-solid fa-paper-plane"></i>
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 tracking-tight">
+                    Enviar Proforma de PDA al Armador
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {selectedPdaToShare.portName} ({selectedPdaToShare.portRole}) · Total: ${Number(selectedPdaToShare.totalUsd).toLocaleString()} {selectedPdaToShare.currency}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSharePdaModalOpen(false)}
+                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+                title="Cerrar ventana"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+              {/* Tarjeta de Resumen Rápido de la PDA */}
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 uppercase text-[10px] tracking-wider">
+                    Datos de la Proforma a Compartir
+                  </span>
+                  <span className="font-mono font-black text-sm text-emerald-800">
+                    ${Number(selectedPdaToShare.totalUsd).toLocaleString()} {selectedPdaToShare.currency}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 text-[11px]">
+                  <span>Puerto: <strong className="text-slate-800">{selectedPdaToShare.portName}</strong> ({selectedPdaToShare.portRole})</span>
+                  {selectedPdaToShare.estimatedTurnaroundDays != null && (
+                    <span>Estancia prevista: <strong className="text-slate-800">{selectedPdaToShare.estimatedTurnaroundDays} d</strong></span>
+                  )}
+                  {shareVisibilityMode === 'FULL_OFFICIAL' && selectedPdaToShare.agencyName && (
+                    <span>Agencia: <strong className="text-slate-800">{selectedPdaToShare.agencyName}</strong></span>
+                  )}
+                </div>
+                {selectedPdaToShare.notes && (
+                  <p className="text-[11px] text-slate-500 italic border-t border-slate-200 pt-1 mt-1">
+                    Notas: {selectedPdaToShare.notes}
+                  </p>
+                )}
+              </div>
+
+              {/* Selector de Visibilidad (Ciego Zero-Leak vs Oficial Completo) */}
+              <div className="space-y-2">
+                <label className="block text-xs font-black text-slate-900 uppercase tracking-wide">
+                  Nivel de Visibilidad y Confidencialidad *
+                </label>
+                <div className="grid grid-cols-1 gap-2.5">
+                  {/* Opción 1: Modo Ciego Zero-Leak */}
+                  <label
+                    onClick={() => setShareVisibilityMode('BLIND_ZERO_LEAK')}
+                    className={`p-3 rounded-xl border text-xs cursor-pointer transition flex items-start gap-3 select-none ${
+                      shareVisibilityMode === 'BLIND_ZERO_LEAK'
+                        ? 'bg-sky-50/80 border-sky-400 ring-2 ring-sky-200'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="pda_share_mode"
+                      value="BLIND_ZERO_LEAK"
+                      checked={shareVisibilityMode === 'BLIND_ZERO_LEAK'}
+                      onChange={() => setShareVisibilityMode('BLIND_ZERO_LEAK')}
+                      className="mt-0.5 text-sky-600 focus:ring-sky-500"
+                    />
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-black text-slate-900 text-xs">
+                          Modo Ciego · Solo cifras (Zero-Leak)
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-sky-100 text-sky-800 uppercase tracking-wider">
+                          Recomendado
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        El Armador recibe puerto, importe, partidas y días de escala para recalcular su viaje, sin nombre de agencia ni PDF.
+                      </p>
+                      <div className="text-[10px] text-sky-700 font-semibold flex items-center gap-1 pt-0.5">
+                        <i className="fa-solid fa-shield-halved"></i>
+                        <span>Blindaje activo: identidad de consignatario custodiada</span>
+                      </div>
+                    </div>
+                  </label>
+
+                  {/* Opción 2: Modo Completo Oficial */}
+                  <label
+                    onClick={() => setShareVisibilityMode('FULL_OFFICIAL')}
+                    className={`p-3 rounded-xl border text-xs cursor-pointer transition flex items-start gap-3 select-none ${
+                      shareVisibilityMode === 'FULL_OFFICIAL'
+                        ? 'bg-purple-50/80 border-purple-400 ring-2 ring-purple-200'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="pda_share_mode"
+                      value="FULL_OFFICIAL"
+                      checked={shareVisibilityMode === 'FULL_OFFICIAL'}
+                      onChange={() => setShareVisibilityMode('FULL_OFFICIAL')}
+                      className="mt-0.5 text-purple-600 focus:ring-purple-500"
+                    />
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-black text-slate-900 text-xs">
+                          Modo Completo · Oficial (Con Agencia y PDF)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Incluye nombre/contacto del consignatario y el PDF oficial de proforma (recomendado con nominación protegida en CP).
+                      </p>
+                      {selectedPdaToShare.agencyName && (
+                        <div className="text-[10px] text-purple-700 font-semibold flex items-center gap-1 pt-0.5">
+                          <i className="fa-solid fa-building-circle-check"></i>
+                          <span>Consignatario: {selectedPdaToShare.agencyName} {selectedPdaToShare.hasPdf ? '· Incluye archivo PDF' : ''}</span>
+                        </div>
+                      )}
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* Formulario de Destinatario */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Email del Armador / Operador *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={shareOwnerEmail}
+                    onChange={(e) => setShareOwnerEmail(e.target.value)}
+                    placeholder="armador@shipping-co.com"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Precargado desde el expediente u oferta. Puedes editarlo libremente.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre o Naviera (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={shareOwnerName}
+                    onChange={(e) => setShareOwnerName(e.target.value)}
+                    placeholder="Ej. Boluda / Naviera del Cantábrico"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Canal de Envío
+                  </label>
+                  <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 font-medium flex items-center gap-1.5">
+                    <i className="fa-solid fa-envelope text-indigo-600"></i>
+                    <span>Resend API + Copia WhatsApp</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Resultado del Envío Inmediato */}
+              {sharePdaResult && (
+                <div className={`p-3 rounded-xl border text-xs space-y-2 animate-in fade-in ${
+                  sharePdaResult.email_sent
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold flex items-center gap-1.5 text-xs">
+                      <i className={`fa-solid ${sharePdaResult.email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                      <span>{sharePdaResult.email_sent ? 'PDA enviada al Armador con éxito vía Resend' : 'PDA Registrada en Expediente'}</span>
+                    </span>
+                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
+                      {sharePdaResult.share?.visibility_mode === 'FULL_OFFICIAL' ? 'Oficial' : 'Ciego Zero-Leak'}
+                    </span>
+                  </div>
+
+                  {sharePdaResult.email_error && (
+                    <p className="text-[11px] text-amber-800 font-mono">
+                      Aviso: {sharePdaResult.email_error}
+                    </p>
+                  )}
+
+                  {sharePdaResult.share_summary_text && (
+                    <div className="space-y-1.5 pt-1 border-t border-slate-200/60">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 block">
+                        Texto de Resumen para Armador:
+                      </span>
+                      <textarea
+                        readOnly
+                        rows={5}
+                        value={sharePdaResult.share_summary_text}
+                        className="w-full p-2 bg-white rounded border border-slate-300 font-mono text-[10px] text-slate-800 leading-tight select-all focus:outline-none"
+                      />
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(sharePdaResult.share_summary_text);
+                            setCopiedShareSummary(true);
+                            setTimeout(() => setCopiedShareSummary(false), 2500);
+                          }}
+                          className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                        >
+                          <i className={`fa-solid ${copiedShareSummary ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                          <span>{copiedShareSummary ? '¡Copiado al Portapapeles!' : 'Copiar Resumen'}</span>
+                        </button>
+                        {sharePdaResult.wa_url && (
+                          <button
+                            type="button"
+                            onClick={() => window.open(sharePdaResult.wa_url, '_blank')}
+                            className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                          >
+                            <i className="fa-brands fa-whatsapp text-sm"></i>
+                            <span>Enviar por WhatsApp</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <footer className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSharePdaModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+              >
+                {sharePdaResult ? 'Cerrar' : 'Cancelar'}
+              </button>
+
+              <button
+                type="button"
+                data-solid-action="true"
+                onClick={handleSendPdaToOwner}
+                disabled={isSharingPda || !shareOwnerEmail.trim()}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white !text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 !bg-indigo-600"
+                style={{ color: '#ffffff' }}
+              >
+                <i className={`fa-solid ${isSharingPda ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                <span>{isSharingPda ? 'Enviando al Armador...' : (sharePdaResult ? 'Reenviar al Armador' : 'Confirmar y Enviar al Armador')}</span>
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
       <input
         type="file"
         ref={brokerMandateFileInputRef}

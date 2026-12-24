@@ -581,3 +581,19 @@ export const cargoInquiries = pgTable('cargo_inquiries', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const pdaOwnerShares = pgTable('pda_owner_shares', {
+  id: serial('id').primaryKey(),
+  fixtureId: text('fixture_id').notNull(),
+  pdaSourceId: text('pda_source_id'),
+  portRole: varchar('port_role', { length: 10 }).notNull(),
+  portName: text('port_name').notNull(),
+  ownerEmail: text('owner_email').notNull(),
+  ownerName: text('owner_name'),
+  visibilityMode: varchar('visibility_mode', { length: 30 }).default('BLIND_ZERO_LEAK').notNull(),
+  payloadJson: jsonb('payload_json').notNull(),
+  sharedByUserId: text('shared_by_user_id'),
+  emailSent: boolean('email_sent').default(false).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+

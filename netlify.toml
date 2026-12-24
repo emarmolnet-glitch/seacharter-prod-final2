@@ -113,6 +113,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/share-pda-owner"
+  to = "/.netlify/functions/share-pda-owner"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/share-pda-owner/*"
+  to = "/.netlify/functions/share-pda-owner"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/broker-fixtures"
   to = "/.netlify/functions/broker-fixtures"
   status = 200
