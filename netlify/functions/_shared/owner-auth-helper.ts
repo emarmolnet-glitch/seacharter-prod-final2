@@ -90,7 +90,10 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
       ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_size integer;
 
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role = ANY (ARRAY['SUPER_ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text]));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role = ANY (ARRAY['SUPER_ADMIN'::text, 'ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text, 'AGENT'::text, 'PORT_AGENT'::text]));
+
+      ALTER TABLE organizations DROP CONSTRAINT IF EXISTS organizations_org_type_check;
+      ALTER TABLE organizations ADD CONSTRAINT organizations_org_type_check CHECK (org_type = ANY (ARRAY['ADMIN'::text, 'OWNER'::text, 'CHARTERER'::text, 'BROKER'::text, 'SHIPPER'::text, 'FREIGHT_FORWARDER'::text, 'AGENT'::text, 'PORT_AGENT'::text]));
 
       ALTER TABLE cargo_inquiries DROP CONSTRAINT IF EXISTS cargo_inquiries_status_check;
       ALTER TABLE cargo_inquiries ADD CONSTRAINT cargo_inquiries_status_check CHECK (status = ANY (ARRAY['PENDING'::text, 'QUOTED'::text, 'QUOTED_TO_BROKER'::text, 'COUNTER_OFFER'::text, 'ACCEPTED_PENDING_OWNER'::text, 'CONTACT_UNLOCKED'::text, 'DECLINED'::text, 'REJECTED'::text]));

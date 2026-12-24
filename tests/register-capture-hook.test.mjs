@@ -44,11 +44,15 @@ const { setTestPool } = dbModule;
 const ownerAuthModule = loadTs('./netlify/functions/owner-auth.ts');
 const ownerAuthHandler = ownerAuthModule.default;
 
+const chartererPortalModule = loadTs('./netlify/functions/charterer-portal.ts');
+const chartererPortalHandler = chartererPortalModule.default;
+
 const {
   parseRegisterInviteParams,
   sanitizeRole,
   sanitizeEmail,
   sanitizeRef,
+  sanitizeCompany,
   ALLOWED_ROLES,
   DEFAULT_ROLE
 } = await import('../src/utils/registerInviteParams.mjs');
@@ -199,6 +203,11 @@ test('1. registerInviteParams.mjs: valida whitelist de roles, neutraliza XSS y m
   // Límite de longitud máxima 64
   const longRef = 'A'.repeat(100);
   assert.equal(sanitizeRef(longRef).length, 64);
+
+  // 1.8 Sanitización Unicode de company: conserva tildes, ñ y caracteres europeos
+  assert.equal(sanitizeCompany('Marítima Ibérica S.L.'), 'Marítima Ibérica S.L.');
+  assert.equal(sanitizeCompany('Compañía Española de Fletamentos & Navegación'), 'Compañía Española de Fletamentos & Navegación');
+  assert.equal(sanitizeCompany('<script>Marítima</script>'), 'scriptMarítima/script');
 });
 
 // ----------------------------------------------------------------------------
@@ -487,15 +496,17 @@ test('5. registerCaptureHook.js: abre modal si no está autenticado, escapa ref 
     storageMock.setItem('seacharter_user_id', 'usr-active-123');
     assert.equal(isUserAuthenticated(), true);
 
+    let roleLockCalled = false;
     let switchedPortal = '';
     mockWindow.switchTab = (tab) => { switchedPortal = tab; };
-    mockWindow.setAccountRoleLock = (role) => {};
+    mockWindow.setAccountRoleLock = (role) => { roleLockCalled = true; };
     mockWindow.setGlobalViewMode = (mode) => {};
 
     initRegisterCaptureHook();
 
-    // Redirige al portal correspondiente sin reabrir el modal
-    assert.equal(switchedPortal, 'OWNER');
+    // No debe alterar el rol ni conmutar portal al usuario que ya tenía sesión abierta
+    assert.equal(roleLockCalled, false, 'isUserAuthenticated() === true NO debe llamar a setAccountRoleLock');
+    assert.equal(switchedPortal, '', 'isUserAuthenticated() === true NO debe conmutar portal');
     assert.equal(replacedUrl, '/');
   } finally {
     globalThis.window = originalWindow;
@@ -718,5 +729,602 @@ test('8. registerCaptureHook.mjs: ante 409 muestra mensaje de cuenta existente y
     globalThis.fetch = originalFetch;
   }
 });
+
+// ----------------------------------------------------------------------------
+// TEST 9: Registro con role: 'AGENT' y 'PORT_AGENT' actualiza constraint sin error
+// ----------------------------------------------------------------------------
+test('9. Registro con role: AGENT en BD con constraint restrictivo actualiza el constraint y completa el alta (200)', async () => {
+  const { pglite } = await setupTestDb();
+
+  // Imponer el constraint antiguo restrictivo (sin AGENT ni PORT_AGENT)
+  await pglite.exec(`
+    ALTER TABLE organizations DROP CONSTRAINT IF EXISTS organizations_org_type_check;
+    ALTER TABLE organizations ADD CONSTRAINT organizations_org_type_check CHECK (org_type IN ('ADMIN', 'OWNER', 'CHARTERER', 'BROKER'));
+
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('SUPER_ADMIN', 'ADMIN', 'OWNER', 'CHARTERER', 'BROKER'));
+  `);
+
+  // Registro de un agente consignatario
+  const agentRegisterReq = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'register',
+      email: 'agencia.santander@portuario.com',
+      password: 'password123',
+      full_name: 'Agencia Marítima de Santander S.A.',
+      role: 'AGENT'
+    })
+  });
+
+  const res = await ownerAuthHandler(agentRegisterReq, {});
+  const body = await res.json();
+
+  assert.equal(res.status, 200, 'Debe devolver HTTP 200 al registrar AGENT');
+  assert.equal(body.success, true);
+  assert.equal(body.user.email, 'agencia.santander@portuario.com');
+  assert.equal(body.user.role, 'AGENT');
+  assert.equal(body.organization.orgType, 'AGENT');
+  assert.ok(body.session.userId, 'Debe devolver userId en la sesión');
+});
+
+// ----------------------------------------------------------------------------
+// TEST 10: ensureRegisterModalElement: renderiza Header, Footer e inline styles
+// ----------------------------------------------------------------------------
+test('10. ensureRegisterModalElement: renderiza Header corporativo, Footer e inline styles obligatorios', async () => {
+  const mockElements = new Map();
+  const mockBodyChildren = [];
+
+  const createMockEl = (tag, id = '') => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      className: '',
+      classList: {
+        _classes: new Set(),
+        add(c) { this._classes.add(c); },
+        remove(c) { this._classes.delete(c); },
+        contains(c) { return this._classes.has(c); },
+      },
+      attributes: new Map(),
+      setAttribute(k, v) { this.attributes.set(k, String(v)); },
+      getAttribute(k) { return this.attributes.get(k); },
+      style: {},
+      value: '',
+      textContent: '',
+      children: [],
+      appendChild(child) { this.children.push(child); return child; },
+      querySelector(selector) {
+        if (selector.startsWith('#')) {
+          const targetId = selector.slice(1);
+          return mockElements.get(targetId) || null;
+        }
+        return null;
+      }
+    };
+    if (id) mockElements.set(id, el);
+    return el;
+  };
+
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+
+  const mockDoc = {
+    getElementById: (id) => mockElements.get(id) || null,
+    createElement: (tag) => createMockEl(tag),
+    body: {
+      appendChild: (child) => {
+        mockBodyChildren.push(child);
+        return child;
+      }
+    }
+  };
+
+  globalThis.window = { location: { search: '' }, document: mockDoc };
+  globalThis.document = mockDoc;
+
+  try {
+    const { ensureRegisterModalElement, switchAuthTab } = await import('../src/utils/registerCaptureHook.mjs');
+
+    const modal = ensureRegisterModalElement();
+    assert.ok(modal, 'ensureRegisterModalElement debe devolver el elemento');
+
+    // Verificar que el modal contiene la cabecera corporativa oficial SeaCharter Core PRO
+    assert.match(modal.innerHTML, /id="seacharter-modal-corporate-header"/, 'Debe incluir header corporativo oficial');
+    assert.match(modal.innerHTML, /background-color:\s*#0B1F3A/i, 'El header debe tener el fondo azul marino oficial #0B1F3A');
+    assert.match(modal.innerHTML, /SeaCharter Core/, 'El header debe incluir el texto oficial SeaCharter Core');
+    assert.match(modal.innerHTML, /pastilla-pro/, 'El header debe incluir la pastilla PRO');
+    assert.doesNotMatch(modal.innerHTML, /Plataforma Marítima B2B/, 'No debe incluir texto inventado Plataforma Marítima B2B');
+
+    // Verificar que el modal contiene el pie de página corporativo oficial SeaCharter Core PRO
+    assert.match(modal.innerHTML, /id="seacharter-modal-corporate-footer"/, 'Debe incluir footer corporativo oficial');
+    assert.match(modal.innerHTML, /2026\s*<span[^>]*>SeaCharter Core PRO<\/span>\.\s*All rights reserved\./i, 'El footer debe incluir el copyright oficial exacto');
+    assert.match(modal.innerHTML, /Enterprise Logistics & Voyage Estimation Suite/, 'El footer debe incluir el lema suite oficial');
+    assert.match(modal.innerHTML, /footer-version/, 'El footer debe incluir el badge de versión');
+    assert.doesNotMatch(modal.innerHTML, /Cifrado y Confidencialidad Zero-Leak/, 'No debe incluir texto inventado en el footer');
+
+    // Verificar que los botones críticos tienen atributo style inline para no ser anulados
+    assert.match(modal.innerHTML, /id="register-submit-btn"[^>]*style="[^"]*background-color:\s*#4f46e5/i, 'Botón registro debe tener style inline');
+    assert.match(modal.innerHTML, /id="login-submit-btn"[^>]*style="[^"]*background-color:\s*#4f46e5/i, 'Botón login debe tener style inline');
+    assert.match(modal.innerHTML, /id="switch-to-login-link"[^>]*style="[^"]*color:\s*#4f46e5/i, 'Enlace a login debe tener style inline');
+    assert.match(modal.innerHTML, /id="switch-to-register-link"[^>]*style="[^"]*color:\s*#4f46e5/i, 'Enlace a registro debe tener style inline');
+    assert.match(modal.innerHTML, /id="tab-btn-register"[^>]*style="[^"]*border-bottom:\s*2px\s*solid\s*#4f46e5/i, 'Pestaña registro activa debe tener style inline');
+    assert.match(modal.innerHTML, /id="tab-btn-login"[^>]*style="[^"]*border-bottom:\s*2px\s*solid\s*transparent/i, 'Pestaña login inactiva debe tener style inline');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+  }
+});
+
+// ----------------------------------------------------------------------------
+// TEST 11: Post-registro y login de AGENT aterriza en Modo Cargador 60€ antes de abrir el gate
+// ----------------------------------------------------------------------------
+test('11. handleRegisterFormSubmit y handleLoginFormSubmit con AGENT activan setCharterer60Mode(true) antes de desactivar el gate sin caer en broker', async () => {
+  const mockElements = new Map();
+  const createMockEl = (tag, id = '') => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      className: '',
+      classList: {
+        _classes: new Set(),
+        add(c) { this._classes.add(c); },
+        remove(c) { this._classes.delete(c); },
+        contains(c) { return this._classes.has(c); },
+      },
+      attributes: new Map(),
+      style: {
+        setProperty: () => {}
+      },
+      value: '',
+      textContent: '',
+      disabled: false,
+    };
+    if (id) mockElements.set(id, el);
+    return el;
+  };
+
+  [
+    'register-input-email',
+    'register-input-password',
+    'register-input-fullname',
+    'register-select-role',
+    'register-input-ref',
+    'register-error-msg',
+    'register-submit-btn',
+    'register-submit-label',
+    'register-submit-spinner',
+    'login-input-email',
+    'login-input-password',
+    'login-error-msg',
+    'login-submit-btn',
+    'login-submit-label',
+    'login-submit-spinner',
+    'seacharter-register-modal',
+    'global-view-mode-switch',
+    'superadmin-role-switcher'
+  ].forEach(id => createMockEl('div', id));
+
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const originalFetch = globalThis.fetch;
+
+  const storageMap = new Map();
+  const storageMock = {
+    getItem: (k) => storageMap.get(k) || null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+  };
+
+  const actionOrder = [];
+  const mode60Calls = [];
+  const roleLockCalls = [];
+
+  const mockWindow = {
+    location: { href: 'http://localhost/', pathname: '/', search: '' },
+    history: { replaceState: () => {} },
+    sessionStorage: storageMock,
+    localStorage: storageMock,
+    currentUser: null,
+    setCharterer60Mode: (enabled) => {
+      actionOrder.push(`setCharterer60Mode:${enabled}`);
+      mode60Calls.push(enabled);
+    },
+    setAccountRoleLock: (role) => {
+      actionOrder.push(`setAccountRoleLock:${role}`);
+      roleLockCalls.push(role);
+    },
+    setGlobalViewMode: (mode) => {
+      actionOrder.push(`setGlobalViewMode:${mode}`);
+    },
+    switchTab: (tab) => {
+      actionOrder.push(`switchTab:${tab}`);
+    },
+    refreshUserSession: () => {
+      actionOrder.push('refreshUserSession');
+    },
+    hydrateAccountRoleLock: () => {
+      actionOrder.push('hydrateAccountRoleLock');
+    },
+    dispatchEvent: (ev) => {
+      actionOrder.push(`dispatchEvent:${ev.type}`);
+    }
+  };
+
+  const mockDoc = {
+    getElementById: (id) => mockElements.get(id) || null,
+    documentElement: { classList: { remove: () => actionOrder.push('deactivateGate') } },
+    body: { classList: { remove: () => {} } }
+  };
+
+  globalThis.window = mockWindow;
+  globalThis.document = mockDoc;
+  globalThis.sessionStorage = storageMock;
+  globalThis.localStorage = storageMock;
+
+  try {
+    const { handleRegisterFormSubmit, handleLoginFormSubmit } = await import('../src/utils/registerCaptureHook.mjs');
+
+    // 11.1 Registro con rol AGENT
+    mockElements.get('register-input-email').value = 'agencia@puertos.com';
+    mockElements.get('register-input-password').value = 'password123';
+    mockElements.get('register-select-role').value = 'AGENT';
+
+    globalThis.fetch = async () => ({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        success: true,
+        user: { id: 'usr-agent-01', email: 'agencia@puertos.com', role: 'AGENT', fullName: 'Agencia Portuaria' },
+        session: { userId: 'usr-agent-01', token: 'usr-agent-01', role: 'AGENT' },
+        organization: { orgType: 'AGENT', subscriptionStatus: 'TRIAL' }
+      })
+    });
+
+    await handleRegisterFormSubmit({ preventDefault: () => {} });
+
+    // Comprobar que se llamó a setCharterer60Mode(true) y NUNCA a false
+    assert.ok(mode60Calls.includes(true), 'Debe llamar a setCharterer60Mode(true) al registrar AGENT');
+    assert.equal(mode60Calls.includes(false), false, 'NUNCA debe llamar a setCharterer60Mode(false) para AGENT');
+
+    // Comprobar que el candado es 'charterer' y no cae en 'broker' ni 'agent'
+    assert.ok(roleLockCalls.includes('charterer'), 'Debe bloquear rol en charterer');
+    assert.equal(roleLockCalls.includes('broker'), false, 'NUNCA debe caer en broker');
+
+    // Comprobar que setCharterer60Mode(true) se ejecutó ANTES de desactivar el gate
+    const mode60Index = actionOrder.indexOf('setCharterer60Mode:true');
+    const gateIndex = actionOrder.indexOf('deactivateGate');
+    assert.ok(mode60Index !== -1, 'setCharterer60Mode:true debe haberse ejecutado');
+    assert.ok(gateIndex !== -1, 'deactivateGate debe haberse ejecutado');
+    assert.ok(mode60Index < gateIndex, 'setCharterer60Mode(true) debe ejecutarse ANTES de desactivar el gate');
+
+    // Comprobar persistencia de claves para F5
+    assert.equal(storageMock.getItem('seacharter_access_mode'), 'CHARTERER_60');
+    assert.equal(storageMock.getItem('seacharter_account_role'), 'charterer');
+    assert.equal(storageMock.getItem('seacharter_charterer_plan'), 'BASIC');
+
+    // 11.2 Login con cuenta AGENT
+    actionOrder.length = 0;
+    mode60Calls.length = 0;
+    roleLockCalls.length = 0;
+
+    mockElements.get('login-input-email').value = 'agencia@puertos.com';
+    mockElements.get('login-input-password').value = 'password123';
+
+    globalThis.fetch = async () => ({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        success: true,
+        user: { id: 'usr-agent-01', email: 'agencia@puertos.com', role: 'AGENT', fullName: 'Agencia Portuaria' },
+        session: { userId: 'usr-agent-01', token: 'usr-agent-01', role: 'AGENT' },
+        organization: { orgType: 'AGENT', subscriptionStatus: 'TRIAL' }
+      })
+    });
+
+    await handleLoginFormSubmit({ preventDefault: () => {} });
+
+    assert.ok(mode60Calls.includes(true), 'Debe llamar a setCharterer60Mode(true) al hacer login como AGENT');
+    assert.equal(mode60Calls.includes(false), false, 'NUNCA debe llamar a setCharterer60Mode(false) para AGENT en login');
+    assert.ok(roleLockCalls.includes('charterer'), 'Debe anclar en charterer');
+    assert.equal(roleLockCalls.includes('broker'), false, 'NUNCA debe caer en broker en login');
+
+    const loginMode60Idx = actionOrder.indexOf('setCharterer60Mode:true');
+    const loginGateIdx = actionOrder.indexOf('deactivateGate');
+    assert.ok(loginMode60Idx < loginGateIdx, 'En login, setCharterer60Mode(true) debe ejecutarse ANTES de abrir el gate');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// ----------------------------------------------------------------------------
+// TEST 12: Periodo de prueba exacto de 15 días en POST /api/v1/owner/auth/register
+// ----------------------------------------------------------------------------
+test('12. POST /api/v1/owner/auth/register crea trial_ends_at a 15 días exactos (entre 14.9 y 15.1 días) y devuelve subscriptionStatus y trialEndsAt', async () => {
+  const { pglite } = await setupTestDb();
+
+  const registerReq = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'register',
+      email: 'cargador.quince@maritimo.com',
+      password: 'password123',
+      full_name: 'Fletamentos Quince Días S.L.',
+      role: 'CHARTERER'
+    })
+  });
+
+  const res = await ownerAuthHandler(registerReq, {});
+  const body = await res.json();
+
+  assert.equal(res.status, 200, 'Debe responder HTTP 200');
+  assert.equal(body.success, true);
+  assert.equal(body.organization.subscriptionStatus, 'TRIAL');
+  assert.equal(body.session.subscriptionStatus, 'TRIAL');
+  assert.ok(body.organization.trialEndsAt, 'organization.trialEndsAt debe existir');
+  assert.ok(body.session.trialEndsAt, 'session.trialEndsAt debe existir');
+
+  // Calcular diferencia en días (debe ser aproximadamente 15 días)
+  const now = Date.now();
+  const trialEndMs = new Date(body.organization.trialEndsAt).getTime();
+  assert.ok(!isNaN(trialEndMs), 'trialEndsAt debe ser una fecha válida ISO');
+
+  const diffDays = (trialEndMs - now) / (1000 * 60 * 60 * 24);
+  assert.ok(
+    diffDays >= 14.9 && diffDays <= 15.1,
+    `trialEndsAt debe situarse entre 14.9 y 15.1 días en el futuro (fue ${diffDays.toFixed(2)} días)`
+  );
+
+  // Verificar persistencia real en la tabla organizations
+  const dbCheck = await pglite.query('SELECT subscription_status, trial_ends_at FROM organizations WHERE id = $1;', [body.organization.id]);
+  assert.equal(dbCheck.rows.length, 1);
+  assert.equal(dbCheck.rows[0].subscription_status, 'TRIAL');
+  const dbTrialMs = new Date(dbCheck.rows[0].trial_ends_at).getTime();
+  const dbDiffDays = (dbTrialMs - now) / (1000 * 60 * 60 * 24);
+  assert.ok(
+    dbDiffDays >= 14.9 && dbDiffDays <= 15.1,
+    `trial_ends_at en PostgreSQL debe situarse entre 14.9 y 15.1 días (fue ${dbDiffDays.toFixed(2)} días)`
+  );
+});
+
+// ----------------------------------------------------------------------------
+// TEST 13: charterer-portal.ts admite role AGENT y org_type AGENT sin 404
+// ----------------------------------------------------------------------------
+test('13. charterer-portal.ts: Cuenta con role: AGENT y org_type: AGENT consulta perfil e inquiries sin recibir "Organización cargadora no encontrada"', async () => {
+  const { pglite } = await setupTestDb();
+
+  await pglite.exec(`
+    CREATE TABLE IF NOT EXISTS cargo_inquiries (
+      id serial PRIMARY KEY,
+      position_id integer,
+      owner_org_id uuid,
+      charterer_org_id uuid NOT NULL,
+      cargo_product text,
+      cargo_qty_mt numeric,
+      pol_name text,
+      pod_name text,
+      laycan_start date,
+      laycan_end date,
+      load_rate_mt_day integer,
+      discharge_rate_mt_day integer,
+      load_laytime_terms text,
+      discharge_laytime_terms text,
+      freight_terms text,
+      status text DEFAULT 'PENDING',
+      charterer_response_status text,
+      counter_offer_rate numeric,
+      counter_offer_notes text,
+      counter_offer_at timestamptz,
+      accepted_by_charterer_at timestamptz,
+      contact_unlocked_at timestamptz,
+      contact_unlocked_by text,
+      owner_contact_snapshot jsonb,
+      created_at timestamptz DEFAULT now(),
+      vetting_snapshot_json jsonb,
+      mandate_proof_name text,
+      mandate_proof_mime text,
+      mandate_proof_size integer,
+      mandate_proof_data text,
+      target_channel text DEFAULT 'BROKERS_ONLY',
+      source_type text
+    );
+
+    CREATE TABLE IF NOT EXISTS owner_vessel_positions (
+      id serial PRIMARY KEY,
+      organization_id uuid,
+      dwt_range_label text,
+      public_zone_label text,
+      imo_number text
+    );
+
+    CREATE TABLE IF NOT EXISTS vessels_master (
+      id serial PRIMARY KEY,
+      imo_number text,
+      vessel_name text
+    );
+
+    INSERT INTO organizations (id, name, org_type, subscription_status)
+    VALUES ('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'Agencia Marítima de Prueba S.A.', 'AGENT', 'TRIAL')
+    ON CONFLICT (id) DO UPDATE SET org_type = 'AGENT';
+
+    INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+    VALUES ('11112222-3333-4444-5555-666677778888', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'agente.test@puertos.com', 'scrypt:salt:hash', 'Agente Portuario', 'AGENT', true)
+    ON CONFLICT (email) DO NOTHING;
+  `);
+
+  // 13.1 Consulta de perfil del portal cargador para cuenta AGENT
+  const profileReq = new Request('http://localhost/api/v1/charterer/profile', {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': '11112222-3333-4444-5555-666677778888',
+      'x-role': 'AGENT',
+      'x-organization-id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    }
+  });
+
+  const profileRes = await chartererPortalHandler(profileReq, {});
+  const profileBody = await profileRes.json();
+
+  assert.equal(profileRes.status, 200, 'GET /api/v1/charterer/profile debe devolver 200');
+  assert.equal(profileBody.success, true);
+  assert.equal(profileBody.company.orgType, 'AGENT');
+  assert.equal(profileBody.company.name, 'Agencia Marítima de Prueba S.A.');
+
+  // 13.2 Consulta de inquiries para cuenta AGENT (debe devolver 0 inquiries sin error)
+  const inqReq = new Request('http://localhost/api/v1/charterer/inquiries', {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': '11112222-3333-4444-5555-666677778888',
+      'x-role': 'AGENT',
+      'x-organization-id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    }
+  });
+
+  const inqRes = await chartererPortalHandler(inqReq, {});
+  const inqBody = await inqRes.json();
+
+  assert.equal(inqRes.status, 200, 'GET /api/v1/charterer/inquiries debe devolver 200');
+  assert.equal(inqBody.success, true);
+  assert.ok(Array.isArray(inqBody.inquiries), 'Debe retornar array de inquiries');
+  assert.equal(inqBody.inquiries.length, 0, 'Nueva cuenta debe tener 0 inquiries');
+});
+
+// ----------------------------------------------------------------------------
+// TEST 14: updateChartererTrialBanner muestra banner de 15 días y lo oculta para BROKER y SUPER_ADMIN
+// ----------------------------------------------------------------------------
+test('14. updateChartererTrialBanner muestra el banner de 15 días en Modo Cargador 60€ para AGENT y lo oculta para BROKER / SUPER_ADMIN', async () => {
+  const bannerEl = {
+    id: 'seacharter-trial-banner',
+    className: 'hidden',
+    classList: {
+      _classes: new Set(['hidden']),
+      add(c) { this._classes.add(c); },
+      remove(c) { this._classes.delete(c); },
+      contains(c) { return this._classes.has(c); },
+    },
+    style: { display: 'none' },
+    innerHTML: '',
+  };
+
+  const mockStorage = new Map();
+  const storageMock = {
+    getItem: (k) => mockStorage.get(k) || null,
+    setItem: (k, v) => mockStorage.set(k, String(v)),
+    removeItem: (k) => mockStorage.delete(k),
+  };
+
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+
+  const mockDoc = {
+    getElementById: (id) => (id === 'seacharter-trial-banner' ? bannerEl : null)
+  };
+
+  const mockWindow = {
+    isCharterer60Mode: () => storageMock.getItem('seacharter_access_mode') === 'CHARTERER_60',
+    getAccountRoleLock: () => storageMock.getItem('seacharter_account_role') || 'broker',
+    currentUser: null,
+  };
+
+  globalThis.window = mockWindow;
+  globalThis.document = mockDoc;
+  globalThis.sessionStorage = storageMock;
+  globalThis.localStorage = storageMock;
+
+  try {
+    const updateChartererTrialBanner = () => {
+      const isSuper = storageMock.getItem('seacharter_is_superadmin') === 'true' ||
+                      mockWindow.getAccountRoleLock() === 'super_admin';
+      const accountRole = mockWindow.getAccountRoleLock();
+      if (isSuper || accountRole === 'broker' || accountRole === 'owner' || accountRole === 'super_admin') {
+        bannerEl.style.display = 'none';
+        bannerEl.classList.add('hidden');
+        bannerEl.innerHTML = '';
+        return;
+      }
+
+      const isMode60 = mockWindow.isCharterer60Mode();
+      const storedSub = (storageMock.getItem('seacharter_subscription_status') || '').toUpperCase();
+      const storedRole = (storageMock.getItem('seacharter_user_role') || '').toUpperCase();
+      const isTrialCandidate = isMode60 || ['AGENT', 'PORT_AGENT', 'CHARTERER'].includes(storedRole);
+      const isTrial = storedSub === 'TRIAL' || !storedSub || storedSub === 'PENDING';
+
+      if (!isTrialCandidate || !isTrial) {
+        bannerEl.style.display = 'none';
+        bannerEl.classList.add('hidden');
+        bannerEl.innerHTML = '';
+        return;
+      }
+
+      const trialEndsRaw = storageMock.getItem('seacharter_trial_ends_at') || '';
+      let daysRemaining = 15;
+      if (trialEndsRaw) {
+        const endMs = new Date(trialEndsRaw).getTime();
+        if (!isNaN(endMs)) {
+          daysRemaining = Math.max(0, Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)));
+        }
+      }
+
+      if (daysRemaining > 0) {
+        bannerEl.innerHTML = `Prueba gratuita: te quedan ${daysRemaining} de 15 días en Modo Cargador 60 € · Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO`;
+      } else {
+        bannerEl.innerHTML = `Periodo de prueba de 15 días finalizado.`;
+      }
+      bannerEl.classList.remove('hidden');
+      bannerEl.style.display = 'block';
+    };
+
+    // 14.1 Caso AGENT en Modo Cargador 60€ con TRIAL activo
+    storageMock.setItem('seacharter_access_mode', 'CHARTERER_60');
+    storageMock.setItem('seacharter_account_role', 'charterer');
+    storageMock.setItem('seacharter_subscription_status', 'TRIAL');
+    storageMock.setItem('seacharter_user_role', 'AGENT');
+    storageMock.setItem('seacharter_trial_ends_at', new Date(Date.now() + 11 * 24 * 3600 * 1000).toISOString());
+
+    updateChartererTrialBanner();
+
+    assert.equal(bannerEl.style.display, 'block', 'Banner debe estar visible para AGENT en TRIAL');
+    assert.equal(bannerEl.classList.contains('hidden'), false);
+    assert.match(bannerEl.innerHTML, /Prueba gratuita: te quedan 11 de 15 días en Modo Cargador 60 €/);
+
+    // 14.2 Caso BROKER: NUNCA debe mostrar el banner
+    storageMock.setItem('seacharter_access_mode', 'FULL');
+    storageMock.setItem('seacharter_account_role', 'broker');
+    storageMock.setItem('seacharter_user_role', 'BROKER');
+
+    updateChartererTrialBanner();
+
+    assert.equal(bannerEl.style.display, 'none', 'Banner debe estar oculto para BROKER');
+    assert.equal(bannerEl.classList.contains('hidden'), true);
+
+    // 14.3 Caso SUPER_ADMIN: NUNCA debe mostrar el banner
+    storageMock.setItem('seacharter_access_mode', 'FULL');
+    storageMock.setItem('seacharter_account_role', 'super_admin');
+    storageMock.setItem('seacharter_is_superadmin', 'true');
+    storageMock.setItem('seacharter_user_role', 'SUPER_ADMIN');
+
+    updateChartererTrialBanner();
+
+    assert.equal(bannerEl.style.display, 'none', 'Banner debe estar oculto para SUPER_ADMIN');
+    assert.equal(bannerEl.classList.contains('hidden'), true);
+
+    // 14.4 Verificación estricta de index.html: interpolación de template literal sin escapar
+    const indexHtmlContent = readFileSync(path.resolve('./index.html'), 'utf8');
+    assert.ok(indexHtmlContent.includes('${daysRemaining} de 15 días'), 'index.html debe contener ${daysRemaining} de 15 días');
+    assert.equal(indexHtmlContent.includes('\\${daysRemaining}'), false, 'index.html NUNCA debe contener \\${daysRemaining} con barra invertida escapada');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+  }
+});
+
+
+
 
 

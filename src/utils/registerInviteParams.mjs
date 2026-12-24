@@ -20,23 +20,28 @@ export function sanitizeRole(roleCandidate, fallback = DEFAULT_ROLE) {
 
 /**
  * Valida formato básico de email, recorta espacios y neutraliza payloads maliciosos.
+ * Descodifica secuencias URL (%40 -> @) de forma segura.
  * Longitud máxima: 160 caracteres.
  */
 export function sanitizeEmail(emailCandidate) {
   if (!emailCandidate || typeof emailCandidate !== 'string') {
     return '';
   }
-  const trimmed = emailCandidate.trim().slice(0, 160);
+  let str = emailCandidate.trim().slice(0, 160);
+  if (str.includes('%')) {
+    try { str = decodeURIComponent(str); } catch (_) {}
+  }
+  str = str.trim();
   // Rechazar o neutralizar caracteres peligrosos que sugieran inyección XSS o HTML
-  if (/[<>"'\\;`{}|]/.test(trimmed)) {
+  if (/[<>"'\\;`{}|]/.test(str)) {
     return '';
   }
   // Validación de formato básico de correo electrónico
   const basicEmailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!basicEmailRegex.test(trimmed)) {
+  if (!basicEmailRegex.test(str)) {
     return '';
   }
-  return trimmed.toLowerCase();
+  return str.toLowerCase();
 }
 
 /**
@@ -48,8 +53,33 @@ export function sanitizeRef(refCandidate) {
   if (!refCandidate || typeof refCandidate !== 'string') {
     return '';
   }
+  let str = refCandidate;
+  if (str.includes('%')) {
+    try { str = decodeURIComponent(str); } catch (_) {}
+  }
   // Filtrar solo caracteres seguros: alfanuméricos, guiones, barras y espacios
-  const clean = refCandidate.replace(/[^a-zA-Z0-9\-_/ ]/g, '').trim().slice(0, 64);
+  const clean = str.replace(/[^a-zA-Z0-9\-_/ ]/g, '').trim().slice(0, 64);
+  return clean;
+}
+
+/**
+ * Limpia caracteres peligrosos del nombre de empresa o razón social.
+ * Utiliza soporte Unicode (\p{L}\p{N}) para conservar acentos, tildes, ñ y caracteres internacionales.
+ * Convierte '+' a espacios y decodifica entidades %XX.
+ * Longitud máxima: 120 caracteres.
+ */
+export function sanitizeCompany(companyCandidate) {
+  if (!companyCandidate || typeof companyCandidate !== 'string') {
+    return '';
+  }
+  let str = companyCandidate.trim().slice(0, 120);
+  if (str.includes('+')) {
+    str = str.replace(/\+/g, ' ');
+  }
+  if (str.includes('%')) {
+    try { str = decodeURIComponent(str); } catch (_) {}
+  }
+  const clean = str.replace(/[^\p{L}\p{N}\-_/.&, ]/gu, '').trim().slice(0, 120);
   return clean;
 }
 
@@ -71,8 +101,27 @@ export function parseRegisterInviteParams(searchQuery, defaultRole = DEFAULT_ROL
   const isRegister = rawRegister === '1' || rawRegister === 'true';
 
   const role = sanitizeRole(params.get('role'), defaultRole);
-  const email = sanitizeEmail(params.get('email'));
-  const ref = sanitizeRef(params.get('ref'));
+
+  let rawEmail = params.get('email') || '';
+  if (rawEmail.includes('%')) {
+    try { rawEmail = decodeURIComponent(rawEmail); } catch (_) {}
+  }
+  const email = sanitizeEmail(rawEmail);
+
+  let rawRef = params.get('ref') || '';
+  if (rawRef.includes('%')) {
+    try { rawRef = decodeURIComponent(rawRef); } catch (_) {}
+  }
+  const ref = sanitizeRef(rawRef);
+
+  let rawCompany = params.get('company') || params.get('agency') || '';
+  if (rawCompany.includes('+')) {
+    rawCompany = rawCompany.replace(/\+/g, ' ');
+  }
+  if (rawCompany.includes('%')) {
+    try { rawCompany = decodeURIComponent(rawCompany); } catch (_) {}
+  }
+  const company = sanitizeCompany(rawCompany);
 
   return {
     isRegister,
@@ -80,6 +129,7 @@ export function parseRegisterInviteParams(searchQuery, defaultRole = DEFAULT_ROL
     email,
     ref,
     hasRef: Boolean(ref),
+    company,
   };
 }
 
@@ -94,7 +144,7 @@ export function cleanRegisterUrlParams() {
   try {
     const url = new URL(window.location.href);
     let changed = false;
-    ['register', 'role', 'email', 'ref'].forEach((k) => {
+    ['register', 'role', 'email', 'ref', 'company', 'agency'].forEach((k) => {
       if (url.searchParams.has(k)) {
         url.searchParams.delete(k);
         changed = true;
@@ -116,6 +166,7 @@ export default {
   sanitizeRole,
   sanitizeEmail,
   sanitizeRef,
+  sanitizeCompany,
   parseRegisterInviteParams,
   cleanRegisterUrlParams,
 };

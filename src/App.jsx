@@ -887,6 +887,12 @@ export default function App(props) {
 
 export function AppLayout({ children }) {
   const [currentView, setCurrentView] = useState(() => (typeof window !== 'undefined' ? window.currentView || '' : ''));
+  const [isGateActive, setIsGateActive] = useState(() => (
+    typeof window !== 'undefined' && Boolean(
+      document.documentElement?.classList?.contains('seacharter-register-gate-active') ||
+      document.body?.classList?.contains('seacharter-register-gate-active')
+    )
+  ));
   const { isHeaderVisible } = useHeaderVisibility(true);
 
   useSeaCharterSync();
@@ -901,6 +907,31 @@ export function AppLayout({ children }) {
     window.addEventListener('navigation:view-change', handleViewChange);
     return () => window.removeEventListener('navigation:view-change', handleViewChange);
   }, []);
+
+  useEffect(() => {
+    const updateGateState = (event) => {
+      if (event?.detail && typeof event.detail.active === 'boolean') {
+        setIsGateActive(event.detail.active);
+      } else {
+        const active = typeof window !== 'undefined' && Boolean(
+          document.documentElement?.classList?.contains('seacharter-register-gate-active') ||
+          document.body?.classList?.contains('seacharter-register-gate-active')
+        );
+        setIsGateActive(active);
+      }
+    };
+
+    window.addEventListener('seacharter:register-gate-changed', updateGateState);
+    window.addEventListener('seacharter:auth-changed', updateGateState);
+    return () => {
+      window.removeEventListener('seacharter:register-gate-changed', updateGateState);
+      window.removeEventListener('seacharter:auth-changed', updateGateState);
+    };
+  }, []);
+
+  if (isGateActive) {
+    return null;
+  }
 
   // Maritime views: MAP | CALCULATOR | FORWARDERS
   return (
@@ -935,6 +966,31 @@ export function TopNav() {
   const { activeProjectRef, setActiveProjectRef } = useProject();
   const [isMadreOpen, setIsMadreOpen] = useState(false);
   const [activeViewMode, setActiveViewMode] = useState(() => (typeof window !== 'undefined' && typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : 'owner'));
+  const [isCharterer60, setIsCharterer60] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const isSuper = sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                      sessionStorage.getItem('seacharter_account_role') === 'super_admin';
+      const roleLock = sessionStorage.getItem('seacharter_account_role');
+      if (isSuper || roleLock === 'broker' || roleLock === 'owner') return false;
+
+      return Boolean(
+        window.isCharterer60Mode?.() ||
+        document.body?.classList?.contains('mode-charterer-60') ||
+        sessionStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
+        localStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
+        ['AGENT', 'PORT_AGENT'].includes(String(sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase())
+      );
+    } catch (_) {
+      return false;
+    }
+  });
+  const [isGateActive, setIsGateActive] = useState(() => (
+    typeof window !== 'undefined' && Boolean(
+      document.documentElement?.classList?.contains('seacharter-register-gate-active') ||
+      document.body?.classList?.contains('seacharter-register-gate-active')
+    )
+  ));
 
   useEffect(() => {
     const handleModeChange = (event) => {
@@ -943,6 +999,36 @@ export function TopNav() {
     };
     window.addEventListener('globalviewmodechange', handleModeChange);
     return () => window.removeEventListener('globalviewmodechange', handleModeChange);
+  }, []);
+
+  useEffect(() => {
+    const updateMode60 = (e) => {
+      try {
+        const isSuper = sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                        sessionStorage.getItem('seacharter_account_role') === 'super_admin';
+        const roleLock = sessionStorage.getItem('seacharter_account_role');
+        if (isSuper || roleLock === 'broker' || roleLock === 'owner') {
+          setIsCharterer60(false);
+          return;
+        }
+
+        const is60 = Boolean(
+          e?.detail?.mode === 'CHARTERER_60' ||
+          window.isCharterer60Mode?.() ||
+          document.body?.classList?.contains('mode-charterer-60') ||
+          sessionStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
+          localStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
+          ['AGENT', 'PORT_AGENT'].includes(String(sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase())
+        );
+        setIsCharterer60(is60);
+      } catch (_) {}
+    };
+    window.addEventListener('seacharter:access-mode-change', updateMode60);
+    window.addEventListener('seacharter:auth-changed', updateMode60);
+    return () => {
+      window.removeEventListener('seacharter:access-mode-change', updateMode60);
+      window.removeEventListener('seacharter:auth-changed', updateMode60);
+    };
   }, []);
 
   useEffect(() => {
@@ -970,9 +1056,34 @@ export function TopNav() {
     }
   }, [isMadreOpen]);
 
+  useEffect(() => {
+    const updateGateState = (event) => {
+      if (event?.detail && typeof event.detail.active === 'boolean') {
+        setIsGateActive(event.detail.active);
+      } else {
+        const active = typeof window !== 'undefined' && Boolean(
+          document.documentElement?.classList?.contains('seacharter-register-gate-active') ||
+          document.body?.classList?.contains('seacharter-register-gate-active')
+        );
+        setIsGateActive(active);
+      }
+    };
+
+    window.addEventListener('seacharter:register-gate-changed', updateGateState);
+    window.addEventListener('seacharter:auth-changed', updateGateState);
+    return () => {
+      window.removeEventListener('seacharter:register-gate-changed', updateGateState);
+      window.removeEventListener('seacharter:auth-changed', updateGateState);
+    };
+  }, []);
+
   const handleRefChange = (e) => {
     setActiveProjectRef(e.target.value);
   };
+
+  if (isGateActive) {
+    return null;
+  }
 
   return (
     <>
@@ -1209,59 +1320,61 @@ export function TopNav() {
             </span>
           </div>
 
-          {/* OWN / CHR / BRK Switch */}
-          <div
-            id="global-view-mode-switch"
-            data-active-mode={activeViewMode}
-            className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 shadow-2xs h-8 notranslate"
-            translate="no"
-            role="group"
-            aria-label="Perspectiva de negocio"
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
-              border: '1px solid rgba(255, 255, 255, 0.16)'
-            }}
-          >
-            <button
-              type="button"
-              id="btn-view-mode-owner"
-              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={activeViewMode === 'owner' ? { backgroundColor: '#4F46E5', borderColor: '#6366F1', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
+          {/* OWN / CHR / BRK Switch (Oculto reactivamente en Modo Cargador 60€ / Agentes / Trial) */}
+          {!isCharterer60 && (
+            <div
+              id="global-view-mode-switch"
+              data-active-mode={activeViewMode}
+              className="relative z-20 inline-flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 shadow-2xs h-8 notranslate"
               translate="no"
-              onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('owner')}
-              aria-pressed={activeViewMode === 'owner'}
-              title="Vista Armador (OWN)"
+              role="group"
+              aria-label="Perspectiva de negocio"
+              style={{
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid rgba(255, 255, 255, 0.16)'
+              }}
             >
-              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
-              <span className="sr-only">Vista Armador</span>
-            </button>
-            <button
-              type="button"
-              id="btn-view-mode-charterer"
-              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={activeViewMode === 'charterer' ? { backgroundColor: '#059669', borderColor: '#10B981', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
-              translate="no"
-              onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('charterer')}
-              aria-pressed={activeViewMode === 'charterer'}
-              title="Vista Cargador / Fletador (CHR)"
-            >
-              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
-              <span className="sr-only">Vista Fletador</span>
-            </button>
-            <button
-              type="button"
-              id="btn-view-mode-broker"
-              className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
-              style={activeViewMode === 'broker' ? { backgroundColor: '#0284C7', borderColor: '#0EA5E9', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
-              translate="no"
-              onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('broker')}
-              aria-pressed={activeViewMode === 'broker'}
-              title="Vista Broker (BRK)"
-            >
-              <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
-              <span className="sr-only">Vista Broker</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                id="btn-view-mode-owner"
+                className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
+                style={activeViewMode === 'owner' ? { backgroundColor: '#4F46E5', borderColor: '#6366F1', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
+                translate="no"
+                onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('owner')}
+                aria-pressed={activeViewMode === 'owner'}
+                title="Vista Armador (OWN)"
+              >
+                <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">OWN</span>
+                <span className="sr-only">Vista Armador</span>
+              </button>
+              <button
+                type="button"
+                id="btn-view-mode-charterer"
+                className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
+                style={activeViewMode === 'charterer' ? { backgroundColor: '#059669', borderColor: '#10B981', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
+                translate="no"
+                onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('charterer')}
+                aria-pressed={activeViewMode === 'charterer'}
+                title="Vista Cargador / Fletador (CHR)"
+              >
+                <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">CHR</span>
+                <span className="sr-only">Vista Fletador</span>
+              </button>
+              <button
+                type="button"
+                id="btn-view-mode-broker"
+                className="inline-flex w-8 sm:w-9 items-center justify-center rounded-md py-1 leading-none font-bold notranslate transition-colors"
+                style={activeViewMode === 'broker' ? { backgroundColor: '#0284C7', borderColor: '#0EA5E9', color: '#FFFFFF' } : { color: '#E2E8F0', backgroundColor: 'transparent' }}
+                translate="no"
+                onClick={() => typeof window !== 'undefined' && window.setGlobalViewMode && window.setGlobalViewMode('broker')}
+                aria-pressed={activeViewMode === 'broker'}
+                title="Vista Broker (BRK)"
+              >
+                <span aria-hidden="true" className="text-[10px] font-bold tracking-wider uppercase notranslate" translate="no">BRK</span>
+                <span className="sr-only">Vista Broker</span>
+              </button>
+            </div>
+          )}
 
           {/* Botón Colapsar Cabecera de Navegación */}
           <button

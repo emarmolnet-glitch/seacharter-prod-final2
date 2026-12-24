@@ -410,6 +410,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/v1/charterer"
+  to = "/.netlify/functions/charterer-portal"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/charterer/*"
+  to = "/.netlify/functions/charterer-portal"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/v1/recap-workflow"
   to = "/.netlify/functions/recap-workflow"
   status = 200
