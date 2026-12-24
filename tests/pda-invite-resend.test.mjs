@@ -1024,3 +1024,211 @@ test('9. /?register=1 activa el muro bloqueante sin sesión y /pda-invite?token=
     globalThis.localStorage = origLocal;
   }
 });
+
+// -----------------------------------------------------------------------------
+// TEST 10: send-pda-invite emite PDA_REQUESTED con campos requeridos y 200 ante fallo DataBridge
+// -----------------------------------------------------------------------------
+test('10. send-pda-invite dispara PDA_REQUESTED con company_id, port_name, port_role y expediente_ref, y responde 200 aunque DataBridge falle', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, load_port, discharge_port,
+      cargo_type, quantity_mt
+    ) VALUES (
+      901, 'broker_test_10', 'Naviera Test 10', 'Valencia', 'Rotterdam',
+      'Cereal', 15000
+    );
+  `);
+
+  const originalFetch = globalThis.fetch;
+  const interceptedEvents = [];
+  let simulateDataBridgeFailure = true;
+
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes('api.resend.com/emails')) {
+      return new Response(JSON.stringify({ id: 'resend_ok_10' }), { status: 200 });
+    }
+    if (urlStr.includes('/api/reputation-events')) {
+      const payload = JSON.parse(opts.body);
+      interceptedEvents.push(payload);
+      if (simulateDataBridgeFailure) {
+        // Simular fallo de DataBridge (error 500 o caída de servicio)
+        return new Response(JSON.stringify({ ok: false, error: 'DataBridge Internal Error 500' }), { status: 500 });
+      }
+      return new Response(JSON.stringify({ ok: true, data: { company_id: payload.company_id } }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    // Caso 10.1: Envío con DataBridge fallando -> debe responder 200 ok
+    const req = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+        'x-user-id': 'broker_test_10',
+      },
+      body: JSON.stringify({
+        fixture_id: 901,
+        port_role: 'POL',
+        port_name: 'Valencia',
+        agency_name: 'Agencia Portuaria Valencia S.L.',
+        agency_email: 'ops@valencia-agency.es',
+        company_id: 4288,
+        protect_agency_nomination: true,
+      }),
+    });
+
+    const res = await sendPdaInviteHandler(req, {});
+    const data = await res.json();
+
+    assert.equal(res.status, 200, 'Debe devolver 200 incluso si DataBridge falla');
+    assert.equal(data.ok, true);
+    assert.ok(data.invite_url);
+
+    // Verificar que el evento PDA_REQUESTED fue emitido con todos sus campos
+    assert.equal(interceptedEvents.length, 1);
+    const ev = interceptedEvents[0];
+    assert.equal(ev.source_app, 'SEACHARTER');
+    assert.equal(ev.event_type, 'PDA_REQUESTED');
+    assert.equal(ev.company_id, 4288);
+    assert.equal(typeof ev.company_id, 'number');
+    assert.equal(ev.email, 'ops@valencia-agency.es');
+    assert.equal(ev.company_name, 'Agencia Portuaria Valencia S.L.');
+    assert.equal(ev.port_base, 'Valencia');
+    assert.equal(ev.expediente_ref, 'FIX-901');
+    assert.deepEqual(ev.metadata, {
+      port: 'Valencia',
+      port_name: 'Valencia',
+      port_role: 'POL',
+      fixture_id: 901,
+      invite_id: data.invite_id,
+      protect_agency_nomination: true,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// -----------------------------------------------------------------------------
+// TEST 11: guest-pda-invite (SUBMIT_PDA) emite PDA_SUBMITTED con campos requeridos y allow_profile_update
+// -----------------------------------------------------------------------------
+test('11. guest-pda-invite (SUBMIT_PDA) dispara PDA_SUBMITTED con total_pda_usd, has_pdf, response_hours >= 0.1 y allow_profile_update: true', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, load_port, discharge_port,
+      cargo_type, quantity_mt, timeline_events_json
+    ) VALUES (
+      902, 'broker_test_11', 'Armador 902', 'Algeciras', 'Genoa',
+      'Acero', 8000,
+      '[{"type": "PDA_INVITE_SENT", "port": "Algeciras", "port_role": "POL", "agency_email": "ops@algeciras-agency.es"}]'::jsonb
+    );
+  `);
+
+  const rawToken = 'token_test_11_abcdef1234567890abcdef1234567890';
+  const tokenHash = sha256(rawToken);
+
+  // Creado hace 10 segundos -> response_hours debe ser como mínimo 0.1
+  await db.query(`
+    INSERT INTO guest_invites (
+      token_hash, invite_type, expediente_id, company_id, company_name, invited_email,
+      invited_role, protect_agency_nomination, max_uses, use_count, status, expires_at, created_at
+    ) VALUES (
+      $1, 'PDA_REQUEST', '902', 6120, 'Algeciras Agency Hub', 'ops@algeciras-agency.es',
+      'AGENT', true, 20, 0, 'SENT', NOW() + INTERVAL '10 days', NOW() - INTERVAL '10 seconds'
+    );
+  `, [tokenHash]);
+
+  const originalFetch = globalThis.fetch;
+  const interceptedEvents = [];
+
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes('/api/reputation-events')) {
+      const payload = JSON.parse(opts.body);
+      interceptedEvents.push(payload);
+      return new Response(JSON.stringify({
+        ok: true,
+        data: {
+          company_id: payload.company_id,
+          trust_rating: 4.85,
+          verification_tier: 'TIER_1',
+          verified_events_count: 14,
+        },
+      }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    const samplePdfBytes = Buffer.from('%PDF-1.4 test proforma pda document %EOF');
+    const samplePdfBase64 = samplePdfBytes.toString('base64');
+    const samplePdfDataUrl = `data:application/pdf;base64,${samplePdfBase64}`;
+
+    const req = new Request('http://localhost/api/guest-pda-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: rawToken,
+        action: 'SUBMIT_PDA',
+        agency_name: 'Algeciras Agency Hub S.A.',
+        contact_name: 'María Delgado',
+        contact_phone: '+34 956 999 888',
+        port_base: 'Algeciras',
+        office_address: 'Av. Virgen del Carmen 45',
+        total_pda_usd: 16800.50,
+        currency: 'USD',
+        pdf_file_name: 'PDA_Algeciras_902.pdf',
+        pdf_mime_type: 'application/pdf',
+        pdf_data_url: samplePdfDataUrl,
+      }),
+    });
+
+    const res = await guestPdaInviteHandler(req, {});
+    const data = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.equal(data.has_pdf, true);
+    assert.ok(data.response_hours >= 0.1, `response_hours (${data.response_hours}) debe ser >= 0.1`);
+
+    assert.equal(interceptedEvents.length, 1);
+    const ev = interceptedEvents[0];
+    assert.equal(ev.source_app, 'SEACHARTER');
+    assert.equal(ev.event_type, 'PDA_SUBMITTED');
+    assert.equal(ev.company_id, 6120);
+    assert.equal(typeof ev.company_id, 'number');
+    assert.equal(ev.email, 'ops@algeciras-agency.es');
+    assert.equal(ev.company_name, 'Algeciras Agency Hub S.A.');
+    assert.equal(ev.contact_name, 'María Delgado');
+    assert.equal(ev.contact_phone, '+34 956 999 888');
+    assert.equal(ev.port_base, 'Algeciras');
+    assert.equal(ev.office_address, 'Av. Virgen del Carmen 45');
+    assert.equal(ev.expediente_ref, 'FIX-902');
+    assert.equal(ev.allow_profile_update, true);
+
+    // Verificar metadata exacta
+    assert.equal(ev.metadata.port, 'Algeciras');
+    assert.equal(ev.metadata.port_name, 'Algeciras');
+    assert.equal(ev.metadata.port_role, 'POL');
+    assert.equal(ev.metadata.total_pda_usd, 16800.50);
+    assert.equal(ev.metadata.amount, 16800.50);
+    assert.equal(ev.metadata.has_pdf, true);
+    assert.equal(ev.metadata.has_attachment, true);
+    assert.ok(ev.metadata.response_hours >= 0.1, 'metadata.response_hours debe ser >= 0.1');
+    assert.equal(ev.metadata.allow_profile_update, true);
+    assert.deepEqual(ev.metadata.updated_fields, {
+      contact_name: 'María Delgado',
+      contact_phone: '+34 956 999 888',
+      port_base: 'Algeciras',
+      office_address: 'Av. Virgen del Carmen 45',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -383,12 +383,11 @@ export default async (request: Request, _context: Context) => {
         }
       }
 
-      // 4. Calculate Response Hours
+      // 4. Calculate Response Hours (rounded to 1 decimal, minimum 0.1)
       const createdMs = new Date(invite.created_at).getTime();
-      const responseHours = Math.max(
-        0,
-        Math.round(((Date.now() - createdMs) / (1000 * 60 * 60)) * 10) / 10
-      );
+      const rawDiffHours = (Date.now() - createdMs) / (1000 * 60 * 60);
+      const roundedHours = Math.round(rawDiffHours * 10) / 10;
+      const responseHours = Math.max(0.1, Number.isFinite(roundedHours) ? roundedHours : 0.1);
 
       // 5. Resolve Fixture
       const fixRes = await pool.query(
@@ -478,25 +477,69 @@ export default async (request: Request, _context: Context) => {
 
       // 8. Asynchronous DataBridge reputation event emission (non-blocking)
       try {
-        const repRes = await emitReputationEvent({
+        const realFixtureRef =
+          String(
+            fixture.reference ||
+            fixture.fixture_reference ||
+            fixture.expediente_ref ||
+            fixture.expediente_id ||
+            ''
+          ).trim() || `FIX-${fixture.id}`;
+
+        const updated_fields: Record<string, string> = {};
+        if (contact_name && String(contact_name).trim()) {
+          updated_fields.contact_name = String(contact_name).trim();
+        }
+        if (contact_phone && String(contact_phone).trim()) {
+          updated_fields.contact_phone = String(contact_phone).trim();
+        }
+        if (port_base && String(port_base).trim()) {
+          updated_fields.port_base = String(port_base).trim();
+        }
+        if (office_address && String(office_address).trim()) {
+          updated_fields.office_address = String(office_address).trim();
+        }
+
+        const repPayload: any = {
+          source_app: 'SEACHARTER',
           event_type: 'PDA_SUBMITTED',
           role: 'AGENT',
-          expediente_ref: `OFF-${fixture.id}`,
-          company_id: invite.company_id ? String(invite.company_id) : null,
+          expediente_ref: realFixtureRef,
+          company_id: invite.company_id ? Number(invite.company_id) : undefined,
           email: invite.invited_email,
-          company_name: sanitizedAgencyName,
-          contact_name: contact_name ? String(contact_name).trim() : null,
-          contact_phone: contact_phone ? String(contact_phone).trim() : null,
-          office_address: office_address ? String(office_address).trim() : null,
-          website: website ? String(website).trim() : null,
-          port_base: port_base ? String(port_base).trim() : null,
+          company_name: sanitizedAgencyName || invite.company_name || undefined,
+          allow_profile_update: true,
           metadata: {
-            has_pdf: hasPdf,
-            response_hours: responseHours,
             port: portName,
+            port_name: portName,
             port_role: portRole,
+            total_pda_usd: parsedTotalPda,
+            amount: parsedTotalPda,
+            has_pdf: hasPdf,
+            has_attachment: hasPdf,
+            response_hours: responseHours,
+            allow_profile_update: true,
+            updated_fields,
           },
-        });
+        };
+
+        if (contact_name && String(contact_name).trim()) {
+          repPayload.contact_name = String(contact_name).trim();
+        }
+        if (contact_phone && String(contact_phone).trim()) {
+          repPayload.contact_phone = String(contact_phone).trim();
+        }
+        if (port_base && String(port_base).trim()) {
+          repPayload.port_base = String(port_base).trim();
+        }
+        if (office_address && String(office_address).trim()) {
+          repPayload.office_address = String(office_address).trim();
+        }
+        if (website && String(website).trim()) {
+          repPayload.website = String(website).trim();
+        }
+
+        const repRes = await emitReputationEvent(repPayload);
 
         if (repRes?.synced && (repRes.trust_rating != null || repRes.verification_tier != null)) {
           await pool.query(
