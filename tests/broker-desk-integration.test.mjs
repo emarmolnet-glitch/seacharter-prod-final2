@@ -1926,11 +1926,14 @@ test('29. Generación de Circular Marítima Estructurada con datos clave y fallb
 test('30. Controles de Envío de Circulares y Seguimiento del Pipeline en tema claro', async () => {
   const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
 
-  // 1. Controles para copiar circular y abrir correo en el modal
+  // 1. Controles para copiar circular y canal único de envío Resend en el modal
   assert.match(brokerDeskSource, /Copiar Circular/, 'Modal debe incluir botón visible "Copiar Circular"');
   assert.match(brokerDeskSource, /Copiada al portapapeles/, 'Debe proveer feedback visual "Copiada al portapapeles"');
-  assert.match(brokerDeskSource, /Abrir en Correo \(mailto:\)/, 'Modal debe incluir botón visible "Abrir en Correo (mailto:)"');
-  assert.match(brokerDeskSource, /mailto:\$\{to\}\?subject=\$\{subject\}&body=\$\{body\}/, 'mailto debe pre-rellenar to, subject y body');
+  assert.match(brokerDeskSource, /Copiar WhatsApp/, 'Modal debe incluir botón visible "Copiar WhatsApp"');
+  assert.match(brokerDeskSource, /Mostrar Vista Previa HTML/, 'Modal debe incluir botón "Mostrar Vista Previa HTML"');
+  assert.match(brokerDeskSource, /Enviar Circular por Email \(Resend\)/, 'Modal debe incluir botón "Enviar Circular por Email (Resend)"');
+  assert.doesNotMatch(brokerDeskSource, /Abrir en Correo \(mailto:\)/, 'Modal NO debe incluir botón antiguo mailto');
+  assert.doesNotMatch(brokerDeskSource, /Copiar Outlook/, 'Modal NO debe incluir botón antiguo Copiar Outlook');
 
   // 2. Transición y registro de estado en Pipeline desde la circular
   assert.match(brokerDeskSource, /handleSetPipelineStatusFromCircular\(['"]INDICATION['"]\)/, 'Debe permitir marcar/registrar como Indicación desde la circular');

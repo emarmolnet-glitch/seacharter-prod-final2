@@ -101,6 +101,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/send-circular-email"
+  to = "/.netlify/functions/send-circular-email"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/send-circular-email/*"
+  to = "/.netlify/functions/send-circular-email"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/guest-pda-invite"
   to = "/.netlify/functions/guest-pda-invite"
   status = 200

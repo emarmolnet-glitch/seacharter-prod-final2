@@ -231,9 +231,23 @@ export function getFixtureStatusBadge(status) {
 }
 
 export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
-  const chartererDisplay = data.isBlindOffer
-    ? 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER - BLIND OFFER)'
-    : ((data.chartererName && data.chartererName.trim()) || 'CHARTERER ON FILE');
+  const isEs = String(data.lang || '').trim().toLowerCase() === 'es';
+  const defaultZeroLeakCharterer = isEs
+    ? 'Fletador Directo Verificado (Zero-Leak)'
+    : 'Verified Direct Charterer (Zero-Leak)';
+
+  let chartererDisplay = '';
+  if (data.isBlindOffer) {
+    chartererDisplay = 'FIRST CLASS DIRECT PRINCIPALS (ACCOUNT FULLY DISCLOSED ON FIRM OFFER - BLIND OFFER)';
+  } else if (data.revealCharterer === true && data.chartererName && data.chartererName.trim()) {
+    chartererDisplay = data.chartererName.trim();
+  } else if (data.revealCharterer === false) {
+    chartererDisplay = defaultZeroLeakCharterer;
+  } else if (data.chartererName && data.chartererName.trim()) {
+    chartererDisplay = data.chartererName.trim();
+  } else {
+    chartererDisplay = 'CHARTERER ON FILE';
+  }
 
   let baseTerms = (data.loadingTerms && data.loadingTerms.trim()) || 'FIOS BSS 1/1';
   baseTerms = baseTerms.replace(/\s*-\s*[\d.,]+\s*MT\/D[\s\S]*/i, '').trim();
@@ -358,13 +372,35 @@ export function buildMaritimeCircularText(data = {}, brokerUserId = '') {
     ? `${lr > 0 ? `${lr.toLocaleString('en-US')} MT/D ${lPol}` : lPol} LOAD / ${dr > 0 ? `${dr.toLocaleString('en-US')} MT/D ${lPod}` : lPod} DISCH`
     : `${lPol} LOAD / ${lPod} DISCH`;
 
+  const recipientLine = data.omitRecipientLine ? '' : `DESTINATARIO     : ${recipientDisplay}\n`;
+
+  if (isEs) {
+    return `ORDER / CARGO CIRCULAR - BROKER DESK
+==================================================
+REF / EXPEDIENTE : ${ref}
+CORREDOR         : ${corridor}
+RUTA             : ${pol} -> ${pod}
+${recipientLine}ESTADO           : CONSULTA FIRME / ORDEN ABIERTA
+FLETADOR         : ${chartererDisplay.toUpperCase()}
+CARGA            : ${(data.cargoType || 'GRANEL SECO').toUpperCase()}, ${qtyDisplay}
+PUERTO CARGA     : ${pol}
+PUERTO DESCARGA  : ${pod}
+PLANCHA POL/POD  : ${laytimeLine}
+LAYCAN           : ${laycanDisplay}
+TÉRMINOS CARGA   : ${termsDisplay.toUpperCase()}
+BASE DE FLETE    : ${freightDisplay}
+COMISIÓN         : ${commPct}% COMISIÓN DE BRÓKER
+CONTACTO         : ${contactDisplay}
+==================================================
+ROGAMOS PROPONGAN BUQUES ADECUADOS COTIZADOS EN FIRME.`;
+  }
+
   return `ORDER / CARGO CIRCULAR - BROKER DESK
 ==================================================
 REF / EXPEDIENTE : ${ref}
 CORRIDOR         : ${corridor}
 ROUTE            : ${pol} -> ${pod}
-DESTINATARIO     : ${recipientDisplay}
-STATUS           : FIRM INQUIRY / OPEN ORDER
+${recipientLine}STATUS           : FIRM INQUIRY / OPEN ORDER
 CHARTERER        : ${chartererDisplay.toUpperCase()}
 CARGO            : ${(data.cargoType || 'DRY BULK').toUpperCase()}, ${qtyDisplay}
 LOAD PORT (POL)  : ${pol}
@@ -3041,6 +3077,7 @@ export default function BrokerDeskWorkspace() {
     recipientCompany: '',
     recipientEmail: '',
     bccEmails: [],
+    recipients: [],
     isMultiBcc: false,
     loadPort: '',
     dischargePort: '',
@@ -3056,14 +3093,24 @@ export default function BrokerDeskWorkspace() {
     freightMode: 'INVITE_BEST',
     commissionPct: 1.25,
     chartererName: '',
+    revealCharterer: false,
+    omitRecipientLine: true,
+    sendCopyToBroker: true,
+    brokerEmail: '',
     isBlindOffer: false,
     corridor: 'MED',
     reference: '',
     linkedFixtureId: null,
     currentStatus: 'INDICATION',
     vesselName: 'TBN',
+    lang: 'en',
   });
   const [circularText, setCircularText] = useState('');
+  const [circularLang, setCircularLang] = useState('en');
+  const [showHtmlPreview, setShowHtmlPreview] = useState(false);
+  const [htmlPreviewContent, setHtmlPreviewContent] = useState('');
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [isSendingCircularEmail, setIsSendingCircularEmail] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState('');
   const [isSavingPipelineStatus, setIsSavingPipelineStatus] = useState(false);
 
@@ -8408,10 +8455,30 @@ export default function BrokerDeskWorkspace() {
     const linkedFixtureId = party.id && (party.counterparty_name || party.status) ? party.id : null;
     const vesselName = party.vessel_name || 'TBN';
 
+    let brokerCopyEmail = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = window.localStorage?.getItem('seacharter_broker_copy_email');
+        if (cached && cached.trim()) {
+          brokerCopyEmail = cached.trim();
+        } else {
+          const brokerEmail = window.localStorage?.getItem('seacharter_broker_email');
+          if (brokerEmail && brokerEmail.trim()) {
+            brokerCopyEmail = brokerEmail.trim();
+          } else if (window.currentUser?.email) {
+            brokerCopyEmail = String(window.currentUser.email).trim();
+          } else if (window.session?.email) {
+            brokerCopyEmail = String(window.session.email).trim();
+          }
+        }
+      } catch (_) {}
+    }
+
     const initial = {
       recipientCompany: company,
       recipientEmail: email,
       bccEmails: email ? [email] : [],
+      recipients: email ? [{ email, name: company }] : [],
       isMultiBcc: false,
       loadPort: pol,
       dischargePort: pod,
@@ -8427,14 +8494,22 @@ export default function BrokerDeskWorkspace() {
       freightMode: commFreight.mode,
       commissionPct: comm,
       chartererName: charterer,
+      revealCharterer: false,
+      omitRecipientLine: true,
+      sendCopyToBroker: Boolean(brokerCopyEmail),
+      brokerEmail: brokerCopyEmail,
       isBlindOffer: isBlind,
       corridor,
       reference: ref,
       linkedFixtureId,
       currentStatus: party.status || 'INDICATION',
       vesselName,
+      lang: 'en',
     };
 
+    setCircularLang('en');
+    setShowHtmlPreview(false);
+    setHtmlPreviewContent('');
     setCircularData(initial);
     setCircularText(buildTemplateCircularText(initial));
     setCopyFeedback('');
@@ -8525,12 +8600,40 @@ export default function BrokerDeskWorkspace() {
       .map((p) => p.effective_email || p.email)
       .filter(Boolean);
 
+    const recipients = selectedMatchingParties
+      .map((p) => ({
+        email: p.effective_email || p.email || '',
+        name: p.company_name || p.custom_name || p.counterparty_name || p.name || '',
+        companyId: p.company_id || p.id || null,
+      }))
+      .filter((r) => r.email && r.email.includes('@'));
+
     const commFreight = resolvePreloadedCommercialFreight(candidate, {});
+
+    let brokerCopyEmail = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = window.localStorage?.getItem('seacharter_broker_copy_email');
+        if (cached && cached.trim()) {
+          brokerCopyEmail = cached.trim();
+        } else {
+          const brokerEmail = window.localStorage?.getItem('seacharter_broker_email');
+          if (brokerEmail && brokerEmail.trim()) {
+            brokerCopyEmail = brokerEmail.trim();
+          } else if (window.currentUser?.email) {
+            brokerCopyEmail = String(window.currentUser.email).trim();
+          } else if (window.session?.email) {
+            brokerCopyEmail = String(window.session.email).trim();
+          }
+        }
+      } catch (_) {}
+    }
 
     const initial = {
       recipientCompany: 'SELECTED SHIPOWNERS / TONNAGE PROVIDERS (BLIND OFFER - CHARTERER PROTECTED)',
       recipientEmail: '',
       bccEmails: bccList,
+      recipients,
       isMultiBcc: true,
       loadPort: candidate.pol,
       dischargePort: candidate.pod,
@@ -8546,14 +8649,22 @@ export default function BrokerDeskWorkspace() {
       freightMode: commFreight.mode,
       commissionPct: candidate.comm,
       chartererName: candidate.charterer,
+      revealCharterer: false,
+      omitRecipientLine: true,
+      sendCopyToBroker: Boolean(brokerCopyEmail),
+      brokerEmail: brokerCopyEmail,
       isBlindOffer: false,
       corridor: candidate.corridor || 'MED',
       reference: candidate.reference || `REF-${Date.now().toString().slice(-6)}`,
       linkedFixtureId: null,
       currentStatus: 'INDICATION',
       vesselName: 'TBN',
+      lang: 'en',
     };
 
+    setCircularLang('en');
+    setShowHtmlPreview(false);
+    setHtmlPreviewContent('');
     setCircularData(initial);
     setCircularText(buildTemplateCircularText(initial));
     setCopyFeedback('');
@@ -8562,6 +8673,7 @@ export default function BrokerDeskWorkspace() {
 
   // Actualización reactiva de campos editables de la circular
   const handleUpdateCircularField = (field, value) => {
+    setHtmlPreviewContent('');
     setCircularData((prev) => {
       const next = { ...prev, [field]: value };
       setCircularText(buildTemplateCircularText(next));
@@ -8573,6 +8685,7 @@ export default function BrokerDeskWorkspace() {
   const handleRestoreCircularTemplate = () => {
     const candidate = resolveCandidateCargoData();
     const commFreight = resolvePreloadedCommercialFreight(candidate, circularData);
+    setHtmlPreviewContent('');
     const updated = {
       ...circularData,
       freightIndication: commFreight.rateStr || circularData.freightIndication || '',
@@ -8592,16 +8705,43 @@ export default function BrokerDeskWorkspace() {
   const handleCopyCircular = async (format = 'Portapapeles') => {
     const text = circularText || buildTemplateCircularText(circularData);
     try {
-      await navigator.clipboard.writeText(text);
-      if (format === 'Portapapeles' || format === 'General') {
-        setCopyFeedback('Copiada al portapapeles');
+      if (typeof window !== 'undefined' && window.navigator?.clipboard && typeof ClipboardItem !== 'undefined') {
+        const htmlToCopy = htmlPreviewContent || `<pre style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 1.5; color: #0f172a; white-space: pre-wrap;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>`;
+        const blobText = new Blob([text], { type: 'text/plain' });
+        const blobHtml = new Blob([htmlToCopy], { type: 'text/html' });
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': blobText,
+            'text/html': blobHtml,
+          }),
+        ]);
       } else {
-        setCopyFeedback(`¡Copiado para ${format}! Listo para pegar`);
+        await navigator.clipboard.writeText(text);
       }
+      setCopyFeedback('Copiada al portapapeles');
       setTimeout(() => setCopyFeedback(''), 3000);
       showNotice('Circular copiada al portapapeles');
     } catch (_) {
-      setCopyFeedback('No se pudo copiar automáticamente');
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopyFeedback('Copiada al portapapeles');
+        setTimeout(() => setCopyFeedback(''), 3000);
+        showNotice('Circular copiada al portapapeles');
+      } catch (e) {
+        setCopyFeedback('No se pudo copiar automáticamente');
+      }
+    }
+  };
+
+  const handleCopyCircularWhatsApp = async () => {
+    const text = circularText || buildTemplateCircularText(circularData);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyFeedback('¡Copiado para WhatsApp! Listo para pegar');
+      setTimeout(() => setCopyFeedback(''), 3000);
+      showNotice('Circular para WhatsApp copiada al portapapeles');
+    } catch (_) {
+      setCopyFeedback('No se pudo copiar');
     }
   };
 
@@ -8616,17 +8756,135 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
-  const handleMailtoCircular = () => {
-    const text = circularText || buildTemplateCircularText(circularData);
-    const subject = encodeURIComponent(`ORDER: ${circularData.quantityMt || 5000} MT ${circularData.cargoType || 'CARGO'} | ${circularData.loadPort || 'POL'} -> ${circularData.dischargePort || 'POD'}`);
-    const body = encodeURIComponent(text);
+  const handleToggleHtmlPreview = async () => {
+    if (showHtmlPreview && htmlPreviewContent) {
+      setShowHtmlPreview(false);
+      return;
+    }
+    setIsLoadingPreview(true);
+    try {
+      const payload = {
+        preview_only: true,
+        lang: circularLang,
+        loadPort: circularData.loadPort,
+        dischargePort: circularData.dischargePort,
+        cargoType: circularData.cargoType,
+        quantityMt: circularData.quantityMt,
+        laycan: circularData.laycan,
+        loadingTerms: circularData.loadingTerms,
+        loadRateMtDay: circularData.loadRateMtDay,
+        dischargeRateMtDay: circularData.dischargeRateMtDay,
+        laytimePol: circularData.laytimePol,
+        laytimePod: circularData.laytimePod,
+        freightIndication: circularData.freightIndication,
+        freightMode: circularData.freightMode,
+        commissionPct: circularData.commissionPct,
+        chartererName: circularData.chartererName,
+        revealCharterer: Boolean(circularData.revealCharterer),
+        ref: circularData.reference,
+        corridor: circularData.corridor,
+        brokerEmail: circularData.brokerEmail,
+        sendCopyToBroker: Boolean(circularData.sendCopyToBroker),
+        recipientName: circularData.recipientCompany,
+        recipientEmail: circularData.recipientEmail,
+      };
 
-    if (circularData.isMultiBcc && circularData.bccEmails?.length > 0) {
-      const bccStr = encodeURIComponent(circularData.bccEmails.join(','));
-      window.location.href = `mailto:?bcc=${bccStr}&subject=${subject}&body=${body}`;
-    } else {
-      const to = encodeURIComponent(circularData.recipientEmail || '');
-      window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+      const res = await fetch('/api/send-circular-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (data.ok && data.email_html) {
+        setHtmlPreviewContent(data.email_html);
+        setShowHtmlPreview(true);
+      } else {
+        showNotice(data.error || 'Error al generar la vista previa HTML', 'error');
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error fetching circular HTML preview:', err);
+      showNotice('Error de conexión al generar vista previa HTML', 'error');
+    } finally {
+      setIsLoadingPreview(false);
+    }
+  };
+
+  const handleSendCircularEmail = async () => {
+    setIsSendingCircularEmail(true);
+    try {
+      let recipientsList = [];
+      if (circularData.isMultiBcc && Array.isArray(circularData.recipients) && circularData.recipients.length > 0) {
+        recipientsList = circularData.recipients;
+      } else if (circularData.isMultiBcc && Array.isArray(circularData.bccEmails) && circularData.bccEmails.length > 0) {
+        recipientsList = circularData.bccEmails.map((em) => ({ email: em }));
+      } else if (circularData.recipientEmail) {
+        recipientsList = [
+          {
+            email: circularData.recipientEmail,
+            name: circularData.recipientCompany || undefined,
+          },
+        ];
+      }
+
+      if (recipientsList.length === 0) {
+        showNotice('Indique al menos un correo de armador destinatario', 'error');
+        setIsSendingCircularEmail(false);
+        return;
+      }
+
+      const payload = {
+        lang: circularLang,
+        recipients: recipientsList,
+        loadPort: circularData.loadPort,
+        dischargePort: circularData.dischargePort,
+        cargoType: circularData.cargoType,
+        quantityMt: circularData.quantityMt,
+        laycan: circularData.laycan,
+        loadingTerms: circularData.loadingTerms,
+        loadRateMtDay: circularData.loadRateMtDay,
+        dischargeRateMtDay: circularData.dischargeRateMtDay,
+        laytimePol: circularData.laytimePol,
+        laytimePod: circularData.laytimePod,
+        freightIndication: circularData.freightIndication,
+        freightMode: circularData.freightMode,
+        commissionPct: circularData.commissionPct,
+        chartererName: circularData.chartererName,
+        revealCharterer: Boolean(circularData.revealCharterer),
+        ref: circularData.reference,
+        corridor: circularData.corridor,
+        brokerEmail: circularData.brokerEmail,
+        sendCopyToBroker: Boolean(circularData.sendCopyToBroker),
+      };
+
+      const res = await fetch('/api/send-circular-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (data.ok && data.sent_count > 0) {
+        const copyNotice = data.broker_copy_sent && data.broker_copy_email
+          ? ` (copia enviada a ${data.broker_copy_email})`
+          : '';
+        showNotice(
+          `${data.sent_count}/${data.total_count} circulares enviadas vía Resend${copyNotice}`,
+          'success'
+        );
+        setCircularModalOpen(false);
+      } else {
+        showNotice(data.error || 'Error al enviar circular vía Resend', 'error');
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error sending circular email:', err);
+      showNotice('Error de conexión al enviar la circular por correo', 'error');
+    } finally {
+      setIsSendingCircularEmail(false);
     }
   };
 
@@ -18032,21 +18290,68 @@ export default function BrokerDeskWorkspace() {
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[calc(100vh-7rem)] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
             <header data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between w-full shrink-0">
-              <div>
-                <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
-                  <i className="fa-solid fa-bullhorn text-teal-700"></i>
-                  <span>Generador de Circular Marítima</span>
-                </h3>
-                <p className="text-[10px] text-slate-500">
-                  {circularData.isMultiBcc
-                    ? `Difusión simultánea (BCC) a ${circularData.bccEmails?.length || 0} contrapartes`
-                    : `Formato estándar para difusión comercial hacia ${circularData.recipientCompany}`}
-                </p>
+              <div className="flex items-center gap-3">
+                <div>
+                  <h3 className="font-black text-sm text-slate-900 flex items-center gap-2">
+                    <i className="fa-solid fa-bullhorn text-teal-700"></i>
+                    <span>Generador de Circular Marítima</span>
+                  </h3>
+                  <p className="text-[10px] text-slate-500">
+                    {circularData.isMultiBcc
+                      ? `Difusión individual Zero-Leak (BCC) a ${circularData.recipients?.length || circularData.bccEmails?.length || 0} armadores`
+                      : `Difusión individual Zero-Leak hacia ${circularData.recipientCompany || 'Armador'}`}
+                  </p>
+                </div>
               </div>
+
+              {/* Selector de idioma arriba del modal */}
+              <div className="flex items-center gap-2 ml-auto mr-3">
+                <div className="flex items-center gap-1 p-0.5 bg-slate-200/80 rounded-lg text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCircularLang('en');
+                      setHtmlPreviewContent('');
+                      setCircularData((prev) => {
+                        const next = { ...prev, lang: 'en' };
+                        setCircularText(buildTemplateCircularText(next));
+                        return next;
+                      });
+                    }}
+                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                      circularLang === 'en'
+                        ? 'bg-white text-teal-800 shadow-2xs font-black'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    English (Default)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCircularLang('es');
+                      setHtmlPreviewContent('');
+                      setCircularData((prev) => {
+                        const next = { ...prev, lang: 'es' };
+                        setCircularText(buildTemplateCircularText(next));
+                        return next;
+                      });
+                    }}
+                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                      circularLang === 'es'
+                        ? 'bg-white text-teal-800 shadow-2xs font-black'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Español
+                  </button>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setCircularModalOpen(false)}
-                className="sc-modal-close-btn ml-auto shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="sc-modal-close-btn shrink-0 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <i className="fa-solid fa-xmark text-sm"></i>
               </button>
@@ -18342,14 +18647,50 @@ export default function BrokerDeskWorkspace() {
                   </div>
 
                   {!circularData.isBlindOffer && (
-                    <div className="col-span-full sm:col-span-1">
-                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Cargador / Fletador</label>
+                    <div className="col-span-full sm:col-span-2">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <label className="block text-[9px] font-bold uppercase text-slate-500">Cargador / Fletador</label>
+                        <span className="text-[9px] text-slate-400">
+                          {circularData.revealCharterer ? 'Nombre visible' : 'Blindado Zero-Leak'}
+                        </span>
+                      </div>
                       <input
                         type="text"
                         value={circularData.chartererName}
                         onChange={(e) => handleUpdateCircularField('chartererName', e.target.value)}
                         className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
                         placeholder="Nombre del Cliente"
+                      />
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none text-slate-700 font-semibold text-[11px] mt-1.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(circularData.revealCharterer)}
+                          onChange={(e) => handleUpdateCircularField('revealCharterer', e.target.checked)}
+                          className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 h-3.5 w-3.5 cursor-pointer"
+                        />
+                        <span>Mostrar nombre del Fletador en la circular (desactivar blindaje Zero-Leak)</span>
+                      </label>
+                    </div>
+                  )}
+
+                  {!circularData.isMultiBcc && (
+                    <div className="col-span-full sm:col-span-1">
+                      <label className="block text-[9px] font-bold uppercase text-slate-500 mb-0.5">Email Destinatario</label>
+                      <input
+                        type="email"
+                        value={circularData.recipientEmail || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          handleUpdateCircularField('recipientEmail', val);
+                          setCircularData((prev) => ({
+                            ...prev,
+                            recipientEmail: val,
+                            bccEmails: [val],
+                            recipients: [{ email: val, name: prev.recipientCompany }],
+                          }));
+                        }}
+                        className="w-full h-7 bg-white border border-slate-300 rounded px-2 text-xs font-semibold text-slate-800"
+                        placeholder="armador@naviera.com"
                       />
                     </div>
                   )}
@@ -18523,54 +18864,113 @@ export default function BrokerDeskWorkspace() {
                 />
               </div>
 
-              {/* Botones de Copiar y Enviar */}
-              <div className="pt-2 flex items-center justify-end gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setCircularModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer text-xs"
-                >
-                  Cerrar
-                </button>
+              {/* Vista Previa HTML si está activa */}
+              {showHtmlPreview && htmlPreviewContent && (
+                <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 space-y-1.5 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                      <i className="fa-solid fa-eye text-teal-700"></i>
+                      <span>Vista Previa HTML Corporativa (Zero-Leak)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-semibold">
+                      Modo vista previa sin efectos secundarios
+                    </span>
+                  </div>
+                  <iframe
+                    title="Vista Previa HTML Circular"
+                    srcDoc={htmlPreviewContent}
+                    sandbox="allow-same-origin"
+                    className="w-full h-80 rounded-xl border border-slate-300 bg-white shadow-inner"
+                  />
+                </div>
+              )}
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleCopyCircular('Portapapeles')}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
-                  title="Copiar circular estructurada al portapapeles"
-                >
-                  <i className="fa-regular fa-copy"></i>
-                  <span>Copiar Circular</span>
-                </button>
+            {/* Control Compacto de Copia al Bróker (BCC) */}
+            <div className="shrink-0 bg-slate-100/90 border-t border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-slate-700 font-semibold text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(circularData.sendCopyToBroker)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setCircularData((prev) => ({ ...prev, sendCopyToBroker: checked }));
+                  }}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                />
+                <span>Enviarme copia oculta de confirmación (BCC)</span>
+              </label>
 
-                <button
-                  type="button"
-                  onClick={() => handleCopyCircular('WhatsApp')}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <i className="fa-brands fa-whatsapp"></i>
-                  <span>Copiar WhatsApp</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleCopyCircular('Outlook')}
-                  className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <i className="fa-regular fa-envelope"></i>
-                  <span>Copiar Outlook</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleMailtoCircular}
-                  className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
-                  title="Abrir cliente de correo pre-rellenando to, subject y body"
-                >
-                  <i className="fa-solid fa-paper-plane"></i>
-                  <span>{circularData.isMultiBcc ? 'Abrir en Correo (mailto: BCC)' : 'Abrir en Correo (mailto:)'}</span>
-                </button>
+              <div className="flex items-center gap-2 flex-1 max-w-sm">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider shrink-0">Email copia:</span>
+                <input
+                  type="email"
+                  placeholder="tu-email@empresa.com"
+                  value={circularData.brokerEmail || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCircularData((prev) => ({ ...prev, brokerEmail: val }));
+                    try {
+                      if (typeof window !== 'undefined' && window.localStorage) {
+                        window.localStorage.setItem('seacharter_broker_copy_email', val);
+                      }
+                    } catch (_) {}
+                  }}
+                  className="w-full px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
               </div>
+            </div>
+
+            {/* Pie de Acciones Fijo (Canal Único Resend) */}
+            <div className="shrink-0 bg-slate-50 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCircularModalOpen(false)}
+                className="mr-auto px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+              >
+                Cerrar
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyCircular}
+                className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
+                title="Copiar circular estructurada al portapapeles"
+              >
+                <i className="fa-regular fa-copy"></i>
+                <span>Copiar Circular</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyCircularWhatsApp}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
+              >
+                <i className="fa-brands fa-whatsapp"></i>
+                <span>Copiar WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleHtmlPreview}
+                disabled={isLoadingPreview}
+                className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 text-xs"
+                title="Ver vista previa del correo HTML que recibirán los armadores"
+              >
+                <i className={`fa-solid ${isLoadingPreview ? 'fa-spinner fa-spin' : showHtmlPreview && htmlPreviewContent ? 'fa-eye-slash' : 'fa-envelope-open-text'}`}></i>
+                <span>{showHtmlPreview && htmlPreviewContent ? 'Ocultar Vista Previa HTML' : 'Mostrar Vista Previa HTML'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSendCircularEmail}
+                disabled={isSendingCircularEmail}
+                className="px-3.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-black transition shadow-sm cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-60"
+                title="Enviar circular individualmente vía Resend a cada armador"
+              >
+                <i className={`fa-solid ${isSendingCircularEmail ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                <span>{isSendingCircularEmail ? 'Enviando Circulares...' : 'Enviar Circular por Email (Resend)'}</span>
+              </button>
             </div>
           </div>
         </div>
