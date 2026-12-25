@@ -14,8 +14,14 @@ const DEFAULT_DATA_BRIDGE_ORIGIN = "https://calm-shortbread-55bcfc.netlify.app";
 interface CoordinateMatch {
   imo_number: string | null;
   vessel_name: string | null;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
+  dwt: number | null;
+  gross_tonnage: number | null;
+  net_tonnage: number | null;
+  loa_meters: number | null;
+  beam_meters: number | null;
+  draft_meters: number | null;
 }
 
 async function lookupVesselCoordinates(
@@ -34,42 +40,105 @@ async function lookupVesselCoordinates(
     const pool = getPool();
     const result = await pool.query<CoordinateMatch>(
       `
-      SELECT DISTINCT ON (COALESCE(NULLIF(imo_number, ''), UPPER(vessel_name)))
+      SELECT
         imo_number,
         vessel_name,
         latitude::float8 AS latitude,
-        longitude::float8 AS longitude
+        longitude::float8 AS longitude,
+        dwt::float8 AS dwt,
+        gross_tonnage::float8 AS gross_tonnage,
+        net_tonnage::float8 AS net_tonnage,
+        loa_meters::float8 AS loa_meters,
+        beam_meters::float8 AS beam_meters,
+        draft_meters::float8 AS draft_meters
       FROM (
-        SELECT imo_number, vessel_name, latitude, longitude FROM ais_vessels
-        WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+        SELECT
+          imo_number::text,
+          vessel_name,
+          latitude,
+          longitude,
+          dwt::float8 AS dwt,
+          gross_tonnage::float8 AS gross_tonnage,
+          net_tonnage::float8 AS net_tonnage,
+          loa_meters::float8 AS loa_meters,
+          beam_meters::float8 AS beam_meters,
+          NULLIF(regexp_replace(COALESCE(draught, ''), '[^0-9.]', '', 'g'), '')::float8 AS draft_meters
+        FROM ais_vessels
         UNION ALL
-        SELECT imo_number::text, vessel_name, latitude, longitude FROM vessels_master
-        WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+        SELECT
+          COALESCE(imo_number, imo)::text AS imo_number,
+          vessel_name,
+          latitude,
+          longitude,
+          dwt::float8 AS dwt,
+          gross_tonnage::float8 AS gross_tonnage,
+          net_tonnage::float8 AS net_tonnage,
+          loa_meters::float8 AS loa_meters,
+          beam_meters::float8 AS beam_meters,
+          draft_meters::float8 AS draft_meters
+        FROM vessels_master
       ) combined
       WHERE (imo_number = ANY($1) OR UPPER(vessel_name) = ANY($2))
-      ORDER BY COALESCE(NULLIF(imo_number, ''), UPPER(vessel_name))
       `,
       [cleanImos, cleanNames]
     );
 
     for (const row of result.rows) {
-      if (row.latitude != null && row.longitude != null) {
-        const numLat = Number(row.latitude);
-        const numLon = Number(row.longitude);
-        if (Number.isFinite(numLat) && Number.isFinite(numLon)) {
-          const match: CoordinateMatch = {
-            imo_number: row.imo_number ? String(row.imo_number).trim() : null,
-            vessel_name: row.vessel_name ? String(row.vessel_name).trim() : null,
-            latitude: numLat,
-            longitude: numLon,
-          };
-          if (match.imo_number) {
-            coordMap.set(`imo_${match.imo_number}`, match);
-          }
-          if (match.vessel_name) {
-            coordMap.set(`name_${match.vessel_name.toUpperCase()}`, match);
-          }
+      const imoKey = row.imo_number ? `imo_${String(row.imo_number).trim()}` : null;
+      const nameKey = row.vessel_name ? `name_${String(row.vessel_name).trim().toUpperCase()}` : null;
+
+      const mergeInto = (existing?: CoordinateMatch | null): CoordinateMatch => {
+        const base: CoordinateMatch = existing ? { ...existing } : {
+          imo_number: row.imo_number ? String(row.imo_number).trim() : null,
+          vessel_name: row.vessel_name ? String(row.vessel_name).trim() : null,
+          latitude: null,
+          longitude: null,
+          dwt: null,
+          gross_tonnage: null,
+          net_tonnage: null,
+          loa_meters: null,
+          beam_meters: null,
+          draft_meters: null,
+        };
+
+        if (row.latitude != null && Number.isFinite(Number(row.latitude))) {
+          base.latitude = Number(row.latitude);
         }
+        if (row.longitude != null && Number.isFinite(Number(row.longitude))) {
+          base.longitude = Number(row.longitude);
+        }
+        if (row.dwt != null && Number.isFinite(Number(row.dwt))) {
+          base.dwt = Number(row.dwt);
+        }
+        if (row.gross_tonnage != null && Number.isFinite(Number(row.gross_tonnage))) {
+          base.gross_tonnage = Number(row.gross_tonnage);
+        }
+        if (row.net_tonnage != null && Number.isFinite(Number(row.net_tonnage))) {
+          base.net_tonnage = Number(row.net_tonnage);
+        }
+        if (row.loa_meters != null && Number.isFinite(Number(row.loa_meters))) {
+          base.loa_meters = Number(row.loa_meters);
+        }
+        if (row.beam_meters != null && Number.isFinite(Number(row.beam_meters))) {
+          base.beam_meters = Number(row.beam_meters);
+        }
+        if (row.draft_meters != null && Number.isFinite(Number(row.draft_meters))) {
+          base.draft_meters = Number(row.draft_meters);
+        }
+        if (row.imo_number && !base.imo_number) {
+          base.imo_number = String(row.imo_number).trim();
+        }
+        if (row.vessel_name && !base.vessel_name) {
+          base.vessel_name = String(row.vessel_name).trim();
+        }
+        return base;
+      };
+
+      if (imoKey) {
+        coordMap.set(imoKey, mergeInto(coordMap.get(imoKey)));
+      }
+      if (nameKey) {
+        coordMap.set(nameKey, mergeInto(coordMap.get(nameKey)));
       }
     }
   } catch (err) {
@@ -156,43 +225,78 @@ export default async function handler(request: Request) {
     );
 
     for (const owner of shipownersList) {
-      // 1. Enriquecer ais_nearest_vessel con lat y lon
-      if (owner?.ais_nearest_vessel) {
-        const ais = owner.ais_nearest_vessel;
-        const imoKey = ais.imo_number || ais.imo ? `imo_${String(ais.imo_number || ais.imo).trim()}` : null;
-        const nameKey = ais.vessel_name || ais.name ? `name_${String(ais.vessel_name || ais.name).trim().toUpperCase()}` : null;
-        const coord = (imoKey ? coordMap.get(imoKey) : null) || (nameKey ? coordMap.get(nameKey) : null);
+      // Helper para enriquecer buques con dimensiones reales de vessels_master y aliases
+      const enrichTargetVessel = (target: any) => {
+        if (!target) return;
+        const imoKey = target.imo_number || target.imo ? `imo_${String(target.imo_number || target.imo).trim()}` : null;
+        const nameKey = target.vessel_name || target.name ? `name_${String(target.vessel_name || target.name).trim().toUpperCase()}` : null;
+        const match = (imoKey ? coordMap.get(imoKey) : null) || (nameKey ? coordMap.get(nameKey) : null);
 
-        const rawLat = ais.lat ?? ais.latitude ?? ais.ais_lat ?? ais.last_lat ?? ais.position?.lat ?? coord?.latitude;
-        const rawLon = ais.lon ?? ais.lng ?? ais.longitude ?? ais.ais_lon ?? ais.ais_lng ?? ais.last_lon ?? ais.position?.lon ?? coord?.longitude;
+        if (match) {
+          if (match.dwt != null && target.dwt == null) target.dwt = match.dwt;
+          if (match.gross_tonnage != null) {
+            target.gross_tonnage = match.gross_tonnage;
+            target.gt = match.gross_tonnage;
+          }
+          if (match.net_tonnage != null) {
+            target.net_tonnage = match.net_tonnage;
+            target.nrt = match.net_tonnage;
+          }
+          if (match.loa_meters != null) {
+            target.loa_meters = match.loa_meters;
+            target.loa = match.loa_meters;
+          }
+          if (match.beam_meters != null) {
+            target.beam_meters = match.beam_meters;
+            target.beam = match.beam_meters;
+          }
+          if (match.draft_meters != null) {
+            target.draft_meters = match.draft_meters;
+            target.draft = match.draft_meters;
+          }
+          if (match.imo_number && !target.imo && !target.imo_number) {
+            target.imo = match.imo_number;
+            target.imo_number = match.imo_number;
+          }
+        }
+
+        // Aliases normalizados y coherencia de nombres de columna
+        if (target.gross_tonnage != null && target.gt == null) target.gt = target.gross_tonnage;
+        if (target.gt != null && target.gross_tonnage == null) target.gross_tonnage = target.gt;
+        if (target.net_tonnage != null && target.nrt == null) target.nrt = target.net_tonnage;
+        if (target.nrt != null && target.net_tonnage == null) target.net_tonnage = target.nrt;
+        if (target.loa_meters != null && target.loa == null) target.loa = target.loa_meters;
+        if (target.loa != null && target.loa_meters == null) target.loa_meters = target.loa;
+        if (target.beam_meters != null && target.beam == null) target.beam = target.beam_meters;
+        if (target.beam != null && target.beam_meters == null) target.beam_meters = target.beam;
+        if (target.draft_meters != null && target.draft == null) target.draft = target.draft_meters;
+        if (target.draft != null && target.draft_meters == null) target.draft_meters = target.draft;
+        if (target.imo_number && !target.imo) target.imo = target.imo_number;
+        if (target.imo && !target.imo_number) target.imo_number = target.imo;
+
+        const rawLat = target.lat ?? target.latitude ?? target.ais_lat ?? target.last_lat ?? target.position?.lat ?? match?.latitude;
+        const rawLon = target.lon ?? target.lng ?? target.longitude ?? target.ais_lon ?? target.ais_lng ?? target.last_lon ?? target.position?.lon ?? match?.longitude;
 
         if (rawLat != null && rawLon != null && Number.isFinite(Number(rawLat)) && Number.isFinite(Number(rawLon))) {
           const numLat = Number(Number(rawLat).toFixed(5));
           const numLon = Number(Number(rawLon).toFixed(5));
-          ais.lat = numLat;
-          ais.lon = numLon;
-          ais.latitude = numLat;
-          ais.longitude = numLon;
+          target.lat = numLat;
+          target.lon = numLon;
+          target.latitude = numLat;
+          target.longitude = numLon;
         }
+      };
+
+      // 1. Enriquecer ais_nearest_vessel con dimensiones y coordenadas
+      if (owner?.ais_nearest_vessel) {
+        enrichTargetVessel(owner.ais_nearest_vessel);
       }
 
-      // 2. Enriquecer sample_vessels con lat y lon cuando tengan señal AIS
+      // 2. Enriquecer sample_vessels con dimensiones y coordenadas
       if (Array.isArray(owner?.sample_vessels)) {
         for (const sv of owner.sample_vessels) {
-          const imoKey = sv.imo || sv.imo_number ? `imo_${String(sv.imo || sv.imo_number).trim()}` : null;
-          const nameKey = sv.name || sv.vessel_name ? `name_${String(sv.name || sv.vessel_name).trim().toUpperCase()}` : null;
-          const coord = (imoKey ? coordMap.get(imoKey) : null) || (nameKey ? coordMap.get(nameKey) : null);
-
-          const rawLat = sv.lat ?? sv.latitude ?? sv.ais_lat ?? sv.last_lat ?? sv.position?.lat ?? coord?.latitude;
-          const rawLon = sv.lon ?? sv.lng ?? sv.longitude ?? sv.ais_lon ?? sv.ais_lng ?? sv.last_lon ?? sv.position?.lon ?? coord?.longitude;
-
-          if (rawLat != null && rawLon != null && Number.isFinite(Number(rawLat)) && Number.isFinite(Number(rawLon))) {
-            const numLat = Number(Number(rawLat).toFixed(5));
-            const numLon = Number(Number(rawLon).toFixed(5));
-            sv.lat = numLat;
-            sv.lon = numLon;
-            sv.latitude = numLat;
-            sv.longitude = numLon;
+          enrichTargetVessel(sv);
+          if (sv.lat != null && sv.lon != null) {
             sv.has_ais = true;
           }
         }
@@ -213,7 +317,3 @@ export default async function handler(request: Request) {
     );
   }
 }
-
-export const config: Config = {
-  path: ["/api/broker-match", "/api/broker-match/*"],
-};

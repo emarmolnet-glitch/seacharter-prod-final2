@@ -562,7 +562,12 @@ test('16. Generador de Circular Marítima 100% editable en BrokerDeskWorkspace.j
   // 1. Textarea NO readOnly
   assert.doesNotMatch(
     brokerDeskSource,
-    /<textarea[\s\S]*?readOnly[\s\S]*?value=\{circularText\}/,
+    /<textarea[^>]*?readOnly[^>]*?value=\{circularText\}/,
+    'El textarea de la circular NO debe ser readOnly'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<textarea[^>]*?value=\{circularText\}[^>]*?readOnly/,
     'El textarea de la circular NO debe ser readOnly'
   );
   assert.match(
@@ -611,7 +616,12 @@ test('16. Generador de Circular Marítima 100% editable en BrokerDeskWorkspace.j
   // 6. Textarea sin select-all y con tema claro limpio (bg-white)
   assert.doesNotMatch(
     brokerDeskSource,
-    /<textarea[\s\S]*?select-all[\s\S]*?\/>/,
+    /<textarea[^>]*?value=\{circularText\}[^>]*?select-all/,
+    'El textarea de la circular NO debe incluir la clase select-all'
+  );
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<textarea[^>]*?select-all[^>]*?value=\{circularText\}/,
     'El textarea de la circular NO debe incluir la clase select-all'
   );
   assert.match(

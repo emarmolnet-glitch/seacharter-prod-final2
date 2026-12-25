@@ -65,11 +65,24 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
     let searchTerm = "";
     if (req.method === "GET") {
       const url = new URL(req.url);
-      searchTerm = cleanString(url.searchParams.get("q") || url.searchParams.get("query") || url.searchParams.get("search"));
+      searchTerm = cleanString(
+        url.searchParams.get("q") ||
+        url.searchParams.get("query") ||
+        url.searchParams.get("search") ||
+        url.searchParams.get("imo") ||
+        url.searchParams.get("imo_number")
+      );
     } else {
       const body = await req.json().catch(() => ({}));
       const payload = asRecord(body);
-      searchTerm = cleanString(payload.q || payload.query || payload.vessel_name || payload.imo_number || payload.search);
+      searchTerm = cleanString(
+        payload.q ||
+        payload.query ||
+        payload.vessel_name ||
+        payload.imo_number ||
+        payload.imo ||
+        payload.search
+      );
     }
 
     const pool = getPool();
@@ -157,6 +170,7 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
           gross_tonnage: row.gross_tonnage ?? (sourcePayload.gross_tonnage as number | null) ?? (sourcePayload.gt as number | null) ?? null,
           gt: row.gross_tonnage ?? (sourcePayload.gross_tonnage as number | null) ?? (sourcePayload.gt as number | null) ?? null,
           net_tonnage: row.net_tonnage ?? (sourcePayload.net_tonnage as number | null) ?? (sourcePayload.nt as number | null) ?? null,
+      nrt: row.net_tonnage ?? (sourcePayload.net_tonnage as number | null) ?? (sourcePayload.nt as number | null) ?? null,
           loa_meters: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
           loa: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
           beam_meters: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
@@ -212,7 +226,8 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
     const queryResult = await pool.query<VesselMasterRow>(
       `
         SELECT
-          imo_number,
+          COALESCE(imo_number, imo) AS imo_number,
+          COALESCE(imo_number, imo) AS imo,
           vessel_name,
           dwt,
           mmsi,
@@ -245,15 +260,15 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
           source_payload
         FROM vessels_master
         WHERE (
-          imo_number::text = $1
-          OR ($3 != '' AND imo_number::text = $3)
+          COALESCE(imo_number, imo)::text = $1
+          OR ($3 != '' AND COALESCE(imo_number, imo)::text = $3)
           OR mmsi = $1
           OR ($3 != '' AND mmsi = $3)
           OR vessel_name ILIKE $2
         )
         ORDER BY
           CASE
-            WHEN imo_number::text = $1 OR ($3 != '' AND imo_number::text = $3) THEN 0
+            WHEN COALESCE(imo_number, imo)::text = $1 OR ($3 != '' AND COALESCE(imo_number, imo)::text = $3) THEN 0
             WHEN mmsi = $1 OR ($3 != '' AND mmsi = $3) THEN 1
             WHEN LOWER(vessel_name) = LOWER($1) THEN 2
             WHEN audit_status IS NOT NULL THEN 3
@@ -391,6 +406,7 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       gross_tonnage: row.gross_tonnage ?? (sourcePayload.gross_tonnage as number | null) ?? (sourcePayload.gt as number | null) ?? null,
       gt: row.gross_tonnage ?? (sourcePayload.gross_tonnage as number | null) ?? (sourcePayload.gt as number | null) ?? null,
       net_tonnage: row.net_tonnage ?? (sourcePayload.net_tonnage as number | null) ?? (sourcePayload.nt as number | null) ?? null,
+      nrt: row.net_tonnage ?? (sourcePayload.net_tonnage as number | null) ?? (sourcePayload.nt as number | null) ?? null,
       loa_meters: row.loa_meters ?? (sourcePayload.loa_meters as number | null) ?? (sourcePayload.loa as number | null) ?? null,
       beam_meters: row.beam_meters ?? (sourcePayload.beam_meters as number | null) ?? (sourcePayload.beam as number | null) ?? null,
       service_speed_knots: row.service_speed_knots ?? sourcePayload.service_speed_knots ?? h15.service_speed_knots ?? null,
@@ -434,21 +450,34 @@ async function loadFreshDataBridgeVesselSearch(req: Request) {
       success: true,
       vessel: vesselData,
       vessels: [vesselData],
-      data: [vesselData],
+      data: vesselData,
+      results: [vesselData],
+      items: [vesselData],
+      exactMatch: vesselData,
       dossier,
       databridge_dossier: dossier,
-    }, { status: 200 });
+    }, { status: 200, headers: CORS_HEADERS });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.error("[databridge-vessel-search] Query failed:", errorMessage);
     return Response.json(
       { success: false, vessel: null, vessels: [], data: [], message: "Buque no encontrado en Data Bridge", error: errorMessage },
-      { status: 500 },
+      { status: 500, headers: CORS_HEADERS },
     );
   }
 }
 
+const CORS_HEADERS = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key, x-user-id",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
 export default async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
   if (req.method !== "GET" && req.method !== "POST") return loadFreshDataBridgeVesselSearch(req);
   const requestKey = req.method === "GET"
     ? Object.fromEntries(Array.from(new URL(req.url).searchParams.entries()).sort(([left], [right]) => left.localeCompare(right)))
@@ -472,15 +501,13 @@ export default async (req: Request) => {
     });
     return Response.json(cached.value.body, {
       status: cached.value.status,
-      headers: createResponseCacheHeaders(cached, 300, 1_800),
+      headers: {
+        ...CORS_HEADERS,
+        ...createResponseCacheHeaders(cached, 300, 1_800),
+      },
     });
   } catch (error) {
     console.error("[databridge-vessel-search] Cache and origin unavailable.", error instanceof Error ? error.message : String(error));
-    return Response.json({ success: false, error: "Data Bridge vessel search temporarily unavailable" }, { status: 503, headers: { "cache-control": "no-store" } });
+    return Response.json({ success: false, error: "Data Bridge vessel search temporarily unavailable" }, { status: 503, headers: { ...CORS_HEADERS, "cache-control": "no-store" } });
   }
-};
-
-export const config: Config = {
-  path: "/api/databridge-vessel-search",
-  method: ["GET", "POST"],
 };

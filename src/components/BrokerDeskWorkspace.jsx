@@ -432,6 +432,10 @@ export function buildPdaRequestTemplateText(data = {}) {
     ? `${parsedDraft} m`
     : 'TBN';
 
+  const isVesselNominated = Boolean(vessel && !/^TBN$/i.test(vessel) && !/^M\/V TBN$/i.test(vessel));
+  const vesselHeaderEs = isVesselNominated ? '--- DATOS TÉCNICOS DEL BUQUE ---' : '--- DATOS TÉCNICOS ESTIMADOS DEL BUQUE (TBN) ---';
+  const vesselHeaderEn = isVesselNominated ? '--- VESSEL PARTICULARS ---' : '--- VESSEL PARTICULARS (APPROX / TBN) ---';
+
   if (isEs) {
     return [
       `ASUNTO: Solicitud de PDA - ${port} - ${qtyStr} ${cargo} - ${vesselDisplay}`,
@@ -448,7 +452,7 @@ export function buildPdaRequestTemplateText(data = {}) {
       `• Laycan / ETA Estimada: ${laycan}`,
       `• Moneda Solicitada: ${currency}`,
       ``,
-      `--- DATOS TÉCNICOS ESTIMADOS DEL BUQUE (TBN) ---`,
+      vesselHeaderEs,
       `• Buque: ${vesselDisplay}`,
       `• DWT / Calado Máx.: ${dwt} / ${draft}`,
       `• GT / NRT: ${gt} / ${nrt}`,
@@ -494,7 +498,7 @@ export function buildPdaRequestTemplateText(data = {}) {
     `• Laycan / Estimated ETA: ${laycan}`,
     `• Requested Currency: ${currency}`,
     ``,
-    `--- VESSEL PARTICULARS (APPROX / TBN) ---`,
+    vesselHeaderEn,
     `• Vessel Name: ${vesselDisplay}`,
     `• DWT / Max Draft: ${dwt} / ${draft}`,
     `• GT / NRT: ${gt} / ${nrt}`,
@@ -525,14 +529,14 @@ export function buildPdaRequestTemplateText(data = {}) {
 
 export function resolveVesselHydratedSpecs(query = {}, sessionCache = null) {
   const result = {
-    name: query.name || query.vessel_name || query.vesselName || '',
-    imo: String(query.imo || query.vessel_imo || query.vesselImo || query.imo_number || '').replace(/\D/g, ''),
+    name: query.vessel_name || query.vesselName || query.name || '',
+    imo: String(query.imo_number || query.imo || query.vessel_imo || query.vesselImo || '').replace(/\D/g, ''),
     dwt: query.dwt || query.vessel_dwt || query.vesselDwt || query.deadweight || '',
-    gt: query.gt || query.gross_tonnage || query.vessel_gt || query.vesselGt || '',
-    nrt: query.nrt || query.net_tonnage || query.vessel_nrt || query.vesselNrt || '',
-    loa: query.loa || query.loa_m || query.loaM || query.length_overall || query.lengthOverall || query.loa_meters || query.vessel_loa || query.vesselLoa || query.dimension_loa || '',
-    beam: query.beam || query.beam_m || query.beamM || query.breadth || query.breadth_extreme || query.breadthExtreme || query.beam_meters || query.vessel_beam || query.vesselBeam || query.dimension_beam || query.manga || '',
-    draft: query.draft || query.draft_meters || query.vessel_draft || query.vesselDraft || query.max_draft || query.draft_m || query.draftM || '',
+    gt: query.gross_tonnage || query.gt || query.vessel_gt || query.vesselGt || '',
+    nrt: query.net_tonnage || query.nrt || query.vessel_nrt || query.vesselNrt || '',
+    loa: query.loa_meters != null && query.loa_meters !== '' ? query.loa_meters : (query.loa || query.loa_m || query.loaM || query.length_overall || query.lengthOverall || query.vessel_loa || query.vesselLoa || query.dimension_loa || ''),
+    beam: query.beam_meters != null && query.beam_meters !== '' ? query.beam_meters : (query.beam || query.beam_m || query.beamM || query.breadth || query.breadth_extreme || query.breadthExtreme || query.vessel_beam || query.vesselBeam || query.dimension_beam || query.manga || ''),
+    draft: query.draft_meters != null && query.draft_meters !== '' ? query.draft_meters : (query.draft || query.vessel_draft || query.vesselDraft || query.max_draft || query.draft_m || query.draftM || ''),
   };
 
   const cleanImo = result.imo;
@@ -543,26 +547,26 @@ export function resolveVesselHydratedSpecs(query = {}, sessionCache = null) {
     if (!result.name && (rec.vessel_name || rec.vesselName || rec.name)) {
       result.name = rec.vessel_name || rec.vesselName || rec.name;
     }
-    if (!result.imo && (rec.imo || rec.imo_number || rec.vessel_imo || rec.vesselImo)) {
-      result.imo = String(rec.imo || rec.imo_number || rec.vessel_imo || rec.vesselImo).replace(/\D/g, '');
+    if (!result.imo && (rec.imo_number || rec.imo || rec.vessel_imo || rec.vesselImo)) {
+      result.imo = String(rec.imo_number || rec.imo || rec.vessel_imo || rec.vesselImo).replace(/\D/g, '');
     }
     if (!result.dwt && (rec.dwt || rec.vessel_dwt || rec.vesselDwt || rec.deadweight)) {
       result.dwt = rec.dwt || rec.vessel_dwt || rec.vesselDwt || rec.deadweight;
     }
-    if (!result.gt && (rec.gt || rec.gross_tonnage || rec.vessel_gt || rec.vesselGt)) {
-      result.gt = rec.gt || rec.gross_tonnage || rec.vessel_gt || rec.vesselGt;
+    if (!result.gt && (rec.gross_tonnage || rec.gt || rec.vessel_gt || rec.vesselGt)) {
+      result.gt = rec.gross_tonnage || rec.gt || rec.vessel_gt || rec.vesselGt;
     }
-    if (!result.nrt && (rec.nrt || rec.net_tonnage || rec.vessel_nrt || rec.vesselNrt)) {
-      result.nrt = rec.nrt || rec.net_tonnage || rec.vessel_nrt || rec.vesselNrt;
+    if (!result.nrt && (rec.net_tonnage || rec.nrt || rec.vessel_nrt || rec.vesselNrt)) {
+      result.nrt = rec.net_tonnage || rec.nrt || rec.vessel_nrt || rec.vesselNrt;
     }
     if (!result.loa) {
-      result.loa = rec.loa || rec.loa_m || rec.loaM || rec.length_overall || rec.lengthOverall || rec.loa_meters || rec.vessel_loa || rec.vesselLoa || rec.dimension_loa || '';
+      result.loa = rec.loa_meters != null && rec.loa_meters !== '' ? rec.loa_meters : (rec.loa || rec.loa_m || rec.loaM || rec.length_overall || rec.lengthOverall || rec.vessel_loa || rec.vesselLoa || rec.dimension_loa || '');
     }
     if (!result.beam) {
-      result.beam = rec.beam || rec.beam_m || rec.beamM || rec.breadth || rec.breadth_extreme || rec.breadthExtreme || rec.beam_meters || rec.vessel_beam || rec.vesselBeam || rec.dimension_beam || rec.manga || '';
+      result.beam = rec.beam_meters != null && rec.beam_meters !== '' ? rec.beam_meters : (rec.beam || rec.beam_m || rec.beamM || rec.breadth || rec.breadth_extreme || rec.breadthExtreme || rec.vessel_beam || rec.vesselBeam || rec.dimension_beam || rec.manga || '');
     }
     if (!result.draft) {
-      result.draft = rec.draft || rec.draft_meters || rec.vessel_draft || rec.vesselDraft || rec.max_draft || rec.draft_m || rec.draftM || '';
+      result.draft = rec.draft_meters != null && rec.draft_meters !== '' ? rec.draft_meters : (rec.draft || rec.vessel_draft || rec.vesselDraft || rec.max_draft || rec.draft_m || rec.draftM || '');
     }
   };
 
@@ -577,9 +581,23 @@ export function resolveVesselHydratedSpecs(query = {}, sessionCache = null) {
     return false;
   };
 
-  // 1. Session Cache si se pasa
-  if (sessionCache instanceof Map && cleanImo) {
-    pullFromRecord(sessionCache.get(cleanImo));
+  // 1. Session Cache si se pasa (datos reales verificados de base de datos)
+  if (sessionCache && cleanImo) {
+    const cached = sessionCache instanceof Map ? sessionCache.get(cleanImo) : (sessionCache[cleanImo] || null);
+    if (cached) {
+      if (cached.gross_tonnage != null && cached.gross_tonnage !== '') result.gt = cached.gross_tonnage;
+      else if (cached.gt != null && cached.gt !== '') result.gt = cached.gt;
+      if (cached.net_tonnage != null && cached.net_tonnage !== '') result.nrt = cached.net_tonnage;
+      else if (cached.nrt != null && cached.nrt !== '') result.nrt = cached.nrt;
+      if (cached.loa_meters != null && cached.loa_meters !== '') result.loa = cached.loa_meters;
+      else if (cached.loa != null && cached.loa !== '') result.loa = cached.loa;
+      if (cached.beam_meters != null && cached.beam_meters !== '') result.beam = cached.beam_meters;
+      else if (cached.beam != null && cached.beam !== '') result.beam = cached.beam;
+      if (cached.draft_meters != null && cached.draft_meters !== '') result.draft = cached.draft_meters;
+      else if (cached.draft != null && cached.draft !== '') result.draft = cached.draft;
+      if (cached.dwt != null && cached.dwt !== '') result.dwt = cached.dwt;
+      if (cached.vessel_name || cached.vesselName || cached.name) result.name = cached.vessel_name || cached.vesselName || cached.name;
+    }
   }
 
   // 2. Estado de la Calculadora (window.State / SeaCharterStore / DOM)
@@ -655,12 +673,14 @@ export function resolveVesselHydratedSpecs(query = {}, sessionCache = null) {
     } catch (_) {}
   }
 
-  // Fallbacks calculados si faltan GT o NRT
-  if (result.dwt && !result.gt) {
-    result.gt = Math.round(Number(result.dwt) * 0.6);
-  }
-  if (result.gt && !result.nrt) {
-    result.nrt = Math.round(Number(result.gt) * 0.6);
+  // Fallbacks calculados solo si no hay IMO válido de 7 dígitos y faltan GT o NRT
+  if (!cleanImo || cleanImo.length !== 7) {
+    if (result.dwt && !result.gt) {
+      result.gt = Math.round(Number(result.dwt) * 0.6);
+    }
+    if (result.gt && !result.nrt) {
+      result.nrt = Math.round(Number(result.gt) * 0.6);
+    }
   }
 
   return result;
@@ -2654,6 +2674,9 @@ export default function BrokerDeskWorkspace() {
         setRecapModalOpen(false);
         setPolSuggestions([]);
         setPodSuggestions([]);
+        if (typeof setPdaVesselDropdownOpen === 'function') {
+          setPdaVesselDropdownOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -2878,6 +2901,10 @@ export default function BrokerDeskWorkspace() {
   const [isLoadingMatching, setIsLoadingMatching] = useState(false);
   const [selectedMatchingParties, setSelectedMatchingParties] = useState([]);
   const [selectedVesselByOwner, setSelectedVesselByOwner] = useState({});
+  const [selectedVesselByCargo, setSelectedVesselByCargo] = useState({});
+  const activeCargo = selectedCargo || brokerOrders[0] || null;
+  const activeCargoId = activeCargo?.id ? String(activeCargo.id) : 'default';
+  const currentCargoSelectedVessel = selectedVesselByCargo[activeCargoId] || null;
 
   // Subtítulo de criterio de matching (matchMeta o flota objetivo de la carga activa)
   const matchingSubtitle = useMemo(() => {
@@ -2979,6 +3006,30 @@ export default function BrokerDeskWorkspace() {
   });
   const [pdaRequestText, setPdaRequestText] = useState('');
   const [pdaCopyFeedback, setPdaCopyFeedback] = useState('');
+  const [pdaVesselDropdownOpen, setPdaVesselDropdownOpen] = useState(false);
+  const pdaVesselDropdownRef = useRef(null);
+
+  // Manejo de clic fuera y Escape para el desplegable custom de buque en Modal PDA
+  useEffect(() => {
+    if (!pdaVesselDropdownOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setPdaVesselDropdownOpen(false);
+      }
+    };
+    const handleClickOutside = (e) => {
+      if (pdaVesselDropdownRef.current && !pdaVesselDropdownRef.current.contains(e.target)) {
+        setPdaVesselDropdownOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [pdaVesselDropdownOpen]);
 
   const [circularModalOpen, setCircularModalOpen] = useState(false);
   const [circularData, setCircularData] = useState({
@@ -7175,6 +7226,10 @@ export default function BrokerDeskWorkspace() {
           cargo_type: pdaRequestData.cargoType,
           quantity_mt: pdaRequestData.quantityMt,
           lang: String(pdaRequestData.lang || 'en').toLowerCase() === 'es' ? 'es' : 'en',
+          vessel_name: pdaRequestData.vesselName,
+          vessel_imo: pdaRequestData.vesselImo,
+          vesselName: pdaRequestData.vesselName,
+          vesselImo: pdaRequestData.vesselImo,
           vessel_specs: {
             vesselName: pdaRequestData.vesselName,
             vesselImo: pdaRequestData.vesselImo,
@@ -8639,66 +8694,264 @@ export default function BrokerDeskWorkspace() {
     return list;
   }, [fixtures, pipelineWorkflowsMap, matchingResults?.shipowners, selectedVesselByOwner, openPositions]);
 
-  const handleSelectReferenceVesselForPda = async (vesselId) => {
-    if (!vesselId || vesselId === 'MANUAL') {
+  // Auto-hidratación por IMO desde vessels_master / DataBridge (reutilizable en selección y modal PDA)
+  const hydrateVesselSpecsByImo = useCallback(async (imoInput, targetCargoId = activeCargoId, vesselRefId = null) => {
+    const cleanImo = String(imoInput || '').replace(/\D/g, '');
+    if (!cleanImo || cleanImo.length !== 7) return null;
+
+    try {
+      let vData = pdaVesselHydrationCache.current?.get(cleanImo);
+
+      if (!vData) {
+        const cleanOrigin = resolveDataBridgeOrigin();
+        const headers = buildDataBridgeHeaders(brokerUserId);
+
+        const extractVessel = (payload) => {
+          if (!payload) return null;
+          return (
+            payload.vessel ||
+            payload.exactMatch ||
+            payload.data ||
+            payload.results?.[0] ||
+            payload.vessels?.[0] ||
+            payload.items?.[0] ||
+            (Array.isArray(payload) ? payload[0] : null) ||
+            null
+          );
+        };
+
+        // 1. Intentar endpoint local /api/databridge-vessel-search?q=...
+        let res = await fetch(`/api/databridge-vessel-search?q=${cleanImo}`, { headers }).catch((err) => {
+          console.warn(`[BrokerDesk] Error de red consultando /api/databridge-vessel-search?q=${cleanImo}:`, err?.message);
+          return null;
+        });
+
+        if (res) {
+          if (!res.ok) {
+            console.warn(`[BrokerDesk] /api/databridge-vessel-search?q=${cleanImo} respondió con status ${res.status}`);
+          } else {
+            const payload = await res.json().catch(() => ({}));
+            vData = extractVessel(payload);
+            if (!vData) {
+              console.warn(`[BrokerDesk] /api/databridge-vessel-search?q=${cleanImo} respondió 200 pero sin buque resuelto`);
+            }
+          }
+        }
+
+        // 2. Si falló o vData es null, intentar /api/vessel/...
+        if (!vData) {
+          res = await fetch(`/api/vessel/${cleanImo}`, { headers }).catch(() => null);
+          if (res && res.ok) {
+            const payload = await res.json().catch(() => ({}));
+            vData = extractVessel(payload);
+          }
+        }
+
+        // 3. Fallback a DataBridge remoto databridge-vessel-search
+        if (!vData) {
+          res = await fetch(`${cleanOrigin}/api/databridge-vessel-search?q=${cleanImo}`, { headers }).catch(() => null);
+          if (res && res.ok) {
+            const payload = await res.json().catch(() => ({}));
+            vData = extractVessel(payload);
+          }
+        }
+
+        // 4. Fallback a ais-vessels en DataBridge
+        if (!vData) {
+          res = await fetch(`${cleanOrigin}/api/ais-vessels?imo=${cleanImo}`, { headers }).catch(() => null);
+          if (res && res.ok) {
+            const payload = await res.json().catch(() => ({}));
+            vData = extractVessel(payload);
+          }
+        }
+
+        if (vData) {
+          pdaVesselHydrationCache.current?.set(cleanImo, vData);
+        }
+      }
+
+      if (vData) {
+        const resolvedLoa = vData.loa_meters != null && vData.loa_meters !== '' ? vData.loa_meters : (vData.loa || vData.loa_m || vData.length_overall || vData.loaM || '');
+        const resolvedBeam = vData.beam_meters != null && vData.beam_meters !== '' ? vData.beam_meters : (vData.beam || vData.beam_m || vData.breadth || vData.breadth_extreme || vData.beamM || '');
+        const resolvedDraft = vData.draft_meters != null && vData.draft_meters !== '' ? vData.draft_meters : (vData.draft || vData.max_draft || vData.draft_m || '');
+        const resolvedGt = vData.gross_tonnage != null && vData.gross_tonnage !== '' ? vData.gross_tonnage : (vData.gt || vData.vessel_gt || '');
+        const resolvedNrt = vData.net_tonnage != null && vData.net_tonnage !== '' ? vData.net_tonnage : (vData.nrt || vData.vessel_nrt || '');
+        const resolvedDwt = vData.dwt != null && vData.dwt !== '' ? vData.dwt : '';
+        const resolvedName = vData.vessel_name || vData.vesselName || vData.name || '';
+
+        // 1. Actualizar selectedVesselByCargo[targetCargoId] para reflejar dimensiones en banner verde
+        // REGLA CRÍTICA: Los valores reales resueltos de BD tienen prioridad sobre cualquier estimación 0.6*DWT previa
+        if (targetCargoId) {
+          setSelectedVesselByCargo((prev) => {
+            const cur = prev[targetCargoId];
+            if (!cur) return prev;
+            const curImo = String(cur.vesselImo || cur.imo || '').replace(/\D/g, '');
+            if (curImo && curImo !== cleanImo) return prev;
+
+            return {
+              ...prev,
+              [targetCargoId]: {
+                ...cur,
+                vesselName: resolvedName || cur.vesselName || cur.name,
+                name: resolvedName || cur.name || cur.vesselName,
+                dwt: resolvedDwt || cur.dwt,
+                gt: resolvedGt || cur.gt,
+                nrt: resolvedNrt || cur.nrt,
+                loa: resolvedLoa || cur.loa,
+                beam: resolvedBeam || cur.beam,
+                draft: resolvedDraft || cur.draft,
+              },
+            };
+          });
+        }
+
+        // 2. Actualizar pdaRequestData y regenerar pdaRequestText
+        // REGLA CRÍTICA: Los valores reales resueltos tienen prioridad sobre current.vesselGt / current.vesselNrt
+        setPdaRequestData((current) => {
+          const curImo = String(current.vesselImo || '').replace(/\D/g, '');
+          const isMatch = (vesselRefId && current.selectedVesselRef === vesselRefId) ||
+            (cleanImo && curImo === cleanImo) ||
+            (!curImo && current.selectedVesselRef !== 'MANUAL');
+
+          if (!isMatch) return current;
+
+          const asyncNext = {
+            ...current,
+            vesselName: (current.vesselName && current.vesselName !== 'M/V TBN') ? current.vesselName : (resolvedName || current.vesselName),
+            vesselDwt: resolvedDwt || current.vesselDwt,
+            vesselGt: resolvedGt || current.vesselGt,
+            vesselNrt: resolvedNrt || current.vesselNrt,
+            vesselLoa: resolvedLoa || current.vesselLoa,
+            vesselBeam: resolvedBeam || current.vesselBeam,
+            vesselDraft: resolvedDraft || current.vesselDraft,
+          };
+          setPdaRequestText(buildPdaRequestTemplateText(asyncNext));
+          return asyncNext;
+        });
+
+        return vData;
+      }
+    } catch (bgErr) {
+      console.warn('[BrokerDesk] Error en hydrateVesselSpecsByImo:', bgErr.message);
+    }
+    return null;
+  }, [activeCargoId, brokerUserId]);
+
+  // Agrupación y desduplicación de buques para el desplegable de PDA (con el seleccionado primero en verde)
+  const pdaDropdownVesselGroups = useMemo(() => {
+    const selectedV = currentCargoSelectedVessel;
+    const inCargoList = [];
+    const crmFleetList = [];
+    const otherList = [];
+
+    referenceVesselOptions.forEach((opt) => {
+      // Evitar duplicados: Si ya es el buque seleccionado que aparece primero en verde, no repetirlo en grupos inferiores
+      if (selectedV && isSameVessel(opt, selectedV)) return;
+
+      const lbl = String(opt.sourceLabel || '').toLowerCase();
+      if (lbl.includes('expediente')) {
+        inCargoList.push(opt);
+      } else if (lbl.includes('armador') || lbl.includes('ais') || lbl.includes('flota') || lbl.includes('crm')) {
+        crmFleetList.push(opt);
+      } else {
+        otherList.push(opt);
+      }
+    });
+
+    return {
+      selectedVessel: selectedV ? {
+        ...selectedV,
+        id: selectedV.id || (selectedV.vesselImo ? `IMO_${selectedV.vesselImo}` : `SELECTED_${selectedV.vesselName || selectedV.name}`),
+        name: selectedV.vesselName || selectedV.name,
+        imo: selectedV.vesselImo || selectedV.imo || '',
+        dwt: selectedV.dwt || selectedV.vesselDwt,
+        gt: selectedV.gt || selectedV.vesselGt,
+        nrt: selectedV.nrt || selectedV.vesselNrt,
+        loa: selectedV.loa || selectedV.vesselLoa,
+        beam: selectedV.beam || selectedV.vesselBeam,
+        draft: selectedV.draft || selectedV.vesselDraft,
+        sourceLabel: selectedV.sourceLabel || (selectedV.ownerName ? `${selectedV.ownerName} (Seleccionado)` : 'Buque Seleccionado'),
+      } : null,
+      inCargoList,
+      crmFleetList,
+      otherList,
+    };
+  }, [currentCargoSelectedVessel, referenceVesselOptions]);
+
+  const handleSelectReferenceVesselForPda = async (vesselItem) => {
+    if (!vesselItem || vesselItem === 'MANUAL' || vesselItem.id === 'MANUAL') {
       handleUpdatePdaRequestField('selectedVesselRef', 'MANUAL');
+      setSelectedVesselByCargo((prev) => ({
+        ...prev,
+        [activeCargoId]: null
+      }));
       return;
     }
-    const found = referenceVesselOptions.find((v) => v.id === vesselId);
+
+    const vesselId = typeof vesselItem === 'string' ? vesselItem : (vesselItem.id || vesselItem.vesselImo || vesselItem.imo || vesselItem.name);
+    let found = (typeof vesselItem === 'object' && vesselItem !== null) ? vesselItem : null;
+    if (!found) {
+      if (currentCargoSelectedVessel && (currentCargoSelectedVessel.id === vesselId || isSameVessel(currentCargoSelectedVessel, { id: vesselId }))) {
+        found = currentCargoSelectedVessel;
+      } else {
+        found = referenceVesselOptions.find((v) => v.id === vesselId);
+      }
+    }
     if (!found) return;
 
     const specs = resolveVesselHydratedSpecs(found, pdaVesselHydrationCache.current);
-    const cleanImo = specs.imo;
+    const cleanImo = specs.imo || found.imo_number || found.imo || found.vesselImo || '';
+    const cachedRefVessel = cleanImo && pdaVesselHydrationCache.current?.get(cleanImo);
+    const cleanName = cachedRefVessel?.vessel_name || cachedRefVessel?.vesselName || cachedRefVessel?.name || specs.name || found.vessel_name || found.vesselName || found.name || pdaRequestData.vesselName || 'M/V TBN';
+    const cleanDwt = cachedRefVessel?.dwt || specs.dwt || found.dwt || found.vesselDwt || '';
+    const cleanGt = cachedRefVessel?.gross_tonnage || cachedRefVessel?.gt || specs.gt || found.gross_tonnage || found.gt || found.vesselGt || '';
+    const cleanNrt = cachedRefVessel?.net_tonnage || cachedRefVessel?.nrt || specs.nrt || found.net_tonnage || found.nrt || found.vesselNrt || '';
+    const cleanLoa = (cachedRefVessel?.loa_meters != null && cachedRefVessel?.loa_meters !== '') ? cachedRefVessel.loa_meters : (cachedRefVessel?.loa || (specs.loa != null && specs.loa !== '' ? specs.loa : (found.loa_meters != null && found.loa_meters !== '' ? found.loa_meters : (found.loa || ''))));
+    const cleanBeam = (cachedRefVessel?.beam_meters != null && cachedRefVessel?.beam_meters !== '') ? cachedRefVessel.beam_meters : (cachedRefVessel?.beam || (specs.beam != null && specs.beam !== '' ? specs.beam : (found.beam_meters != null && found.beam_meters !== '' ? found.beam_meters : (found.beam || ''))));
+    const cleanDraft = (cachedRefVessel?.draft_meters != null && cachedRefVessel?.draft_meters !== '') ? cachedRefVessel.draft_meters : (cachedRefVessel?.draft || (specs.draft != null && specs.draft !== '' ? specs.draft : (found.draft_meters != null && found.draft_meters !== '' ? found.draft_meters : (found.draft || ''))));
 
     const next = {
       ...pdaRequestData,
-      selectedVesselRef: vesselId,
-      vesselName: specs.name || found.name || pdaRequestData.vesselName || 'M/V TBN',
-      vesselImo: specs.imo || found.imo || pdaRequestData.vesselImo || '',
-      vesselDwt: specs.dwt || pdaRequestData.vesselDwt || '',
-      vesselGt: specs.gt || pdaRequestData.vesselGt || '',
-      vesselNrt: specs.nrt || pdaRequestData.vesselNrt || '',
-      vesselLoa: specs.loa || pdaRequestData.vesselLoa || '',
-      vesselBeam: specs.beam || pdaRequestData.vesselBeam || '',
-      vesselDraft: specs.draft || pdaRequestData.vesselDraft || '',
+      selectedVesselRef: found.id || vesselId,
+      vesselName: cleanName,
+      vesselImo: cleanImo,
+      vesselDwt: cleanDwt,
+      vesselGt: cleanGt,
+      vesselNrt: cleanNrt,
+      vesselLoa: cleanLoa,
+      vesselBeam: cleanBeam,
+      vesselDraft: cleanDraft,
     };
 
     setPdaRequestData(next);
     setPdaRequestText(buildPdaRequestTemplateText(next));
 
-    // Si aún faltan LOA o BEAM y tenemos un IMO válido de 7 dígitos, hacer consulta ligera en background sin bloquear
-    if ((!specs.loa || !specs.beam) && cleanImo && cleanImo.length === 7) {
-      try {
-        const cleanOrigin = resolveDataBridgeOrigin();
-        const headers = buildDataBridgeHeaders(brokerUserId);
-        const res = await fetch(`${cleanOrigin}/api/ais-vessels?imo=${cleanImo}`, { headers }).catch(() => null);
-        if (res && res.ok) {
-          const payload = await res.json().catch(() => ({}));
-          const vData = payload?.vessel || payload?.data;
-          if (vData) {
-            pdaVesselHydrationCache.current?.set(cleanImo, vData);
-            const resolvedLoa = vData.loa || vData.loa_m || vData.length_overall || vData.loa_meters || '';
-            const resolvedBeam = vData.beam || vData.beam_m || vData.breadth || vData.breadth_extreme || vData.beam_meters || '';
-            const resolvedDraft = vData.draft || vData.draft_meters || '';
-            const resolvedGt = vData.gt || vData.gross_tonnage || '';
+    // Actualizar también selectedVesselByCargo[activeCargoId]
+    const fullSelected = {
+      vesselName: cleanName,
+      vesselImo: cleanImo ? String(cleanImo) : '',
+      dwt: cleanDwt ? Number(cleanDwt) : '',
+      gt: cleanGt ? Number(cleanGt) : '',
+      nrt: cleanNrt ? Number(cleanNrt) : '',
+      loa: cleanLoa != null && cleanLoa !== '' ? Number(cleanLoa) : '',
+      beam: cleanBeam != null && cleanBeam !== '' ? Number(cleanBeam) : '',
+      draft: cleanDraft != null && cleanDraft !== '' ? Number(cleanDraft) : '',
+      ownerName: found.ownerName || found.company_name || found.sourceLabel || '',
+      fixtureId: found.fixtureId || null,
+      id: found.id || (cleanImo ? `IMO_${cleanImo}` : `NAME_${cleanName}`),
+      name: cleanName,
+      imo: cleanImo ? String(cleanImo) : '',
+      sourceLabel: found.sourceLabel || 'Buque Seleccionado',
+    };
+    setSelectedVesselByCargo((prev) => ({
+      ...prev,
+      [activeCargoId]: fullSelected
+    }));
 
-            setPdaRequestData((current) => {
-              if (current.selectedVesselRef !== vesselId) return current;
-              const asyncNext = {
-                ...current,
-                vesselLoa: current.vesselLoa || resolvedLoa,
-                vesselBeam: current.vesselBeam || resolvedBeam,
-                vesselDraft: current.vesselDraft || resolvedDraft,
-                vesselGt: current.vesselGt || resolvedGt,
-              };
-              setPdaRequestText(buildPdaRequestTemplateText(asyncNext));
-              return asyncNext;
-            });
-          }
-        }
-      } catch (bgErr) {
-        console.warn('[BrokerDesk] Consulta ligera de buque en segundo plano:', bgErr.message);
-      }
+    // Si aún faltan LOA, BEAM, DRAFT, GT o NRT o son estimadas y tenemos un IMO válido de 7 dígitos, hidratar automáticamente
+    const isEstimatedGt = cleanDwt && Number(cleanGt) === Math.round(Number(cleanDwt) * 0.6);
+    if ((!cleanLoa || !cleanBeam || !cleanDraft || !cleanGt || !cleanNrt || isEstimatedGt) && cleanImo && String(cleanImo).length === 7) {
+      hydrateVesselSpecsByImo(cleanImo, activeCargoId, found.id || vesselId);
     }
   };
 
@@ -8730,31 +8983,65 @@ export default function BrokerDeskWorkspace() {
       laycan = candidate.laycan;
     }
 
+    // Buque prioritario: Si existe buque seleccionado para la carga activa, preseleccionarlo automáticamente
+    let chosenVessel = null;
+    if (currentCargoSelectedVessel) {
+      chosenVessel = currentCargoSelectedVessel;
+    } else if (party.vessel_name || party.vesselName || candidate.vessel) {
+      chosenVessel = {
+        name: party.vessel_name || party.vesselName || candidate.vessel,
+        imo: party.vessel_imo || party.vesselImo || party.imo_number || party.imo,
+        dwt: party.dwt || candidate.dwt,
+        gross_tonnage: party.gross_tonnage || party.gt,
+        net_tonnage: party.net_tonnage || party.nrt,
+        loa: party.loa_meters || party.loa || party.loa_m || candidate.loa,
+        beam: party.beam_meters || party.beam || party.beam_m || candidate.beam,
+        draft: party.draft_meters || party.draft || candidate.draft,
+      };
+    }
+
     // Hidratar especificaciones del buque inicial buscando en el objeto, calculadora o caché
-    const initialSpecs = resolveVesselHydratedSpecs({
-      name: party.vessel_name || party.vesselName || candidate.vessel,
-      imo: party.vessel_imo || party.vesselImo || party.imo,
-      dwt: party.dwt || candidate.dwt,
-      loa: party.loa || party.loa_m || candidate.loa,
-      beam: party.beam || party.beam_m || candidate.beam,
-      draft: party.draft || party.draft_meters || candidate.draft,
-    }, pdaVesselHydrationCache.current);
+    const initialSpecs = resolveVesselHydratedSpecs(chosenVessel || {}, pdaVesselHydrationCache.current);
 
     // Auto-match reference vessel if available in referenceVesselOptions
-    const matchedRef = referenceVesselOptions.find(
-      (opt) => (initialSpecs.imo && opt.imo === initialSpecs.imo) ||
-        (initialSpecs.name && initialSpecs.name !== 'M/V TBN' && opt.name.toUpperCase() === initialSpecs.name.toUpperCase())
-    );
+    const matchedRef = currentCargoSelectedVessel
+      ? currentCargoSelectedVessel
+      : referenceVesselOptions.find(
+          (opt) => (initialSpecs.imo && (opt.imo === initialSpecs.imo || opt.imo_number === initialSpecs.imo)) ||
+            (initialSpecs.name && initialSpecs.name !== 'M/V TBN' && opt.name && opt.name.toUpperCase() === initialSpecs.name.toUpperCase())
+        );
 
-    const vName = matchedRef?.name || initialSpecs.name || 'M/V TBN';
-    const vImo = matchedRef?.imo || initialSpecs.imo || '';
-    const vDwt = matchedRef?.dwt || initialSpecs.dwt || '';
-    const vGt = matchedRef?.gt || initialSpecs.gt || (vDwt ? Math.round(Number(vDwt) * 0.6) : '');
-    const vNrt = matchedRef?.nrt || initialSpecs.nrt || (vGt ? Math.round(Number(vGt) * 0.6) : '');
-    const vLoa = matchedRef?.loa != null && matchedRef?.loa !== '' ? matchedRef.loa : initialSpecs.loa;
-    const vBeam = matchedRef?.beam != null && matchedRef?.beam !== '' ? matchedRef.beam : initialSpecs.beam;
-    const vDraft = matchedRef?.draft != null && matchedRef?.draft !== '' ? matchedRef.draft : initialSpecs.draft;
-    const selectedRef = matchedRef?.id || (vImo || vName !== 'M/V TBN' ? `MANUAL_${vName}` : 'MANUAL');
+    const vName = currentCargoSelectedVessel?.vesselName || currentCargoSelectedVessel?.name || matchedRef?.name || initialSpecs.name || 'M/V TBN';
+    const vImo = currentCargoSelectedVessel?.vesselImo || currentCargoSelectedVessel?.imo || matchedRef?.imo || initialSpecs.imo || '';
+    const cleanModalImo = String(vImo || '').replace(/\D/g, '');
+    const cachedModalVessel = cleanModalImo && pdaVesselHydrationCache.current?.get(cleanModalImo);
+    const cachedModalGt = cachedModalVessel?.gross_tonnage ?? cachedModalVessel?.gt ?? '';
+    const cachedModalNrt = cachedModalVessel?.net_tonnage ?? cachedModalVessel?.nrt ?? '';
+    const cachedModalLoa = cachedModalVessel?.loa_meters != null && cachedModalVessel?.loa_meters !== '' ? cachedModalVessel.loa_meters : (cachedModalVessel?.loa ?? '');
+    const cachedModalBeam = cachedModalVessel?.beam_meters != null && cachedModalVessel?.beam_meters !== '' ? cachedModalVessel.beam_meters : (cachedModalVessel?.beam ?? '');
+    const cachedModalDraft = cachedModalVessel?.draft_meters != null && cachedModalVessel?.draft_meters !== '' ? cachedModalVessel.draft_meters : (cachedModalVessel?.draft ?? '');
+
+    const vDwt = cachedModalVessel?.dwt || currentCargoSelectedVessel?.dwt || currentCargoSelectedVessel?.vesselDwt || matchedRef?.dwt || initialSpecs.dwt || '';
+    const vGt = cachedModalGt || currentCargoSelectedVessel?.gt || currentCargoSelectedVessel?.gross_tonnage || currentCargoSelectedVessel?.vesselGt || matchedRef?.gross_tonnage || matchedRef?.gt || initialSpecs.gt || '';
+    const vNrt = cachedModalNrt || currentCargoSelectedVessel?.nrt || currentCargoSelectedVessel?.net_tonnage || currentCargoSelectedVessel?.vesselNrt || matchedRef?.net_tonnage || matchedRef?.nrt || initialSpecs.nrt || '';
+    const vLoa = cachedModalLoa != null && cachedModalLoa !== ''
+      ? cachedModalLoa
+      : (currentCargoSelectedVessel?.loa != null && currentCargoSelectedVessel?.loa !== ''
+        ? currentCargoSelectedVessel.loa
+        : (matchedRef?.loa != null && matchedRef?.loa !== '' ? matchedRef.loa : initialSpecs.loa));
+    const vBeam = cachedModalBeam != null && cachedModalBeam !== ''
+      ? cachedModalBeam
+      : (currentCargoSelectedVessel?.beam != null && currentCargoSelectedVessel?.beam !== ''
+        ? currentCargoSelectedVessel.beam
+        : (matchedRef?.beam != null && matchedRef?.beam !== '' ? matchedRef.beam : initialSpecs.beam));
+    const vDraft = cachedModalDraft != null && cachedModalDraft !== ''
+      ? cachedModalDraft
+      : (currentCargoSelectedVessel?.draft != null && currentCargoSelectedVessel?.draft !== ''
+        ? currentCargoSelectedVessel.draft
+        : (matchedRef?.draft != null && matchedRef?.draft !== '' ? matchedRef.draft : initialSpecs.draft));
+    const selectedRef = currentCargoSelectedVessel
+      ? (currentCargoSelectedVessel.id || (vImo ? `IMO_${vImo}` : `SELECTED_${vName}`))
+      : (matchedRef?.id || (vImo || (vName && vName !== 'M/V TBN') ? `MANUAL_${vName}` : 'MANUAL'));
 
     const agentCompany = party.company_name || party.custom_name || party.counterparty_name || 'Port Agency';
     const agentEmail = party.counterparty_email || party.contact_email || party.effective_email || party.resolved_email || party.email || '';
@@ -8798,7 +9085,14 @@ export default function BrokerDeskWorkspace() {
     setPdaCopyFeedback('');
     setModalPdaInviteResult(null);
     setCopiedModalPdaInvite(false);
+    setPdaVesselDropdownOpen(false);
     setPdaRequestModalOpen(true);
+
+    // Auto-hidratación en segundo plano si faltan dimensiones técnicas o arqueo real teniendo IMO de 7 dígitos
+    const isEstimatedModalGt = vDwt && Number(vGt) === Math.round(Number(vDwt) * 0.6);
+    if (vImo && String(vImo).length === 7 && (!vLoa || !vBeam || !vDraft || !vGt || !vNrt || isEstimatedModalGt)) {
+      hydrateVesselSpecsByImo(vImo, activeCargoId, selectedRef);
+    }
   };
 
   const handleOpenMultiPdaRequest = () => {
@@ -11703,6 +11997,56 @@ export default function BrokerDeskWorkspace() {
 
           {/* Contenido de la Sub-Pestaña Activa */}
           <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2.5">
+            {/* Banner Visible del Buque Seleccionado en Agentes Origen (POL) y Agentes Destino (POD) */}
+            {isAgentSubTab && (
+              currentCargoSelectedVessel ? (
+                <div className="bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-2xs">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <span className="bg-emerald-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0">
+                      SELECCIONADO
+                    </span>
+                    <span className="font-bold text-xs text-emerald-900 truncate">
+                      {currentCargoSelectedVessel.vesselName || currentCargoSelectedVessel.name || 'Buque'}
+                    </span>
+                    <span className="text-[11px] text-emerald-800 font-medium">
+                      {[
+                        (currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo) ? `IMO ${currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo}` : null,
+                        (currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt) ? `${Number(currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt).toLocaleString('de-DE')} DWT` : null,
+                        (currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa) ? `LOA ${currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa}m` : null,
+                        (currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft) ? `Calado ${currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft}m` : null,
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                    {currentCargoSelectedVessel.ownerName && (
+                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-1.5 py-0.5 rounded">
+                        {currentCargoSelectedVessel.ownerName}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVesselByCargo((prev) => ({
+                        ...prev,
+                        [activeCargoId]: null
+                      }));
+                    }}
+                    className="text-[11px] text-emerald-700 hover:text-emerald-900 font-bold px-1.5 py-0.5 rounded hover:bg-emerald-100/60 transition cursor-pointer flex items-center gap-1 shrink-0"
+                    title="Quitar buque seleccionado de esta carga"
+                  >
+                    <span>&times; Quitar</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <i className="fa-solid fa-circle-info text-slate-400 text-xs shrink-0"></i>
+                    <span>
+                      Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN. Puedes seleccionar un buque en la pestaña <button type="button" onClick={() => setMatchingActiveSubTab('shipowners')} className="text-sky-700 font-bold underline hover:text-sky-900 cursor-pointer">&ldquo;Armadores&rdquo;</button>.
+                    </span>
+                  </div>
+                </div>
+              )
+            )}
             {isLoadingMatching ? (
               <div className="p-8 text-center text-slate-500">
                 <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-sky-600"></i>
@@ -12036,7 +12380,8 @@ export default function BrokerDeskWorkspace() {
                                   const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
                                   const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
                                   const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
-                                  const isSelected = Boolean(activeSelectedVessel && isSameVessel(vessel, activeSelectedVessel));
+                                  const isCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
+                                  const isSelected = isCargoSelected || (!currentCargoSelectedVessel && Boolean(activeSelectedVessel && isSameVessel(vessel, activeSelectedVessel)));
                                   const hasAisSignal = Boolean(vessel.has_ais || (aisV && isSameVessel(vessel, aisV)));
                                   const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
 
@@ -12045,25 +12390,87 @@ export default function BrokerDeskWorkspace() {
                                       key={vessel.imo || vessel.id || vIdx}
                                       type="button"
                                       onClick={() => {
-                                        setSelectedVesselByOwner((prev) => ({
-                                          ...prev,
-                                          [ownerKey]: vessel
-                                        }));
+                                        const isAlreadyCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
+                                        if (isAlreadyCargoSelected) {
+                                          setSelectedVesselByCargo((prev) => ({
+                                            ...prev,
+                                            [activeCargoId]: null
+                                          }));
+                                          setSelectedVesselByOwner((prev) => {
+                                            const next = { ...prev };
+                                            delete next[ownerKey];
+                                            return next;
+                                          });
+                                        } else {
+                                          const specs = resolveVesselHydratedSpecs(vessel, pdaVesselHydrationCache.current);
+                                          const resolvedName = specs.name || vessel.vessel_name || vessel.vesselName || vessel.name || 'M/V BUQUE';
+                                          const resolvedImo = specs.imo || vessel.imo_number || vessel.imo || vessel.vessel_imo || vessel.vesselImo || '';
+                                          const resolvedDwt = specs.dwt || vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt || '';
+                                          // REGLA CRÍTICA: Detener estimaciones prematuras 0.6 * DWT al seleccionar chip en Armadores
+                                          // Se deja vacío hasta que lleguen los datos reales de BD mediante hydrateVesselSpecsByImo
+                                          const resolvedGt = specs.gt || vessel.gross_tonnage || vessel.gt || vessel.vessel_gt || vessel.vesselGt || '';
+                                          const resolvedNrt = specs.nrt || vessel.net_tonnage || vessel.nrt || vessel.vessel_nrt || vessel.vesselNrt || '';
+                                          const resolvedLoa = specs.loa != null && specs.loa !== '' ? specs.loa : (vessel.loa_meters != null && vessel.loa_meters !== '' ? vessel.loa_meters : (vessel.loa || vessel.vessel_loa || vessel.loa_m || vessel.length_overall || ''));
+                                          const resolvedBeam = specs.beam != null && specs.beam !== '' ? specs.beam : (vessel.beam_meters != null && vessel.beam_meters !== '' ? vessel.beam_meters : (vessel.beam || vessel.vessel_beam || vessel.beam_m || vessel.breadth || vessel.breadth_extreme || ''));
+                                          const resolvedDraft = specs.draft != null && specs.draft !== '' ? specs.draft : (vessel.draft_meters != null && vessel.draft_meters !== '' ? vessel.draft_meters : (vessel.draft || vessel.vessel_draft || ''));
+                                          const ownerName = item.company_name || item.custom_name || item.name || '';
+                                          const fixtureId = vessel.fixtureId || vessel.fixture_id || null;
+
+                                          const fullVesselData = {
+                                            vesselName: resolvedName,
+                                            vesselImo: resolvedImo ? String(resolvedImo) : '',
+                                            dwt: resolvedDwt ? Number(resolvedDwt) : '',
+                                            gt: resolvedGt ? Number(resolvedGt) : '',
+                                            nrt: resolvedNrt ? Number(resolvedNrt) : '',
+                                            loa: resolvedLoa != null && resolvedLoa !== '' ? Number(resolvedLoa) : '',
+                                            beam: resolvedBeam != null && resolvedBeam !== '' ? Number(resolvedBeam) : '',
+                                            draft: resolvedDraft != null && resolvedDraft !== '' ? Number(resolvedDraft) : '',
+                                            ownerName,
+                                            fixtureId,
+                                            id: vessel.id || (resolvedImo ? `IMO_${resolvedImo}` : `NAME_${resolvedName}`),
+                                            name: resolvedName,
+                                            imo: resolvedImo ? String(resolvedImo) : '',
+                                            sourceLabel: `${ownerName || 'Armador'} (Seleccionado)`,
+                                          };
+
+                                          setSelectedVesselByCargo((prev) => ({
+                                            ...prev,
+                                            [activeCargoId]: fullVesselData
+                                          }));
+                                          setSelectedVesselByOwner((prev) => ({
+                                            ...prev,
+                                            [ownerKey]: vessel
+                                          }));
+
+                                          // Auto-hidratación en segundo plano si faltan dimensiones técnicas o arqueo real teniendo IMO de 7 dígitos
+                                          if (resolvedImo && String(resolvedImo).length === 7 && (!resolvedLoa || !resolvedBeam || !resolvedDraft || !resolvedGt || !resolvedNrt)) {
+                                            hydrateVesselSpecsByImo(resolvedImo, activeCargoId, fullVesselData.id);
+                                          }
+                                        }
                                       }}
                                       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition cursor-pointer shadow-2xs ${
-                                        isSelected
-                                          ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold shadow-xs ring-1 ring-indigo-300'
-                                          : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300'
+                                        isCargoSelected
+                                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-bold shadow-xs ring-1 ring-emerald-300'
+                                          : (isSelected
+                                            ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold shadow-xs ring-1 ring-indigo-300'
+                                            : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300')
                                       }`}
                                       title={`Seleccionar ${vName}${vImo ? ` (IMO ${vImo})` : ''} para operaciones`}
                                     >
-                                      {isSelected ? (
+                                      {isCargoSelected ? (
+                                        <i className="fa-solid fa-check text-[9px] text-emerald-600"></i>
+                                      ) : (isSelected ? (
                                         <i className="fa-solid fa-check text-[9px] text-indigo-600"></i>
                                       ) : (
                                         <i className="fa-solid fa-anchor text-[9px] text-slate-400"></i>
-                                      )}
+                                      ))}
                                       <span>{chipLabel}</span>
-                                      {hasAisSignal && (
+                                      {isCargoSelected && (
+                                        <span className="px-1 py-0.2 rounded text-[8px] font-black bg-emerald-600 text-white uppercase tracking-wider ml-0.5 shadow-2xs">
+                                          SELECCIONADO
+                                        </span>
+                                      )}
+                                      {hasAisSignal && !isCargoSelected && (
                                         <span className="px-1 py-0.2 rounded text-[8px] font-black bg-sky-100 text-sky-800 border border-sky-300 uppercase tracking-wider ml-0.5">
                                           AIS
                                         </span>
@@ -18167,27 +18574,217 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
-              {/* 2. Particulars del Buque con Selector de Referencia */}
+              {/* 3. PARTICULARES DEL BUQUE con Selector de Referencia */}
               <div className="p-2.5 bg-slate-50/70 rounded-xl border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between flex-wrap gap-1">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
-                    2. Particulars del Buque (Opcional, para PDA exacta)
+                    3. PARTICULARES DEL BUQUE (Opcional, para PDA exacta)
                   </span>
                   <span className="text-[10px] text-slate-400 font-medium">
                     Auto-rellena dimensiones eligiendo un buque vinculado
                   </span>
                 </div>
 
-                {/* Selector de Buque de Referencia */}
+                {/* Selector de Buque de Referencia Desplegable Custom */}
                 <div>
                   <label className="block text-[10px] font-bold text-sky-900 mb-0.5 flex items-center gap-1">
                     <i className="fa-solid fa-ship text-sky-600"></i>
                     <span>Buque de referencia:</span>
                   </label>
+
+                  {/* Dropdown Custom Ligero */}
+                  <div className="relative" ref={pdaVesselDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() => setPdaVesselDropdownOpen((o) => !o)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs font-bold transition shadow-2xs cursor-pointer text-left ${
+                        currentCargoSelectedVessel
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-950 ring-1 ring-emerald-200'
+                          : 'bg-white border-sky-300 text-slate-800 hover:border-sky-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        {currentCargoSelectedVessel ? (
+                          <>
+                            <span className="bg-emerald-600 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 shadow-2xs">
+                              SELECCIONADO
+                            </span>
+                            <span className="truncate text-emerald-900 font-bold">
+                              {pdaRequestData.vesselName || currentCargoSelectedVessel.vesselName}
+                              {pdaRequestData.vesselImo ? ` (IMO ${pdaRequestData.vesselImo})` : ''}
+                              {pdaRequestData.vesselDwt ? ` · ${Number(pdaRequestData.vesselDwt).toLocaleString('de-DE')} DWT` : ''}
+                              {pdaRequestData.vesselLoa ? ` · LOA ${pdaRequestData.vesselLoa}m` : ''}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="truncate text-slate-700">
+                            {pdaRequestData.selectedVesselRef === 'MANUAL'
+                              ? 'TBN / Introducir a mano'
+                              : (pdaRequestData.vesselName || 'Seleccionar buque de referencia...')}
+                          </span>
+                        )}
+                      </div>
+                      <i className={`fa-solid fa-chevron-down text-xs transition-transform shrink-0 ${pdaVesselDropdownOpen ? 'rotate-180 text-sky-700' : 'text-slate-400'}`}></i>
+                    </button>
+
+                    {/* Menú Desplegable con Scroll y Cerrar al Clic Fuera / Escape */}
+                    {pdaVesselDropdownOpen && (
+                      <div className="absolute z-50 left-0 right-0 mt-1 max-h-64 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl py-1 text-xs divide-y divide-slate-100">
+                        {/* Posición 0: Buque seleccionado si existe (siempre primero, destacado en verde con badge SELECCIONADO) */}
+                        {pdaDropdownVesselGroups.selectedVessel && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectReferenceVesselForPda(pdaDropdownVesselGroups.selectedVessel);
+                              setPdaVesselDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2 bg-emerald-50 border-b border-emerald-300 text-emerald-900 font-bold hover:bg-emerald-100/80 flex items-center justify-between gap-2 transition cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 truncate">
+                              <span className="bg-emerald-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0 shadow-2xs">
+                                SELECCIONADO
+                              </span>
+                              <span className="truncate text-emerald-950 font-bold">
+                                {pdaDropdownVesselGroups.selectedVessel.name}
+                                {pdaDropdownVesselGroups.selectedVessel.imo ? ` (IMO ${pdaDropdownVesselGroups.selectedVessel.imo})` : ''}
+                                {pdaDropdownVesselGroups.selectedVessel.dwt ? ` · ${Number(pdaDropdownVesselGroups.selectedVessel.dwt).toLocaleString('de-DE')} DWT` : ''}
+                                {pdaDropdownVesselGroups.selectedVessel.loa ? ` · LOA ${pdaDropdownVesselGroups.selectedVessel.loa}m` : ''}
+                                {pdaDropdownVesselGroups.selectedVessel.draft ? ` · Calado ${pdaDropdownVesselGroups.selectedVessel.draft}m` : ''}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-emerald-800 font-semibold shrink-0">
+                              {pdaDropdownVesselGroups.selectedVessel.sourceLabel}
+                            </span>
+                          </button>
+                        )}
+
+                        {/* Opción Manual: TBN */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSelectReferenceVesselForPda('MANUAL');
+                            setPdaVesselDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 transition cursor-pointer ${
+                            pdaRequestData.selectedVesselRef === 'MANUAL' && !currentCargoSelectedVessel ? 'bg-sky-50 text-sky-900 font-bold' : 'text-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <i className="fa-solid fa-pen text-slate-400 text-xs"></i>
+                            <span>TBN / Introducir a mano</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400">Manual</span>
+                        </button>
+
+                        {/* Grupo: Buques en esta carga (sin duplicados) */}
+                        {pdaDropdownVesselGroups.inCargoList.length > 0 && (
+                          <div>
+                            <div className="px-3 py-1 bg-slate-100/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                              Buques en esta carga
+                            </div>
+                            {pdaDropdownVesselGroups.inCargoList.map((v) => (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => {
+                                  handleSelectReferenceVesselForPda(v);
+                                  setPdaVesselDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  pdaRequestData.selectedVesselRef === v.id ? 'bg-sky-50 text-sky-900 font-bold' : 'text-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 truncate">
+                                  <i className="fa-solid fa-ship text-slate-400 text-xs shrink-0"></i>
+                                  <span className="truncate">
+                                    {v.name}
+                                    {v.imo ? ` (IMO ${v.imo})` : ''}
+                                    {v.dwt ? ` · ${Number(v.dwt).toLocaleString('de-DE')} DWT` : ''}
+                                    {v.loa ? ` · LOA ${v.loa}m` : ''}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 shrink-0">{v.sourceLabel}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Grupo: Flota sugerida del CRM (sin duplicados) */}
+                        {pdaDropdownVesselGroups.crmFleetList.length > 0 && (
+                          <div>
+                            <div className="px-3 py-1 bg-slate-100/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                              Flota sugerida del CRM
+                            </div>
+                            {pdaDropdownVesselGroups.crmFleetList.map((v) => (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => {
+                                  handleSelectReferenceVesselForPda(v);
+                                  setPdaVesselDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  pdaRequestData.selectedVesselRef === v.id ? 'bg-sky-50 text-sky-900 font-bold' : 'text-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 truncate">
+                                  <i className="fa-solid fa-ship text-slate-400 text-xs shrink-0"></i>
+                                  <span className="truncate">
+                                    {v.name}
+                                    {v.imo ? ` (IMO ${v.imo})` : ''}
+                                    {v.dwt ? ` · ${Number(v.dwt).toLocaleString('de-DE')} DWT` : ''}
+                                    {v.loa ? ` · LOA ${v.loa}m` : ''}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 shrink-0">{v.sourceLabel}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Grupo: Otras posiciones y calculadora (sin duplicados) */}
+                        {pdaDropdownVesselGroups.otherList.length > 0 && (
+                          <div>
+                            <div className="px-3 py-1 bg-slate-100/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                              Otras posiciones y calculadora
+                            </div>
+                            {pdaDropdownVesselGroups.otherList.map((v) => (
+                              <button
+                                key={v.id}
+                                type="button"
+                                onClick={() => {
+                                  handleSelectReferenceVesselForPda(v);
+                                  setPdaVesselDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 transition cursor-pointer ${
+                                  pdaRequestData.selectedVesselRef === v.id ? 'bg-sky-50 text-sky-900 font-bold' : 'text-slate-700'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 truncate">
+                                  <i className="fa-solid fa-ship text-slate-400 text-xs shrink-0"></i>
+                                  <span className="truncate">
+                                    {v.name}
+                                    {v.imo ? ` (IMO ${v.imo})` : ''}
+                                    {v.dwt ? ` · ${Number(v.dwt).toLocaleString('de-DE')} DWT` : ''}
+                                    {v.loa ? ` · LOA ${v.loa}m` : ''}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 shrink-0">{v.sourceLabel}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selector nativo fallback accesible para compatibilidad */}
                   <select
                     value={pdaRequestData.selectedVesselRef || 'MANUAL'}
                     onChange={(e) => handleSelectReferenceVesselForPda(e.target.value)}
-                    className="w-full bg-white border border-sky-300 rounded-md px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer shadow-2xs"
+                    className="hidden"
+                    aria-hidden="true"
+                    tabIndex={-1}
                   >
                     <option value="MANUAL">TBN / Introducir a mano</option>
                     {referenceVesselOptions.map((v) => (
