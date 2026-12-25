@@ -3003,6 +3003,8 @@ export default function BrokerDeskWorkspace() {
     currency: 'USD',
     lang: 'en',
     isMultiBcc: false,
+    sendCopyToBroker: true,
+    brokerEmail: '',
   });
   const [pdaRequestText, setPdaRequestText] = useState('');
   const [pdaCopyFeedback, setPdaCopyFeedback] = useState('');
@@ -3011,7 +3013,6 @@ export default function BrokerDeskWorkspace() {
   const [showPdaHtmlPreview, setShowPdaHtmlPreview] = useState(false);
   const [pdaPreviewHtml, setPdaPreviewHtml] = useState('');
   const [isLoadingPdaPreview, setIsLoadingPdaPreview] = useState(false);
-  const [isGeneratingEml, setIsGeneratingEml] = useState(false);
 
   // Manejo de clic fuera y Escape para el desplegable custom de buque en Modal PDA
   useEffect(() => {
@@ -7245,12 +7246,17 @@ export default function BrokerDeskWorkspace() {
           protect_agency_nomination: Boolean(pdaRequestData.protectAgencyNomination),
           cargo_type: pdaRequestData.cargoType,
           quantity_mt: pdaRequestData.quantityMt,
+          laycan: pdaRequestData.laycan || '',
           expected_rate: pdaRequestData.rateMtDay,
           expectedRate: pdaRequestData.rateMtDay,
           estimated_stay_days: pdaRequestData.estimatedPortDays,
           estimatedStayDays: pdaRequestData.estimatedPortDays,
           currency: pdaRequestData.currency || 'USD',
           lang: String(pdaRequestData.lang || 'en').toLowerCase() === 'es' ? 'es' : 'en',
+          broker_email: pdaRequestData.brokerEmail || undefined,
+          brokerEmail: pdaRequestData.brokerEmail || undefined,
+          send_copy_to_broker: Boolean(pdaRequestData.sendCopyToBroker),
+          sendCopyToBroker: Boolean(pdaRequestData.sendCopyToBroker),
           vessel_name: pdaRequestData.vesselName,
           vessel_imo: pdaRequestData.vesselImo,
           vesselName: pdaRequestData.vesselName,
@@ -7293,10 +7299,15 @@ export default function BrokerDeskWorkspace() {
         setDrawerPdasList((prev) => [...prev]);
       }
 
+      const targetAgent = agencyEmail || agencyName;
+      const copyNotice = (data.broker_copy_sent && data.broker_copy_email)
+        ? ` (copia enviada a ${data.broker_copy_email})`
+        : '';
+
       if (data.total_count && data.total_count > 1) {
-        showNotice(`${data.sent_count || 0}/${data.total_count} invitaciones PDA enviadas vía Resend`, 'success');
+        showNotice(`${data.sent_count || 0}/${data.total_count} invitaciones PDA enviadas vía Resend${copyNotice}`, 'success');
       } else if (data.email_sent) {
-        showNotice(`Invitación PDA enviada con éxito a ${agencyEmail} vía Resend`, 'success');
+        showNotice(`Invitación PDA enviada con éxito a ${targetAgent} vía Resend${copyNotice}`, 'success');
       } else {
         showNotice(`Invitación PDA registrada. ${data.warning || data.email_error ? 'Aviso Resend: ' + (data.warning || data.email_error) : 'Email no enviado'}. Enlace disponible para copiar o WhatsApp.`, 'info');
       }
@@ -9087,6 +9098,34 @@ export default function BrokerDeskWorkspace() {
       bccEmails = [agentEmail];
     }
 
+    let brokerCopyEmail = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = window.localStorage?.getItem('seacharter_broker_copy_email');
+        if (cached && cached.trim()) {
+          brokerCopyEmail = cached.trim();
+        } else {
+          const brokerEmail = window.localStorage?.getItem('seacharter_broker_email');
+          if (brokerEmail && brokerEmail.trim()) {
+            brokerCopyEmail = brokerEmail.trim();
+          } else if (window.currentUser?.email) {
+            brokerCopyEmail = String(window.currentUser.email).trim();
+          } else if (window.session?.email) {
+            brokerCopyEmail = String(window.session.email).trim();
+          } else if (window.session?.user?.email) {
+            brokerCopyEmail = String(window.session.user.email).trim();
+          } else if (window.currentUser?.user_metadata?.email) {
+            brokerCopyEmail = String(window.currentUser.user_metadata.email).trim();
+          } else {
+            const initialProf = getInitialBrokerProfile(brokerUserId);
+            if (initialProf?.broker_email) {
+              brokerCopyEmail = initialProf.broker_email.trim();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
     const initial = {
       portName: port,
       operation,
@@ -9110,6 +9149,8 @@ export default function BrokerDeskWorkspace() {
       currency: 'USD',
       lang: 'en',
       isMultiBcc: isMulti,
+      sendCopyToBroker: true,
+      brokerEmail: brokerCopyEmail,
     };
 
     setPdaRequestData(initial);
@@ -9120,7 +9161,6 @@ export default function BrokerDeskWorkspace() {
     setPdaVesselDropdownOpen(false);
     setShowPdaHtmlPreview(false);
     setPdaPreviewHtml('');
-    setIsGeneratingEml(false);
     setPdaRequestModalOpen(true);
 
     // Auto-hidratación en segundo plano si faltan dimensiones técnicas o arqueo real teniendo IMO de 7 dígitos
@@ -9209,133 +9249,6 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
-  // Descargar borrador de correo corporativo para Outlook (.EML HTML)
-  const handleDownloadPdaEml = async () => {
-    setIsGeneratingEml(true);
-    handleMarkPdaRequested();
-
-    const fixId = drawerFixture?.id || selectedCargo?.fixture_id || (selectedCargo?.status ? selectedCargo?.id : null);
-    const portRole = (pdaRequestData.operation === 'DISCHARGING' || isDischargeAgentSubTab) ? 'POD' : 'POL';
-    const portName = (pdaRequestData.portName || (portRole === 'POL' ? (drawerFixture?.load_port || selectedCargo?.loadPort || 'POL') : (drawerFixture?.discharge_port || selectedCargo?.dischargePort || 'POD'))).trim();
-    const agencyName = (pdaRequestData.agentName || 'Agencia Consignataria').trim();
-    const agencyEmail = (pdaRequestData.agentEmail || '').trim();
-
-    try {
-      let agenciesPayload = [];
-      if (pdaRequestData.isMultiBcc && selectedMatchingParties && selectedMatchingParties.length > 0) {
-        agenciesPayload = selectedMatchingParties.map((p) => ({
-          agencyName: p.company_name || p.custom_name || p.counterparty_name || p.name || agencyName,
-          agencyEmail: p.counterparty_email || p.contact_email || p.effective_email || p.resolved_email || p.email || '',
-          companyId: p.company_id || p.id || null,
-        })).filter((a) => a.agencyEmail && a.agencyEmail.includes('@'));
-      } else if (pdaRequestData.isMultiBcc && pdaRequestData.bccEmails?.length > 0) {
-        agenciesPayload = pdaRequestData.bccEmails.map((em) => ({ agencyEmail: em, agencyName }));
-      } else if (agencyEmail) {
-        agenciesPayload = [{ agencyEmail, agencyName }];
-      }
-
-      const res = await fetch('/api/send-pda-invite', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-role': 'BROKER',
-          'x-user-id': brokerUserId || 'broker',
-        },
-        body: JSON.stringify({
-          fixture_id: fixId || undefined,
-          fixtureId: fixId || undefined,
-          port_role: portRole,
-          portRole: portRole,
-          port_name: portName,
-          portName: portName,
-          agency_name: agencyName,
-          agencyName: agencyName,
-          agency_email: agencyEmail || undefined,
-          agencyEmail: agencyEmail || undefined,
-          agencies: agenciesPayload.length > 0 ? agenciesPayload : undefined,
-          bcc_emails: pdaRequestData.bccEmails || [],
-          bccEmails: pdaRequestData.bccEmails || [],
-          protect_agency_nomination: Boolean(pdaRequestData.protectAgencyNomination),
-          cargo_type: pdaRequestData.cargoType,
-          quantity_mt: pdaRequestData.quantityMt,
-          expected_rate: pdaRequestData.rateMtDay,
-          expectedRate: pdaRequestData.rateMtDay,
-          estimated_stay_days: pdaRequestData.estimatedPortDays,
-          estimatedStayDays: pdaRequestData.estimatedPortDays,
-          currency: pdaRequestData.currency || 'USD',
-          lang: String(pdaRequestData.lang || 'en').toLowerCase() === 'es' ? 'es' : 'en',
-          vessel_name: pdaRequestData.vesselName,
-          vessel_imo: pdaRequestData.vesselImo,
-          vesselName: pdaRequestData.vesselName,
-          vesselImo: pdaRequestData.vesselImo,
-          vessel_specs: {
-            vesselName: pdaRequestData.vesselName,
-            vesselImo: pdaRequestData.vesselImo,
-            dwt: pdaRequestData.vesselDwt,
-            gt: pdaRequestData.vesselGt,
-            nrt: pdaRequestData.vesselNrt,
-            loa: pdaRequestData.vesselLoa,
-            beam: pdaRequestData.vesselBeam,
-            draft: pdaRequestData.vesselDraft,
-          },
-          notes: '',
-          send_email: false,
-          sendEmail: false,
-          preview_only: false,
-          previewOnly: false,
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        showNotice(data.error || 'Error al generar borrador para Outlook', 'error');
-        return;
-      }
-
-      if (data.email_html) {
-        setPdaPreviewHtml(data.email_html);
-      }
-
-      const emailSubject = data.email_subject || `Charter Core PRO — Port PDA Proforma Request · ${portName} (${portRole})`;
-      const base64Subject = btoa(unescape(encodeURIComponent(emailSubject)));
-      const subjectHeader = `=?UTF-8?B?${base64Subject}?=`;
-
-      let headers = `X-Unsent: 1\r\n`;
-      if (data.bcc_emails && data.bcc_emails.length > 1) {
-        headers += `Bcc: ${data.bcc_emails.join(', ')}\r\n`;
-      } else if (data.to_email) {
-        headers += `To: ${data.to_email}\r\n`;
-      } else if (data.bcc_emails && data.bcc_emails.length === 1) {
-        headers += `To: ${data.bcc_emails[0]}\r\n`;
-      } else if (agencyEmail) {
-        headers += `To: ${agencyEmail}\r\n`;
-      }
-
-      headers += `Subject: ${subjectHeader}\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n`;
-
-      const emlBlob = new Blob([headers + (data.email_html || '')], { type: 'message/rfc822;charset=utf-8' });
-      const downloadUrl = URL.createObjectURL(emlBlob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      const safePort = String(portName || 'Port').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const safeVessel = String(pdaRequestData.vesselName || 'TBN').replace(/[^a-zA-Z0-9_-]/g, '_');
-      link.download = `PDA_Request_${safePort}_${safeVessel}.eml`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(downloadUrl);
-
-      showNotice('Borrador .EML HTML descargado con éxito para Outlook', 'success');
-      setPdaCopyFeedback('¡Borrador .EML descargado!');
-      setTimeout(() => setPdaCopyFeedback(''), 3000);
-    } catch (err) {
-      console.error('[BrokerDesk] Error generating .EML:', err);
-      showNotice('Error al generar el archivo .EML para Outlook', 'error');
-    } finally {
-      setIsGeneratingEml(false);
-    }
-  };
-
   // Alternar vista previa del correo HTML corporativo dentro del modal
   const handleTogglePdaHtmlPreview = async () => {
     if (showPdaHtmlPreview) {
@@ -9391,12 +9304,17 @@ export default function BrokerDeskWorkspace() {
           protect_agency_nomination: Boolean(pdaRequestData.protectAgencyNomination),
           cargo_type: pdaRequestData.cargoType,
           quantity_mt: pdaRequestData.quantityMt,
+          laycan: pdaRequestData.laycan || '',
           expected_rate: pdaRequestData.rateMtDay,
           expectedRate: pdaRequestData.rateMtDay,
           estimated_stay_days: pdaRequestData.estimatedPortDays,
           estimatedStayDays: pdaRequestData.estimatedPortDays,
           currency: pdaRequestData.currency || 'USD',
           lang: String(pdaRequestData.lang || 'en').toLowerCase() === 'es' ? 'es' : 'en',
+          broker_email: pdaRequestData.brokerEmail || undefined,
+          brokerEmail: pdaRequestData.brokerEmail || undefined,
+          send_copy_to_broker: Boolean(pdaRequestData.sendCopyToBroker),
+          sendCopyToBroker: Boolean(pdaRequestData.sendCopyToBroker),
           vessel_name: pdaRequestData.vesselName,
           vessel_imo: pdaRequestData.vesselImo,
           vesselName: pdaRequestData.vesselName,
@@ -19279,6 +19197,41 @@ export default function BrokerDeskWorkspace() {
               )}
             </div>
 
+            {/* Control Compacto de Copia al Bróker (BCC) */}
+            <div className="shrink-0 bg-slate-100/90 border-t border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer select-none text-slate-700 font-semibold text-xs">
+                <input
+                  type="checkbox"
+                  checked={Boolean(pdaRequestData.sendCopyToBroker)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setPdaRequestData((prev) => ({ ...prev, sendCopyToBroker: checked }));
+                  }}
+                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
+                />
+                <span>Enviarme copia de confirmación (BCC)</span>
+              </label>
+
+              <div className="flex items-center gap-2 flex-1 max-w-sm">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider shrink-0">Email copia:</span>
+                <input
+                  type="email"
+                  placeholder="tu-email@empresa.com"
+                  value={pdaRequestData.brokerEmail || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPdaRequestData((prev) => ({ ...prev, brokerEmail: val }));
+                    try {
+                      if (typeof window !== 'undefined' && window.localStorage) {
+                        window.localStorage.setItem('seacharter_broker_copy_email', val);
+                      }
+                    } catch (_) {}
+                  }}
+                  className="w-full px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
             {/* Pie de Acciones Fijo */}
             <div className="shrink-0 bg-slate-50 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2">
               <button
@@ -19314,16 +19267,6 @@ export default function BrokerDeskWorkspace() {
               >
                 <i className={`fa-solid ${showPdaHtmlPreview ? 'fa-eye-slash text-slate-600' : 'fa-eye text-sky-700'}`}></i>
                 <span>{showPdaHtmlPreview ? 'Ocultar Vista Previa' : 'Mostrar Vista Previa HTML'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadPdaEml}
-                disabled={isGeneratingEml}
-                className="px-3.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <i className={`fa-solid ${isGeneratingEml ? 'fa-spinner fa-spin' : 'fa-envelope-open-text'} text-white`}></i>
-                <span>{isGeneratingEml ? 'Generando .EML...' : 'Abrir en Outlook (.EML HTML)'}</span>
               </button>
 
               <button
