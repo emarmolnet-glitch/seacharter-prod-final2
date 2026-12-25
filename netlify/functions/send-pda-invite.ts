@@ -52,351 +52,63 @@ function formatLaycanRange(from: any, to: any, fallback?: string): string {
   return 'A convenir';
 }
 
-export default async (request: Request, _context: Context) => {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: CORS_HEADERS });
-  }
+interface BuildEmailOptions {
+  lang: 'en' | 'es';
+  logoUrl: string;
+  emailSubject: string;
+  agencyGreetingName: string;
+  resolvedPortName: string;
+  operationNameEn: string;
+  operationNameEs: string;
+  normalizedPortRole: string;
+  operationName: string;
+  offerRef: string;
+  commodity: string;
+  quantityMt: number | null;
+  effectiveLaycan: string;
+  effectiveExpectedRate: string | number | null;
+  effectiveEstimatedStayDays: string | number | null;
+  effectiveCurrency: string;
+  technicalSpecs: {
+    vesselName: string;
+    vesselImo: string | null;
+    dwt: number | string | null;
+    gt: number | string | null;
+    nrt: number | string | null;
+    loa: number | string | null;
+    beam: number | string | null;
+    draft: number | string | null;
+  };
+  notes: string;
+  effectiveProtectAgencyNomination: boolean;
+  ctaUrl: string;
+}
 
-  if (request.method !== 'POST') {
-    return Response.json(
-      { ok: false, error: 'Método no permitido. Utilice POST.' },
-      { status: 405, headers: CORS_HEADERS }
-    );
-  }
-
-  // Role authorization check: BROKER, OWNER, ADMIN, SUPER_ADMIN
-  const role = (request.headers.get('x-role') || '').trim().toUpperCase();
-  if (role && !['BROKER', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
-    return Response.json(
-      { ok: false, error: 'Acceso no autorizado. Se requiere rol de Bróker, Armador o Administrador.' },
-      { status: 403, headers: CORS_HEADERS }
-    );
-  }
-
-  const pool = getPool();
-
-  let body: any = {};
-  try {
-    body = await request.json();
-  } catch {
-    return Response.json(
-      { ok: false, error: 'Cuerpo de petición JSON inválido.' },
-      { status: 400, headers: CORS_HEADERS }
-    );
-  }
-
+function buildPdaEmailHtml(opts: BuildEmailOptions): string {
   const {
-    fixtureId,
-    fixture_id,
-    portRole,
-    port_role,
-    portName,
-    port_name,
-    agencyName,
-    agency_name,
-    agencyEmail,
-    agency_email,
-    companyId,
-    company_id,
-    protectAgencyNomination,
-    protect_agency_nomination,
-    notes = '',
-    vesselSpecs = {},
-    vessel_specs = {},
-    lang: inputLang,
-    language: inputLanguage,
-  } = body;
+    lang,
+    logoUrl,
+    emailSubject,
+    agencyGreetingName,
+    resolvedPortName,
+    operationNameEn,
+    operationNameEs,
+    normalizedPortRole,
+    operationName,
+    offerRef,
+    commodity,
+    quantityMt,
+    effectiveLaycan,
+    effectiveExpectedRate,
+    effectiveEstimatedStayDays,
+    effectiveCurrency,
+    technicalSpecs,
+    notes,
+    effectiveProtectAgencyNomination,
+    ctaUrl,
+  } = opts;
 
-  const rawLang = String(inputLang || inputLanguage || 'en').trim().toLowerCase();
-  const lang: 'en' | 'es' = rawLang === 'es' ? 'es' : 'en';
-
-  const effectiveFixtureId = fixtureId || fixture_id;
-  const normalizedPortRole = String(portRole || port_role || 'POL').trim().toUpperCase();
-  if (!['POL', 'POD'].includes(normalizedPortRole)) {
-    return Response.json(
-      { ok: false, error: 'El campo portRole debe ser "POL" o "POD".' },
-      { status: 400, headers: CORS_HEADERS }
-    );
-  }
-
-  const normalizedAgencyEmail = String(agencyEmail || agency_email || '').trim().toLowerCase();
-  if (!normalizedAgencyEmail || !normalizedAgencyEmail.includes('@')) {
-    return Response.json(
-      { ok: false, error: 'Se requiere un correo electrónico de agencia válido en agencyEmail.' },
-      { status: 400, headers: CORS_HEADERS }
-    );
-  }
-
-  const effectiveAgencyName = String(agencyName || agency_name || 'Agencia Consignataria').trim();
-  const effectiveProtectAgencyNomination = Boolean(
-    protectAgencyNomination != null ? protectAgencyNomination : protect_agency_nomination
-  );
-  const effectiveVesselSpecs = { ...vesselSpecs, ...vessel_specs };
-  const effectiveCompanyId = companyId != null ? companyId : company_id;
-
-  try {
-    // 1. Resolve or Draft fixture in broker_fixtures
-    let fixture: any = null;
-
-    if (effectiveFixtureId) {
-      const fixRes = await pool.query(
-        `SELECT * FROM broker_fixtures WHERE id::text = $1 LIMIT 1;`,
-        [String(effectiveFixtureId)]
-      );
-      if (fixRes.rows && fixRes.rows.length > 0) {
-        fixture = fixRes.rows[0];
-      }
-    }
-
-    // If fixture not found or not provided (e.g. opened from an estimation), create lightweight draft
-    if (!fixture) {
-      const draftBrokerUserId = (request.headers.get('x-user-id') || 'broker').trim();
-      const draftPortName = String(portName || port_name || '').trim();
-      const draftLoadPort = (normalizedPortRole === 'POL' ? draftPortName : (body.load_port || body.loadPort || 'TBN')).trim() || 'TBN';
-      const draftDischargePort = (normalizedPortRole === 'POD' ? draftPortName : (body.discharge_port || body.dischargePort || 'TBN')).trim() || 'TBN';
-      const draftCargoType = (body.cargo_type || body.cargoType || 'Dry Bulk').trim() || 'Dry Bulk';
-      const draftQuantityMt = Number(body.quantity_mt || body.quantityMt || 0) || null;
-
-      const draftVesselName = (
-        effectiveVesselSpecs.vesselName ||
-        effectiveVesselSpecs.vessel_name ||
-        'M/V TBN'
-      ).trim();
-
-      const draftVesselImo = (
-        effectiveVesselSpecs.vesselImo ||
-        effectiveVesselSpecs.vessel_imo ||
-        ''
-      ).trim() || null;
-
-      const draftDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || null;
-      const draftGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
-      const draftNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
-      const draftLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
-      const draftBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
-      const draftDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
-
-      const insertDraftRes = await pool.query(
-        `INSERT INTO broker_fixtures (
-           broker_user_id,
-           company_id,
-           counterparty_name,
-           counterparty_email,
-           load_port,
-           discharge_port,
-           cargo_type,
-           quantity_mt,
-           vessel_name,
-           vessel_imo,
-           vessel_dwt,
-           vessel_gt,
-           vessel_nrt,
-           vessel_loa,
-           vessel_beam,
-           vessel_draft,
-           status,
-           timeline_events_json,
-           created_at,
-           updated_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'INDICATION', '[]'::jsonb, NOW(), NOW()
-         ) RETURNING *;`,
-        [
-          draftBrokerUserId,
-          effectiveCompanyId ? Number(effectiveCompanyId) : null,
-          effectiveAgencyName,
-          normalizedAgencyEmail,
-          draftLoadPort,
-          draftDischargePort,
-          draftCargoType,
-          draftQuantityMt,
-          draftVesselName,
-          draftVesselImo,
-          draftDwt && Number(draftDwt) > 0 ? Number(draftDwt) : null,
-          draftGt && Number(draftGt) > 0 ? Number(draftGt) : null,
-          draftNrt && Number(draftNrt) > 0 ? Number(draftNrt) : null,
-          draftLoa && Number(draftLoa) > 0 ? Number(draftLoa) : null,
-          draftBeam && Number(draftBeam) > 0 ? Number(draftBeam) : null,
-          draftDraft && Number(draftDraft) > 0 ? Number(draftDraft) : null,
-        ]
-      );
-      fixture = insertDraftRes.rows[0];
-    }
-
-    // 2. Resolve Port Name & Operation
-    const resolvedPortName = String(
-      portName || port_name || (normalizedPortRole === 'POL' ? fixture.load_port : fixture.discharge_port) || ''
-    ).trim();
-    const operationNameEn = normalizedPortRole === 'POL' ? 'Loading' : 'Discharging';
-    const operationNameEs = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
-    const operationName = lang === 'en' ? operationNameEn : operationNameEs;
-
-    // 3. Resolve Vessel Technical Specs (ZERO-LEAK: Only technical characteristics)
-    const effectiveVesselName = (
-      effectiveVesselSpecs.vesselName ||
-      effectiveVesselSpecs.vessel_name ||
-      fixture.vessel_name ||
-      fixture.linked_vessel_name ||
-      ''
-    ).trim();
-    const isNominated = Boolean(
-      effectiveVesselName &&
-      !/^TBN$/i.test(effectiveVesselName) &&
-      !/M\/V TBN/i.test(effectiveVesselName)
-    );
-
-    const effectiveImo = (
-      effectiveVesselSpecs.vesselImo ||
-      effectiveVesselSpecs.vessel_imo ||
-      fixture.vessel_imo ||
-      fixture.linked_vessel_imo ||
-      ''
-    ).trim();
-
-    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || fixture.vessel_dwt || fixture.dwt || fixture.quantity_mt || null;
-    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || fixture.vessel_gt || fixture.gt || null;
-    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || fixture.vessel_nrt || fixture.nrt || null;
-    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || fixture.vessel_loa || fixture.loa || null;
-    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || fixture.vessel_beam || fixture.beam || null;
-    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || fixture.vessel_draft || fixture.draft || null;
-
-    const technicalSpecs = {
-      vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
-      vesselImo: isNominated && effectiveImo ? effectiveImo : null,
-      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
-      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
-      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
-      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
-      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
-      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
-    };
-
-    // 4. Base URL Resolution (Prioritize MAGIC_LINK_BASE_URL if starting with https://)
-    let baseUrl = '';
-    const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
-    if (magicLinkBase.startsWith('https://')) {
-      baseUrl = magicLinkBase.replace(/\/+$/, '');
-    } else {
-      const origin = request.headers.get('origin') || request.headers.get('referer');
-      if (origin) {
-        try {
-          const u = new URL(origin);
-          baseUrl = u.origin;
-        } catch (_) {}
-      }
-      if (!baseUrl) {
-        baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
-      }
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '');
-
-    // 5. Generate Secure Token in guest_invites (SHA-256, validity 15 days, max_uses = 20)
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-
-    const insertInvRes = await pool.query(
-      `INSERT INTO guest_invites (
-         token_hash,
-         invite_type,
-         expediente_id,
-         company_id,
-         company_name,
-         invited_email,
-         invited_role,
-         protect_agency_nomination,
-         max_uses,
-         use_count,
-         status,
-         expires_at,
-         created_at
-       ) VALUES ($1, 'PDA_REQUEST', $2, $3, $4, $5, 'AGENT', $6, 20, 0, 'SENT', NOW() + INTERVAL '15 days', NOW())
-       RETURNING id;`,
-      [
-        tokenHash,
-        String(fixture.id),
-        effectiveCompanyId ? Number(effectiveCompanyId) : (fixture.company_id || null),
-        effectiveAgencyName,
-        normalizedAgencyEmail,
-        effectiveProtectAgencyNomination,
-      ]
-    );
-
-    const inviteId = insertInvRes.rows?.[0]?.id || null;
-    const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
-
-    // 5.1 Emit PDA_REQUESTED event to DataBridge (non-blocking)
-    try {
-      const realFixtureRef =
-        String(
-          fixture.reference ||
-          fixture.fixture_reference ||
-          fixture.expediente_ref ||
-          fixture.expediente_id ||
-          ''
-        ).trim() || `FIX-${fixture.id}`;
-
-      await emitReputationEvent({
-        source_app: 'SEACHARTER',
-        event_type: 'PDA_REQUESTED',
-        company_id: effectiveCompanyId ? Number(effectiveCompanyId) : undefined,
-        email: normalizedAgencyEmail,
-        company_name: effectiveAgencyName,
-        port_base: resolvedPortName,
-        expediente_ref: realFixtureRef,
-        metadata: {
-          port: resolvedPortName,
-          port_name: resolvedPortName,
-          port_role: normalizedPortRole,
-          fixture_id: fixture.id,
-          invite_id: inviteId,
-          protect_agency_nomination: effectiveProtectAgencyNomination,
-        },
-      });
-    } catch (repErr) {
-      console.warn('[send-pda-invite] Non-blocking reputation sync notice:', repErr);
-    }
-
-    // 6. Record timeline event in broker_fixtures
-    const timelineEvent = {
-      type: 'PDA_INVITE_SENT',
-      at: new Date().toISOString(),
-      sent_at: new Date().toISOString(),
-      port: resolvedPortName,
-      port_role: normalizedPortRole,
-      agency_name: effectiveAgencyName,
-      agency_email: normalizedAgencyEmail,
-      invite_id: inviteId,
-      protect_agency_nomination: effectiveProtectAgencyNomination,
-      notes: notes || null,
-    };
-
-    await pool.query(
-      `UPDATE broker_fixtures
-       SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
-           updated_at = NOW()
-       WHERE id = $2;`,
-      [JSON.stringify([timelineEvent]), fixture.id]
-    );
-
-    // 7. Dispatch HTML email via Resend (Aesthetic #0f172a, Outlook compatible button, strict Zero-Leak)
-    const resendApiKey = process.env.RESEND_API_KEY;
-    const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'Chartering Desk · Charter Core PRO <chartering@chartercorepro.com>';
-
-    let emailSent = false;
-    let emailError: string | null = null;
-
-    const offerRef = `OFF-${fixture.id}`;
-    const commodity = fixture.cargo_type || (lang === 'en' ? 'General Cargo' : 'Carga General');
-    const quantityMt = fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null;
-    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end, lang === 'en' ? 'TBN / Prompt' : 'A convenir');
-
-    const emailSubject = lang === 'en'
-      ? `Charter Core PRO — Port PDA Proforma Request · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
-      : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`;
-
-    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
-
-    const emailHtml = `
+  return `
 <!DOCTYPE html>
 <html lang="${lang}">
 <head>
@@ -430,7 +142,7 @@ export default async (request: Request, _context: Context) => {
           <tr>
             <td style="padding: 28px 32px 20px;">
               <p style="font-size: 15px; color: #0f172a; margin: 0 0 14px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                ${lang === 'en' ? `Dear ${escapeHtml(effectiveAgencyName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(effectiveAgencyName)},`}
+                ${lang === 'en' ? `Dear ${escapeHtml(agencyGreetingName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(agencyGreetingName)},`}
               </p>
               <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                 ${lang === 'en'
@@ -439,11 +151,11 @@ export default async (request: Request, _context: Context) => {
                 }
               </p>
 
-              <!-- TABLA DE DATOS DE ESCALA (ZERO-LEAK) -->
+              <!-- TABLA DE DATOS DE ESCALA Y BUQUE (ZERO-LEAK) -->
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
                 <tr>
                   <td colspan="2" style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Port Call Particulars' : 'Datos de la Escala'}
+                    ${lang === 'en' ? 'Port Call & Vessel Particulars' : 'Datos de la Escala y Buque'}
                   </td>
                 </tr>
                 <tr>
@@ -494,6 +206,33 @@ export default async (request: Request, _context: Context) => {
                     ${escapeHtml(effectiveLaycan)}
                   </td>
                 </tr>
+                ${effectiveExpectedRate ? `
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Expected Rate:' : 'Ritmo previsto:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(Number(effectiveExpectedRate).toLocaleString())} MT/${lang === 'en' ? 'day' : 'día'}
+                  </td>
+                </tr>` : ''}
+                ${effectiveEstimatedStayDays ? `
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Estimated Port Stay:' : 'Estancia estimada:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(effectiveEstimatedStayDays)} ${lang === 'en' ? 'days' : 'días'}
+                  </td>
+                </tr>` : ''}
+                ${effectiveCurrency ? `
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Requested Currency:' : 'Moneda solicitada:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(effectiveCurrency)}
+                  </td>
+                </tr>` : ''}
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #1e293b; font-weight: 700; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${lang === 'en' ? 'Vessel / Type:' : 'Buque / Tipo:'}
@@ -520,6 +259,15 @@ export default async (request: Request, _context: Context) => {
                     ${escapeHtml(Number(technicalSpecs.gt).toLocaleString())}
                   </td>
                 </tr>` : ''}
+                ${technicalSpecs.nrt ? `
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Net Tonnage (NRT):' : 'NRT:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(Number(technicalSpecs.nrt).toLocaleString())}
+                  </td>
+                </tr>` : ''}
                 ${technicalSpecs.loa ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
@@ -527,6 +275,15 @@ export default async (request: Request, _context: Context) => {
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.loa)} m
+                  </td>
+                </tr>` : ''}
+                ${technicalSpecs.beam ? `
+                <tr>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Beam:' : 'Manga:'}
+                  </td>
+                  <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${escapeHtml(technicalSpecs.beam)} m
                   </td>
                 </tr>` : ''}
                 ${technicalSpecs.draft ? `
@@ -560,6 +317,37 @@ export default async (request: Request, _context: Context) => {
                 </tr>
               </table>` : ''}
 
+              <!-- TABLA DE DESGLOSE DE COSTES PORTUARIOS REQUERIDO (PDA) -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
+                <tr>
+                  <td style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    ${lang === 'en' ? 'Required Cost Breakdown (PDA)' : 'Desglose de Costes Portuarios Requerido (PDA)'}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 14px 16px; font-size: 12px; line-height: 1.6; color: #334155; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+                    <p style="margin: 0 0 10px; font-weight: 600; color: #0f172a;">
+                      ${lang === 'en' ? 'Please provide an itemized quotation covering the following cost items:' : 'Rogamos faciliten cotización desglosada que contemple las siguientes partidas:'}
+                    </p>
+                    <ol style="margin: 0 0 12px; padding-left: 20px;">
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Pilotage (Inward, outward and shifting)' : 'Practicaje (entrada, salida y enmendadas)'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Towage (Tugboat assistance and standby)' : 'Remolcadores (asistencia y espera)'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mooring and Unmooring services' : 'Amarre y desamarre'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Port / Harbour Dues & Tonnage Taxes' : 'Tasas portuarias y de arqueo'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Lighthouse & Channel / Fairway Dues' : 'Faros, balizamiento y canal'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Agency Fee (Standard Agency Fee)' : 'Honorarios estándar de agencia'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'ISPS, Security, Customs & Clearance Charges' : 'ISPS, seguridad, aduanas y despacho'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mandatory Port Waste/Garbage (MARPOL) and sanitary dues' : 'Residuos obligatorios (MARPOL) y sanidad'}</li>
+                    </ol>
+                    <p style="margin: 0; font-size: 11px; line-height: 1.5; color: #475569; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
+                      ${lang === 'en'
+                        ? 'Note: Please also advise current draft, LOA and beam restrictions at berth and approach channel, normal working hours/shifts, overtime tariffs, and expected lineup or congestion at anchorage.'
+                        : 'Nota: Rogamos confirmen asimismo restricciones actuales de calado, eslora y manga en muelle y canal de acceso, horarios ordinarios de turnos, recargos por overtime y previsión de line-up o congestión en fondeadero.'}
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
               <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK (bgcolor="#0284c7") -->
               <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto;">
                 <tr>
@@ -580,7 +368,9 @@ export default async (request: Request, _context: Context) => {
               <!-- ENLACE CORTO DE RESPALDO (SIN TOKEN VISIBLE) -->
               <p style="font-size: 12px; line-height: 1.5; color: #64748b; margin: 0 0 16px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                 <a href="${escapeHtml(ctaUrl)}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
-                  ${lang === 'en' ? 'Or open the secure PDA desk link here.' : 'O acceda directamente mediante este enlace seguro de mesa.'}
+                  ${lang === 'en'
+                    ? 'Or open the secure PDA desk link here — or reply directly to this email with your itemized proforma.'
+                    : 'O acceda mediante este enlace seguro de mesa — o responda directamente a este correo con su proforma desglosada.'}
                 </a>
               </p>
             </td>
@@ -602,7 +392,7 @@ export default async (request: Request, _context: Context) => {
                 Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
               </p>
               <p style="font-size: 11px; line-height: 1.6; color: #475569; margin: 0 0 14px;">
-                Hours: Monday to Friday, 9:00 to 18:00 (CET)
+                ${lang === 'en' ? 'Hours: Monday to Friday, 9:00 to 18:00 (CET)' : 'Horario: Lunes a Viernes, 9:00 a 18:00 (CET)'}
               </p>
 
               <!-- AVISO ZERO-LEAK EN BLOQUE #f8fafc CON BORDE IZQUIERDO #0284c7 -->
@@ -625,30 +415,64 @@ export default async (request: Request, _context: Context) => {
   </table>
 </body>
 </html>
-    `;
+  `;
+}
 
-    const emailText = lang === 'en'
-      ? `Charter Core PRO — Port PDA Proforma Request
+function buildPdaEmailText(opts: BuildEmailOptions): string {
+  const {
+    lang,
+    agencyGreetingName,
+    resolvedPortName,
+    operationNameEn,
+    operationNameEs,
+    normalizedPortRole,
+    offerRef,
+    commodity,
+    quantityMt,
+    effectiveLaycan,
+    effectiveExpectedRate,
+    effectiveEstimatedStayDays,
+    effectiveCurrency,
+    technicalSpecs,
+    notes,
+    effectiveProtectAgencyNomination,
+    ctaUrl,
+  } = opts;
+
+  if (lang === 'en') {
+    return `Charter Core PRO — Port PDA Proforma Request
 Ref: ${offerRef}
 
-Dear ${effectiveAgencyName},
+Dear ${agencyGreetingName},
 
 We kindly request your official Port Disbursement Account (PDA) proforma quotation for the upcoming port call in ${resolvedPortName || 'Port'} (${normalizedPortRole} · ${operationNameEn}):
 
-PORT CALL PARTICULARS:
+PORT CALL & VESSEL PARTICULARS:
 - Reference: ${offerRef}
 - Port / Role: ${resolvedPortName || 'Port'} (${normalizedPortRole} · ${operationNameEn})
 - Operation: ${operationNameEn} of Cargo
 - Commodity: ${commodity}
 - Cargo Quantity: ${quantityMt ? Number(quantityMt).toLocaleString() + ' MT' : 'TBN / As agreed'}
 - Laycan Window: ${effectiveLaycan}
-- Vessel / Type: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
-${technicalSpecs.dwt ? `- Summer DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- Gross Tonnage (GT): ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Length Overall (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.draft ? `- Max Draft: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Port Instructions: ${notes}\n` : ''}
+${effectiveExpectedRate ? `- Expected Rate: ${Number(effectiveExpectedRate).toLocaleString()} MT/day\n` : ''}${effectiveEstimatedStayDays ? `- Estimated Port Stay: ${effectiveEstimatedStayDays} days\n` : ''}${effectiveCurrency ? `- Requested Currency: ${effectiveCurrency}\n` : ''}- Vessel / Type: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
+${technicalSpecs.dwt ? `- Summer DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- Gross Tonnage (GT): ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.nrt ? `- Net Tonnage (NRT): ${Number(technicalSpecs.nrt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Length Overall (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.beam ? `- Beam: ${technicalSpecs.beam} m\n` : ''}${technicalSpecs.draft ? `- Max Draft: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Port Instructions: ${notes}\n` : ''}
 ${effectiveProtectAgencyNomination ? 'Agency Nomination Protection Active: Your agency is prioritized for contractual nomination in the Fixture Recap and Charter Party for this port call.\n\n' : ''}
+REQUIRED COST BREAKDOWN (PDA):
+Please provide an itemized proforma covering the following cost items:
+1. Pilotage (Inward, outward and shifting)
+2. Towage (Tugboat assistance and standby)
+3. Mooring and Unmooring services
+4. Port / Harbour Dues & Tonnage Taxes
+5. Lighthouse & Channel / Fairway Dues
+6. Agency Fee (Standard Agency Fee)
+7. ISPS, Security, Customs & Clearance Charges
+8. Mandatory Port Waste/Garbage (MARPOL) and sanitary dues
+Note: Please also advise current draft, LOA and beam restrictions at berth and approach channel, normal working hours/shifts, overtime tariffs, and expected lineup or congestion at anchorage.
+
 Submit Port PDA Proforma:
 ${ctaUrl}
 
-Or open the secure PDA desk link here:
+Or open the secure PDA desk link here — or reply directly to this email with your itemized proforma:
 ${ctaUrl}
 
 ---
@@ -658,28 +482,42 @@ Email: chartering@chartercorepro.com | Web: https://chartercorepro.com
 Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
 Hours: Monday to Friday, 9:00 to 18:00 (CET)
 
-Zero-Leak Confidentiality Notice: This communication contains purely nautical and operational vessel particulars for port proforma calculation purposes. Commercial counterparties, negotiations, and freight rates are strictly shielded under the Charter Core PRO Zero-Leak protocol.`
-      : `Charter Core PRO — Solicitud de Proforma PDA
+Zero-Leak Confidentiality Notice: This communication contains purely nautical and operational vessel particulars for port proforma calculation purposes. Commercial counterparties, negotiations, and freight rates are strictly shielded under the Charter Core PRO Zero-Leak protocol.`;
+  }
+
+  return `Charter Core PRO — Solicitud de Proforma PDA
 Ref: ${offerRef}
 
-Estimados/as Sres./Sras. de ${effectiveAgencyName},
+Estimados/as Sres./Sras. de ${agencyGreetingName},
 
 Se solicita su proforma de costes de escala (Port Disbursement Account - PDA) para la siguiente escala prevista en ${resolvedPortName || 'Puerto'} (${normalizedPortRole} · ${operationNameEs}):
 
-DATOS DE LA ESCALA:
+DATOS DE LA ESCALA Y BUQUE:
 - Referencia: ${offerRef}
 - Puerto / Rol: ${resolvedPortName || 'Puerto'} (${normalizedPortRole} · ${operationNameEs})
 - Operación: ${operationNameEs} de Mercancía
 - Mercancía: ${commodity}
 - Volumen a operar: ${quantityMt ? Number(quantityMt).toLocaleString() + ' MT' : 'A convenir'}
 - Ventana Laycan: ${effectiveLaycan}
-- Buque / Tipo: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
-${technicalSpecs.dwt ? `- DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- GT: ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Eslora (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.draft ? `- Calado máximo: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Instrucciones de escala: ${notes}\n` : ''}
+${effectiveExpectedRate ? `- Ritmo previsto: ${Number(effectiveExpectedRate).toLocaleString()} MT/día\n` : ''}${effectiveEstimatedStayDays ? `- Estancia estimada: ${effectiveEstimatedStayDays} días\n` : ''}${effectiveCurrency ? `- Moneda solicitada: ${effectiveCurrency}\n` : ''}- Buque / Tipo: ${technicalSpecs.vesselName}${technicalSpecs.vesselImo ? ` (IMO: ${technicalSpecs.vesselImo})` : ''}
+${technicalSpecs.dwt ? `- DWT: ${Number(technicalSpecs.dwt).toLocaleString()} MT\n` : ''}${technicalSpecs.gt ? `- GT: ${Number(technicalSpecs.gt).toLocaleString()}\n` : ''}${technicalSpecs.nrt ? `- NRT: ${Number(technicalSpecs.nrt).toLocaleString()}\n` : ''}${technicalSpecs.loa ? `- Eslora (LOA): ${technicalSpecs.loa} m\n` : ''}${technicalSpecs.beam ? `- Manga: ${technicalSpecs.beam} m\n` : ''}${technicalSpecs.draft ? `- Calado máximo: ${technicalSpecs.draft} m\n` : ''}${notes ? `- Instrucciones de escala: ${notes}\n` : ''}
 ${effectiveProtectAgencyNomination ? 'Protección de Nominación de Agencia Activa: su agencia está priorizada para la nominación contractual en el Fixture Recap y Charter Party correspondiente a esta escala.\n\n' : ''}
+DESGLOSE DE COSTES PORTUARIOS REQUERIDO (PDA):
+Rogamos faciliten proforma desglosada que contemple las siguientes partidas:
+1. Practicaje (entrada, salida y enmendadas)
+2. Remolcadores (asistencia y espera)
+3. Amarre y desamarre
+4. Tasas portuarias y de arqueo
+5. Faros, balizamiento y canal
+6. Honorarios estándar de agencia
+7. ISPS, seguridad, aduanas y despacho
+8. Residuos obligatorios (MARPOL) y sanidad
+Nota: Rogamos confirmen asimismo restricciones actuales de calado, eslora y manga en muelle y canal de acceso, horarios ordinarios de turnos, recargos por overtime y previsión de line-up o congestión en fondeadero.
+
 Cotizar Proforma PDA:
 ${ctaUrl}
 
-O acceda directamente mediante este enlace seguro de mesa:
+O acceda mediante este enlace seguro de mesa — o responda directamente a este correo con su proforma desglosada:
 ${ctaUrl}
 
 ---
@@ -687,15 +525,926 @@ Chartering Desk · Charter Core PRO
 SeaCharter Core PRO · LandCharter Core PRO · Reefer Charter Core PRO · DataBridge Core PRO
 Email: chartering@chartercorepro.com | Web: https://chartercorepro.com
 Tel: +34 936 33 98 56 | Office: Calle Entença, 95, 3.ª planta, 08015 Barcelona (Spain)
-Hours: Monday to Friday, 9:00 to 18:00 (CET)
+Horario: Lunes a Viernes, 9:00 a 18:00 (CET)
 
 Aviso breve de confidencialidad Zero-Leak: Esta comunicación contiene exclusivamente especificaciones náuticas y operativas del buque para el cálculo de la proforma portuaria. Las contrapartes comerciales, negociaciones y tarifas de flete permanecen estrictamente blindadas bajo el protocolo Zero-Leak de Charter Core PRO.`;
+}
+
+export default async (request: Request, _context: Context) => {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (request.method !== 'POST') {
+    return Response.json(
+      { ok: false, error: 'Método no permitido. Utilice POST.' },
+      { status: 405, headers: CORS_HEADERS }
+    );
+  }
+
+  // Role authorization check: BROKER, OWNER, ADMIN, SUPER_ADMIN
+  const role = (request.headers.get('x-role') || '').trim().toUpperCase();
+  if (role && !['BROKER', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
+    return Response.json(
+      { ok: false, error: 'Acceso no autorizado. Se requiere rol de Bróker, Armador o Administrador.' },
+      { status: 403, headers: CORS_HEADERS }
+    );
+  }
+
+  const pool = getPool();
+
+  let body: any = {};
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json(
+      { ok: false, error: 'Cuerpo de petición JSON inválido.' },
+      { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  const {
+    fixtureId,
+    fixture_id,
+    portRole,
+    port_role,
+    portName,
+    port_name,
+    agencyName,
+    agency_name,
+    agencyEmail,
+    agency_email,
+    agencies: inputAgencies,
+    bccEmails: inputBccEmails,
+    bcc_emails: inputBccEmailsUnderscore,
+    companyId,
+    company_id,
+    protectAgencyNomination,
+    protect_agency_nomination,
+    notes = '',
+    vesselSpecs = {},
+    vessel_specs = {},
+    expectedRate,
+    expected_rate,
+    rateMtDay,
+    rate_mt_day,
+    estimatedStayDays,
+    estimated_stay_days,
+    estimatedPortDays,
+    estimated_port_days,
+    currency: inputCurrency,
+    lang: inputLang,
+    language: inputLanguage,
+    send_email: inputSendEmail,
+    sendEmail: inputSendEmailCamel,
+  } = body;
+
+  const rawLang = String(inputLang || inputLanguage || 'en').trim().toLowerCase();
+  const lang: 'en' | 'es' = rawLang === 'es' ? 'es' : 'en';
+
+  // Support draft mode for Outlook (.EML)
+  const sendEmail = inputSendEmail !== false && inputSendEmailCamel !== false;
+
+  const effectiveFixtureId = fixtureId || fixture_id;
+  const normalizedPortRole = String(portRole || port_role || 'POL').trim().toUpperCase();
+  if (!['POL', 'POD'].includes(normalizedPortRole)) {
+    return Response.json(
+      { ok: false, error: 'El campo portRole debe ser "POL" o "POD".' },
+      { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  const effectiveAgencyName = String(agencyName || agency_name || (lang === 'en' ? 'Port Agency' : 'Agencia Consignataria')).trim();
+  const effectiveProtectAgencyNomination = Boolean(
+    protectAgencyNomination != null ? protectAgencyNomination : protect_agency_nomination
+  );
+  const effectiveVesselSpecs = { ...vesselSpecs, ...vessel_specs };
+  const effectiveCompanyId = companyId != null ? companyId : company_id;
+
+  const effectiveExpectedRate = expectedRate || expected_rate || rateMtDay || rate_mt_day || null;
+  const effectiveEstimatedStayDays = estimatedStayDays || estimated_stay_days || estimatedPortDays || estimated_port_days || null;
+  const effectiveCurrency = String(inputCurrency || body.currency || 'USD').trim().toUpperCase() || 'USD';
+
+  // ---------------------------------------------------------------------------
+  // MODE 0: PREVIEW ONLY (No DB writes, no tokens, no email dispatch)
+  // ---------------------------------------------------------------------------
+  const isPreviewOnly = Boolean(body.preview_only || body.previewOnly);
+  if (isPreviewOnly) {
+    const draftPortName = String(portName || port_name || 'Port').trim();
+    const operationNameEn = normalizedPortRole === 'POL' ? 'Loading' : 'Discharging';
+    const operationNameEs = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
+    const operationName = lang === 'en' ? operationNameEn : operationNameEs;
+    const offerRef = effectiveFixtureId ? `OFF-${effectiveFixtureId}` : 'OFF-PREVIEW';
+    const commodity = body.cargo_type || body.cargoType || (lang === 'en' ? 'General Cargo' : 'Carga General');
+    const quantityMt = Number(body.quantity_mt || body.quantityMt || 0) || null;
+    const effectiveLaycan = body.laycan ? String(body.laycan) : (lang === 'en' ? 'TBN / Prompt' : 'A convenir');
+
+    const effectiveVesselName = (
+      effectiveVesselSpecs.vesselName ||
+      effectiveVesselSpecs.vessel_name ||
+      body.vessel_name ||
+      body.vesselName ||
+      'M/V TBN'
+    ).trim();
+    const isNominated = Boolean(
+      effectiveVesselName &&
+      !/^TBN$/i.test(effectiveVesselName) &&
+      !/M\/V TBN/i.test(effectiveVesselName)
+    );
+    const effectiveImo = (
+      effectiveVesselSpecs.vesselImo ||
+      effectiveVesselSpecs.vessel_imo ||
+      body.vessel_imo ||
+      body.vesselImo ||
+      ''
+    ).trim();
+
+    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || null;
+    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
+    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
+    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
+    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
+    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
+
+    const technicalSpecs = {
+      vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
+      vesselImo: isNominated && effectiveImo ? effectiveImo : null,
+      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
+      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
+      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
+      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
+      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
+      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
+    };
+
+    let baseUrl = '';
+    const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
+    if (magicLinkBase.startsWith('https://')) {
+      baseUrl = magicLinkBase.replace(/\/+$/, '');
+    } else {
+      const origin = request.headers.get('origin') || request.headers.get('referer');
+      if (origin) {
+        try {
+          const u = new URL(origin);
+          baseUrl = u.origin;
+        } catch (_) {}
+      }
+      if (!baseUrl) {
+        baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
+      }
+    }
+    baseUrl = baseUrl.replace(/\/+$/, '');
+
+    const ctaUrl = `${baseUrl}/pda-invite?token=preview`;
+    const emailSubject = lang === 'en'
+      ? `Charter Core PRO — Port PDA Proforma Request · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`
+      : `Charter Core PRO — Solicitud de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`;
+
+    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
+
+    const emailHtml = buildPdaEmailHtml({
+      lang,
+      logoUrl,
+      emailSubject,
+      agencyGreetingName: effectiveAgencyName,
+      resolvedPortName: draftPortName,
+      operationNameEn,
+      operationNameEs,
+      normalizedPortRole,
+      operationName,
+      offerRef,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveExpectedRate,
+      effectiveEstimatedStayDays,
+      effectiveCurrency,
+      technicalSpecs,
+      notes: '',
+      effectiveProtectAgencyNomination,
+      ctaUrl,
+    });
+
+    const emailText = buildPdaEmailText({
+      lang,
+      logoUrl,
+      emailSubject,
+      agencyGreetingName: effectiveAgencyName,
+      resolvedPortName: draftPortName,
+      operationNameEn,
+      operationNameEs,
+      normalizedPortRole,
+      operationName,
+      offerRef,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveExpectedRate,
+      effectiveEstimatedStayDays,
+      effectiveCurrency,
+      technicalSpecs,
+      notes: '',
+      effectiveProtectAgencyNomination,
+      ctaUrl,
+    });
+
+    return Response.json(
+      {
+        ok: true,
+        email_subject: emailSubject,
+        email_html: emailHtml,
+        email_text: emailText,
+        email_sent: false,
+        email_provider: 'preview',
+        lang,
+        pda_cta_url: ctaUrl,
+        invite_url: ctaUrl,
+      },
+      { status: 200, headers: CORS_HEADERS }
+    );
+  }
+
+  // Resolve agencies list (Single agency or multi-agency)
+  let rawAgencies: any[] = [];
+  if (Array.isArray(inputAgencies) && inputAgencies.length > 0) {
+    rawAgencies = inputAgencies;
+  } else if (Array.isArray(inputBccEmails) && inputBccEmails.length > 0) {
+    rawAgencies = inputBccEmails.map((em: string) => ({
+      agencyEmail: String(em).trim().toLowerCase(),
+      agencyName: effectiveAgencyName,
+      companyId: effectiveCompanyId,
+    }));
+  } else if (Array.isArray(inputBccEmailsUnderscore) && inputBccEmailsUnderscore.length > 0) {
+    rawAgencies = inputBccEmailsUnderscore.map((em: string) => ({
+      agencyEmail: String(em).trim().toLowerCase(),
+      agencyName: effectiveAgencyName,
+      companyId: effectiveCompanyId,
+    }));
+  } else {
+    const singleEmail = String(agencyEmail || agency_email || '').trim().toLowerCase();
+    if (singleEmail) {
+      rawAgencies = [{
+        agencyEmail: singleEmail,
+        agencyName: effectiveAgencyName,
+        companyId: effectiveCompanyId,
+      }];
+    }
+  }
+
+  const normalizedAgencies = rawAgencies
+    .map((a: any) => ({
+      agencyName: String(a.agencyName || a.agency_name || a.name || effectiveAgencyName).trim(),
+      agencyEmail: String(a.agencyEmail || a.agency_email || a.email || '').trim().toLowerCase(),
+      companyId: a.companyId != null ? a.companyId : (a.company_id != null ? a.company_id : effectiveCompanyId),
+    }))
+    .filter((a: any) => a.agencyEmail && a.agencyEmail.includes('@'));
+
+  if (normalizedAgencies.length === 0) {
+    return Response.json(
+      { ok: false, error: 'Se requiere al menos un correo electrónico de agencia válido en agencyEmail o agencies.' },
+      { status: 400, headers: CORS_HEADERS }
+    );
+  }
+
+  const primaryAgency = normalizedAgencies[0];
+
+  try {
+    // 1. Resolve or Draft fixture in broker_fixtures
+    let fixture: any = null;
+
+    if (effectiveFixtureId) {
+      const fixRes = await pool.query(
+        `SELECT * FROM broker_fixtures WHERE id::text = $1 LIMIT 1;`,
+        [String(effectiveFixtureId)]
+      );
+      if (fixRes.rows && fixRes.rows.length > 0) {
+        fixture = fixRes.rows[0];
+      }
+    }
+
+    // If fixture not found or not provided, create lightweight draft
+    if (!fixture) {
+      const draftBrokerUserId = (request.headers.get('x-user-id') || 'broker').trim();
+      const draftPortName = String(portName || port_name || '').trim();
+      const draftLoadPort = (normalizedPortRole === 'POL' ? draftPortName : (body.load_port || body.loadPort || 'TBN')).trim() || 'TBN';
+      const draftDischargePort = (normalizedPortRole === 'POD' ? draftPortName : (body.discharge_port || body.dischargePort || 'TBN')).trim() || 'TBN';
+      const draftCargoType = (body.cargo_type || body.cargoType || 'Dry Bulk').trim() || 'Dry Bulk';
+      const draftQuantityMt = Number(body.quantity_mt || body.quantityMt || 0) || null;
+
+      const draftVesselName = (
+        effectiveVesselSpecs.vesselName ||
+        effectiveVesselSpecs.vessel_name ||
+        'M/V TBN'
+      ).trim();
+
+      const draftVesselImo = (
+        effectiveVesselSpecs.vesselImo ||
+        effectiveVesselSpecs.vessel_imo ||
+        ''
+      ).trim() || null;
+
+      const insertDraftRes = await pool.query(
+        `INSERT INTO broker_fixtures (
+           broker_user_id,
+           company_id,
+           counterparty_name,
+           counterparty_email,
+           load_port,
+           discharge_port,
+           cargo_type,
+           quantity_mt,
+           vessel_name,
+           vessel_imo,
+           status,
+           timeline_events_json,
+           created_at,
+           updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'INDICATION', '[]'::jsonb, NOW(), NOW()
+         ) RETURNING *;`,
+        [
+          draftBrokerUserId,
+          effectiveCompanyId ? Number(effectiveCompanyId) : null,
+          primaryAgency.agencyName,
+          primaryAgency.agencyEmail,
+          draftLoadPort,
+          draftDischargePort,
+          draftCargoType,
+          draftQuantityMt,
+          draftVesselName,
+          draftVesselImo,
+        ]
+      );
+      fixture = insertDraftRes.rows[0];
+    }
+
+    // 2. Resolve Port Name & Operation
+    const resolvedPortName = String(
+      portName || port_name || (normalizedPortRole === 'POL' ? fixture.load_port : fixture.discharge_port) || ''
+    ).trim();
+    const operationNameEn = normalizedPortRole === 'POL' ? 'Loading' : 'Discharging';
+    const operationNameEs = normalizedPortRole === 'POL' ? 'Carga' : 'Descarga';
+    const operationName = lang === 'en' ? operationNameEn : operationNameEs;
+
+    // 3. Resolve Vessel Technical Specs (ZERO-LEAK: Only technical characteristics)
+    const effectiveVesselName = (
+      effectiveVesselSpecs.vesselName ||
+      effectiveVesselSpecs.vessel_name ||
+      fixture.vessel_name ||
+      fixture.linked_vessel_name ||
+      ''
+    ).trim();
+    const isNominated = Boolean(
+      effectiveVesselName &&
+      !/^TBN$/i.test(effectiveVesselName) &&
+      !/M\/V TBN/i.test(effectiveVesselName)
+    );
+
+    const effectiveImo = (
+      effectiveVesselSpecs.vesselImo ||
+      effectiveVesselSpecs.vessel_imo ||
+      fixture.vessel_imo ||
+      fixture.linked_vessel_imo ||
+      ''
+    ).trim();
+
+    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || fixture.quantity_mt || null;
+    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
+    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
+    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
+    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
+    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
+
+    const technicalSpecs = {
+      vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
+      vesselImo: isNominated && effectiveImo ? effectiveImo : null,
+      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
+      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
+      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
+      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
+      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
+      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
+    };
+
+    // 4. Base URL Resolution (Prioritize MAGIC_LINK_BASE_URL if starting with https://)
+    let baseUrl = '';
+    const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
+    if (magicLinkBase.startsWith('https://')) {
+      baseUrl = magicLinkBase.replace(/\/+$/, '');
+    } else {
+      const origin = request.headers.get('origin') || request.headers.get('referer');
+      if (origin) {
+        try {
+          const u = new URL(origin);
+          baseUrl = u.origin;
+        } catch (_) {}
+      }
+      if (!baseUrl) {
+        baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
+      }
+    }
+    baseUrl = baseUrl.replace(/\/+$/, '');
+
+    const offerRef = `OFF-${fixture.id}`;
+    const commodity = fixture.cargo_type || (lang === 'en' ? 'General Cargo' : 'Carga General');
+    const quantityMt = fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null;
+    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end, lang === 'en' ? 'TBN / Prompt' : 'A convenir');
+
+    const emailSubject = lang === 'en'
+      ? `Charter Core PRO — Port PDA Proforma Request · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
+      : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`;
+
+    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
+    const resendApiKey = process.env.RESEND_API_KEY;
+    const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'Chartering Desk · Charter Core PRO <chartering@chartercorepro.com>';
+
+    const realFixtureRef =
+      String(
+        fixture.reference ||
+        fixture.fixture_reference ||
+        fixture.expediente_ref ||
+        fixture.expediente_id ||
+        ''
+      ).trim() || `FIX-${fixture.id}`;
+
+    // ---------------------------------------------------------------------------
+    // MODE 1: DRAFT MODE FOR OUTLOOK (.EML) -> sendEmail === false
+    // ---------------------------------------------------------------------------
+    if (!sendEmail) {
+      // Create a single multi-use token in guest_invites for the draft
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const maxUses = Math.max(20, normalizedAgencies.length * 5);
+
+      const draftCompanyName = normalizedAgencies.length > 1
+        ? (lang === 'en' ? 'Port Agents' : 'Agencias Consignatarias')
+        : primaryAgency.agencyName;
+
+      const insertInvRes = await pool.query(
+        `INSERT INTO guest_invites (
+           token_hash,
+           invite_type,
+           expediente_id,
+           company_id,
+           company_name,
+           invited_email,
+           invited_role,
+           protect_agency_nomination,
+           max_uses,
+           use_count,
+           status,
+           expires_at,
+           created_at
+         ) VALUES ($1, 'PDA_REQUEST', $2, $3, $4, $5, 'AGENT', $6, $7, 0, 'SENT', NOW() + INTERVAL '15 days', NOW())
+         RETURNING id;`,
+        [
+          tokenHash,
+          String(fixture.id),
+          effectiveCompanyId ? Number(effectiveCompanyId) : (fixture.company_id || null),
+          draftCompanyName,
+          primaryAgency.agencyEmail,
+          effectiveProtectAgencyNomination,
+          maxUses,
+        ]
+      );
+
+      const inviteId = insertInvRes.rows?.[0]?.id || null;
+      const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+
+      const emailHtml = buildPdaEmailHtml({
+        lang,
+        logoUrl,
+        emailSubject,
+        agencyGreetingName: draftCompanyName,
+        resolvedPortName,
+        operationNameEn,
+        operationNameEs,
+        normalizedPortRole,
+        operationName,
+        offerRef,
+        commodity,
+        quantityMt,
+        effectiveLaycan,
+        effectiveExpectedRate,
+        effectiveEstimatedStayDays,
+        effectiveCurrency,
+        technicalSpecs,
+        notes,
+        effectiveProtectAgencyNomination,
+        ctaUrl,
+      });
+
+      const emailText = buildPdaEmailText({
+        lang,
+        logoUrl,
+        emailSubject,
+        agencyGreetingName: draftCompanyName,
+        resolvedPortName,
+        operationNameEn,
+        operationNameEs,
+        normalizedPortRole,
+        operationName,
+        offerRef,
+        commodity,
+        quantityMt,
+        effectiveLaycan,
+        effectiveExpectedRate,
+        effectiveEstimatedStayDays,
+        effectiveCurrency,
+        technicalSpecs,
+        notes,
+        effectiveProtectAgencyNomination,
+        ctaUrl,
+      });
+
+      // Record timeline event
+      const timelineEvent = {
+        type: 'PDA_INVITE_DRAFT_CREATED',
+        at: new Date().toISOString(),
+        port: resolvedPortName,
+        port_role: normalizedPortRole,
+        agency_name: draftCompanyName,
+        agency_email: primaryAgency.agencyEmail,
+        agencies_count: normalizedAgencies.length,
+        invite_id: inviteId,
+        protect_agency_nomination: effectiveProtectAgencyNomination,
+        notes: notes || null,
+      };
+
+      await pool.query(
+        `UPDATE broker_fixtures
+         SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+             updated_at = NOW()
+         WHERE id = $2;`,
+        [JSON.stringify([timelineEvent]), fixture.id]
+      );
+
+      return Response.json(
+        {
+          ok: true,
+          invite_id: inviteId,
+          pda_cta_url: ctaUrl,
+          invite_url: ctaUrl,
+          email_subject: emailSubject,
+          email_html: emailHtml,
+          email_text: emailText,
+          email_sent: false,
+          email_provider: 'draft',
+          lang,
+          to_email: normalizedAgencies.length === 1 ? primaryAgency.agencyEmail : undefined,
+          bcc_emails: normalizedAgencies.map((a) => a.agencyEmail),
+          agencies_count: normalizedAgencies.length,
+          fixture_id: fixture.id,
+        },
+        { status: 200, headers: CORS_HEADERS }
+      );
+    }
+
+    // ---------------------------------------------------------------------------
+    // MODE 2: MULTI-AGENCY SEND VIA RESEND (Zero-Leak individual dispatch)
+    // ---------------------------------------------------------------------------
+    if (normalizedAgencies.length > 1) {
+      let sentCount = 0;
+      let failedCount = 0;
+      const agencyResults: any[] = [];
+      const timelineEvents: any[] = [];
+
+      for (const agency of normalizedAgencies) {
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+        const insertInvRes = await pool.query(
+          `INSERT INTO guest_invites (
+             token_hash,
+             invite_type,
+             expediente_id,
+             company_id,
+             company_name,
+             invited_email,
+             invited_role,
+             protect_agency_nomination,
+             max_uses,
+             use_count,
+             status,
+             expires_at,
+             created_at
+           ) VALUES ($1, 'PDA_REQUEST', $2, $3, $4, $5, 'AGENT', $6, 20, 0, 'SENT', NOW() + INTERVAL '15 days', NOW())
+           RETURNING id;`,
+          [
+            tokenHash,
+            String(fixture.id),
+            agency.companyId ? Number(agency.companyId) : (effectiveCompanyId ? Number(effectiveCompanyId) : (fixture.company_id || null)),
+            agency.agencyName,
+            agency.agencyEmail,
+            effectiveProtectAgencyNomination,
+          ]
+        );
+
+        const inviteId = insertInvRes.rows?.[0]?.id || null;
+        const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+
+        const emailHtml = buildPdaEmailHtml({
+          lang,
+          logoUrl,
+          emailSubject,
+          agencyGreetingName: agency.agencyName,
+          resolvedPortName,
+          operationNameEn,
+          operationNameEs,
+          normalizedPortRole,
+          operationName,
+          offerRef,
+          commodity,
+          quantityMt,
+          effectiveLaycan,
+          effectiveExpectedRate,
+          effectiveEstimatedStayDays,
+          effectiveCurrency,
+          technicalSpecs,
+          notes,
+          effectiveProtectAgencyNomination,
+          ctaUrl,
+        });
+
+        const emailText = buildPdaEmailText({
+          lang,
+          logoUrl,
+          emailSubject,
+          agencyGreetingName: agency.agencyName,
+          resolvedPortName,
+          operationNameEn,
+          operationNameEs,
+          normalizedPortRole,
+          operationName,
+          offerRef,
+          commodity,
+          quantityMt,
+          effectiveLaycan,
+          effectiveExpectedRate,
+          effectiveEstimatedStayDays,
+          effectiveCurrency,
+          technicalSpecs,
+          notes,
+          effectiveProtectAgencyNomination,
+          ctaUrl,
+        });
+
+        // Emit reputation event per agency
+        try {
+          await emitReputationEvent({
+            source_app: 'SEACHARTER',
+            event_type: 'PDA_REQUESTED',
+            company_id: agency.companyId ? Number(agency.companyId) : (effectiveCompanyId ? Number(effectiveCompanyId) : undefined),
+            email: agency.agencyEmail,
+            company_name: agency.agencyName,
+            port_base: resolvedPortName,
+            expediente_ref: realFixtureRef,
+            metadata: {
+              port: resolvedPortName,
+              port_name: resolvedPortName,
+              port_role: normalizedPortRole,
+              fixture_id: fixture.id,
+              invite_id: inviteId,
+              protect_agency_nomination: effectiveProtectAgencyNomination,
+            },
+          });
+        } catch (repErr) {
+          console.warn('[send-pda-invite] Non-blocking reputation sync notice:', repErr);
+        }
+
+        // Dispatch via Resend to single recipient (Zero-Leak)
+        let emailSent = false;
+        let emailError: string | null = null;
+
+        if (resendApiKey) {
+          try {
+            const emailPayload = {
+              from: resendFromEmail,
+              to: [agency.agencyEmail],
+              subject: emailSubject,
+              html: emailHtml,
+              text: emailText,
+            };
+
+            const resendRes = await fetch('https://api.resend.com/emails', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${resendApiKey}`,
+              },
+              body: JSON.stringify(emailPayload),
+            });
+
+            if (resendRes.ok) {
+              emailSent = true;
+              sentCount++;
+            } else {
+              failedCount++;
+              const resendErrData = await resendRes.json().catch(() => ({}));
+              emailError = resendErrData.message || `Error HTTP ${resendRes.status} al enviar correo con Resend.`;
+              console.warn('[send-pda-invite] Resend dispatch notice:', emailError);
+            }
+          } catch (e: any) {
+            failedCount++;
+            emailError = e.message || 'Excepción de red al conectar con la API de Resend.';
+            console.warn('[send-pda-invite] Resend network error:', e);
+          }
+        } else {
+          failedCount++;
+          emailError = 'RESEND_API_KEY no configurada en variables de entorno.';
+        }
+
+        agencyResults.push({
+          agencyEmail: agency.agencyEmail,
+          agencyName: agency.agencyName,
+          inviteId,
+          ctaUrl,
+          emailSent,
+          emailError,
+          emailHtml,
+          emailText,
+        });
+
+        timelineEvents.push({
+          type: 'PDA_INVITE_SENT',
+          at: new Date().toISOString(),
+          sent_at: new Date().toISOString(),
+          port: resolvedPortName,
+          port_role: normalizedPortRole,
+          agency_name: agency.agencyName,
+          agency_email: agency.agencyEmail,
+          invite_id: inviteId,
+          protect_agency_nomination: effectiveProtectAgencyNomination,
+          notes: notes || null,
+        });
+      }
+
+      await pool.query(
+        `UPDATE broker_fixtures
+         SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+             updated_at = NOW()
+         WHERE id = $2;`,
+        [JSON.stringify(timelineEvents), fixture.id]
+      );
+
+      return Response.json(
+        {
+          ok: true,
+          sent_count: sentCount,
+          sentCount,
+          failed_count: failedCount,
+          failedCount,
+          total_count: normalizedAgencies.length,
+          totalCount: normalizedAgencies.length,
+          results: agencyResults,
+          invite_id: agencyResults[0]?.inviteId,
+          pda_cta_url: agencyResults[0]?.ctaUrl,
+          invite_url: agencyResults[0]?.ctaUrl,
+          email_sent: sentCount > 0,
+          email_subject: emailSubject,
+          email_html: agencyResults[0]?.emailHtml,
+          email_text: agencyResults[0]?.emailText,
+          lang,
+          fixture_id: fixture.id,
+        },
+        { status: 200, headers: CORS_HEADERS }
+      );
+    }
+
+    // ---------------------------------------------------------------------------
+    // MODE 3: SINGLE AGENCY SEND VIA RESEND
+    // ---------------------------------------------------------------------------
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+
+    const insertInvRes = await pool.query(
+      `INSERT INTO guest_invites (
+         token_hash,
+         invite_type,
+         expediente_id,
+         company_id,
+         company_name,
+         invited_email,
+         invited_role,
+         protect_agency_nomination,
+         max_uses,
+         use_count,
+         status,
+         expires_at,
+         created_at
+       ) VALUES ($1, 'PDA_REQUEST', $2, $3, $4, $5, 'AGENT', $6, 20, 0, 'SENT', NOW() + INTERVAL '15 days', NOW())
+       RETURNING id;`,
+      [
+        tokenHash,
+        String(fixture.id),
+        primaryAgency.companyId ? Number(primaryAgency.companyId) : (effectiveCompanyId ? Number(effectiveCompanyId) : (fixture.company_id || null)),
+        primaryAgency.agencyName,
+        primaryAgency.agencyEmail,
+        effectiveProtectAgencyNomination,
+      ]
+    );
+
+    const inviteId = insertInvRes.rows?.[0]?.id || null;
+    const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+
+    // Emit reputation event
+    try {
+      await emitReputationEvent({
+        source_app: 'SEACHARTER',
+        event_type: 'PDA_REQUESTED',
+        company_id: primaryAgency.companyId ? Number(primaryAgency.companyId) : (effectiveCompanyId ? Number(effectiveCompanyId) : undefined),
+        email: primaryAgency.agencyEmail,
+        company_name: primaryAgency.agencyName,
+        port_base: resolvedPortName,
+        expediente_ref: realFixtureRef,
+        metadata: {
+          port: resolvedPortName,
+          port_name: resolvedPortName,
+          port_role: normalizedPortRole,
+          fixture_id: fixture.id,
+          invite_id: inviteId,
+          protect_agency_nomination: effectiveProtectAgencyNomination,
+        },
+      });
+    } catch (repErr) {
+      console.warn('[send-pda-invite] Non-blocking reputation sync notice:', repErr);
+    }
+
+    const timelineEvent = {
+      type: 'PDA_INVITE_SENT',
+      at: new Date().toISOString(),
+      sent_at: new Date().toISOString(),
+      port: resolvedPortName,
+      port_role: normalizedPortRole,
+      agency_name: primaryAgency.agencyName,
+      agency_email: primaryAgency.agencyEmail,
+      invite_id: inviteId,
+      protect_agency_nomination: effectiveProtectAgencyNomination,
+      notes: notes || null,
+    };
+
+    await pool.query(
+      `UPDATE broker_fixtures
+       SET timeline_events_json = COALESCE(timeline_events_json, '[]'::jsonb) || $1::jsonb,
+           updated_at = NOW()
+       WHERE id = $2;`,
+      [JSON.stringify([timelineEvent]), fixture.id]
+    );
+
+    const emailHtml = buildPdaEmailHtml({
+      lang,
+      logoUrl,
+      emailSubject,
+      agencyGreetingName: primaryAgency.agencyName,
+      resolvedPortName,
+      operationNameEn,
+      operationNameEs,
+      normalizedPortRole,
+      operationName,
+      offerRef,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveExpectedRate,
+      effectiveEstimatedStayDays,
+      effectiveCurrency,
+      technicalSpecs,
+      notes,
+      effectiveProtectAgencyNomination,
+      ctaUrl,
+    });
+
+    const emailText = buildPdaEmailText({
+      lang,
+      logoUrl,
+      emailSubject,
+      agencyGreetingName: primaryAgency.agencyName,
+      resolvedPortName,
+      operationNameEn,
+      operationNameEs,
+      normalizedPortRole,
+      operationName,
+      offerRef,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveExpectedRate,
+      effectiveEstimatedStayDays,
+      effectiveCurrency,
+      technicalSpecs,
+      notes,
+      effectiveProtectAgencyNomination,
+      ctaUrl,
+    });
+
+    let emailSent = false;
+    let emailError: string | null = null;
 
     if (resendApiKey) {
       try {
         const emailPayload = {
           from: resendFromEmail,
-          to: [normalizedAgencyEmail],
+          to: [primaryAgency.agencyEmail],
           subject: emailSubject,
           html: emailHtml,
           text: emailText,
@@ -735,7 +1484,14 @@ Aviso breve de confidencialidad Zero-Leak: Esta comunicación contiene exclusiva
         email_error: emailError,
         invite_id: inviteId,
         fixture_id: fixture.id,
+        email_subject: emailSubject,
+        email_html: emailHtml,
+        email_text: emailText,
         lang,
+        sent_count: emailSent ? 1 : 0,
+        sentCount: emailSent ? 1 : 0,
+        failed_count: emailSent ? 0 : 1,
+        failedCount: emailSent ? 0 : 1,
       },
       { status: 200, headers: CORS_HEADERS }
     );

@@ -89,12 +89,6 @@ async function setupTestDb() {
       linked_vessel_name text,
       vessel_imo text,
       linked_vessel_imo text,
-      vessel_dwt numeric,
-      vessel_gt numeric,
-      vessel_nrt numeric,
-      vessel_loa numeric,
-      vessel_beam numeric,
-      vessel_draft numeric,
       load_port text NOT NULL,
       discharge_port text NOT NULL,
       cargo_type text,
@@ -276,11 +270,11 @@ test('2. GET /api/guest-pda-invite devuelve solo datos de escala Zero-Leak y 410
     INSERT INTO broker_fixtures (
       id, broker_user_id, counterparty_name, counterparty_email,
       load_port, discharge_port, cargo_type, quantity_mt, laycan_start, laycan_end,
-      vessel_name, vessel_dwt, freight_rate_usd, client_email
+      vessel_name, freight_rate_usd, client_email
     ) VALUES (
       602, 'broker_test', 'Armador Secreto', 'armador@secreto.com',
       'Tarragona', 'Alejandría', 'Harina de soja', 8000, '2026-12-01', '2026-12-10',
-      'TBN', 9500, 45.00, 'cargador@secreto.com'
+      'TBN', 45.00, 'cargador@secreto.com'
     );
   `);
 
@@ -1281,10 +1275,15 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
         agencyName: 'Transcoma Port Agency',
         agencyEmail: 'pda@transcoma-agency.es',
         protectAgencyNomination: true,
+        expectedRate: 3200,
+        estimatedStayDays: 2.7,
+        currency: 'EUR',
         vesselSpecs: {
           dwt: 16500,
           gt: 10200,
+          nrt: 5800,
           loa: 145,
+          beam: 18.2,
           draft: 8.9,
         },
       }),
@@ -1320,9 +1319,25 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     assert.ok(emailEn.html.includes('color:#fef3c7'));
 
     // Cabecera de tabla de datos de escala
-    assert.ok(emailEn.html.includes('Port Call Particulars'));
+    assert.ok(emailEn.html.includes('Port Call & Vessel Particulars'));
     assert.ok(emailEn.html.includes('Summer DWT:'));
+    assert.ok(emailEn.html.includes('Net Tonnage (NRT):'));
+    assert.ok(emailEn.html.includes('Beam:'));
+    assert.ok(emailEn.html.includes('Expected Rate:'));
+    assert.ok(emailEn.html.includes('Estimated Port Stay:'));
+    assert.ok(emailEn.html.includes('Requested Currency:'));
     assert.ok(!emailEn.html.includes('font-family: monospace'), 'No debe haber fuentes monoespaciadas en los valores de escala');
+
+    // Desglose requerido de costes portuarios (8 partidas + nota)
+    assert.ok(emailEn.html.includes('Required Cost Breakdown (PDA)'));
+    assert.ok(emailEn.html.includes('Pilotage (Inward, outward and shifting)'));
+    assert.ok(emailEn.html.includes('Towage (Tugboat assistance and standby)'));
+    assert.ok(emailEn.html.includes('Mooring and Unmooring services'));
+    assert.ok(emailEn.html.includes('Port / Harbour Dues & Tonnage Taxes'));
+    assert.ok(emailEn.html.includes('Lighthouse & Channel / Fairway Dues'));
+    assert.ok(emailEn.html.includes('Agency Fee (Standard Agency Fee)'));
+    assert.ok(emailEn.html.includes('ISPS, Security, Customs & Clearance Charges'));
+    assert.ok(emailEn.html.includes('Mandatory Port Waste/Garbage (MARPOL) and sanitary dues'));
 
     // Botón CTA Outlook compatible
     assert.ok(emailEn.html.includes('padding: 20px 0 12px 0;'));
@@ -1332,7 +1347,7 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     assert.ok(emailEn.html.includes('SUBMIT PORT PDA PROFORMA →'));
 
     // Hipervínculo corto de respaldo
-    assert.ok(emailEn.html.includes('Or open the secure PDA desk link here.'));
+    assert.ok(emailEn.html.includes('Or open the secure PDA desk link here — or reply directly to this email with your itemized proforma.'));
 
     // Ausencia de token= en el texto visible del HTML
     const visibleTextEn = emailEn.html.replace(/<[^>]+>/g, ' ');
@@ -1350,7 +1365,8 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     // Versión text (texto plano)
     assert.ok(emailEn.text);
     assert.ok(emailEn.text.includes('Charter Core PRO — Port PDA Proforma Request'));
-    assert.ok(emailEn.text.includes('PORT CALL PARTICULARS:'));
+    assert.ok(emailEn.text.includes('PORT CALL & VESSEL PARTICULARS:'));
+    assert.ok(emailEn.text.includes('REQUIRED COST BREAKDOWN (PDA):'));
     assert.ok(emailEn.text.includes('Submit Port PDA Proforma:'));
     assert.ok(emailEn.text.includes('Zero-Leak Confidentiality Notice:'));
 
@@ -1369,8 +1385,13 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
         agencyEmail: 'pda@transcoma-agency.es',
         protectAgencyNomination: true,
         lang: 'es',
+        expectedRate: 2500,
+        estimatedStayDays: 3.2,
+        currency: 'USD',
         vesselSpecs: {
           dwt: 16500,
+          nrt: 5400,
+          beam: 18.0,
         },
       }),
     });
@@ -1389,9 +1410,13 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     assert.equal(emailEs.subject, 'Charter Core PRO — Solicitud de Proforma PDA · Barcelona (POL) · Ref: OFF-950');
 
     // Cabecera de tabla y textos en español
-    assert.ok(emailEs.html.includes('Datos de la Escala'));
+    assert.ok(emailEs.html.includes('Datos de la Escala y Buque'));
+    assert.ok(emailEs.html.includes('Desglose de Costes Portuarios Requerido (PDA)'));
+    assert.ok(emailEs.html.includes('Practicaje (entrada, salida y enmendadas)'));
+    assert.ok(emailEs.html.includes('Remolcadores (asistencia y espera)'));
+    assert.ok(emailEs.html.includes('Amarre y desamarre'));
     assert.ok(emailEs.html.includes('COTIZAR PROFORMA PDA →'));
-    assert.ok(emailEs.html.includes('O acceda directamente mediante este enlace seguro de mesa.'));
+    assert.ok(emailEs.html.includes('O acceda mediante este enlace seguro de mesa — o responda directamente a este correo con su proforma desglosada.'));
     assert.ok(emailEs.html.includes('Aviso breve de confidencialidad Zero-Leak:'));
 
     // Ausencia de token= en el texto visible
@@ -1405,7 +1430,8 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     // Versión text en español
     assert.ok(emailEs.text);
     assert.ok(emailEs.text.includes('Charter Core PRO — Solicitud de Proforma PDA'));
-    assert.ok(emailEs.text.includes('DATOS DE LA ESCALA:'));
+    assert.ok(emailEs.text.includes('DATOS DE LA ESCALA Y BUQUE:'));
+    assert.ok(emailEs.text.includes('DESGLOSE DE COSTES PORTUARIOS REQUERIDO (PDA):'));
     assert.ok(emailEs.text.includes('Cotizar Proforma PDA:'));
     assert.ok(emailEs.text.includes('Aviso breve de confidencialidad Zero-Leak:'));
 
@@ -1420,5 +1446,374 @@ test('12. Plantilla corporativa bilingüe DataBridge, selector EN/ES, Outlook CT
     globalThis.fetch = originalFetch;
   }
 });
+
+// -----------------------------------------------------------------------------
+// TEST 13: POST /api/send-pda-invite con send_email: false (Modo Borrador Outlook .EML)
+// -----------------------------------------------------------------------------
+test('13. POST /api/send-pda-invite con send_email: false genera token y devuelve email_html corporativo sin invocar Resend', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      951, 'broker_eml', 'Empresa Naviera S.A.', 'owner_private@naviera.com',
+      'M/V ATLANTIC RUNNER', '9123456', 'Valencia', 'Rotterdam', 'Steel Coils', 10000
+    );
+  `);
+
+  let resendCalled = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com')) {
+      resendCalled = true;
+      return new Response(JSON.stringify({ id: 'resend_fail_should_not_call' }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    const req = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 951,
+        portRole: 'POL',
+        portName: 'Valencia',
+        agencyName: 'Agencia Marítima Levante',
+        agencyEmail: 'consignatario@puerto-valencia.com',
+        send_email: false,
+        lang: 'en',
+        expectedRate: 2000,
+        estimatedStayDays: 5,
+        currency: 'EUR',
+        vesselSpecs: {
+          dwt: 12000,
+          gt: 7500,
+          nrt: 4200,
+          loa: 130,
+          beam: 17.5,
+          draft: 7.8,
+        },
+      }),
+    });
+
+    const res = await sendPdaInviteHandler(req, {});
+    const data = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.equal(data.email_sent, false);
+    assert.equal(data.email_provider, 'draft');
+    assert.equal(resendCalled, false, 'No debe invocar Resend cuando send_email es false');
+
+    assert.ok(data.invite_id);
+    assert.ok(data.pda_cta_url.includes('/pda-invite?token='));
+    assert.ok(data.email_subject.includes('Valencia'));
+    assert.ok(data.email_html.includes('SUBMIT PORT PDA PROFORMA →'));
+    assert.ok(data.email_html.includes('Required Cost Breakdown (PDA)'));
+    assert.ok(data.email_html.includes('Net Tonnage (NRT):'));
+    assert.ok(data.email_html.includes('Beam:'));
+    assert.ok(data.email_text.includes('PORT CALL & VESSEL PARTICULARS:'));
+
+    // Verificar en BD que el token se generó con estado SENT y max_uses >= 20
+    const invRes = await db.query(`SELECT * FROM guest_invites WHERE id = $1;`, [data.invite_id]);
+    assert.equal(invRes.rows.length, 1);
+    assert.equal(invRes.rows[0].status, 'SENT');
+    assert.equal(invRes.rows[0].max_uses, 20);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// -----------------------------------------------------------------------------
+// TEST 14: Envío Multi-Agente con send_email: true (Zero-Leak individual)
+// -----------------------------------------------------------------------------
+test('14. Envío multi-agente con send_email: true genera un correo individual y token distinto por agencia sin filtrar destinatarios', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      952, 'broker_multi', 'Empresa Naviera S.A.', 'owner_private@naviera.com',
+      'M/V GLOBAL EXPLORER', '9765432', 'Algeciras', 'Rotterdam', 'Granel Mineral', 25000
+    );
+  `);
+
+  const sentDispatches = [];
+  const originalFetch = globalThis.fetch;
+  process.env.RESEND_API_KEY = 're_test_dummy_key';
+
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com/emails')) {
+      const payload = JSON.parse(opts.body);
+      sentDispatches.push(payload);
+      return new Response(JSON.stringify({ id: `resend_multi_${sentDispatches.length}` }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    const agencies = [
+      { agencyName: 'Agencia A S.A.', agencyEmail: 'agencia_a@algeciras.es' },
+      { agencyName: 'Agencia B Consignaciones', agencyEmail: 'agencia_b@algeciras.es' },
+      { agencyName: 'Agencia C Shipping', agencyEmail: 'agencia_c@algeciras.es' },
+    ];
+
+    const req = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 952,
+        portRole: 'POL',
+        portName: 'Algeciras',
+        agencies,
+        send_email: true,
+        lang: 'en',
+        vesselSpecs: {
+          dwt: 28000,
+        },
+      }),
+    });
+
+    const res = await sendPdaInviteHandler(req, {});
+    const data = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.equal(data.sent_count, 3);
+    assert.equal(data.failed_count, 0);
+    assert.equal(data.total_count, 3);
+    assert.equal(data.results.length, 3);
+
+    // Verificar que se despacharon 3 correos independientes
+    assert.equal(sentDispatches.length, 3);
+
+    // ZERO-LEAK VERIFICATION: Cada correo tiene exactamente 1 destinatario en "to" y NINGÚN otro correo en to o bcc
+    const tokensCollected = new Set();
+    sentDispatches.forEach((email, idx) => {
+      assert.equal(email.to.length, 1, 'Cada correo debe tener únicamente su destinatario (Zero-Leak)');
+      assert.equal(email.to[0], agencies[idx].agencyEmail);
+      assert.ok(!email.bcc || email.bcc.length === 0);
+
+      // Extraer token del correo
+      const tokenMatch = email.html.match(/token=([a-f0-9]+)/i);
+      assert.ok(tokenMatch, 'El correo debe incluir un magic link con token');
+      tokensCollected.add(tokenMatch[1]);
+    });
+
+    assert.equal(tokensCollected.size, 3, 'Cada agencia debe recibir un token único');
+
+    // Verificar en BD que hay 3 invitaciones creadas
+    const invCountRes = await db.query(`SELECT COUNT(*) as count FROM guest_invites WHERE expediente_id = '952';`);
+    assert.equal(Number(invCountRes.rows[0].count), 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// -----------------------------------------------------------------------------
+// TEST 15: Envío Multi-Agente con send_email: false (Outlook .EML con Bcc)
+// -----------------------------------------------------------------------------
+test('15. Envío multi-agente con send_email: false genera 1 token multiuso y devuelve lista de correos para Bcc', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      953, 'broker_eml_multi', 'Empresa Naviera S.A.', 'owner_private@naviera.com',
+      'M/V NORTHERN SEA', '9332211', 'Tarragona', 'Fos', 'Petcoke', 18000
+    );
+  `);
+
+  const agencies = [
+    { agencyName: 'Agencia Uno', agencyEmail: 'uno@tarragona.es' },
+    { agencyName: 'Agencia Dos', agencyEmail: 'dos@tarragona.es' },
+  ];
+
+  const req = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+    },
+    body: JSON.stringify({
+      fixtureId: 953,
+      portRole: 'POL',
+      portName: 'Tarragona',
+      agencies,
+      send_email: false,
+      lang: 'es',
+    }),
+  });
+
+  const res = await sendPdaInviteHandler(req, {});
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.email_sent, false);
+  assert.equal(data.email_provider, 'draft');
+  assert.deepEqual(data.bcc_emails, ['uno@tarragona.es', 'dos@tarragona.es']);
+  assert.equal(data.agencies_count, 2);
+
+  // Token multiuso con max_uses >= Math.max(20, 2*5) = 20
+  const invRes = await db.query(`SELECT * FROM guest_invites WHERE id = $1;`, [data.invite_id]);
+  assert.equal(invRes.rows.length, 1);
+  assert.equal(invRes.rows[0].max_uses, 20);
+});
+
+// -----------------------------------------------------------------------------
+// TEST 16: POST /api/send-pda-invite SIN fixtureId con esquema real de broker_fixtures
+// -----------------------------------------------------------------------------
+test('16. POST /api/send-pda-invite SIN fixtureId contra esquema real de broker_fixtures (sin vessel_dwt, etc.) crea borrador y devuelve email_html con ARKLOW RESOLVE', async () => {
+  const db = await setupTestDb();
+
+  const req = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+      'x-user-id': 'broker_live_estimate',
+    },
+    body: JSON.stringify({
+      // Sin fixtureId
+      portRole: 'POL',
+      portName: 'Santander',
+      agencyName: 'Bergé Marítima Santander',
+      agencyEmail: 'pda@berge-santander.es',
+      send_email: false,
+      lang: 'en',
+      cargo_type: 'Fertilizers in bulk',
+      quantity_mt: 6000,
+      expectedRate: 2000,
+      estimatedStayDays: 3,
+      currency: 'EUR',
+      vesselSpecs: {
+        vesselName: 'ARKLOW RESOLVE',
+        vesselImo: '9287314',
+        dwt: 4933,
+        gt: 2999,
+        nrt: 1633,
+        loa: 89.95,
+        beam: 14.4,
+        draft: 6.25,
+      },
+      notes: '',
+    }),
+  });
+
+  const res = await sendPdaInviteHandler(req, {});
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.email_sent, false);
+  assert.equal(data.email_provider, 'draft');
+  assert.ok(data.fixture_id, 'Debe haber creado un fixture draft');
+  assert.ok(data.pda_cta_url.includes('/pda-invite?token='));
+  assert.ok(data.email_html.includes('ARKLOW RESOLVE (IMO: 9287314)'));
+  assert.ok(data.email_html.includes('4,933 MT'));
+  assert.ok(data.email_html.includes('2,999'));
+  assert.ok(data.email_html.includes('1,633'));
+  assert.ok(data.email_html.includes('89.95 m'));
+  assert.ok(data.email_html.includes('14.4 m'));
+  assert.ok(data.email_html.includes('6.25 m'));
+  assert.ok(data.email_html.includes('SUBMIT PORT PDA PROFORMA →'));
+
+  // Verificar que el draft se guardó en broker_fixtures
+  const fixRes = await db.query(`SELECT * FROM broker_fixtures WHERE id = $1;`, [data.fixture_id]);
+  assert.equal(fixRes.rows.length, 1);
+  assert.equal(fixRes.rows[0].vessel_name, 'ARKLOW RESOLVE');
+  assert.equal(fixRes.rows[0].vessel_imo, '9287314');
+  assert.equal(fixRes.rows[0].load_port, 'Santander');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 17: POST /api/send-pda-invite con preview_only: true
+// -----------------------------------------------------------------------------
+test('17. POST /api/send-pda-invite con preview_only: true devuelve email_html completo SIN crear filas en broker_fixtures ni en guest_invites ni invocar Resend', async () => {
+  const db = await setupTestDb();
+
+  let resendCalled = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com')) {
+      resendCalled = true;
+      return new Response(JSON.stringify({ id: 'resend_error_unexpected' }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    const req = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        preview_only: true,
+        send_email: false,
+        portRole: 'POD',
+        portName: 'Rotterdam',
+        agencyName: 'Euro Agency B.V.',
+        agencyEmail: 'agency@euro-rotterdam.nl',
+        lang: 'en',
+        cargoType: 'Wheat in bulk',
+        quantityMt: 12000,
+        expectedRate: 3500,
+        estimatedStayDays: 3.4,
+        currency: 'EUR',
+        vesselSpecs: {
+          vesselName: 'M/V NORDIC BULKER',
+          vesselImo: '9458921',
+          dwt: 14500,
+          gt: 8900,
+          nrt: 5100,
+          loa: 138,
+          beam: 19.5,
+          draft: 8.4,
+        },
+      }),
+    });
+
+    const res = await sendPdaInviteHandler(req, {});
+    const data = await res.json();
+
+    assert.equal(res.status, 200);
+    assert.equal(data.ok, true);
+    assert.equal(data.email_sent, false);
+    assert.equal(data.email_provider, 'preview');
+    assert.equal(resendCalled, false);
+
+    assert.ok(data.email_subject.includes('Rotterdam (POD)'));
+    assert.ok(data.email_html.includes('M/V NORDIC BULKER (IMO: 9458921)'));
+    assert.ok(data.email_html.includes('SUBMIT PORT PDA PROFORMA →'));
+    assert.ok(data.email_html.includes('Required Cost Breakdown (PDA)'));
+    assert.ok(data.pda_cta_url.includes('token=preview'));
+
+    // Verificar CERO registros en broker_fixtures y guest_invites
+    const fixCount = await db.query(`SELECT COUNT(*) as count FROM broker_fixtures;`);
+    assert.equal(Number(fixCount.rows[0].count), 0, 'No debe haber filas en broker_fixtures');
+
+    const invCount = await db.query(`SELECT COUNT(*) as count FROM guest_invites;`);
+    assert.equal(Number(invCount.rows[0].count), 0, 'No debe haber filas en guest_invites');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
