@@ -1,4 +1,7 @@
 import type { Context } from '@netlify/functions';
+import crypto from 'crypto';
+import { getPool } from '../../db/index.js';
+import { ensureCircularOffersTable } from './_shared/circular-offers-db.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -86,7 +89,8 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
   } = opts;
 
   const encodedReSubject = encodeURIComponent(`RE: ${emailSubject}`);
-  const resolvedCtaUrl = (ctaUrl && ctaUrl.trim()) || `mailto:${encodeURIComponent(replyToEmail)}?subject=${encodedReSubject}`;
+  const mailtoBackupUrl = `mailto:${encodeURIComponent(replyToEmail)}?subject=${encodedReSubject}`;
+  const resolvedCtaUrl = (ctaUrl && ctaUrl.trim()) || mailtoBackupUrl;
 
   const greeting = recipientGreetingName
     ? (lang === 'en' ? `Dear ${escapeHtml(recipientGreetingName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(recipientGreetingName)},`)
@@ -265,7 +269,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
 
               <!-- ENLACE CORTO DE RESPALDO -->
               <p style="font-size: 12px; line-height: 1.5; color: #64748b; margin: 0 0 16px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                <a href="${escapeHtml(resolvedCtaUrl)}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
+                <a href="${escapeHtml(mailtoBackupUrl)}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
                   ${lang === 'en'
                     ? 'Or reply directly to this email with your vessel proposal and best freight rate.'
                     : 'O responda directamente a este correo con su propuesta de buque y mejor oferta de flete.'}
@@ -495,6 +499,46 @@ export default async function handler(req: Request, context: Context): Promise<R
       ? `Charter Core PRO — Firm Cargo Circular · ${pol} → ${pod} · ${quantityStr} ${cargo} · Laycan ${laycan}`
       : `Charter Core PRO — Circular Marítima Firme · ${pol} → ${pod} · ${quantityStr} ${cargo} · Laycan ${laycan}`;
 
+    // 4. Base URL Resolution (Prioritize MAGIC_LINK_BASE_URL if starting with https://)
+    let baseUrl = '';
+    const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
+    if (magicLinkBase.startsWith('https://')) {
+      baseUrl = magicLinkBase.replace(/\/+$/, '');
+    } else {
+      const origin = req.headers.get('origin') || req.headers.get('referer');
+      if (origin) {
+        try {
+          const u = new URL(origin);
+          baseUrl = u.origin;
+        } catch (_) {}
+      }
+      if (!baseUrl) {
+        baseUrl = process.env.URL || 'https://neon-seachartercorepro-4ce09d.netlify.app';
+      }
+    }
+    baseUrl = baseUrl.replace(/\/+$/, '');
+
+    const defaultCtaUrl = body.ctaUrl || `${baseUrl}/circular-offer?token=preview`;
+
+    // Strict Zero-Leak commercial snapshot (NO breakEven, NO ownerMargin, NO tce)
+    const circularSnapshot = {
+      ref,
+      pol,
+      pod,
+      corridor,
+      cargo,
+      quantityMt,
+      quantityStr,
+      laycan,
+      terms,
+      loadRateStr,
+      dischargeRateStr,
+      freightDisplay,
+      commissionPct,
+      chartererDisplay,
+      notes,
+    };
+
     // Build base email options
     const emailOpts: BuildCircularEmailOptions = {
       lang,
@@ -516,7 +560,7 @@ export default async function handler(req: Request, context: Context): Promise<R
       chartererDisplay,
       notes,
       replyToEmail,
-      ctaUrl: body.ctaUrl || undefined,
+      ctaUrl: defaultCtaUrl,
     };
 
     const emailHtml = buildCircularEmailHtml(emailOpts);
@@ -581,12 +625,75 @@ export default async function handler(req: Request, context: Context): Promise<R
 
     let sentCount = 0;
     let failedCount = 0;
-    const results: Array<{ recipient: string; email_sent: boolean; error?: string }> = [];
+    const results: Array<{ recipient: string; email_sent: boolean; offer_url?: string; error?: string }> = [];
+
+    // Safe DB pool resolution for circular_offers persistence (checks NETLIFY_DATABASE_URL, DATABASE_URL, NEON_DATABASE_URL, PGHOST)
+    let pool: any = null;
+    try {
+      if (process.env.DATABASE_URL || process.env.NETLIFY_DATABASE_URL || process.env.NEON_DATABASE_URL || process.env.PGHOST) {
+        pool = getPool();
+        await ensureCircularOffersTable(pool);
+      } else {
+        // Safe fallback attempt in case getPool() resolves connection string via internal config or test pool
+        pool = getPool();
+        await ensureCircularOffersTable(pool);
+      }
+    } catch (dbInitErr) {
+      console.warn('[send-circular-email] Database pool initialization notice:', dbInitErr);
+    }
+
+    const brokerUserId = req.headers.get('x-user-id') || body.brokerUserId || body.broker_user_id || 'broker';
 
     // Individual multi-shipowner Zero-Leak dispatch
     for (const recipient of validRecipients) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const offerUrl = `${baseUrl}/circular-offer?token=${rawToken}`;
+
+      if (pool) {
+        try {
+          await pool.query(
+            `INSERT INTO circular_offers (
+               token_hash,
+               circular_ref,
+               fixture_id,
+               cargo_id,
+               broker_user_id,
+               broker_email,
+               lang,
+               shipowner_company_id,
+               shipowner_name,
+               shipowner_email,
+               circular_snapshot_json,
+               status,
+               source,
+               expires_at,
+               created_at,
+               updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'INVITED', 'MAGIC_LINK', NOW() + INTERVAL '15 days', NOW(), NOW())
+             ON CONFLICT (token_hash) DO NOTHING;`,
+            [
+              tokenHash,
+              ref,
+              body.fixtureId || body.fixture_id || null,
+              body.cargoId || body.cargo_id || null,
+              brokerUserId,
+              normalizedBrokerEmail || 'chartering@chartercorepro.com',
+              lang,
+              recipient.companyId ? String(recipient.companyId) : null,
+              recipient.name || recipient.email.split('@')[0] || 'Shipowner',
+              recipient.email,
+              JSON.stringify(circularSnapshot),
+            ]
+          );
+        } catch (dbErr) {
+          console.warn('[send-circular-email] Could not persist circular_offer row:', dbErr);
+        }
+      }
+
       const recipientOpts: BuildCircularEmailOptions = {
         ...emailOpts,
+        ctaUrl: offerUrl,
         recipientGreetingName: recipient.name,
       };
       const personalizedHtml = buildCircularEmailHtml(recipientOpts);
@@ -643,6 +750,7 @@ export default async function handler(req: Request, context: Context): Promise<R
       results.push({
         recipient: recipient.email,
         email_sent: emailSent,
+        offer_url: offerUrl,
         error: emailError || undefined,
       });
     }

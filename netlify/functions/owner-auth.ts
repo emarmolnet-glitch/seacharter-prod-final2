@@ -144,6 +144,14 @@ export default async (request: Request, _context: Context) => {
           }, { status: 400 });
         }
 
+        // Garantizar columnas trial_days y trial_ends_at de forma idempotente (llamadas independientes para PGlite / Postgres)
+        try {
+          await pool.query('ALTER TABLE organizations ADD COLUMN IF NOT EXISTS trial_days integer DEFAULT 15;');
+        } catch (_) {}
+        try {
+          await pool.query("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS trial_ends_at timestamptz DEFAULT (NOW() + INTERVAL '15 days');");
+        } catch (_) {}
+
         // 1. Bloquear secuestro de cuentas existentes: si ya existe, responder 409 Conflict SIN emitir sesión ni cookie
         const existingUserRes = await pool.query(`${targetUserQuery} AND LOWER(u.email) = $1 LIMIT 1;`, [email]);
         if (existingUserRes.rows.length > 0) {
@@ -176,11 +184,13 @@ export default async (request: Request, _context: Context) => {
         // Garantizar que la restricción CHECK admita AGENT / PORT_AGENT antes del INSERT
         await ensureAgentConstraint(pool);
 
+        const trialDays = Number(body.trial_days || body.trialDays) || 15;
+
         const orgRes = await pool.query(`
-          INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at)
-          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days')
-          RETURNING id, name, org_type, subscription_status, trial_ends_at, vetting_status;
-        `, [companyName, orgType]);
+          INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at, trial_days)
+          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days', $3)
+          RETURNING id, name, org_type, subscription_status, trial_ends_at, trial_days, vetting_status;
+        `, [companyName, orgType, trialDays]);
         const org = orgRes.rows[0];
 
         const fullName = rawFullName || (email.split('@')[0] ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Usuario');
@@ -212,6 +222,15 @@ export default async (request: Request, _context: Context) => {
             SET client_is_registered = true, updated_at = NOW()
             WHERE LOWER(client_email) = LOWER($1) OR LOWER(final_recap_email) = LOWER($1);
           `, [user.email]);
+
+          // Vincular ofertas de circular_offers asociadas al correo del armador
+          try {
+            await pool.query(`
+              UPDATE circular_offers
+              SET updated_at = NOW()
+              WHERE LOWER(shipowner_email) = LOWER($1);
+            `, [user.email]);
+          } catch (_) {}
 
           // 2.2 Contabilizar cuántos expedientes previos (broker_fixtures) o invitaciones (guest_invites) corresponden a ese email
           const bfRes = await pool.query(`
@@ -295,9 +314,13 @@ export default async (request: Request, _context: Context) => {
             name: user.org_name,
             orgType: user.org_type,
             subscriptionStatus: user.subscription_status || 'TRIAL',
+            subscription_status: user.subscription_status || 'TRIAL',
             trialEndsAt: computeTrialEndsAt(user.trial_ends_at),
+            trial_ends_at: user.trial_ends_at,
+            trial_days: trialDays,
             vettingStatus: user.vetting_status,
           },
+          trial_days: trialDays,
           linked_expedientes_count,
           claimed_ref,
         }, {
@@ -331,39 +354,114 @@ export default async (request: Request, _context: Context) => {
       }
 
       const user = rows[0];
-      const subStatus = user.subscription_status || 'TRIAL';
+
+      // Verificación de contraseña mediante scrypt
+      const rawPassword = body.password ? String(body.password).trim() : '';
+      if (rawPassword && user.password_hash && typeof user.password_hash === 'string' && user.password_hash.startsWith('scrypt:')) {
+        try {
+          const parts = user.password_hash.split(':');
+          if (parts.length === 3) {
+            const salt = parts[1];
+            const expectedKey = parts[2];
+            const actualKey = crypto.scryptSync(rawPassword, salt, 64).toString('hex');
+            const match = crypto.timingSafeEqual(Buffer.from(actualKey, 'hex'), Buffer.from(expectedKey, 'hex'));
+            if (!match) {
+              return Response.json({ success: false, error: 'Contraseña incorrecta.' }, { status: 401 });
+            }
+          }
+        } catch (_) {
+          return Response.json({ success: false, error: 'Error al verificar credenciales.' }, { status: 401 });
+        }
+      }
+
+      // Verificación de promoción segura a OWNER si el usuario preexistente fue invitado en circular_offers
+      let finalRole = user.role;
+      let finalOrgType = user.org_type;
+      let finalSubStatus = user.subscription_status || 'TRIAL';
+      let finalTrialDays = user.trial_days || 15;
+      let finalTrialEndsAt = user.trial_ends_at;
+
+      const requestedRole = String(body.requested_role || '').trim().toUpperCase();
+      if (requestedRole === 'OWNER' && (user.role === 'CHARTERER' || user.role === 'AGENT')) {
+        let isInvitedShipowner = false;
+        try {
+          const circCheck = await pool.query(
+            `SELECT 1 FROM circular_offers WHERE LOWER(shipowner_email) = LOWER($1) LIMIT 1;`,
+            [user.email]
+          );
+          if (circCheck.rows && circCheck.rows.length > 0) {
+            isInvitedShipowner = true;
+          }
+        } catch (circErr) {
+          console.warn('[owner-auth] Note checking circular_offers for owner promotion:', circErr);
+        }
+
+        if (isInvitedShipowner) {
+          try {
+            await pool.query(`UPDATE users SET role = 'OWNER' WHERE id = $1;`, [user.user_id]);
+            await pool.query(`
+              UPDATE organizations 
+              SET org_type = 'OWNER', 
+                  subscription_status = 'TRIAL', 
+                  trial_days = 15, 
+                  trial_ends_at = COALESCE(trial_ends_at, NOW() + INTERVAL '15 days')
+              WHERE id = $1;
+            `, [user.organization_id]);
+
+            finalRole = 'OWNER';
+            finalOrgType = 'OWNER';
+            finalSubStatus = 'TRIAL';
+            finalTrialDays = 15;
+            finalTrialEndsAt = user.trial_ends_at || new Date(Date.now() + 15 * 86400000).toISOString();
+            user.role = 'OWNER';
+            user.org_type = 'OWNER';
+            user.subscription_status = 'TRIAL';
+            user.trial_days = 15;
+          } catch (upErr) {
+            console.warn('[owner-auth] Note promoting invited shipowner on login:', upErr);
+          }
+        }
+      }
+
+      const subStatus = finalSubStatus;
       const trialEndsAt = subStatus === 'TRIAL'
-        ? computeTrialEndsAt(user.trial_ends_at, user.user_created_at)
-        : (user.trial_ends_at ? new Date(user.trial_ends_at).toISOString() : null);
+        ? computeTrialEndsAt(finalTrialEndsAt, user.user_created_at)
+        : (finalTrialEndsAt ? new Date(finalTrialEndsAt).toISOString() : null);
 
       return Response.json({
         success: true,
-        message: `Sesión iniciada con éxito como ${user.role} (${user.org_name}).`,
+        message: `Sesión iniciada con éxito como ${finalRole} (${user.org_name}).`,
         session: {
           token: user.user_id,
           userId: user.user_id,
           organizationId: user.organization_id,
-          role: user.role,
+          role: finalRole,
           email: user.email,
           fullName: user.full_name,
           orgName: user.org_name,
           subscriptionStatus: subStatus,
           trialEndsAt,
+          trial_days: finalTrialDays,
         },
         user: {
           id: user.user_id,
           email: user.email,
           fullName: user.full_name,
-          role: user.role,
+          role: finalRole,
         },
         organization: {
           id: user.organization_id,
           name: user.org_name,
-          orgType: user.org_type,
+          orgType: finalOrgType,
+          org_type: finalOrgType,
           subscriptionStatus: subStatus,
+          subscription_status: subStatus,
           trialEndsAt,
+          trial_ends_at: finalTrialEndsAt,
+          trial_days: finalTrialDays,
           vettingStatus: user.vetting_status,
-        }
+        },
+        trial_days: finalTrialDays,
       }, {
         headers: {
           'Access-Control-Allow-Origin': '*',

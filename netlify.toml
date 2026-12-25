@@ -125,6 +125,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/guest-circular-offer"
+  to = "/.netlify/functions/guest-circular-offer"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/guest-circular-offer/*"
+  to = "/.netlify/functions/guest-circular-offer"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/share-pda-owner"
   to = "/.netlify/functions/share-pda-owner"
   status = 200
@@ -205,6 +217,18 @@
 [[redirects]]
   from = "/pda-invite/*"
   to = "/pda-invite.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/circular-offer"
+  to = "/circular-offer.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/circular-offer/*"
+  to = "/circular-offer.html"
   status = 200
   force = true
 
@@ -351,6 +375,20 @@
 
 [[headers]]
   for = "/pda-invite.html"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Pragma = "no-cache"
+    Expires = "0"
+
+[[headers]]
+  for = "/circular-offer"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Pragma = "no-cache"
+    Expires = "0"
+
+[[headers]]
+  for = "/circular-offer.html"
   [headers.values]
     Cache-Control = "no-cache, no-store, must-revalidate"
     Pragma = "no-cache"

@@ -17,12 +17,16 @@
 /api/send-pda-invite/* /.netlify/functions/send-pda-invite 200!
 /api/guest-pda-invite /.netlify/functions/guest-pda-invite 200!
 /api/guest-pda-invite/* /.netlify/functions/guest-pda-invite 200!
+/api/guest-circular-offer /.netlify/functions/guest-circular-offer 200!
+/api/guest-circular-offer/* /.netlify/functions/guest-circular-offer 200!
 /api/v1/owner/auth /.netlify/functions/owner-auth 200!
 /api/v1/owner/auth/* /.netlify/functions/owner-auth 200!
 /recap-invite /recap-invite.html 200!
 /recap-invite/* /recap-invite.html 200!
 /pda-invite /pda-invite.html 200!
 /pda-invite/* /pda-invite.html 200!
+/circular-offer /circular-offer.html 200!
+/circular-offer/* /circular-offer.html 200!
 /api/* /.netlify/functions/:splat 200
 /assets/* /assets/:splat 200
 /* /index.html 200

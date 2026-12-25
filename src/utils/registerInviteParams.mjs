@@ -15,6 +15,15 @@ export function sanitizeRole(roleCandidate, fallback = DEFAULT_ROLE) {
     return fallback;
   }
   const normalized = roleCandidate.trim().toUpperCase();
+  if (normalized === 'SHIPOWNER' || normalized === 'OWN' || normalized === 'ARMADOR') {
+    return 'OWNER';
+  }
+  if (normalized === 'PORT_AGENT' || normalized === 'CONSIGNATARIO') {
+    return 'AGENT';
+  }
+  if (normalized === 'SHIPPER' || normalized === 'CARGADOR' || normalized === 'FLETADOR') {
+    return 'CHARTERER';
+  }
   return ALLOWED_ROLES.includes(normalized) ? normalized : fallback;
 }
 
@@ -123,6 +132,9 @@ export function parseRegisterInviteParams(searchQuery, defaultRole = DEFAULT_ROL
   }
   const company = sanitizeCompany(rawCompany);
 
+  const rawTrial = (params.get('trial') || '').trim();
+  const trial = rawTrial === '15' ? 15 : (Number(rawTrial) > 0 ? Number(rawTrial) : null);
+
   return {
     isRegister,
     role,
@@ -130,6 +142,7 @@ export function parseRegisterInviteParams(searchQuery, defaultRole = DEFAULT_ROL
     ref,
     hasRef: Boolean(ref),
     company,
+    trial,
   };
 }
 
@@ -144,7 +157,7 @@ export function cleanRegisterUrlParams() {
   try {
     const url = new URL(window.location.href);
     let changed = false;
-    ['register', 'role', 'email', 'ref', 'company', 'agency'].forEach((k) => {
+    ['register', 'role', 'email', 'ref', 'company', 'agency', 'trial'].forEach((k) => {
       if (url.searchParams.has(k)) {
         url.searchParams.delete(k);
         changed = true;

@@ -971,15 +971,16 @@ export function TopNav() {
     try {
       const isSuper = sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
                       sessionStorage.getItem('seacharter_account_role') === 'super_admin';
-      const roleLock = sessionStorage.getItem('seacharter_account_role');
-      if (isSuper || roleLock === 'broker' || roleLock === 'owner') return false;
+      const roleLock = sessionStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_account_role');
+      const userRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+      if (isSuper || roleLock === 'broker' || roleLock === 'owner' || userRole === 'OWNER') return false;
 
       return Boolean(
         window.isCharterer60Mode?.() ||
         document.body?.classList?.contains('mode-charterer-60') ||
         sessionStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
         localStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
-        ['AGENT', 'PORT_AGENT'].includes(String(sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase())
+        ['AGENT', 'PORT_AGENT'].includes(userRole)
       );
     } catch (_) {
       return false;
@@ -1006,8 +1007,9 @@ export function TopNav() {
       try {
         const isSuper = sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
                         sessionStorage.getItem('seacharter_account_role') === 'super_admin';
-        const roleLock = sessionStorage.getItem('seacharter_account_role');
-        if (isSuper || roleLock === 'broker' || roleLock === 'owner') {
+        const roleLock = sessionStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_account_role');
+        const userRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+        if (isSuper || roleLock === 'broker' || roleLock === 'owner' || userRole === 'OWNER') {
           setIsCharterer60(false);
           return;
         }
@@ -1018,7 +1020,7 @@ export function TopNav() {
           document.body?.classList?.contains('mode-charterer-60') ||
           sessionStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
           localStorage.getItem('seacharter_access_mode') === 'CHARTERER_60' ||
-          ['AGENT', 'PORT_AGENT'].includes(String(sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase())
+          ['AGENT', 'PORT_AGENT'].includes(userRole)
         );
         setIsCharterer60(is60);
       } catch (_) {}

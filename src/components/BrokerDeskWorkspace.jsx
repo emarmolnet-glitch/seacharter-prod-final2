@@ -73,16 +73,32 @@ import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
 import {
   normalizeCargoRef,
+  normalizeVesselForMatch,
   isCargoMatchingFixture,
   getOffersForCargo,
   formatOfferBadgeLabel,
+  getCircularOffersForCargo,
+  getCircularOffersForFixture,
+  formatCircularOfferBadge,
+  mergeAllOffersForCargo,
+  mergeAllOffersForFixture,
+  formatUnifiedOffersBadge,
+  isOfferActiveOnFixture,
 } from '../utils/cargoOfferMatchingHelper.mjs';
 export {
   resolveMaritimeLegGeometry,
   normalizeCargoRef,
+  normalizeVesselForMatch,
   isCargoMatchingFixture,
   getOffersForCargo,
   formatOfferBadgeLabel,
+  getCircularOffersForCargo,
+  getCircularOffersForFixture,
+  formatCircularOfferBadge,
+  mergeAllOffersForCargo,
+  mergeAllOffersForFixture,
+  formatUnifiedOffersBadge,
+  isOfferActiveOnFixture,
 };
 
 export function formatSafeDateTime(dateValue) {
@@ -2168,6 +2184,26 @@ export default function BrokerDeskWorkspace() {
   const [sharePdaResult, setSharePdaResult] = useState(null);
   const [copiedShareSummary, setCopiedShareSummary] = useState(false);
 
+  // Multi-oferta con autoría para Circulares Marítimas
+  const [allCircularOffers, setAllCircularOffers] = useState([]);
+  const [circularOffers, setCircularOffers] = useState([]);
+  const [isLoadingCircularOffers, setIsLoadingCircularOffers] = useState(false);
+  const [cargoOffersModalCargo, setCargoOffersModalCargo] = useState(null);
+  const [manualOfferModalOpen, setManualOfferModalOpen] = useState(false);
+  const [manualOfferForm, setManualOfferForm] = useState({
+    shipownerName: '',
+    shipownerEmail: '',
+    vesselName: '',
+    vesselImo: '',
+    vesselDwt: '',
+    freightRate: '',
+    freightBasis: 'USD_MT',
+    proposedLaycan: '',
+    offerValidity: '',
+    notes: '',
+  });
+  const [isSubmittingManualOffer, setIsSubmittingManualOffer] = useState(false);
+
   // Carga y sincronización de PDAs para el fixture activo en el Drawer
   useEffect(() => {
     if (drawerFixture?.id) {
@@ -2192,12 +2228,246 @@ export default function BrokerDeskWorkspace() {
           }
         })
         .catch(() => setFixturePdaShares([]));
+
+      fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
+        headers: {
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.ok && Array.isArray(d.offers)) {
+            setCircularOffers(d.offers);
+          } else {
+            setCircularOffers([]);
+          }
+        })
+        .catch(() => setCircularOffers([]));
     } else {
       setDrawerPdasList([]);
       setDrawerPdaOverrides({});
       setFixturePdaShares([]);
+      setCircularOffers([]);
     }
   }, [drawerFixture?.id, brokerUserId]);
+
+  // Ofertas de circular consolidadas para el fixture activo en el Drawer (por fixture_id, cargo_id o circular_ref)
+  const drawerCircularOffers = useMemo(() => {
+    if (!drawerFixture) return [];
+    const fixIdStr = String(drawerFixture.id || '');
+    const cargoIdStr = String(drawerFixture.charterer_cargo_id || drawerFixture.cargo_route_id || '');
+    const refStr = String(drawerFixture.reference || drawerFixture.fixture_reference || '').trim().toUpperCase();
+
+    const map = new Map();
+    (circularOffers || []).forEach((o) => map.set(String(o.id), o));
+    (allCircularOffers || []).forEach((o) => {
+      const matchesFix = o.fixture_id && String(o.fixture_id) === fixIdStr;
+      const matchesCargo = cargoIdStr && o.cargo_id && String(o.cargo_id) === cargoIdStr;
+      const matchesRef = refStr && o.circular_ref && String(o.circular_ref).trim().toUpperCase() === refStr;
+      if (matchesFix || matchesCargo || matchesRef) {
+        map.set(String(o.id), o);
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      const timeA = new Date(a.submitted_at || a.created_at || 0).getTime();
+      const timeB = new Date(b.submitted_at || b.created_at || 0).getTime();
+      return timeB - timeA;
+    });
+  }, [drawerFixture, circularOffers, allCircularOffers]);
+
+  // Decisión manual del bróker: aplica explícitamente armador, buque y tarifa al expediente objetivo
+  const handleApplyOfferToFixtureWithTarget = async (off, targetFixture) => {
+    const fix = targetFixture || drawerFixture;
+    if (!fix?.id || !off) return;
+    try {
+      const vName = off.vessel_name || 'TBN';
+      const vImo = off.vessel_imo || null;
+      const vDwt = off.vessel_dwt ? Number(off.vessel_dwt) : null;
+      const oName = off.shipowner_name || '';
+      const fRate = Number(off.freight_rate) || 0;
+      const fBasis = String(off.freight_basis || 'USD_MT').toUpperCase() === 'LUMPSUM' ? 'LUMPSUM' : 'USD_MT';
+
+      const updatePayload = {
+        id: fix.id,
+        broker_user_id: fix.broker_user_id || brokerUserId,
+        vessel_name: vName,
+        linked_vessel_name: vName,
+        vessel_imo: vImo,
+        linked_vessel_imo: vImo,
+        vessel_dwt: vDwt,
+        owner_name: oName,
+        linked_owner_name: oName,
+        freight_rate_usd: fRate,
+        owner_quoted_rate_usd: fRate,
+        rate_basis: fBasis,
+      };
+
+      if (typeof updateBrokerFixture === 'function') {
+        const res = await updateBrokerFixture(updatePayload);
+        if (res && res.success === false && res.error) {
+          throw new Error(res.error);
+        }
+      } else if (typeof updateLinkedVessel === 'function') {
+        const res = await updateLinkedVessel(fix.id, {
+          broker_user_id: fix.broker_user_id || brokerUserId,
+          vessel_name: vName,
+          vessel_imo: vImo,
+          owner_name: oName,
+        });
+        if (res && res.success === false && res.error) {
+          throw new Error(res.error);
+        }
+      }
+
+      // Preservar la oferta activa previa (> 0) en circular_offers ÚNICAMENTE tras guardar con éxito en BD
+      const prevRate = Number(fix.freight_rate_usd ?? fix.freight_rate ?? fix.owner_quoted_rate_usd ?? 0);
+      const prevVessel = String(fix.vessel_name || fix.linked_vessel_name || '').trim();
+      // NUNCA usar fix.counterparty_name: es el cargador/fletador, no el armador
+      const prevOwner = String(fix.owner_name || fix.linked_owner_name || fix.shipowner_name || '').trim();
+
+      const normPrevVessel = normalizeVesselForMatch(prevVessel);
+      const normNewVessel = normalizeVesselForMatch(vName);
+
+      if (prevRate > 0 && prevVessel && prevOwner && (prevRate !== fRate || normPrevVessel !== normNewVessel)) {
+        const existingOffers = [...(allCircularOffers || []), ...(circularOffers || [])];
+        const alreadyArchived = existingOffers.some((co) => {
+          const coRate = Number(co.freight_rate || 0);
+          const coVessel = normalizeVesselForMatch(co.vessel_name || '');
+          const sameVesselAndRate = coRate === prevRate && coVessel === normPrevVessel;
+          return sameVesselAndRate;
+        });
+
+        if (!alreadyArchived) {
+          try {
+            const preservePayload = {
+              action: 'MANUAL_REGISTER',
+              circularRef: fix.reference || fix.fixture_reference || `FIX-${fix.id}`,
+              fixtureId: String(fix.id),
+              cargoId: fix.charterer_cargo_id ? String(fix.charterer_cargo_id) : undefined,
+              shipownerName: prevOwner,
+              shipownerEmail: fix.owner_email || 'archive@shipowner.com',
+              vesselName: prevVessel,
+              vesselImo: fix.vessel_imo || fix.linked_vessel_imo || undefined,
+              vesselDwt: fix.vessel_dwt || fix.linked_vessel_dwt ? Number(fix.vessel_dwt || fix.linked_vessel_dwt) : undefined,
+              freightRate: prevRate,
+              freightBasis: fix.rate_basis || 'USD_MT',
+              notes: 'Oferta previa del expediente preservada automáticamente al cambiar oferta activa',
+            };
+
+            fetch('/api/guest-circular-offer', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-role': 'BROKER',
+                'x-user-id': brokerUserId || 'broker',
+              },
+              body: JSON.stringify(preservePayload),
+            })
+              .then((r) => r.json())
+              .then((data) => {
+                if (data?.ok && data.offer) {
+                  setAllCircularOffers((prev) => [data.offer, ...(prev || []).filter((x) => x.id !== data.offer.id)]);
+                  setCircularOffers((prev) => [data.offer, ...(prev || []).filter((x) => x.id !== data.offer.id)]);
+                }
+              })
+              .catch((err) => console.warn('[BrokerDesk] Auto-preserve previous offer error:', err));
+          } catch (e) {
+            console.warn('[BrokerDesk] Auto-preserve catch:', e);
+          }
+        }
+      }
+
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === fix.id
+            ? {
+                ...item,
+                vessel_name: vName,
+                linked_vessel_name: vName,
+                vessel_imo: vImo,
+                linked_vessel_imo: vImo,
+                vessel_dwt: vDwt || item.vessel_dwt,
+                owner_name: oName,
+                linked_owner_name: oName,
+                counterparty_name: oName || item.counterparty_name,
+                freight_rate_usd: fRate,
+                owner_quoted_rate_usd: fRate,
+                owner_quoted_freight: fRate,
+                freight_rate: fRate,
+                rate_basis: fBasis,
+                selected_offer_uid: off.uid,
+                ownerQuote: {
+                  ...(item.ownerQuote || {}),
+                  rate: fRate,
+                  freightUsd: fRate,
+                  vesselName: vName,
+                  vesselImo: vImo,
+                  ownerName: oName,
+                  status: 'QUOTED_TO_BROKER',
+                },
+              }
+            : item
+        )
+      );
+      showNotice(`Oferta de ${oName} (${vName} · ${fBasis === 'LUMPSUM' ? '$' + fRate.toLocaleString() + ' LS' : '$' + fRate.toFixed(2) + '/MT'}) aplicada como activa en el expediente`, 'success');
+    } catch (err) {
+      console.error('[BrokerDesk] Error applying offer to fixture:', err);
+      showNotice(err?.message || 'Error al aplicar oferta al expediente', 'error');
+    }
+  };
+
+  const handleApplyOfferToFixture = (off) => handleApplyOfferToFixtureWithTarget(off, drawerFixture);
+
+  // Vinculación segura de buque ofertado al expediente sin riesgo de ReferenceError
+  const handleNominateCircularVessel = async (off) => {
+    if (!drawerFixture?.id || !off) return;
+    try {
+      const vName = off.vessel_name || 'TBN';
+      const vImo = off.vessel_imo || null;
+      const vDwt = off.vessel_dwt ? Number(off.vessel_dwt) : null;
+      const oName = off.shipowner_name || '';
+
+      if (typeof updateLinkedVessel === 'function') {
+        await updateLinkedVessel(drawerFixture.id, {
+          broker_user_id: brokerUserId,
+          vessel_name: vName,
+          vessel_imo: vImo,
+          owner_name: oName,
+        });
+      } else if (typeof updateBrokerFixture === 'function') {
+        await updateBrokerFixture({
+          id: drawerFixture.id,
+          broker_user_id: brokerUserId,
+          vessel_name: vName,
+          vessel_imo: vImo,
+          owner_name: oName,
+        });
+      }
+
+      setFixtures((prev) =>
+        prev.map((item) =>
+          item.id === drawerFixture.id
+            ? {
+                ...item,
+                vessel_name: vName,
+                linked_vessel_name: vName,
+                vessel_imo: vImo,
+                linked_vessel_imo: vImo,
+                vessel_dwt: vDwt || item.vessel_dwt,
+                owner_name: oName || item.owner_name,
+                linked_owner_name: oName || item.linked_owner_name,
+              }
+            : item
+        )
+      );
+      showNotice(`Buque ${vName} vinculado al expediente con éxito`, 'success');
+    } catch (err) {
+      console.error('[BrokerDesk] Error nominating circular vessel:', err);
+      showNotice('Error al vincular buque al expediente', 'error');
+    }
+  };
 
   // Mejora no destructiva de window.openPdaManualEditModal para trazabilidad y separación POL/POD
   useEffect(() => {
@@ -3079,6 +3349,7 @@ export default function BrokerDeskWorkspace() {
     bccEmails: [],
     recipients: [],
     isMultiBcc: false,
+    cargoId: null,
     loadPort: '',
     dischargePort: '',
     cargoType: '',
@@ -3551,6 +3822,7 @@ export default function BrokerDeskWorkspace() {
     loadContactsData();
     loadBrokerOrdersData();
     loadOpenPositionsData();
+    loadAllCircularOffers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brokerUserId]);
 
@@ -3576,11 +3848,32 @@ export default function BrokerDeskWorkspace() {
       }),
       loadContactsData(),
       loadOpenPositionsData(),
+      loadAllCircularOffers(),
     ]);
     loadBrokerOrdersData();
     setIsRefreshing(false);
     showNotice('Datos de la Mesa de Operaciones actualizados');
   };
+
+  // Carga global de ofertas de circular para badges de autoría
+  const loadAllCircularOffers = useCallback(async () => {
+    try {
+      const res = await fetch('/api/guest-circular-offer?scope=broker', {
+        headers: {
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.ok && Array.isArray(data.offers)) {
+        setAllCircularOffers(data.offers);
+      } else {
+        setAllCircularOffers([]);
+      }
+    } catch (err) {
+      console.warn('[BrokerDesk] Notice loading all circular offers:', err);
+    }
+  }, [brokerUserId]);
 
   // Cargas Combinadas y Filtradas con Ordenación Prioritaria PRO
   const combinedCargoes = useMemo(() => {
@@ -3653,6 +3946,12 @@ export default function BrokerDeskWorkspace() {
       return bDate - aDate;
     });
   }, [openCargoes, brokerOrders, cargoQuickFilter, archivedCargoIds, hideTerminalCargoes]);
+
+  // Ofertas consolidadas y apiladas para el fixture activo en el Drawer (broker_fixtures + circular_offers + cruce de cargas)
+  const drawerStackedOffers = useMemo(() => {
+    if (!drawerFixture) return [];
+    return mergeAllOffersForFixture(drawerFixture, fixtures, allCircularOffers, combinedCargoes);
+  }, [drawerFixture, fixtures, allCircularOffers, combinedCargoes]);
 
   // Sincronizar campos de oferta ciega al cliente para el fixture activo en el Drawer
   useEffect(() => {
@@ -8502,6 +8801,7 @@ export default function BrokerDeskWorkspace() {
       corridor,
       reference: ref,
       linkedFixtureId,
+      cargoId: party.charterer_cargo_id || party.cargo_route_id || candidate.cargoId || candidate.id || selectedCargo?.id || null,
       currentStatus: party.status || 'INDICATION',
       vesselName,
       lang: 'en',
@@ -8657,6 +8957,7 @@ export default function BrokerDeskWorkspace() {
       corridor: candidate.corridor || 'MED',
       reference: candidate.reference || `REF-${Date.now().toString().slice(-6)}`,
       linkedFixtureId: null,
+      cargoId: candidate.cargoId || candidate.id || selectedCargo?.id || null,
       currentStatus: 'INDICATION',
       vesselName: 'TBN',
       lang: 'en',
@@ -8855,6 +9156,8 @@ export default function BrokerDeskWorkspace() {
         corridor: circularData.corridor,
         brokerEmail: circularData.brokerEmail,
         sendCopyToBroker: Boolean(circularData.sendCopyToBroker),
+        fixtureId: circularData.linkedFixtureId || drawerFixture?.id || undefined,
+        cargoId: circularData.cargoId || drawerFixture?.charterer_cargo_id || selectedCargo?.id || undefined,
       };
 
       const res = await fetch('/api/send-circular-email', {
@@ -8877,6 +9180,18 @@ export default function BrokerDeskWorkspace() {
           'success'
         );
         setCircularModalOpen(false);
+
+        if (drawerFixture?.id) {
+          fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
+            headers: { 'x-role': 'BROKER', 'x-user-id': brokerUserId || 'broker' },
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok && Array.isArray(d.offers)) setCircularOffers(d.offers);
+            })
+            .catch(() => {});
+        }
+        loadAllCircularOffers();
       } else {
         showNotice(data.error || 'Error al enviar circular vía Resend', 'error');
       }
@@ -8885,6 +9200,79 @@ export default function BrokerDeskWorkspace() {
       showNotice('Error de conexión al enviar la circular por correo', 'error');
     } finally {
       setIsSendingCircularEmail(false);
+    }
+  };
+
+  const handleRegisterManualOffer = async (e) => {
+    if (e) e.preventDefault();
+    if (!manualOfferForm.shipownerName.trim() || !manualOfferForm.vesselName.trim() || !manualOfferForm.freightRate) {
+      showNotice('Indique armador, nombre de buque y flete', 'error');
+      return;
+    }
+    setIsSubmittingManualOffer(true);
+    try {
+      const payload = {
+        action: 'MANUAL_REGISTER',
+        circularRef: drawerFixture?.reference || drawerFixture?.fixture_reference || `FIX-${drawerFixture?.id || 'EXP'}`,
+        fixtureId: drawerFixture?.id ? String(drawerFixture.id) : undefined,
+        cargoId: drawerFixture?.charterer_cargo_id ? String(drawerFixture.charterer_cargo_id) : undefined,
+        shipownerName: manualOfferForm.shipownerName.trim(),
+        shipownerEmail: manualOfferForm.shipownerEmail.trim() || 'manual@shipowner.com',
+        vesselName: manualOfferForm.vesselName.trim(),
+        vesselImo: manualOfferForm.vesselImo.trim() || undefined,
+        vesselDwt: manualOfferForm.vesselDwt ? Number(manualOfferForm.vesselDwt) : undefined,
+        freightRate: Number(manualOfferForm.freightRate),
+        freightBasis: manualOfferForm.freightBasis || 'USD_MT',
+        proposedLaycan: manualOfferForm.proposedLaycan.trim() || undefined,
+        offerValidity: manualOfferForm.offerValidity.trim() || undefined,
+        notes: manualOfferForm.notes.trim() || undefined,
+      };
+
+      const res = await fetch('/api/guest-circular-offer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': 'BROKER',
+          'x-user-id': brokerUserId || 'broker',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        showNotice('Oferta de armador registrada con éxito en el expediente', 'success');
+        setManualOfferModalOpen(false);
+        setManualOfferForm({
+          shipownerName: '',
+          shipownerEmail: '',
+          vesselName: '',
+          vesselImo: '',
+          vesselDwt: '',
+          freightRate: '',
+          freightBasis: 'USD_MT',
+          proposedLaycan: '',
+          offerValidity: '',
+          notes: '',
+        });
+        if (drawerFixture?.id) {
+          fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
+            headers: { 'x-role': 'BROKER', 'x-user-id': brokerUserId || 'broker' },
+          })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.ok && Array.isArray(d.offers)) setCircularOffers(d.offers);
+            })
+            .catch(() => {});
+        }
+        loadAllCircularOffers();
+      } else {
+        showNotice(data.error || 'Error al registrar oferta manual', 'error');
+      }
+    } catch (err) {
+      console.error('[BrokerDesk] Error registering manual circular offer:', err);
+      showNotice('Error de conexión al registrar la oferta', 'error');
+    } finally {
+      setIsSubmittingManualOffer(false);
     }
   };
 
@@ -11485,21 +11873,22 @@ export default function BrokerDeskWorkspace() {
                             return null;
                           })()}
 
-                          {/* Pastilla / Aviso Clicable de Ofertas Recibidas en broker_fixtures */}
+                          {/* Pastilla / Aviso Clicable de Ofertas Recibidas en broker_fixtures y circulares */}
                           {(() => {
-                            const cargoOffers = getOffersForCargo(cargo, fixtures);
-                            const badgeLabel = formatOfferBadgeLabel(cargoOffers);
-                            if (!badgeLabel || cargoOffers.length === 0) return null;
+                            const mergedCargoOffers = mergeAllOffersForCargo(cargo, fixtures, allCircularOffers);
+                            const badgeLabel = formatUnifiedOffersBadge(mergedCargoOffers);
+                            if (!badgeLabel) return null;
+                            const fixOffers = getOffersForCargo(cargo, fixtures);
                             return (
                               <div className="mt-2 pt-1.5 border-t border-emerald-100/80">
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleJumpToOffers(cargoOffers);
+                                    setCargoOffersModalCargo(cargo);
                                   }}
                                   className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow-xs hover:shadow-sm transition flex items-center justify-between gap-1.5 cursor-pointer group"
-                                  title="Ver oferta(s) recibida(s) en Pipeline Fixtures"
+                                  title="Ver comparativa apilada de ofertas recibidas"
                                 >
                                   <span className="flex items-center gap-1.5 truncate">
                                     <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
@@ -12282,8 +12671,9 @@ export default function BrokerDeskWorkspace() {
             {selectedCargo && (() => {
               const isPortalCargo = selectedCargo.cargo_source === 'charterer_portal' || (!selectedCargo.isPrivateOrder && !selectedCargo.is_private && !selectedCargo.chartererName);
               const isProCargo = isPortalCargo && (selectedCargo.shipper_plan_tier === 'pro' || selectedCargo.is_pro || selectedCargo.plan_tier === 'pro');
-              const activeCargoOffers = getOffersForCargo(selectedCargo, fixtures);
-              const activeCargoBadgeLabel = formatOfferBadgeLabel(activeCargoOffers);
+              const activeMergedOffers = mergeAllOffersForCargo(selectedCargo, fixtures, allCircularOffers);
+              const activeCargoBadgeLabel = formatUnifiedOffersBadge(activeMergedOffers);
+              const activeFixOffers = getOffersForCargo(selectedCargo, fixtures);
               return (
                 <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200 flex flex-col gap-1.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
@@ -12300,10 +12690,10 @@ export default function BrokerDeskWorkspace() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleJumpToOffers(activeCargoOffers);
+                            setCargoOffersModalCargo(selectedCargo);
                           }}
                           className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
-                          title="Abrir oferta(s) recibida(s) de esta carga en Pipeline Fixtures"
+                          title="Abrir comparativa apilada de ofertas de esta carga"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
                           <span>{activeCargoBadgeLabel}</span>
@@ -13486,6 +13876,21 @@ export default function BrokerDeskWorkspace() {
                                   );
                                 })()}
                               </div>
+
+                              {/* Badge de Ofertas de Armadores Recibidas (Comparativa Unificada) */}
+                              {(() => {
+                                const mergedFixtureOffers = mergeAllOffersForFixture(f, fixtures, allCircularOffers, combinedCargoes);
+                                const fBadge = formatUnifiedOffersBadge(mergedFixtureOffers);
+                                if (!fBadge) return null;
+                                return (
+                                  <div className="mt-1.5">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs" title="Ofertas recibidas de armadores con autoría exacta">
+                                      <i className="fa-solid fa-tags text-emerald-600 text-[8px]"></i>
+                                      <span>{fBadge}</span>
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             {/* Columna 2: Laycan / Ventana */}
@@ -13779,9 +14184,14 @@ export default function BrokerDeskWorkspace() {
               f.owner_quoted_freight ||
               f.owner_quoted_at
             );
-            const ownerQuotedRate = ownerQuoteObj?.rate ?? f.owner_quoted_rate_usd ?? f.owner_quoted_freight ?? f.freight_rate_usd;
-            const ownerQuotedVessel = ownerQuoteObj?.vesselName || f.linked_vessel_name || f.owner_quoted_vessel || f.vessel_name || 'TBN';
-            const ownerQuotedImo = ownerQuoteObj?.vesselImo || f.linked_vessel_imo || f.vessel_imo || null;
+            const activeRate = (f.freight_rate_usd != null && Number(f.freight_rate_usd) > 0)
+              ? Number(f.freight_rate_usd)
+              : (f.owner_quoted_rate_usd != null && Number(f.owner_quoted_rate_usd) > 0)
+              ? Number(f.owner_quoted_rate_usd)
+              : (ownerQuoteObj?.rate ?? f.owner_quoted_freight ?? f.freight_rate_usd);
+            const ownerQuotedRate = activeRate;
+            const ownerQuotedVessel = f.vessel_name || f.linked_vessel_name || ownerQuoteObj?.vesselName || f.owner_quoted_vessel || 'TBN';
+            const ownerQuotedImo = f.vessel_imo || f.linked_vessel_imo || ownerQuoteObj?.vesselImo || null;
             const ownerQuotedNotes = ownerQuoteObj?.notes || f.owner_quote_notes || f.owner_quoted_notes || '';
             const ownerQuotedAt = ownerQuoteObj?.quotedAt || f.owner_quoted_at || null;
 
@@ -14322,6 +14732,196 @@ export default function BrokerDeskWorkspace() {
                       </span>
                     </div>
                   ) : null}
+
+                  {/* TARJETA COMPACTA: COMPARATIVA APILADA DE TODAS LAS OFERTAS DEL EMBARQUE (PARTE SUPERIOR VISIBLE) */}
+                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-xs font-bold">
+                          <i className="fa-solid fa-tags"></i>
+                        </div>
+                        <div>
+                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                            <span>Ofertas de Armadores del Embarque</span>
+                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-teal-100 text-teal-800 font-mono">
+                              {drawerStackedOffers.length}
+                            </span>
+                          </h4>
+                          <p className="text-[10px] text-slate-500 font-medium">
+                            Comparativa apilada de todas las ofertas y decisión manual del bróker
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setManualOfferModalOpen(true)}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          title="Registrar oferta recibida por email o WhatsApp"
+                        >
+                          <i className="fa-solid fa-plus text-slate-500 text-[9px]"></i>
+                          <span>+ Oferta Manual</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (drawerFixture?.id) {
+                              setIsLoadingCircularOffers(true);
+                              fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
+                                headers: { 'x-role': 'BROKER', 'x-user-id': brokerUserId || 'broker' },
+                              })
+                                .then((r) => r.json())
+                                .then((d) => {
+                                  if (d.ok && Array.isArray(d.offers)) setCircularOffers(d.offers);
+                                })
+                                .catch(() => {})
+                                .finally(() => {
+                                  setIsLoadingCircularOffers(false);
+                                  loadAllCircularOffers();
+                                });
+                            }
+                          }}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition cursor-pointer"
+                          title="Recargar ofertas recibidas"
+                        >
+                          <i className={`fa-solid fa-arrows-rotate text-[9px] ${isLoadingCircularOffers ? 'fa-spin' : ''}`}></i>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Lista apilada de ofertas (ordenada por tarifa ascendente) o estado vacío */}
+                    {isLoadingCircularOffers ? (
+                      <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                        <i className="fa-solid fa-spinner fa-spin text-teal-600"></i>
+                        <span>Cargando ofertas del embarque...</span>
+                      </div>
+                    ) : drawerStackedOffers.length === 0 ? (
+                      <div className="p-3 bg-slate-50 rounded-lg border border-dashed border-slate-200 text-center space-y-1">
+                        <p className="text-[11px] font-semibold text-slate-600">
+                          Sin ofertas de armadores registradas aún para este embarque
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          Envíe una Circular Marítima para emitir Magic Links únicos o registre una oferta manual.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {drawerStackedOffers.map((off, idx) => {
+                          const rateNum = Number(off.freight_rate || 0);
+                          const isLump = String(off.freight_basis || 'USD_MT').toUpperCase() === 'LUMPSUM';
+                          const rateStr = isLump
+                            ? `USD ${rateNum.toLocaleString('en-US', { minimumFractionDigits: 2 })} Lump`
+                            : `USD ${rateNum.toFixed(2)}/MT`;
+
+                          const isBestRate = idx === 0 && drawerStackedOffers.length >= 2 && rateNum > 0;
+                          const isActiveOnFixture = Boolean(off.isActiveOnFixture);
+
+                          return (
+                            <div
+                              key={off.uid || off.id}
+                              className={`p-2.5 rounded-lg border transition space-y-1.5 shadow-2xs ${
+                                isActiveOnFixture
+                                  ? 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200'
+                                  : isBestRate
+                                  ? 'bg-amber-50/30 border-amber-300'
+                                  : 'bg-white border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-slate-900 text-xs">
+                                    {off.shipowner_name}
+                                  </span>
+                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                    off.originType === 'CIRCULAR'
+                                      ? (off.sourceLabel === 'Magic Link' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700')
+                                      : 'bg-blue-100 text-blue-800'
+                                  }`}>
+                                    {off.sourceLabel}
+                                  </span>
+                                  {isBestRate && (
+                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                      ✦ Mejor tarifa
+                                    </span>
+                                  )}
+                                  {isActiveOnFixture && (
+                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                      Activa en expediente
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono font-black text-xs text-teal-800">
+                                  {rateStr}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] text-slate-600 flex-wrap gap-1">
+                                <span className="font-semibold text-slate-800 flex items-center gap-1">
+                                  <i className="fa-solid fa-ship text-[10px] text-slate-400"></i>
+                                  <span>{off.vessel_name}</span>
+                                  {off.vessel_imo ? <span className="text-slate-400 font-mono">({off.vessel_imo})</span> : null}
+                                  {off.vessel_dwt ? <span className="text-slate-500 font-mono">· {Number(off.vessel_dwt).toLocaleString()} DWT</span> : null}
+                                </span>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500">
+                                  {off.proposed_laycan && (
+                                    <span>
+                                      Laycan: <strong className="text-slate-700">{off.proposed_laycan}</strong>
+                                    </span>
+                                  )}
+                                  {off.offer_validity && (
+                                    <span>
+                                      Validez: <strong className="text-slate-700">{off.offer_validity}</strong>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {off.shipowner_notes && (
+                                <p className="text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100 truncate">
+                                  {off.shipowner_notes}
+                                </p>
+                              )}
+
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
+                                <span className="text-slate-400 font-mono">
+                                  {off.submitted_at ? new Date(off.submitted_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recibida'}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {off.shipowner_email && (
+                                    <a
+                                      href={`mailto:${encodeURIComponent(off.shipowner_email)}?subject=${encodeURIComponent(`RE: Oferta Buque ${off.vessel_name} · Flete ${rateStr} · Ref ${off.reference || ''}`)}`}
+                                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition flex items-center gap-1"
+                                      title="Responder o contraofertar directamente al armador por correo"
+                                    >
+                                      <i className="fa-solid fa-reply text-[8px]"></i>
+                                      <span>Contraofertar</span>
+                                    </a>
+                                  )}
+                                  {isActiveOnFixture ? (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                      <i className="fa-solid fa-circle-check text-[9px]"></i>
+                                      <span>Activa</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyOfferToFixture(off)}
+                                      className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold border border-teal-200 transition flex items-center gap-1 cursor-pointer"
+                                      title="Aplicar explícitamente esta oferta como la activa en el expediente (armador, buque y tarifa)"
+                                    >
+                                      <i className="fa-solid fa-check text-[8px]"></i>
+                                      <span>Usar esta oferta</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Banner de Aviso de Ausencia de Mandato Verificado */}
                   {f.mandate_verified === false && (
@@ -15445,7 +16045,7 @@ export default function BrokerDeskWorkspace() {
                       })()}
                     </div>
                   </div>
-                    </div>
+                </div>
 
                     {/* Columna Derecha (xl:col-span-7 space-y-4): Sección Circuito Cerrado */}
                     <div className="xl:col-span-7 space-y-4">                  {/* SECCIÓN CIRCUITO CERRADO: FIXTURE RECAP & CHARTER PARTY */}
@@ -21398,6 +21998,344 @@ export default function BrokerDeskWorkspace() {
                 <span>{isSharingPda ? 'Enviando al Armador...' : (sharePdaResult ? 'Reenviar al Armador' : 'Confirmar y Enviar al Armador')}</span>
               </button>
             </footer>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: COMPARATIVA DE OFERTAS DE CARGA SIN EXPEDIENTE CREADO
+          ========================================================================= */}
+      {cargoOffersModalCargo && (() => {
+        const cOffers = mergeAllOffersForCargo(cargoOffersModalCargo, fixtures, allCircularOffers);
+        const linkedFixtures = getOffersForCargo(cargoOffersModalCargo, fixtures);
+        const primaryFixture = linkedFixtures[0] || null;
+        return (
+          <div
+            data-modal-backdrop="true"
+            className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCargoOffersModalCargo(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in duration-150"
+            >
+              <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center text-xs font-bold">
+                    <i className="fa-solid fa-tags"></i>
+                  </div>
+                  <div>
+                    <h3 className="font-black text-sm text-slate-900">
+                      Ofertas de Armadores Recibidas ({cOffers.length})
+                    </h3>
+                    <p className="text-[10px] text-slate-500">
+                      {cargoOffersModalCargo.polName || cargoOffersModalCargo.loadPort || 'POL'} &rarr; {cargoOffersModalCargo.podName || cargoOffersModalCargo.dischargePort || 'POD'} · {Number(cargoOffersModalCargo.cargoQtyMt || cargoOffersModalCargo.quantity_mt || 0).toLocaleString()} MT
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {linkedFixtures.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCargoOffersModalCargo(null);
+                        handleJumpToOffers(linkedFixtures);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200 transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                      title="Abrir expediente activo en Pipeline Fixtures"
+                    >
+                      <span>Abrir expediente en Pipeline &rarr;</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCargoOffersModalCargo(null)}
+                    className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                  >
+                    <i className="fa-solid fa-xmark text-sm"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 space-y-2.5 overflow-y-auto flex-1 text-xs">
+                {cOffers.length === 0 ? (
+                  <p className="text-slate-500 text-center py-6">No hay ofertas registradas para esta carga.</p>
+                ) : (
+                  cOffers.map((off, idx) => {
+                    const rateNum = Number(off.freight_rate || 0);
+                    const isLump = String(off.freight_basis || 'USD_MT').toUpperCase() === 'LUMPSUM';
+                    const rateStr = isLump
+                      ? `USD ${rateNum.toLocaleString('en-US', { minimumFractionDigits: 2 })} Lump`
+                      : `USD ${rateNum.toFixed(2)}/MT`;
+                    const isBestRate = idx === 0 && cOffers.length >= 2 && rateNum > 0;
+
+                    return (
+                      <div
+                        key={off.uid || off.id}
+                        className={`p-3 rounded-xl border transition space-y-1.5 shadow-2xs ${
+                          isBestRate ? 'bg-amber-50/40 border-amber-300' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 text-xs">{off.shipowner_name}</span>
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-100 text-indigo-800">
+                              {off.sourceLabel}
+                            </span>
+                            {isBestRate && (
+                              <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                ✦ Mejor tarifa
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono font-black text-xs text-teal-800">{rateStr}</span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-600 flex-wrap gap-1">
+                          <span className="font-semibold text-slate-800">
+                            {off.vessel_name} {off.vessel_imo ? `(${off.vessel_imo})` : ''} {off.vessel_dwt ? `· ${Number(off.vessel_dwt).toLocaleString()} DWT` : ''}
+                          </span>
+                          {off.proposed_laycan && (
+                            <span className="text-[10px] text-slate-500">Laycan: <strong className="text-slate-700">{off.proposed_laycan}</strong></span>
+                          )}
+                        </div>
+
+                        {off.shipowner_notes && (
+                          <p className="text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100">{off.shipowner_notes}</p>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
+                          <span className="text-slate-400 font-mono">
+                            {off.submitted_at ? new Date(off.submitted_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recibida'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {off.shipowner_email && (
+                              <a
+                                href={`mailto:${encodeURIComponent(off.shipowner_email)}?subject=${encodeURIComponent(`RE: Oferta Buque ${off.vessel_name} · Flete ${rateStr}`)}`}
+                                className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition flex items-center gap-1"
+                              >
+                                <i className="fa-solid fa-reply text-[8px]"></i>
+                                <span>Contraofertar</span>
+                              </a>
+                            )}
+                            {primaryFixture && (() => {
+                              const isActiveOnPrimary = Boolean(off.isActiveOnFixture);
+                              return isActiveOnPrimary ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                  <i className="fa-solid fa-circle-check text-[9px]"></i>
+                                  <span>Activa</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyOfferToFixtureWithTarget(off, primaryFixture)}
+                                  className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold border border-teal-200 transition flex items-center gap-1 cursor-pointer"
+                                  title="Aplicar explícitamente esta oferta como la activa en el expediente (armador, buque y tarifa)"
+                                >
+                                  <i className="fa-solid fa-check text-[8px]"></i>
+                                  <span>Usar esta oferta</span>
+                                </button>
+                              );
+                            })()}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setCargoOffersModalCargo(null)}
+                  className="px-3 py-1.5 rounded bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =========================================================================
+          MODAL: REGISTRO MANUAL DE OFERTA DE ARMADOR
+          ========================================================================= */}
+      {manualOfferModalOpen && (
+        <div
+          data-modal-backdrop="true"
+          className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setManualOfferModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in duration-150"
+          >
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-teal-100 text-teal-800 flex items-center justify-center text-xs font-bold">
+                  <i className="fa-solid fa-tags"></i>
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-slate-900">Registrar Oferta de Armador (Manual)</h3>
+                  <p className="text-[10px] text-slate-500">Añade al comparativo ofertas recibidas por correo o chat</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualOfferModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+              >
+                <i className="fa-solid fa-xmark text-sm"></i>
+              </button>
+            </div>
+
+            <form onSubmit={handleRegisterManualOffer} className="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Armador / Empresa *</label>
+                  <input
+                    type="text"
+                    required
+                    value={manualOfferForm.shipownerName}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, shipownerName: e.target.value })}
+                    placeholder="Ej. Naviera del Mediterráneo"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs text-slate-900 font-semibold"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email Armador</label>
+                  <input
+                    type="email"
+                    value={manualOfferForm.shipownerEmail}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, shipownerEmail: e.target.value })}
+                    placeholder="chartering@naviera.com"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Buque *</label>
+                  <input
+                    type="text"
+                    required
+                    value={manualOfferForm.vesselName}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, vesselName: e.target.value })}
+                    placeholder="M/V SEA TRADER"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs text-slate-900 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">IMO (Opcional)</label>
+                  <input
+                    type="text"
+                    value={manualOfferForm.vesselImo}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, vesselImo: e.target.value })}
+                    placeholder="9123456"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">DWT (MT)</label>
+                  <input
+                    type="number"
+                    value={manualOfferForm.vesselDwt}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, vesselDwt: e.target.value })}
+                    placeholder="5500"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Flete Ofertado *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={manualOfferForm.freightRate}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, freightRate: e.target.value })}
+                    placeholder="27.50"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs font-mono font-bold text-teal-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Base Flete</label>
+                  <select
+                    value={manualOfferForm.freightBasis}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, freightBasis: e.target.value })}
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs bg-white font-semibold"
+                  >
+                    <option value="USD_MT">USD/MT</option>
+                    <option value="LUMPSUM">Lumpsum</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Laycan Propuesto</label>
+                  <input
+                    type="text"
+                    value={manualOfferForm.proposedLaycan}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, proposedLaycan: e.target.value })}
+                    placeholder="12-16 Jan / Open Bejaia"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Validez</label>
+                  <input
+                    type="text"
+                    value={manualOfferForm.offerValidity}
+                    onChange={(e) => setManualOfferForm({ ...manualOfferForm, offerValidity: e.target.value })}
+                    placeholder="Firme 24h / Hasta 18:00 CET"
+                    className="w-full h-8 border border-slate-300 rounded px-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Notas / Observaciones</label>
+                <textarea
+                  rows={2}
+                  value={manualOfferForm.notes}
+                  onChange={(e) => setManualOfferForm({ ...manualOfferForm, notes: e.target.value })}
+                  placeholder="Condiciones, grúas, bodega..."
+                  className="w-full border border-slate-300 rounded p-2 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setManualOfferModalOpen(false)}
+                  className="px-3 py-1.5 border border-slate-300 rounded text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingManualOffer}
+                  className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded text-xs font-black shadow-xs disabled:opacity-60 cursor-pointer"
+                >
+                  {isSubmittingManualOffer ? 'Guardando...' : 'Guardar Oferta'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
