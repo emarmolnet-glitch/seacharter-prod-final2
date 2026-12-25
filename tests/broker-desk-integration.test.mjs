@@ -1142,7 +1142,7 @@ test('21. Matching Marítimo Real por Mercancía, Tonelaje y Flota en Broker Des
     });
 
     assert.ok(capturedUrl, 'fetch debe haberse invocado');
-    const parsed = new URL(capturedUrl);
+    const parsed = new URL(capturedUrl, 'http://localhost');
     assert.equal(parsed.pathname, '/api/broker-match');
     assert.equal(parsed.searchParams.get('cargoProduct'), 'Big Bags');
     assert.equal(parsed.searchParams.get('cargoQtyMt'), '12000');
@@ -2070,7 +2070,7 @@ test('31. Capa Barcos Open y Proximidad AIS en Matching Marítimo de Broker Desk
 
     assert.equal(resWithCoords.success, true);
     assert.equal(resWithCoords.shipowners.length, 3);
-    const parsedWith = new URL(capturedUrls[0]);
+    const parsedWith = new URL(capturedUrls[0], 'http://localhost');
     assert.equal(parsedWith.searchParams.get('polLat'), '36.75');
     assert.equal(parsedWith.searchParams.get('polLon'), '5.08');
 
@@ -2084,7 +2084,7 @@ test('31. Capa Barcos Open y Proximidad AIS en Matching Marítimo de Broker Desk
       polLon: 'invalido',
     });
 
-    const parsedWithout = new URL(capturedUrls[1]);
+    const parsedWithout = new URL(capturedUrls[1], 'http://localhost');
     assert.equal(parsedWithout.searchParams.has('polLat'), false, 'polLat no debe incluirse si es null');
     assert.equal(parsedWithout.searchParams.has('polLon'), false, 'polLon no debe incluirse si no es número finito');
   } finally {
@@ -3427,7 +3427,7 @@ test('49. Modal Solicitud de PDA para Agentes, Bóveda de PDAs en Expediente y C
 
   // Botones de acción del modal PDA
   assert.match(brokerDeskSource, /Copiar Solicitud PDA/, 'Debe incluir botón Copiar Solicitud PDA');
-  assert.match(brokerDeskSource, /Enviar por Email \(mailto \/ Outlook\)/, 'Debe incluir botón Enviar por Email');
+  assert.match(brokerDeskSource, /Abrir en Outlook \(\.EML HTML\)|Enviar por Email \(mailto \/ Outlook\)/, 'Debe incluir botón Abrir en Outlook (.EML HTML)');
   assert.match(brokerDeskSource, /Copiar para WhatsApp/, 'Debe incluir botón Copiar para WhatsApp');
 
   // =========================================================================
