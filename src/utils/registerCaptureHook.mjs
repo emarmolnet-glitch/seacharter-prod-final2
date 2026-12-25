@@ -243,7 +243,30 @@ export function navigateToRolePortal(role) {
   const targetRole = sanitizeRole(role);
 
   try {
-    if (rawRole === 'AGENT' || rawRole === 'PORT_AGENT' || targetRole === 'AGENT' || targetRole === 'CHARTERER') {
+    if (targetRole === 'OWNER') {
+      try {
+        sessionStorage.setItem('seacharter_access_mode', 'FULL');
+        localStorage.setItem('seacharter_access_mode', 'FULL');
+        sessionStorage.removeItem('seacharter_charterer_60');
+        localStorage.removeItem('seacharter_charterer_60');
+        sessionStorage.setItem('seacharter_account_role', 'owner');
+        localStorage.setItem('seacharter_account_role', 'owner');
+        sessionStorage.setItem('seacharter_user_role', 'OWNER');
+        localStorage.setItem('seacharter_user_role', 'OWNER');
+        sessionStorage.setItem('seacharter_subscription_status', 'TRIAL');
+        localStorage.setItem('seacharter_subscription_status', 'TRIAL');
+        sessionStorage.setItem('seacharter_trial_days', '15');
+        localStorage.setItem('seacharter_trial_days', '15');
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+
+      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
+      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('owner');
+      if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
+
+      if (typeof window.switchTab === 'function') window.switchTab('OWNER');
+      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
+    } else if (rawRole === 'AGENT' || rawRole === 'PORT_AGENT' || targetRole === 'AGENT' || targetRole === 'CHARTERER') {
       // Consignatarios, Agentes Portuarios y Cargadores en Trial quedan estrictamente anclados en Modo Cargador 60€
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('charterer');
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(true);
@@ -275,23 +298,6 @@ export function navigateToRolePortal(role) {
       }
 
       if (typeof window.switchTab === 'function') window.switchTab('SHIPPER');
-      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
-    } else if (targetRole === 'OWNER') {
-      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
-      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('owner');
-      if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
-
-      try {
-        sessionStorage.setItem('seacharter_access_mode', 'FULL');
-        localStorage.setItem('seacharter_access_mode', 'FULL');
-        sessionStorage.setItem('seacharter_account_role', 'owner');
-        localStorage.setItem('seacharter_account_role', 'owner');
-        sessionStorage.setItem('seacharter_user_role', 'OWNER');
-        localStorage.setItem('seacharter_user_role', 'OWNER');
-        document.body?.classList?.remove('mode-charterer-60');
-      } catch (_) {}
-
-      if (typeof window.switchTab === 'function') window.switchTab('OWNER');
       if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     } else if (targetRole === 'SUPER_ADMIN' || rawRole === 'SUPER_ADMIN' || rawRole === 'ADMIN') {
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
@@ -480,10 +486,10 @@ export function ensureRegisterModalElement() {
           </button>
         </div>
 
-        <!-- Franja de vinculación de expediente (discreta, solo cuando viene ref) -->
+        <!-- Franja de vinculación de expediente (aviso amarillo contextual cuando viene ref o trial) -->
         <div id="register-ref-banner-container" class="px-6 pt-3 pb-0 hidden">
-          <div id="register-ref-banner" class="p-3 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs flex items-start gap-2.5 shadow-xs">
-            <span class="text-indigo-600 font-bold shrink-0 text-sm mt-0.5">📁</span>
+          <div id="register-ref-banner" class="p-3 rounded-xl bg-amber-50/90 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5 shadow-xs">
+            <span class="text-amber-600 font-bold shrink-0 text-sm mt-0.5">✦</span>
             <span id="register-ref-banner-text" class="font-semibold leading-relaxed"></span>
           </div>
         </div>
@@ -550,13 +556,14 @@ export function ensureRegisterModalElement() {
               class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-semibold text-slate-900 bg-slate-50 cursor-pointer"
             >
               <option value="AGENT">Consignatario / Agencia Portuaria (Portal Consignatario)</option>
-              <option value="OWNER">Armador / Naviera (Portal Armador & Flota)</option>
+              <option value="OWNER">Armador / Propietario de Buques (Portal Armador)</option>
               <option value="CHARTERER">Cargador / Fletador (Portal Cargador)</option>
               <option value="BROKER">Bróker Marítimo (Mesa Bóveda Bróker)</option>
             </select>
           </div>
 
           <input type="hidden" id="register-input-ref" name="ref" value="" />
+          <input type="hidden" id="register-input-trial" name="trial" value="" />
 
           <div class="pt-1">
             <button
@@ -697,9 +704,9 @@ export function ensureRegisterModalElement() {
 }
 
 /**
- * Abre el modal/muro de registro y precarga los campos email, role, ref y company.
+ * Abre el modal/muro de registro y precarga los campos email, role, ref, company y trial.
  */
-export function openRegisterModal({ role, email, ref, company } = {}) {
+export function openRegisterModal({ role, email, ref, company, trial } = {}) {
   activateRegisterGate();
 
   const modal = ensureRegisterModalElement();
@@ -709,6 +716,7 @@ export function openRegisterModal({ role, email, ref, company } = {}) {
   const targetEmail = sanitizeEmail(email);
   const targetRef = sanitizeRef(ref);
   const targetCompany = sanitizeCompany(company);
+  const targetTrial = trial === 15 || trial === '15' ? 15 : (Number(trial) > 0 ? Number(trial) : null);
 
   const getEl = (sel) => (typeof modal?.querySelector === 'function' ? modal.querySelector(sel) : null) || (typeof document?.getElementById === 'function' ? document.getElementById(sel.replace(/^#/, '')) : null);
 
@@ -731,6 +739,27 @@ export function openRegisterModal({ role, email, ref, company } = {}) {
   const roleSelect = getEl('#register-select-role');
   if (roleSelect && targetRole) {
     roleSelect.value = targetRole;
+    if (typeof roleSelect.setAttribute === 'function') {
+      roleSelect.setAttribute('value', targetRole);
+    }
+    const opts = roleSelect.options || (roleSelect.querySelectorAll ? roleSelect.querySelectorAll('option') : []);
+    for (let i = 0; i < opts.length; i++) {
+      const opt = opts[i];
+      if (String(opt.value || '').toUpperCase() === targetRole.toUpperCase()) {
+        opt.selected = true;
+        if (typeof opt.setAttribute === 'function') {
+          opt.setAttribute('selected', 'selected');
+        }
+        if ('selectedIndex' in roleSelect) {
+          roleSelect.selectedIndex = i;
+        }
+      } else {
+        opt.selected = false;
+        if (typeof opt.removeAttribute === 'function') {
+          opt.removeAttribute('selected');
+        }
+      }
+    }
   }
 
   const fullnameInput = getEl('#register-input-fullname');
@@ -749,12 +778,24 @@ export function openRegisterModal({ role, email, ref, company } = {}) {
     }
   }
 
-  // Franja de expediente si ref viene informado
+  const trialInput = getEl('#register-input-trial');
+  if (trialInput) {
+    trialInput.value = targetTrial ? String(targetTrial) : (targetRole === 'OWNER' ? '15' : '');
+    if (typeof trialInput.setAttribute === 'function') {
+      trialInput.setAttribute('value', trialInput.value);
+    }
+  }
+
+  // Franja de expediente si ref viene informado y soporte de trial=15
   const bannerContainer = getEl('#register-ref-banner-container');
   const bannerText = getEl('#register-ref-banner-text');
 
   if (bannerContainer && bannerText) {
-    if (targetRef) {
+    if (targetRole === 'OWNER' && targetTrial === 15) {
+      const refMsg = targetRef ? ` para el expediente ${targetRef}` : '';
+      bannerText.textContent = `Activando acceso${refMsg} con 15 días de prueba gratuita en el Portal Armador. Al crear tu cuenta se vinculará automáticamente tu historial asociado a este correo.`;
+      bannerContainer.classList.remove('hidden');
+    } else if (targetRef) {
       bannerText.textContent = `Activando acceso para el expediente ${targetRef} · Al crear tu cuenta vincularemos automáticamente tu historial asociado a este correo.`;
       bannerContainer.classList.remove('hidden');
     } else {
@@ -823,8 +864,11 @@ export async function handleRegisterFormSubmit(e) {
   const email = (emailInput?.value || '').trim();
   const password = (passwordInput?.value || '').trim();
   const fullName = (fullnameInput?.value || '').trim();
-  const role = sanitizeRole(roleSelect?.value || 'AGENT');
+  const rawRoleVal = roleSelect?.value;
+  const role = sanitizeRole(rawRoleVal || 'OWNER');
   const ref = sanitizeRef(refInput?.value || '');
+  const trialVal = getEl('#register-input-trial')?.value;
+  const isTrial15 = trialVal === '15' || role === 'OWNER';
 
   if (!email || !email.includes('@')) {
     if (errorEl) {
@@ -858,7 +902,8 @@ export async function handleRegisterFormSubmit(e) {
         full_name: fullName,
         role,
         ref,
-        company_name: fullName || (role === 'AGENT' ? 'Agencia Marítima' : undefined),
+        company_name: fullName || (role === 'AGENT' ? 'Agencia Marítima' : role === 'OWNER' ? 'Naviera Armadora' : undefined),
+        trial_days: isTrial15 ? 15 : undefined,
       })
     });
 
@@ -890,9 +935,10 @@ export async function handleRegisterFormSubmit(e) {
 
     // Almacenar credenciales de sesión en cliente
     const userId = data.user?.id || data.session?.userId || data.session?.token || '';
-    const userRole = data.user?.role || data.session?.role || role || 'CHARTERER';
-    const subStatus = data.organization?.subscriptionStatus || data.session?.subscriptionStatus || 'TRIAL';
-    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+    const userRole = sanitizeRole(data.user?.role || data.session?.role || role || 'CHARTERER');
+    const subStatus = data.organization?.subscriptionStatus || data.organization?.subscription_status || data.session?.subscriptionStatus || 'TRIAL';
+    const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
+    const isOwnerTrial = userRole === 'OWNER';
 
     if (userId) {
       try {
@@ -906,16 +952,18 @@ export async function handleRegisterFormSubmit(e) {
         sessionStorage.setItem('seacharter_user_role', userRole);
         sessionStorage.setItem('seacharter_subscription_status', subStatus);
         if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+        if (isOwnerTrial || isTrial15) sessionStorage.setItem('seacharter_trial_days', '15');
       }
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('seacharter_authenticated', 'true');
         localStorage.setItem('seacharter_user_role', userRole);
         localStorage.setItem('seacharter_subscription_status', subStatus);
         if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+        if (isOwnerTrial || isTrial15) localStorage.setItem('seacharter_trial_days', '15');
       }
     } catch (_) {}
 
-    // 1. Aterrizar estrictamente en el portal/pestaña correspondiente y activar candado Charterer 60€ ANTES de abrir el gate
+    // 1. Aterrizar estrictamente en el portal/pestaña correspondiente ANTES de abrir el gate
     navigateToRolePortal(userRole);
 
     // 2. Actualizar window.currentUser y disparar hidratación
@@ -1016,13 +1064,20 @@ export async function handleLoginFormSubmit(e) {
   if (submitSpinner) submitSpinner.classList.remove('hidden');
   if (errorEl) errorEl.classList.add('hidden');
 
+  const roleSelect = getEl('#register-select-role');
+  const trialVal = getEl('#register-input-trial')?.value;
+  const requestedRole = sanitizeRole(roleSelect?.value || 'OWNER');
+  const isOwnerInvite = requestedRole === 'OWNER' || trialVal === '15';
+
   try {
     const res = await fetch('/api/v1/owner/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email,
-        password
+        password,
+        requested_role: isOwnerInvite ? 'OWNER' : requestedRole,
+        trial_days: isOwnerInvite ? 15 : undefined,
       })
     });
 
@@ -1033,9 +1088,10 @@ export async function handleLoginFormSubmit(e) {
     }
 
     const userId = data.user?.id || data.session?.userId || data.session?.token || '';
-    const userRole = data.user?.role || data.session?.role || 'CHARTERER';
-    const subStatus = data.organization?.subscriptionStatus || data.session?.subscriptionStatus || 'TRIAL';
-    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+    const userRole = sanitizeRole(data.user?.role || data.session?.role || 'CHARTERER');
+    const subStatus = data.organization?.subscriptionStatus || data.organization?.subscription_status || data.session?.subscriptionStatus || 'TRIAL';
+    const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
+    const isOwnerTrial = userRole === 'OWNER';
 
     if (userId) {
       try {
@@ -1049,12 +1105,14 @@ export async function handleLoginFormSubmit(e) {
         sessionStorage.setItem('seacharter_user_role', userRole);
         sessionStorage.setItem('seacharter_subscription_status', subStatus);
         if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+        if (isOwnerTrial) sessionStorage.setItem('seacharter_trial_days', '15');
       }
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('seacharter_authenticated', 'true');
         localStorage.setItem('seacharter_user_role', userRole);
         localStorage.setItem('seacharter_subscription_status', subStatus);
         if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+        if (isOwnerTrial) localStorage.setItem('seacharter_trial_days', '15');
       }
     } catch (_) {}
 
@@ -1129,7 +1187,8 @@ export function initRegisterCaptureHook() {
     role: parsed.role,
     email: parsed.email,
     ref: parsed.ref,
-    company: parsed.company
+    company: parsed.company,
+    trial: parsed.trial,
   });
 }
 

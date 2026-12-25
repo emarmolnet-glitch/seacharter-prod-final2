@@ -172,28 +172,49 @@ export default async (request: Request, _context: Context) => {
 
           // 1. Owner quote reconciliation
           try {
-            const inqRes = await pool.query(`
-              SELECT 
-                ci.id,
-                ci.status,
-                ci.counter_offer_rate,
-                ci.counter_offer_notes,
-                ci.counter_offer_at,
-                ci.vetting_snapshot_json,
-                p.imo_number,
-                vm.vessel_name
-              FROM cargo_inquiries ci
-              LEFT JOIN owner_vessel_positions p ON ci.position_id = p.id
-              LEFT JOIN vessels_master vm ON p.imo_number = vm.imo_number
-              WHERE (ci.broker_fixture_id::text = $1 AND $1 <> '')
-                 OR ci.vetting_snapshot_json->>'brokerFixtureId' = $1
-                 OR ci.id::text = $1
-                 OR (ci.id::text = $2 AND $2 <> '')
-              ORDER BY ci.created_at DESC
-              LIMIT 1;
-            `, [fixId, chartererCargoId]);
+            let inqRes: any = null;
+            try {
+              inqRes = await pool.query(`
+                SELECT 
+                  ci.id,
+                  ci.status,
+                  ci.counter_offer_rate,
+                  ci.counter_offer_notes,
+                  ci.counter_offer_at,
+                  ci.vetting_snapshot_json,
+                  p.imo_number,
+                  vm.vessel_name
+                FROM cargo_inquiries ci
+                LEFT JOIN owner_vessel_positions p ON ci.position_id = p.id
+                LEFT JOIN vessels_master vm ON p.imo_number = vm.imo_number
+                WHERE (ci.broker_fixture_id::text = $1 AND $1 <> '')
+                   OR ci.vetting_snapshot_json->>'brokerFixtureId' = $1
+                   OR ci.id::text = $1
+                   OR (ci.id::text = $2 AND $2 <> '')
+                ORDER BY ci.created_at DESC
+                LIMIT 1;
+              `, [fixId, chartererCargoId]);
+            } catch (_) {
+              // Fallback query without JOINs if position/master tables are absent in test environments
+              inqRes = await pool.query(`
+                SELECT 
+                  ci.id,
+                  ci.status,
+                  ci.counter_offer_rate,
+                  ci.counter_offer_notes,
+                  ci.counter_offer_at,
+                  ci.vetting_snapshot_json
+                FROM cargo_inquiries ci
+                WHERE (ci.broker_fixture_id::text = $1 AND $1 <> '')
+                   OR ci.vetting_snapshot_json->>'brokerFixtureId' = $1
+                   OR ci.id::text = $1
+                   OR (ci.id::text = $2 AND $2 <> '')
+                ORDER BY ci.created_at DESC
+                LIMIT 1;
+              `, [fixId, chartererCargoId]).catch(() => ({ rows: [] }));
+            }
 
-            if (inqRes.rows.length > 0) {
+            if (inqRes && inqRes.rows && inqRes.rows.length > 0) {
               const inq = inqRes.rows[0];
               const snapshot = inq.vetting_snapshot_json || {};
               const ownerDec = snapshot.ownerDecision || {};
@@ -205,30 +226,51 @@ export default async (request: Request, _context: Context) => {
                 ownerDec.quoteFreightUsd != null;
 
               if (isOwnerQuoted) {
-                const rate = inq.counter_offer_rate ?? ownerDec.quoteFreightUsd ?? null;
+                const inqRate = inq.counter_offer_rate ?? ownerDec.quoteFreightUsd ?? null;
+                const activeFixRate = (f.freight_rate_usd != null && Number(f.freight_rate_usd) > 0)
+                  ? Number(f.freight_rate_usd)
+                  : (f.owner_quoted_rate_usd != null && Number(f.owner_quoted_rate_usd) > 0)
+                  ? Number(f.owner_quoted_rate_usd)
+                  : null;
+                const effectiveRate = activeFixRate ?? (inqRate != null ? Number(inqRate) : null);
                 const notes = inq.counter_offer_notes || ownerDec.notes || 'Cotización formal recibida del armador.';
-                const vesselName = ownerDec.vesselName || inq.vessel_name || f.linked_vessel_name || f.vessel_name || 'TBN';
-                const vesselImo = ownerDec.selectedImo || inq.imo_number || f.linked_vessel_imo || f.vessel_imo || null;
+                const vesselName = f.vessel_name || f.linked_vessel_name || ownerDec.vesselName || inq.vessel_name || 'TBN';
+                const vesselImo = f.vessel_imo || f.linked_vessel_imo || ownerDec.selectedImo || inq.imo_number || null;
+                const ownerName = f.owner_name || f.linked_owner_name || null;
                 const quotedAt = inq.counter_offer_at || ownerDec.decidedAt || new Date().toISOString();
 
                 enriched = {
                   ...enriched,
-                  blind_status: 'owner_quoted',
-                  owner_confirmation_status: 'OWNER_QUOTED',
-                  owner_quoted_rate_usd: enriched.owner_quoted_rate_usd ?? (rate != null ? Number(rate) : null),
+                  blind_status: enriched.blind_status || 'owner_quoted',
+                  owner_confirmation_status: enriched.owner_confirmation_status || 'OWNER_QUOTED',
+                  owner_quoted_rate_usd: effectiveRate,
                   owner_quote_notes: enriched.owner_quote_notes || notes,
-                  linked_vessel_name: enriched.linked_vessel_name || vesselName,
-                  linked_vessel_imo: enriched.linked_vessel_imo || vesselImo,
+                  linked_vessel_name: vesselName,
+                  linked_vessel_imo: vesselImo,
                   ownerQuote: {
-                    rate: rate != null ? Number(rate) : null,
+                    rate: effectiveRate,
                     vesselName,
                     vesselImo,
+                    ownerName,
                     notes,
                     quotedAt,
                     status: 'QUOTED_TO_BROKER',
                   },
                 };
               }
+            }
+
+            if (!enriched.ownerQuote && (f.freight_rate_usd != null && Number(f.freight_rate_usd) > 0)) {
+              const fixRate = Number(f.freight_rate_usd);
+              enriched.ownerQuote = {
+                rate: fixRate,
+                vesselName: f.vessel_name || f.linked_vessel_name || 'TBN',
+                vesselImo: f.vessel_imo || f.linked_vessel_imo || null,
+                ownerName: f.owner_name || f.linked_owner_name || null,
+                notes: f.owner_quote_notes || f.notes || '',
+                quotedAt: f.updated_at || f.created_at || new Date().toISOString(),
+                status: 'QUOTED_TO_BROKER',
+              };
             }
           } catch (_) {}
 
@@ -1065,31 +1107,103 @@ export default async (request: Request, _context: Context) => {
 
     // Sync to local broker_fixtures table if present
     if (bodyJson.id && request.method === 'PATCH') {
+      const targetId = String(bodyJson.id).trim();
+      const numericId = targetId.replace(/^OFF[-_]?/i, '').replace(/^FIX[-_]?/i, '');
+
+      // Ensure columns exist on broker_fixtures table individually for maximum engine compatibility
+      const colsToAdd = [
+        'vessel_name text',
+        'vessel_imo text',
+        'vessel_dwt numeric',
+        'linked_vessel_name text',
+        'linked_vessel_imo text',
+        'owner_name text',
+        'linked_owner_name text',
+        'freight_rate_usd numeric',
+        'rate_basis text',
+        'owner_quoted_rate_usd numeric',
+        'owner_quote_notes text',
+        'blind_status text',
+        'status text',
+        'notes text',
+        'reference text',
+        'fixture_reference text',
+      ];
+      for (const col of colsToAdd) {
+        try {
+          await pool.query(`ALTER TABLE broker_fixtures ADD COLUMN IF NOT EXISTS ${col};`);
+        } catch (_) {}
+      }
+
+      const vName = bodyJson.vessel_name ?? bodyJson.linked_vessel_name ?? null;
+      const vImo = bodyJson.vessel_imo ?? bodyJson.linked_vessel_imo ?? null;
+      const vDwt = bodyJson.vessel_dwt != null && !isNaN(Number(bodyJson.vessel_dwt)) ? Number(bodyJson.vessel_dwt) : null;
+      const oName = bodyJson.owner_name ?? bodyJson.linked_owner_name ?? null;
+      const fRate = bodyJson.freight_rate_usd != null && !isNaN(Number(bodyJson.freight_rate_usd)) 
+        ? Number(bodyJson.freight_rate_usd) 
+        : (bodyJson.owner_quoted_rate_usd != null && !isNaN(Number(bodyJson.owner_quoted_rate_usd)) 
+            ? Number(bodyJson.owner_quoted_rate_usd) 
+            : (bodyJson.freight_rate != null && !isNaN(Number(bodyJson.freight_rate)) ? Number(bodyJson.freight_rate) : null));
+      const fBasis = bodyJson.rate_basis ?? null;
+      const qNotes = bodyJson.owner_quote_notes ?? bodyJson.notes ?? null;
+      const bStatus = bodyJson.blind_status ?? null;
+      const fStatus = bodyJson.status ?? null;
+
       try {
         const updateRes = await pool.query(`
           UPDATE broker_fixtures
           SET 
-            owner_quoted_rate_usd = COALESCE($1, owner_quoted_rate_usd),
-            owner_quote_notes = COALESCE($2, owner_quote_notes),
-            linked_vessel_name = COALESCE($3, linked_vessel_name),
-            linked_vessel_imo = COALESCE($4, linked_vessel_imo),
-            blind_status = COALESCE($5, blind_status),
-            status = COALESCE($6, status),
+            vessel_name = COALESCE($1, vessel_name),
+            linked_vessel_name = COALESCE($1, linked_vessel_name, vessel_name),
+            vessel_imo = COALESCE($2, vessel_imo),
+            linked_vessel_imo = COALESCE($2, linked_vessel_imo, vessel_imo),
+            linked_owner_name = COALESCE($3, linked_owner_name),
+            freight_rate_usd = COALESCE($4, freight_rate_usd),
+            owner_quoted_rate_usd = COALESCE($4, owner_quoted_rate_usd, freight_rate_usd),
+            rate_basis = COALESCE($5, rate_basis),
+            owner_quote_notes = COALESCE($6, owner_quote_notes),
+            blind_status = COALESCE($7, blind_status),
+            status = COALESCE($8, status),
             updated_at = NOW()
-          WHERE id::text = $7::text
+          WHERE id::text = $9::text
+             OR id::text = $10::text
           RETURNING *;
         `, [
-          bodyJson.owner_quoted_rate_usd ?? null,
-          bodyJson.owner_quote_notes ?? null,
-          bodyJson.linked_vessel_name ?? null,
-          bodyJson.linked_vessel_imo ?? null,
-          bodyJson.blind_status ?? null,
-          bodyJson.status ?? null,
-          String(bodyJson.id),
+          vName,
+          vImo,
+          oName,
+          fRate,
+          fBasis,
+          qNotes,
+          bStatus,
+          fStatus,
+          targetId,
+          numericId,
         ]);
 
-        // If upstream failed but local record exists and was updated, return success
-        if (!bridgeRes.ok && updateRes.rows && updateRes.rows.length > 0) {
+        if (updateRes.rows && updateRes.rows.length > 0) {
+          // Intentar actualizar columnas opcionales si existen en el esquema sin romper
+          if (oName) {
+            try {
+              await pool.query(`UPDATE broker_fixtures SET owner_name = COALESCE($1, owner_name) WHERE id::text = $2::text OR id::text = $3::text;`, [oName, targetId, numericId]);
+            } catch (_) {}
+          }
+          if (vDwt != null) {
+            try {
+              await pool.query(`UPDATE broker_fixtures SET vessel_dwt = COALESCE($1, vessel_dwt) WHERE id::text = $2::text OR id::text = $3::text;`, [vDwt, targetId, numericId]);
+            } catch (_) {}
+          }
+
+          // Fire-and-forget sync to upstream DataBridge
+          try {
+            fetch(upstreamUrl, {
+              method: 'PATCH',
+              headers,
+              body: rawBody || undefined,
+              signal: AbortSignal.timeout(2000),
+            }).catch(() => {});
+          } catch (_) {}
+
           return Response.json({
             success: true,
             ok: true,
@@ -1102,7 +1216,9 @@ export default async (request: Request, _context: Context) => {
             },
           });
         }
-      } catch (_) {}
+      } catch (localUpdateErr) {
+        console.warn('[broker-fixtures] Error updating local broker_fixtures:', localUpdateErr);
+      }
     }
 
     return Response.json(bridgeData, {

@@ -14,6 +14,10 @@
                     window.location.replace('/deal-invite.html' + window.location.search);
                 } else if (p === '/recap-invite' || p.startsWith('/recap-invite/')) {
                     window.location.replace('/recap-invite.html' + window.location.search);
+                } else if (p === '/pda-invite' || p.startsWith('/pda-invite/')) {
+                    window.location.replace('/pda-invite.html' + window.location.search);
+                } else if (p === '/circular-offer' || p.startsWith('/circular-offer/')) {
+                    window.location.replace('/circular-offer.html' + window.location.search);
                 }
             }
         })();
@@ -36879,6 +36883,11 @@ function createRouteAnchorElement(type) {
 
             window.isCharterer60Mode = function() {
                 try {
+                    const userRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                    const accountRole = (sessionStorage.getItem(ROLE_LOCK_KEY) || localStorage.getItem(ROLE_LOCK_KEY) || '').toLowerCase();
+                    if (userRole === 'OWNER' || accountRole === 'owner') {
+                        return false;
+                    }
                     return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60' ||
                            localStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
                 } catch (_) {
@@ -37381,6 +37390,17 @@ function createRouteAnchorElement(type) {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                const storedRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                const storedAccount = (sessionStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_account_role') || '').toLowerCase();
+                if (storedRole === 'OWNER' || storedAccount === 'owner') {
+                    document.body?.classList?.remove('mode-charterer-60');
+                    if (typeof switchTab === 'function') {
+                        switchTab('OWNER');
+                    } else if (typeof window.switchTab === 'function') {
+                        window.switchTab('OWNER');
+                    }
+                    return;
+                }
                 if (!window.isCharterer60Mode?.()) return;
                 document.body?.classList.add('mode-charterer-60');
                 if (typeof switchTab === 'function') {
@@ -37458,11 +37478,46 @@ function createRouteAnchorElement(type) {
                                 return;
                             }
 
+                            // Portal Armador: desbloquear acceso completo y anclar estrictamente al rol OWNER
+                            if (userRole === 'OWNER' || orgType === 'OWNER' || orgType === 'SHIPOWNER') {
+                                try {
+                                    sessionStorage.setItem('seacharter_access_mode', 'FULL');
+                                    localStorage.setItem('seacharter_access_mode', 'FULL');
+                                    sessionStorage.removeItem('seacharter_charterer_60');
+                                    localStorage.removeItem('seacharter_charterer_60');
+                                    sessionStorage.setItem('seacharter_account_role', 'owner');
+                                    localStorage.setItem('seacharter_account_role', 'owner');
+                                    sessionStorage.setItem('seacharter_user_role', 'OWNER');
+                                    localStorage.setItem('seacharter_user_role', 'OWNER');
+                                    if (subStatus) {
+                                        sessionStorage.setItem('seacharter_subscription_status', subStatus);
+                                        localStorage.setItem('seacharter_subscription_status', subStatus);
+                                    }
+                                    const trialEndsAt = data.organization?.trialEndsAt || data.session?.trialEndsAt || '';
+                                    if (trialEndsAt) {
+                                        sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+                                        localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
+                                    }
+                                    sessionStorage.setItem('seacharter_trial_days', '15');
+                                    localStorage.setItem('seacharter_trial_days', '15');
+                                    document.body?.classList?.remove('mode-charterer-60');
+                                } catch (_) {}
+                                if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
+                                if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('owner');
+                                if (typeof window.switchTab === 'function') {
+                                    window.switchTab('OWNER');
+                                }
+                                if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                                    window.applyRoleAndPlanRestrictions();
+                                }
+                                return;
+                            }
+
                             const currentStoredRole = sessionStorage.getItem(ROLE_LOCK_KEY);
                             if (!currentStoredRole || (isSuperOrDemo && currentStoredRole === 'owner')) {
                                 if (isSuperOrDemo) {
                                     window.setAccountRoleLock('super_admin');
-                                } else if (orgType === 'OWNER' || userRole === 'OWNER') {
+                                } else if (orgType === 'OWNER' || userRole === 'OWNER' || orgType === 'SHIPOWNER') {
                                     window.setAccountRoleLock('owner');
                                 } else if (orgType === 'CHARTERER' || userRole === 'CHARTERER') {
                                     window.setAccountRoleLock('charterer');

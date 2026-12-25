@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SeaCharter Core PRO · Circular Vessel Offer (Shipowner Portal)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body {
+      background-color: #071324;
+      background-image: radial-gradient(circle at 50% 20%, rgba(37, 99, 235, 0.22) 0%, rgba(11, 31, 58, 0.75) 45%, #050C18 100%);
+      background-attachment: fixed;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 flex flex-col justify-between antialiased selection:bg-blue-600 selection:text-white relative font-sans">
+
+  <!-- HALOS AMBIENTALES DECORATIVOS -->
+  <div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden" aria-hidden="true">
+    <div class="absolute top-[10%] left-1/2 -translate-x-1/2 w-[800px] h-[450px] bg-blue-600/15 rounded-full blur-[130px]"></div>
+    <div class="absolute top-[30%] left-1/3 w-[500px] h-[350px] bg-sky-500/10 rounded-full blur-[100px]"></div>
+  </div>
+
+  <!-- CABECERA AISLADA MINIMALISTA #0B1F3A (IDÉNTICA A PDA-INVITE) -->
+  <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] sticky top-0 z-50 shadow-md h-14 shrink-0 flex items-center" role="banner" aria-label="Cabecera principal de navegación">
+    <div class="w-full max-w-none px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+      <div class="header-left flex items-center gap-2 shrink-0">
+        <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
+          <span class="text-white font-semibold" style="color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; font-weight: 600; letter-spacing: -0.01em;">SeaCharter Core</span>
+          <span class="pastilla-pro inline-flex items-center justify-center font-extrabold uppercase select-none" style="background: #FFFFFF !important; background-color: #FFFFFF !important; color: #0B1F3A !important; -webkit-text-fill-color: #0B1F3A !important; font-weight: 800; font-size: 10px; padding: 2px 6px; border-radius: 9999px; line-height: 1;">PRO</span>
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <!-- Selector de idioma -->
+        <div class="inline-flex rounded-lg border border-blue-900/60 bg-blue-950/80 p-0.5 text-xs mr-1">
+          <button
+            type="button"
+            id="btn-lang-en"
+            class="px-2 py-0.5 rounded text-[11px] font-bold transition bg-sky-600 text-white shadow-2xs"
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            id="btn-lang-es"
+            class="px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white"
+          >
+            ES
+          </button>
+        </div>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-950/80 text-blue-200 border border-blue-700/60 shadow-inner">
+          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+          <span id="header-portal-label">Shipowner Portal · Quick Vessel Offer</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8">
+
+    <!-- ESTADO: CARGANDO -->
+    <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
+      <div class="w-12 h-12 border-4 border-blue-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
+      <p id="loading-title" class="text-slate-100 font-medium">Validating magic link & loading cargo order...</p>
+      <p id="loading-sub" class="text-xs text-slate-400 mt-1 font-mono">Zero-Leak Protocol · Secure Shipowner Gateway</p>
+    </div>
+
+    <!-- ESTADO: ERROR / ENLACE CADUCADO -->
+    <div id="state-error" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-8 max-w-xl mx-auto text-center shadow-2xl">
+      <div class="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto mb-4 text-2xl shadow-inner">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2" id="error-title">Link Unavailable</h2>
+      <p class="text-sm text-slate-600 mb-6 leading-relaxed" id="error-desc">
+        This circular invitation link is invalid or has expired.
+      </p>
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
+        <p class="font-semibold text-slate-800 mb-1" id="error-box-title">Need to submit an offer for this cargo?</p>
+        <p id="error-box-desc">Please contact the chartering desk at chartering@chartercorepro.com to request an active link.</p>
+      </div>
+    </div>
+
+    <!-- ESTADO: CONFIRMACIÓN EXITOSA TRAS ENVIAR -->
+    <div id="state-success" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-16 h-16 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center mx-auto text-3xl shadow-inner">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <h2 id="succ-title" class="text-2xl font-black text-slate-900 tracking-tight">Firm Vessel Offer Registered Successfully</h2>
+        <p id="succ-desc" class="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto">
+          Your vessel proposal and freight rate have been securely transmitted to the Chartering Desk.
+        </p>
+      </div>
+
+      <!-- TARJETA RESUMEN DE LA OFERTA -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span id="succ-lbl-ref" class="text-slate-500 font-bold uppercase">Inquiry Reference:</span>
+          <span id="succ-ref" class="font-mono font-bold text-slate-900 text-sm">--</span>
+        </div>
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span id="succ-lbl-vessel" class="text-slate-500 font-bold uppercase">Offered Vessel:</span>
+          <span id="succ-vessel" class="font-bold text-slate-800 text-sm">--</span>
+        </div>
+        <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span id="succ-lbl-rate" class="text-slate-500 font-bold uppercase">Freight Rate:</span>
+          <span id="succ-rate" class="font-mono font-black text-emerald-700 text-base">--</span>
+        </div>
+        <div id="succ-row-laycan" class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span id="succ-lbl-laycan" class="text-slate-500 font-bold uppercase">Proposed Laycan:</span>
+          <span id="succ-laycan" class="font-semibold text-slate-800">--</span>
+        </div>
+        <div id="succ-row-validity" class="flex items-center justify-between border-b border-slate-200 pb-2">
+          <span id="succ-lbl-validity" class="text-slate-500 font-bold uppercase">Offer Validity:</span>
+          <span id="succ-validity" class="font-semibold text-slate-800">--</span>
+        </div>
+        <div id="succ-row-notes" class="pt-1 hidden">
+          <span id="succ-lbl-notes" class="text-slate-500 font-bold uppercase block mb-1">Comments:</span>
+          <p id="succ-notes" class="text-slate-700 italic bg-white p-2.5 rounded border border-slate-200"></p>
+        </div>
+      </div>
+
+      <!-- BOTÓN PARA EDITAR / ACTUALIZAR OFERTA -->
+      <div class="flex justify-center">
+        <button
+          type="button"
+          id="btn-edit-offer"
+          class="px-4 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition border border-slate-300 flex items-center gap-2 cursor-pointer"
+        >
+          <i class="fa-solid fa-pen-to-square"></i>
+          <span id="btn-edit-label">Update / Modify My Offer</span>
+        </button>
+      </div>
+
+      <!-- TARJETA DISCRETA DE CAPTACIÓN PARA ARMADORES (IDÉNTICA A CONSIGNATARIOS) -->
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-[#0B1F3A] to-blue-950 text-white border border-blue-500/30 shadow-xl space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-blue-600/40 border border-blue-400/40 flex items-center justify-center text-blue-300 text-base shrink-0">
+              <i class="fa-solid fa-ship"></i>
+            </div>
+            <div>
+              <h4 id="suite-card-title" class="font-black text-sm text-white uppercase tracking-wider">PORTAL PARA ARMADORES</h4>
+              <p id="suite-card-sub" class="text-[11px] text-blue-200/80">15 días de prueba gratis · Gestiona tus ofertas y cargas directas</p>
+            </div>
+          </div>
+          <span id="suite-card-badge" class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30 shrink-0">✦ 15 DÍAS GRATIS</span>
+        </div>
+        <p id="suite-card-desc" class="text-xs text-slate-300 leading-relaxed">
+          Recibe solicitudes directas de carga verificadas compatibles con tu flota, sigue tus negociaciones y accede gratis durante 15 días al Portal Armador.
+        </p>
+        <div class="pt-1">
+          <a
+            id="suite-cta-btn"
+            href="/?register=1&role=OWNER&trial=15"
+            class="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition duration-150 shadow-md hover:shadow-blue-500/20"
+          >
+            <i class="fa-solid fa-key"></i>
+            <span id="suite-cta-label">Activar Portal Armador</span>
+            <i class="fa-solid fa-arrow-right text-[10px]"></i>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESTADO ACTIVO: FORMULARIO RÁPIDO DE OFERTA -->
+    <div id="state-active" class="hidden bg-white/95 backdrop-blur-xl border border-white/30 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+
+      <!-- SALUDO AL ARMADOR -->
+      <div class="border-b border-slate-200 pb-4">
+        <p id="greeting-text" class="text-sm font-bold text-slate-800">
+          Dear Shipowners &amp; Commercial Operators,
+        </p>
+        <p id="intro-text" class="text-xs text-slate-500 mt-1">
+          Please review the firm cargo inquiry below and submit your rated vessel proposal in seconds:
+        </p>
+      </div>
+
+      <!-- RESUMEN COMERCIAL DE LA ORDEN (ZERO-LEAK) -->
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2 border-b border-slate-200 pb-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-black bg-blue-100 text-blue-800 uppercase">
+              FIRM CARGO INQUIRY
+            </span>
+            <span id="order-ref" class="font-mono font-bold text-xs text-slate-700">Ref: --</span>
+          </div>
+          <span id="order-route" class="text-xs font-black text-sky-700">
+            POL &rarr; POD
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <span id="lbl-cargo" class="text-slate-500 font-bold uppercase text-[10px] block">Commodity</span>
+            <span id="order-cargo" class="font-bold text-slate-900">--</span>
+          </div>
+          <div>
+            <span id="lbl-qty" class="text-slate-500 font-bold uppercase text-[10px] block">Quantity</span>
+            <span id="order-qty" class="font-mono font-bold text-slate-900">--</span>
+          </div>
+          <div>
+            <span id="lbl-laycan" class="text-slate-500 font-bold uppercase text-[10px] block">Laycan Window</span>
+            <span id="order-laycan" class="font-bold text-slate-900">--</span>
+          </div>
+          <div>
+            <span id="lbl-terms" class="text-slate-500 font-bold uppercase text-[10px] block">Loading Terms</span>
+            <span id="order-terms" class="font-semibold text-slate-800">--</span>
+          </div>
+          <div>
+            <span id="lbl-load-rate" class="text-slate-500 font-bold uppercase text-[10px] block">Load Rate POL</span>
+            <span id="order-load-rate" class="font-semibold text-slate-800">--</span>
+          </div>
+          <div>
+            <span id="lbl-disch-rate" class="text-slate-500 font-bold uppercase text-[10px] block">Discharge Rate POD</span>
+            <span id="order-disch-rate" class="font-semibold text-slate-800">--</span>
+          </div>
+          <div>
+            <span id="lbl-freight-ind" class="text-slate-500 font-bold uppercase text-[10px] block">Freight Indication</span>
+            <span id="order-freight-ind" class="font-black text-sky-700">--</span>
+          </div>
+          <div>
+            <span id="lbl-comm" class="text-slate-500 font-bold uppercase text-[10px] block">Commission</span>
+            <span id="order-comm" class="font-semibold text-slate-800">--</span>
+          </div>
+          <div>
+            <span id="lbl-charterer" class="text-slate-500 font-bold uppercase text-[10px] block">Charterer Account</span>
+            <span id="order-charterer" class="font-bold text-slate-900 block">--</span>
+          </div>
+        </div>
+
+        <div id="order-notes-container" class="pt-1 border-t border-slate-200 hidden">
+          <span id="lbl-notes" class="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Instructions &amp; Remarks:</span>
+          <p id="order-notes" class="text-xs text-slate-700 italic"></p>
+        </div>
+      </div>
+
+      <!-- FORMULARIO RÁPIDO DE OFERTA (15-20s) -->
+      <form id="offer-form" class="space-y-4">
+        <div class="border-b border-slate-200 pb-2">
+          <h3 id="form-title" class="font-black text-sm text-slate-900 flex items-center gap-2">
+            <i class="fa-solid fa-ship text-sky-600"></i>
+            <span>Your Rated Vessel Proposal</span>
+          </h3>
+          <p id="form-sub" class="text-xs text-slate-500">
+            Fill out your vessel name and freight rate to submit directly to the broker desk.
+          </p>
+        </div>
+
+        <div id="form-error" class="hidden p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-bold flex items-center gap-2">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span id="form-error-text"></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <!-- Nombre del buque (Obligatorio) -->
+          <div class="sm:col-span-2">
+            <label id="lbl-vessel-name" class="block text-xs font-bold text-slate-700 mb-1">
+              Vessel Name *
+            </label>
+            <input
+              type="text"
+              id="input-vessel-name"
+              required
+              placeholder="e.g. M/V ATLANTIC VOYAGER"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- IMO (Opcional) -->
+          <div>
+            <label id="lbl-vessel-imo" class="block text-xs font-bold text-slate-700 mb-1">
+              IMO Number (Optional)
+            </label>
+            <input
+              type="text"
+              id="input-vessel-imo"
+              placeholder="e.g. 9412345"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- DWT (Opcional) -->
+          <div>
+            <label id="lbl-vessel-dwt" class="block text-xs font-bold text-slate-700 mb-1">
+              DWT (MT)
+            </label>
+            <input
+              type="number"
+              id="input-vessel-dwt"
+              placeholder="e.g. 8200"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- Flete ofertado (Obligatorio) -->
+          <div>
+            <label id="lbl-freight-rate" class="block text-xs font-bold text-slate-700 mb-1">
+              Offered Freight Rate *
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              id="input-freight-rate"
+              required
+              placeholder="e.g. 28.50"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono font-black text-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- Base de flete (USD/MT vs Lumpsum) -->
+          <div>
+            <label id="lbl-freight-basis" class="block text-xs font-bold text-slate-700 mb-1">
+              Freight Basis
+            </label>
+            <select
+              id="select-freight-basis"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-bold text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="USD_MT">USD / MT</option>
+              <option value="LUMPSUM">Lumpsum (Total USD)</option>
+            </select>
+          </div>
+
+          <!-- Laycan propuesto -->
+          <div>
+            <label id="lbl-proposed-laycan" class="block text-xs font-bold text-slate-700 mb-1">
+              Proposed Laycan / Open Port
+            </label>
+            <input
+              type="text"
+              id="input-proposed-laycan"
+              placeholder="e.g. 15-20 Jan / Open Bejaia"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- Validez de la oferta -->
+          <div class="sm:col-span-2">
+            <label id="lbl-offer-validity" class="block text-xs font-bold text-slate-700 mb-1">
+              Offer Validity
+            </label>
+            <input
+              type="text"
+              id="input-offer-validity"
+              placeholder="e.g. Firm for 24h / Firm till 18:00 CET"
+              class="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+          </div>
+
+          <!-- Comentarios / Condiciones -->
+          <div class="col-span-full">
+            <label id="lbl-notes-field" class="block text-xs font-bold text-slate-700 mb-1">
+              Vessel Specifics &amp; Conditions
+            </label>
+            <textarea
+              rows="2"
+              id="input-notes"
+              placeholder="e.g. Geared 2x30t, Singledecker, Box shaped, Hold cleanliness guaranteed..."
+              class="w-full p-2.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+          <button
+            type="submit"
+            id="btn-submit"
+            class="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-black transition shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            <i class="fa-solid fa-paper-plane" id="btn-submit-icon"></i>
+            <span id="btn-submit-label">Submit Firm Vessel Offer</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- SCRIPT DE CONSUMO DE API /api/guest-circular-offer -->
+  <script>
+    (function() {
+      var currentLang = 'en';
+      var circularData = null;
+      var shipownerData = null;
+      var rawToken = '';
+
+      var i18n = {
+        en: {
+          headerPortal: 'Shipowner Portal · Quick Vessel Offer',
+          loadingTitle: 'Validating magic link & loading cargo order...',
+          loadingSub: 'Zero-Leak Protocol · Secure Shipowner Gateway',
+          errTitle: 'Link Unavailable',
+          errDesc: 'This circular invitation link is invalid or has expired.',
+          errBoxTitle: 'Need to submit an offer for this cargo?',
+          errBoxDesc: 'Please contact the chartering desk at chartering@chartercorepro.com to request an active link.',
+          succTitle: 'Firm Vessel Offer Registered Successfully',
+          succDesc: 'Your vessel proposal and freight rate have been securely transmitted to the Chartering Desk.',
+          succLblRef: 'Inquiry Reference:',
+          succLblVessel: 'Offered Vessel:',
+          succLblRate: 'Freight Rate:',
+          succLblLaycan: 'Proposed Laycan:',
+          succLblValidity: 'Offer Validity:',
+          succLblNotes: 'Comments:',
+          btnEdit: 'Update / Modify My Offer',
+          suiteTitle: 'SHIPOWNER PORTAL',
+          suiteSub: '15-day free trial · Manage your fixtures & direct cargoes',
+          suiteBadge: '✦ 15 DAYS FREE',
+          suiteDesc: 'Receive verified direct cargo inquiries compatible with your fleet, track negotiations, and access the Shipowner Portal free for 15 days.',
+          suiteBtn: 'Activate Shipowner Portal',
+          greetingPrefix: 'Dear',
+          intro: 'Please review the firm cargo inquiry below and submit your rated vessel proposal in seconds:',
+          lblCargo: 'Commodity',
+          lblQty: 'Quantity',
+          lblLaycan: 'Laycan Window',
+          lblTerms: 'Loading Terms',
+          lblLoadRate: 'Load Rate POL',
+          lblDischRate: 'Discharge Rate POD',
+          lblFreightInd: 'Freight Indication',
+          lblComm: 'Commission',
+          lblCharterer: 'Charterer Account',
+          lblNotesInstr: 'Instructions & Remarks:',
+          formTitle: 'Your Rated Vessel Proposal',
+          formSub: 'Fill out your vessel name and freight rate to submit directly to the broker desk.',
+          lblVesselName: 'Vessel Name *',
+          lblVesselImo: 'IMO Number (Optional)',
+          lblVesselDwt: 'DWT (MT)',
+          lblFreightRate: 'Offered Freight Rate *',
+          lblFreightBasis: 'Freight Basis',
+          lblProposedLaycan: 'Proposed Laycan / Open Port',
+          lblOfferValidity: 'Offer Validity',
+          lblNotesField: 'Vessel Specifics & Conditions',
+          btnSubmit: 'Submit Firm Vessel Offer',
+          btnSubmitting: 'Transmitting Offer...',
+          errVesselReq: 'Please provide the vessel name.',
+          errRateReq: 'Please provide a valid freight rate greater than 0.'
+        },
+        es: {
+          headerPortal: 'Portal Armador · Oferta Rápida de Buque',
+          loadingTitle: 'Validando enlace y cargando orden de carga...',
+          loadingSub: 'Protocolo Zero-Leak · Acceso Seguro Armador',
+          errTitle: 'Enlace No Disponible',
+          errDesc: 'Este enlace de circular marítima es inválido o ha caducado.',
+          errBoxTitle: '¿Desea enviar una propuesta para esta carga?',
+          errBoxDesc: 'Póngase en contacto con la mesa de fletamentos en chartering@chartercorepro.com para requerir un nuevo enlace activo.',
+          succTitle: 'Oferta Firme de Buque Registrada con Éxito',
+          succDesc: 'Su propuesta de buque y cotización de flete han sido transmitidas de forma segura a la mesa de fletamentos.',
+          succLblRef: 'Referencia de Orden:',
+          succLblVessel: 'Buque Ofertado:',
+          succLblRate: 'Tarifa de Flete:',
+          succLblLaycan: 'Laycan Propuesto:',
+          succLblValidity: 'Validez de Oferta:',
+          succLblNotes: 'Comentarios:',
+          btnEdit: 'Modificar / Actualizar Mi Oferta',
+          suiteTitle: 'PORTAL PARA ARMADORES',
+          suiteSub: '15 días de prueba gratis · Gestiona tus ofertas y cargas directas',
+          suiteBadge: '✦ 15 DÍAS GRATIS',
+          suiteDesc: 'Recibe solicitudes directas de carga verificadas compatibles con tu flota, sigue tus negociaciones y accede gratis durante 15 días al Portal Armador.',
+          suiteBtn: 'Activar Portal Armador',
+          greetingPrefix: 'Estimados/as Sres./Sras. de',
+          intro: 'A continuación se detalla la orden de carga firme. Indique su propuesta de buque cotizada en firme:',
+          lblCargo: 'Mercancía',
+          lblQty: 'Cantidad',
+          lblLaycan: 'Ventana Laycan',
+          lblTerms: 'Términos',
+          lblLoadRate: 'Ritmo Carga POL',
+          lblDischRate: 'Ritmo Descarga POD',
+          lblFreightInd: 'Indicación Flete',
+          lblComm: 'Comisión',
+          lblCharterer: 'Fletador',
+          lblNotesInstr: 'Instrucciones & Notas:',
+          formTitle: 'Su Propuesta de Buque Cotizada',
+          formSub: 'Indique nombre del buque y flete para transmitirlo directamente a la mesa de fletamentos.',
+          lblVesselName: 'Nombre del Buque *',
+          lblVesselImo: 'Número IMO (Opcional)',
+          lblVesselDwt: 'DWT (MT)',
+          lblFreightRate: 'Flete Ofertado *',
+          lblFreightBasis: 'Base de Flete',
+          lblProposedLaycan: 'Laycan Propuesto / Puerto Open',
+          lblOfferValidity: 'Validez de la Oferta',
+          lblNotesField: 'Especificaciones & Condiciones del Buque',
+          btnSubmit: 'Enviar Oferta Firme de Buque',
+          btnSubmitting: 'Transmitiendo Oferta...',
+          errVesselReq: 'Por favor indique el nombre del buque.',
+          errRateReq: 'Por favor introduzca una tarifa de flete mayor a 0.'
+        }
+      };
+
+      function updateLanguage(newLang) {
+        currentLang = newLang === 'es' ? 'es' : 'en';
+        var t = i18n[currentLang];
+
+        document.getElementById('header-portal-label').textContent = t.headerPortal;
+        document.getElementById('loading-title').textContent = t.loadingTitle;
+        document.getElementById('loading-sub').textContent = t.loadingSub;
+        document.getElementById('error-title').textContent = t.errTitle;
+        document.getElementById('error-desc').textContent = t.errDesc;
+        document.getElementById('error-box-title').textContent = t.errBoxTitle;
+        document.getElementById('error-box-desc').textContent = t.errBoxDesc;
+        document.getElementById('succ-title').textContent = t.succTitle;
+        document.getElementById('succ-desc').textContent = t.succDesc;
+        document.getElementById('succ-lbl-ref').textContent = t.succLblRef;
+        document.getElementById('succ-lbl-vessel').textContent = t.succLblVessel;
+        document.getElementById('succ-lbl-rate').textContent = t.succLblRate;
+        document.getElementById('succ-lbl-laycan').textContent = t.succLblLaycan;
+        document.getElementById('succ-lbl-validity').textContent = t.succLblValidity;
+        document.getElementById('succ-lbl-notes').textContent = t.succLblNotes;
+        document.getElementById('btn-edit-label').textContent = t.btnEdit;
+        document.getElementById('suite-card-title').textContent = t.suiteTitle;
+        var subEl = document.getElementById('suite-card-sub');
+        if (subEl && t.suiteSub) subEl.textContent = t.suiteSub;
+        var badgeEl = document.getElementById('suite-card-badge');
+        if (badgeEl && t.suiteBadge) badgeEl.textContent = t.suiteBadge;
+        document.getElementById('suite-card-desc').textContent = t.suiteDesc;
+        document.getElementById('suite-cta-label').textContent = t.suiteBtn;
+
+        document.getElementById('intro-text').textContent = t.intro;
+        document.getElementById('lbl-cargo').textContent = t.lblCargo;
+        document.getElementById('lbl-qty').textContent = t.lblQty;
+        document.getElementById('lbl-laycan').textContent = t.lblLaycan;
+        document.getElementById('lbl-terms').textContent = t.lblTerms;
+        document.getElementById('lbl-load-rate').textContent = t.lblLoadRate;
+        document.getElementById('lbl-disch-rate').textContent = t.lblDischRate;
+        document.getElementById('lbl-freight-ind').textContent = t.lblFreightInd;
+        document.getElementById('lbl-comm').textContent = t.lblComm;
+        document.getElementById('lbl-charterer').textContent = t.lblCharterer;
+        document.getElementById('lbl-notes').textContent = t.lblNotesInstr;
+
+        document.getElementById('form-title').children[1].textContent = t.formTitle;
+        document.getElementById('form-sub').textContent = t.formSub;
+        document.getElementById('lbl-vessel-name').textContent = t.lblVesselName;
+        document.getElementById('lbl-vessel-imo').textContent = t.lblVesselImo;
+        document.getElementById('lbl-vessel-dwt').textContent = t.lblVesselDwt;
+        document.getElementById('lbl-freight-rate').textContent = t.lblFreightRate;
+        document.getElementById('lbl-freight-basis').textContent = t.lblFreightBasis;
+        document.getElementById('lbl-proposed-laycan').textContent = t.lblProposedLaycan;
+        document.getElementById('lbl-offer-validity').textContent = t.lblOfferValidity;
+        document.getElementById('lbl-notes-field').textContent = t.lblNotesField;
+        document.getElementById('btn-submit-label').textContent = t.btnSubmit;
+
+        if (shipownerData && shipownerData.name) {
+          document.getElementById('greeting-text').textContent = t.greetingPrefix + ' ' + shipownerData.name + ',';
+        }
+
+        var btnEn = document.getElementById('btn-lang-en');
+        var btnEs = document.getElementById('btn-lang-es');
+        if (currentLang === 'en') {
+          btnEn.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition bg-sky-600 text-white shadow-2xs';
+          btnEs.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white';
+        } else {
+          btnEs.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition bg-sky-600 text-white shadow-2xs';
+          btnEn.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white';
+        }
+      }
+
+      document.getElementById('btn-lang-en').addEventListener('click', function() { updateLanguage('en'); });
+      document.getElementById('btn-lang-es').addEventListener('click', function() { updateLanguage('es'); });
+
+      function showError(title, desc) {
+        document.getElementById('state-loading').classList.add('hidden');
+        document.getElementById('state-active').classList.add('hidden');
+        document.getElementById('state-success').classList.add('hidden');
+        var errEl = document.getElementById('state-error');
+        if (title) document.getElementById('error-title').textContent = title;
+        if (desc) document.getElementById('error-desc').textContent = desc;
+        errEl.classList.remove('hidden');
+      }
+
+      function showSuccess(offer) {
+        document.getElementById('state-loading').classList.add('hidden');
+        document.getElementById('state-active').classList.add('hidden');
+        var succEl = document.getElementById('state-success');
+
+        document.getElementById('succ-ref').textContent = (circularData && circularData.ref) || '--';
+        document.getElementById('succ-vessel').textContent = offer.vessel_name +
+          (offer.vessel_imo ? ' (IMO: ' + offer.vessel_imo + ')' : '') +
+          (offer.vessel_dwt ? ' · ' + Number(offer.vessel_dwt).toLocaleString() + ' DWT' : '');
+
+        var rateFormatted = offer.freight_basis === 'LUMPSUM'
+          ? 'USD ' + Number(offer.freight_rate).toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' Lumpsum'
+          : 'USD ' + Number(offer.freight_rate).toFixed(2) + '/MT';
+        document.getElementById('succ-rate').textContent = rateFormatted;
+
+        if (offer.proposed_laycan) {
+          document.getElementById('succ-row-laycan').classList.remove('hidden');
+          document.getElementById('succ-laycan').textContent = offer.proposed_laycan;
+        } else {
+          document.getElementById('succ-row-laycan').classList.add('hidden');
+        }
+
+        if (offer.offer_validity) {
+          document.getElementById('succ-row-validity').classList.remove('hidden');
+          document.getElementById('succ-validity').textContent = offer.offer_validity;
+        } else {
+          document.getElementById('succ-row-validity').classList.add('hidden');
+        }
+
+        if (offer.shipowner_notes) {
+          document.getElementById('succ-row-notes').classList.remove('hidden');
+          document.getElementById('succ-notes').textContent = offer.shipowner_notes;
+        } else {
+          document.getElementById('succ-row-notes').classList.add('hidden');
+        }
+
+        // Preload form inputs with submitted offer so "Update / Modify My Offer" has all fields
+        if (offer.vessel_name) document.getElementById('input-vessel-name').value = offer.vessel_name;
+        if (offer.vessel_imo) document.getElementById('input-vessel-imo').value = offer.vessel_imo;
+        if (offer.vessel_dwt != null) document.getElementById('input-vessel-dwt').value = offer.vessel_dwt;
+        if (offer.freight_rate != null) document.getElementById('input-freight-rate').value = offer.freight_rate;
+        if (offer.freight_basis) document.getElementById('select-freight-basis').value = offer.freight_basis;
+        if (offer.proposed_laycan) document.getElementById('input-proposed-laycan').value = offer.proposed_laycan;
+        if (offer.offer_validity) document.getElementById('input-offer-validity').value = offer.offer_validity;
+        if (offer.shipowner_notes) document.getElementById('input-notes').value = offer.shipowner_notes;
+
+        // Suite CTA con role=OWNER y trial=15
+        var regEmail = encodeURIComponent((shipownerData && shipownerData.email) || '');
+        var regCompany = encodeURIComponent((shipownerData && shipownerData.name) || '');
+        var regRef = encodeURIComponent((circularData && circularData.ref) || '');
+        var suiteUrl = '/?register=1&role=OWNER&trial=15' +
+          (regEmail ? '&email=' + regEmail : '') +
+          (regCompany ? '&company=' + regCompany : '') +
+          (regRef ? '&ref=' + regRef : '');
+        var suiteBtn = document.getElementById('suite-cta-btn');
+        if (suiteBtn) {
+          suiteBtn.setAttribute('href', suiteUrl);
+          suiteBtn.removeAttribute('target');
+          suiteBtn.removeAttribute('rel');
+        }
+
+        succEl.classList.remove('hidden');
+      }
+
+      // Re-abrir formulario para editar
+      document.getElementById('btn-edit-offer').addEventListener('click', function() {
+        document.getElementById('state-success').classList.add('hidden');
+        document.getElementById('state-active').classList.remove('hidden');
+      });
+
+      // Parse token from query
+      var params = new URLSearchParams(window.location.search);
+      rawToken = (params.get('token') || '').trim();
+
+      if (!rawToken) {
+        showError('Link Missing', 'No circular access token was provided in the link.');
+        return;
+      }
+
+      if (rawToken === 'preview') {
+        circularData = {
+          ref: 'PREVIEW-REF-2026',
+          pol: '1 SP MED',
+          pod: '1 SP SPAIN MED',
+          corridor: 'MED',
+          cargo: 'Dry Bulk Cargo',
+          quantityStr: '5,000 MT (MOLOO 5%)',
+          laycan: 'Prompt / PPT',
+          terms: 'FIOS BSS 1/1 - REVERSIBLE LAYTIME',
+          loadRateStr: '2,500 MT/day SHINC',
+          dischargeRateStr: '3,000 MT/day SHINC',
+          freightDisplay: "Invite Owners' Best",
+          commissionPct: 1.25,
+          chartererDisplay: 'Verified Direct Charterer (Zero-Leak Protected)',
+          notes: 'Geared vessel preferred. Clean holds required.'
+        };
+        shipownerData = { name: 'Shipowner Operations', email: 'operations@shipowner.com' };
+        updateLanguage(currentLang);
+        renderOrderData();
+      } else {
+        // Fetch /api/guest-circular-offer?token=...
+        fetch('/api/guest-circular-offer?token=' + encodeURIComponent(rawToken))
+          .then(function(res) {
+            return res.json().then(function(data) {
+              return { status: res.status, data: data };
+            });
+          })
+          .then(function(result) {
+            if (result.status === 410) {
+              showError('Link Expired (410)', result.data.error || 'This circular inquiry has expired.');
+              return;
+            }
+            if (result.status !== 200 || !result.data.ok) {
+              showError('Invalid Link (404)', result.data.error || 'Circular offer inquiry not found.');
+              return;
+            }
+
+            circularData = result.data.circular;
+            shipownerData = result.data.shipowner;
+
+            if (result.data.lang) {
+              updateLanguage(result.data.lang);
+            }
+
+            renderOrderData();
+
+            if (result.data.existing_offer) {
+              showSuccess(result.data.existing_offer);
+            }
+          })
+          .catch(function(err) {
+            showError('Connection Error', err.message || 'Unable to connect to Charter Core PRO API.');
+          });
+      }
+
+      function renderOrderData() {
+        document.getElementById('state-loading').classList.add('hidden');
+        document.getElementById('state-active').classList.remove('hidden');
+
+        document.getElementById('order-ref').textContent = 'Ref: ' + (circularData.ref || '--');
+        document.getElementById('order-route').textContent = (circularData.pol || 'POL') + ' → ' + (circularData.pod || 'POD') + (circularData.corridor ? ' (' + circularData.corridor + ')' : '');
+        document.getElementById('order-cargo').textContent = circularData.cargo || '--';
+        document.getElementById('order-qty').textContent = circularData.quantityStr || '--';
+        document.getElementById('order-laycan').textContent = circularData.laycan || '--';
+        document.getElementById('order-terms').textContent = circularData.terms || '--';
+        document.getElementById('order-load-rate').textContent = circularData.loadRateStr || '--';
+        document.getElementById('order-disch-rate').textContent = circularData.dischargeRateStr || '--';
+        document.getElementById('order-freight-ind').textContent = circularData.freightDisplay || "Invite Owners' Best";
+        document.getElementById('order-comm').textContent = (circularData.commissionPct || 1.25) + '% Brokerage';
+        document.getElementById('order-charterer').textContent = circularData.chartererDisplay || 'Verified Direct Charterer (Zero-Leak Protected)';
+
+        if (circularData.notes) {
+          document.getElementById('order-notes-container').classList.remove('hidden');
+          document.getElementById('order-notes').textContent = circularData.notes;
+        }
+
+        if (shipownerData && shipownerData.name) {
+          var t = i18n[currentLang];
+          document.getElementById('greeting-text').textContent = t.greetingPrefix + ' ' + shipownerData.name + ',';
+        }
+      }
+
+      // Form submission
+      document.getElementById('offer-form').addEventListener('submit', function(e) {
+        e.preventDefault();
+        var t = i18n[currentLang];
+        var errEl = document.getElementById('form-error');
+        var errTxt = document.getElementById('form-error-text');
+        errEl.classList.add('hidden');
+
+        var vName = document.getElementById('input-vessel-name').value.trim();
+        if (!vName) {
+          errTxt.textContent = t.errVesselReq;
+          errEl.classList.remove('hidden');
+          document.getElementById('input-vessel-name').focus();
+          return;
+        }
+
+        var fRate = parseFloat(document.getElementById('input-freight-rate').value);
+        if (isNaN(fRate) || fRate <= 0) {
+          errTxt.textContent = t.errRateReq;
+          errEl.classList.remove('hidden');
+          document.getElementById('input-freight-rate').focus();
+          return;
+        }
+
+        var vImo = document.getElementById('input-vessel-imo').value.trim();
+        var vDwt = parseFloat(document.getElementById('input-vessel-dwt').value) || null;
+        var fBasis = document.getElementById('select-freight-basis').value;
+        var pLaycan = document.getElementById('input-proposed-laycan').value.trim();
+        var oValidity = document.getElementById('input-offer-validity').value.trim();
+        var sNotes = document.getElementById('input-notes').value.trim();
+
+        if (rawToken === 'preview') {
+          showSuccess({
+            vessel_name: vName,
+            vessel_imo: vImo || null,
+            vessel_dwt: vDwt,
+            freight_rate: fRate,
+            freight_basis: fBasis,
+            proposed_laycan: pLaycan || null,
+            offer_validity: oValidity || null,
+            shipowner_notes: sNotes || null
+          });
+          return;
+        }
+
+        var btnSubmit = document.getElementById('btn-submit');
+        var btnIcon = document.getElementById('btn-submit-icon');
+        var btnLabel = document.getElementById('btn-submit-label');
+
+        btnSubmit.disabled = true;
+        btnIcon.className = 'fa-solid fa-spinner fa-spin';
+        btnLabel.textContent = t.btnSubmitting;
+
+        fetch('/api/guest-circular-offer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            token: rawToken,
+            vesselName: vName,
+            vesselImo: vImo || undefined,
+            vesselDwt: vDwt || undefined,
+            freightRate: fRate,
+            freightBasis: fBasis,
+            proposedLaycan: pLaycan || undefined,
+            offerValidity: oValidity || undefined,
+            notes: sNotes || undefined
+          })
+        })
+        .then(function(res) {
+          return res.json().then(function(d) { return { ok: res.ok && d.ok, data: d }; });
+        })
+        .then(function(resData) {
+          btnSubmit.disabled = false;
+          btnIcon.className = 'fa-solid fa-paper-plane';
+          btnLabel.textContent = t.btnSubmit;
+
+          if (resData.ok) {
+            showSuccess(resData.data.offer || {
+              vessel_name: vName,
+              vessel_imo: vImo,
+              vessel_dwt: vDwt,
+              freight_rate: fRate,
+              freight_basis: fBasis,
+              proposed_laycan: pLaycan,
+              offer_validity: oValidity,
+              shipowner_notes: sNotes
+            });
+          } else {
+            errTxt.textContent = resData.data.error || 'Error submitting vessel offer.';
+            errEl.classList.remove('hidden');
+          }
+        })
+        .catch(function(err) {
+          btnSubmit.disabled = false;
+          btnIcon.className = 'fa-solid fa-paper-plane';
+          btnLabel.textContent = t.btnSubmit;
+          errTxt.textContent = err.message || 'Connection error submitting offer.';
+          errEl.classList.remove('hidden');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
