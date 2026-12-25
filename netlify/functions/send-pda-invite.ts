@@ -52,6 +52,19 @@ function formatLaycanRange(from: any, to: any, fallback?: string): string {
   return 'A convenir';
 }
 
+function resolveEmailLogoUrl(_baseUrl?: string): string {
+  const envLogo = (process.env.EMAIL_LOGO_URL || '').trim();
+  if (envLogo.startsWith('https://')) {
+    try {
+      const u = new URL(envLogo);
+      if (u.protocol === 'https:') {
+        return envLogo;
+      }
+    } catch (_) {}
+  }
+  return 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
+}
+
 interface BuildEmailOptions {
   lang: 'en' | 'es';
   logoUrl: string;
@@ -116,17 +129,25 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
   <title>${escapeHtml(emailSubject)}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 32px 16px;">
+  <!-- PREHEADER OCULTO PARA BANDEJA DE ENTRADA (OUTLOOK / GMAIL) -->
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f1f5f9;">
+    ${lang === 'en'
+      ? `Port PDA Proforma Request · ${escapeHtml(resolvedPortName || 'Port')} (${escapeHtml(normalizedPortRole)}) · ${escapeHtml(commodity)} · Ref: ${escapeHtml(offerRef)}`
+      : `Solicitud de Proforma PDA · ${escapeHtml(resolvedPortName || 'Puerto')} (${escapeHtml(normalizedPortRole)}) · ${escapeHtml(commodity)} · Ref: ${escapeHtml(offerRef)}`
+    }
+  </div>
+  <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f1f5f9; padding: 32px 16px;">
     <tr>
       <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #e2e8f0;">
+        <!--[if mso]><table role="presentation" align="center" border="0" cellspacing="0" cellpadding="0" width="600"><tr><td width="600"><![endif]-->
+        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; width: 100%; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0;">
           <!-- CABECERA #0f172a EN TABLA -->
           <tr>
             <td style="background-color: #0f172a; padding: 24px 28px;">
               <table width="100%" border="0" cellspacing="0" cellpadding="0">
                 <tr>
                   <td align="left" valign="middle">
-                    <img src="${escapeHtml(logoUrl)}" alt="Charter Core PRO" width="175" border="0" style="display:block;border:0;outline:none;text-decoration:none;max-width:190px;height:auto;color:#ffffff;font-weight:800;" />
+                    <img src="${escapeHtml(logoUrl)}" alt="Charter Core PRO" width="175" height="44" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:175px;height:auto;max-width:175px;color:#ffffff;font-weight:800;" />
                   </td>
                   <td align="right" valign="middle">
                     <span style="display:inline-block;padding:4px 10px;font-size:10px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fef3c7;background-color:#78350f;border:1px solid #b45309;border-radius:9999px;">
@@ -349,13 +370,13 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
               </table>
 
               <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK (bgcolor="#0284c7") -->
-              <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto;">
+              <table border="0" cellspacing="0" cellpadding="0" align="center" role="presentation" style="margin: 0 auto;">
                 <tr>
                   <td align="center" style="padding: 20px 0 12px 0;">
-                    <table border="0" cellspacing="0" cellpadding="0">
+                    <table border="0" cellspacing="0" cellpadding="0" role="presentation">
                       <tr>
                         <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
-                          <a href="${escapeHtml(ctaUrl)}" target="_blank" style="color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
+                          <a href="${escapeHtml(ctaUrl)}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
                             ${lang === 'en' ? 'SUBMIT PORT PDA PROFORMA →' : 'COTIZAR PROFORMA PDA →'}
                           </a>
                         </td>
@@ -409,7 +430,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
               </table>
             </td>
           </tr>
-        </table>
+        </table><!--[if mso]></td></tr></table><![endif]-->
       </td>
     </tr>
   </table>
@@ -597,7 +618,36 @@ export default async (request: Request, _context: Context) => {
     language: inputLanguage,
     send_email: inputSendEmail,
     sendEmail: inputSendEmailCamel,
+    brokerEmail,
+    broker_email,
+    copyEmail,
+    copy_email,
+    sendCopyToBroker,
+    send_copy_to_broker,
   } = body;
+
+  const rawBrokerEmail = String(
+    brokerEmail ||
+    broker_email ||
+    copyEmail ||
+    copy_email ||
+    body.brokerEmail ||
+    body.broker_email ||
+    body.copyEmail ||
+    body.copy_email ||
+    ''
+  ).trim();
+
+  const isBrokerEmailValid = rawBrokerEmail.includes('@') && !rawBrokerEmail.includes(' ');
+  const normalizedBrokerEmail = isBrokerEmailValid ? rawBrokerEmail.toLowerCase() : '';
+
+  const rawSendCopy = sendCopyToBroker != null
+    ? sendCopyToBroker
+    : (send_copy_to_broker != null ? send_copy_to_broker : (body.sendCopyToBroker != null ? body.sendCopyToBroker : body.send_copy_to_broker));
+
+  const shouldSendCopyToBroker = rawSendCopy !== undefined
+    ? Boolean(rawSendCopy && isBrokerEmailValid)
+    : isBrokerEmailValid;
 
   const rawLang = String(inputLang || inputLanguage || 'en').trim().toLowerCase();
   const lang: 'en' | 'es' = rawLang === 'es' ? 'es' : 'en';
@@ -637,7 +687,8 @@ export default async (request: Request, _context: Context) => {
     const offerRef = effectiveFixtureId ? `OFF-${effectiveFixtureId}` : 'OFF-PREVIEW';
     const commodity = body.cargo_type || body.cargoType || (lang === 'en' ? 'General Cargo' : 'Carga General');
     const quantityMt = Number(body.quantity_mt || body.quantityMt || 0) || null;
-    const effectiveLaycan = body.laycan ? String(body.laycan) : (lang === 'en' ? 'TBN / Prompt' : 'A convenir');
+    const rawBodyLaycan = String(body.laycan || '').trim();
+    const effectiveLaycan = rawBodyLaycan || (lang === 'en' ? 'TBN / Prompt' : 'A convenir');
 
     const effectiveVesselName = (
       effectiveVesselSpecs.vesselName ||
@@ -700,7 +751,7 @@ export default async (request: Request, _context: Context) => {
       ? `Charter Core PRO — Port PDA Proforma Request · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`
       : `Charter Core PRO — Solicitud de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`;
 
-    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
+    const logoUrl = resolveEmailLogoUrl(baseUrl);
 
     const emailHtml = buildPdaEmailHtml({
       lang,
@@ -759,6 +810,8 @@ export default async (request: Request, _context: Context) => {
         lang,
         pda_cta_url: ctaUrl,
         invite_url: ctaUrl,
+        broker_copy_sent: false,
+        broker_copy_email: normalizedBrokerEmail || null,
       },
       { status: 200, headers: CORS_HEADERS }
     );
@@ -948,13 +1001,14 @@ export default async (request: Request, _context: Context) => {
     const offerRef = `OFF-${fixture.id}`;
     const commodity = fixture.cargo_type || (lang === 'en' ? 'General Cargo' : 'Carga General');
     const quantityMt = fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null;
-    const effectiveLaycan = formatLaycanRange(fixture.laycan_start, fixture.laycan_end, lang === 'en' ? 'TBN / Prompt' : 'A convenir');
+    const rawBodyLaycan = String(body.laycan || '').trim();
+    const effectiveLaycan = rawBodyLaycan || formatLaycanRange(fixture.laycan_start, fixture.laycan_end, lang === 'en' ? 'TBN / Prompt' : 'A convenir');
 
     const emailSubject = lang === 'en'
       ? `Charter Core PRO — Port PDA Proforma Request · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
       : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`;
 
-    const logoUrl = process.env.EMAIL_LOGO_URL || 'https://calm-shortbread-55bcfc.netlify.app/assets/logo%20charter%20core%20pro.png';
+    const logoUrl = resolveEmailLogoUrl(baseUrl);
     const resendApiKey = process.env.RESEND_API_KEY;
     const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'Chartering Desk · Charter Core PRO <chartering@chartercorepro.com>';
 
@@ -1095,6 +1149,8 @@ export default async (request: Request, _context: Context) => {
           bcc_emails: normalizedAgencies.map((a) => a.agencyEmail),
           agencies_count: normalizedAgencies.length,
           fixture_id: fixture.id,
+          broker_copy_sent: false,
+          broker_copy_email: normalizedBrokerEmail || null,
         },
         { status: 200, headers: CORS_HEADERS }
       );
@@ -1218,13 +1274,20 @@ export default async (request: Request, _context: Context) => {
 
         if (resendApiKey) {
           try {
-            const emailPayload = {
+            const emailPayload: any = {
               from: resendFromEmail,
               to: [agency.agencyEmail],
               subject: emailSubject,
               html: emailHtml,
               text: emailText,
             };
+
+            if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+              emailPayload.reply_to = normalizedBrokerEmail;
+              if (normalizedBrokerEmail !== agency.agencyEmail.toLowerCase()) {
+                emailPayload.bcc = [normalizedBrokerEmail];
+              }
+            }
 
             const resendRes = await fetch('https://api.resend.com/emails', {
               method: 'POST',
@@ -1287,6 +1350,7 @@ export default async (request: Request, _context: Context) => {
         [JSON.stringify(timelineEvents), fixture.id]
       );
 
+      const brokerCopySent = Boolean(sentCount > 0 && shouldSendCopyToBroker && normalizedBrokerEmail);
       return Response.json(
         {
           ok: true,
@@ -1306,6 +1370,8 @@ export default async (request: Request, _context: Context) => {
           email_text: agencyResults[0]?.emailText,
           lang,
           fixture_id: fixture.id,
+          broker_copy_sent: brokerCopySent,
+          broker_copy_email: normalizedBrokerEmail || null,
         },
         { status: 200, headers: CORS_HEADERS }
       );
@@ -1442,13 +1508,20 @@ export default async (request: Request, _context: Context) => {
 
     if (resendApiKey) {
       try {
-        const emailPayload = {
+        const emailPayload: any = {
           from: resendFromEmail,
           to: [primaryAgency.agencyEmail],
           subject: emailSubject,
           html: emailHtml,
           text: emailText,
         };
+
+        if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+          emailPayload.reply_to = normalizedBrokerEmail;
+          if (normalizedBrokerEmail !== primaryAgency.agencyEmail.toLowerCase()) {
+            emailPayload.bcc = [normalizedBrokerEmail];
+          }
+        }
 
         const resendRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
@@ -1474,6 +1547,7 @@ export default async (request: Request, _context: Context) => {
       emailError = 'RESEND_API_KEY no configurada en variables de entorno.';
     }
 
+    const brokerCopySent = Boolean(emailSent && shouldSendCopyToBroker && normalizedBrokerEmail);
     return Response.json(
       {
         ok: true,
@@ -1492,6 +1566,8 @@ export default async (request: Request, _context: Context) => {
         sentCount: emailSent ? 1 : 0,
         failed_count: emailSent ? 0 : 1,
         failedCount: emailSent ? 0 : 1,
+        broker_copy_sent: brokerCopySent,
+        broker_copy_email: normalizedBrokerEmail || null,
       },
       { status: 200, headers: CORS_HEADERS }
     );

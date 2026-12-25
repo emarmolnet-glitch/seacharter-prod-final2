@@ -1815,5 +1815,310 @@ test('17. POST /api/send-pda-invite con preview_only: true devuelve email_html c
   }
 });
 
+// -----------------------------------------------------------------------------
+// TEST 18: Copia Automática al Bróker en Resend (BCC + reply_to)
+// -----------------------------------------------------------------------------
+test('18. Copia automática al bróker vía Resend (BCC + reply_to) en agente único y multi-agente, deduplicación y retorno en JSON', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      952, 'broker_copy_test', 'Armador Test', 'owner@armador.com',
+      'M/V NORDIC STAR', '9876543', 'Tarragona', 'Genoa', 'Fertilizantes', 8000
+    );
+  `);
+
+  const originalFetch = globalThis.fetch;
+  const sentEmails = [];
+  process.env.RESEND_API_KEY = 're_test_copy_key';
+
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('api.resend.com/emails')) {
+      const payload = JSON.parse(opts.body);
+      sentEmails.push(payload);
+      return new Response(JSON.stringify({ id: `resend_copy_${sentEmails.length}` }), { status: 200 });
+    }
+    return originalFetch(url, opts);
+  };
+
+  try {
+    // 18.1 Agente único: brokerEmail con sendCopyToBroker: true
+    const reqSingle = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 952,
+        portRole: 'POL',
+        portName: 'Tarragona',
+        agencyName: 'Agencia Portuaria Tarragona',
+        agencyEmail: 'agencia@puerto-tarragona.es',
+        brokerEmail: 'broker.desk@chartercorepro.com',
+        sendCopyToBroker: true,
+        vesselSpecs: {
+          vesselName: 'M/V NORDIC STAR',
+          vesselImo: '9876543',
+          dwt: 9000,
+        },
+      }),
+    });
+
+    const resSingle = await sendPdaInviteHandler(reqSingle, {});
+    const dataSingle = await resSingle.json();
+
+    assert.equal(resSingle.status, 200);
+    assert.equal(dataSingle.ok, true);
+    assert.equal(dataSingle.email_sent, true);
+    assert.equal(dataSingle.broker_copy_sent, true, 'broker_copy_sent debe ser true');
+    assert.equal(dataSingle.broker_copy_email, 'broker.desk@chartercorepro.com');
+
+    assert.equal(sentEmails.length, 1);
+    const sentSingle = sentEmails[0];
+    assert.deepEqual(sentSingle.to, ['agencia@puerto-tarragona.es']);
+    assert.deepEqual(sentSingle.bcc, ['broker.desk@chartercorepro.com'], 'Debe incluir al bróker en BCC');
+    assert.equal(sentSingle.reply_to, 'broker.desk@chartercorepro.com', 'Debe configurar reply_to al bróker');
+
+    // 18.2 Deduplicación: Cuando brokerEmail === agencyEmail
+    sentEmails.length = 0;
+    const reqDup = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 952,
+        portRole: 'POL',
+        portName: 'Tarragona',
+        agencyName: 'Agencia Propia Test',
+        agencyEmail: 'broker.desk@chartercorepro.com',
+        brokerEmail: 'broker.desk@chartercorepro.com',
+        sendCopyToBroker: true,
+      }),
+    });
+
+    const resDup = await sendPdaInviteHandler(reqDup, {});
+    const dataDup = await resDup.json();
+
+    assert.equal(resDup.status, 200);
+    assert.equal(dataDup.ok, true);
+    assert.equal(sentEmails.length, 1);
+    const sentDup = sentEmails[0];
+    assert.deepEqual(sentDup.to, ['broker.desk@chartercorepro.com']);
+    assert.equal(sentDup.bcc, undefined, 'NO debe duplicar en BCC si agencyEmail === brokerEmail');
+    assert.equal(sentDup.reply_to, 'broker.desk@chartercorepro.com');
+
+    // 18.3 Multi-agente: sendCopyToBroker: true debe enviar copia BCC individual en cada envío
+    sentEmails.length = 0;
+    const reqMulti = new Request('http://localhost/api/send-pda-invite', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-role': 'BROKER',
+      },
+      body: JSON.stringify({
+        fixtureId: 952,
+        portRole: 'POL',
+        portName: 'Tarragona',
+        agencies: [
+          { agencyEmail: 'agencia1@tarragona.es', agencyName: 'Agencia 1' },
+          { agencyEmail: 'agencia2@tarragona.es', agencyName: 'Agencia 2' },
+        ],
+        broker_email: 'broker.desk@chartercorepro.com',
+        send_copy_to_broker: true,
+      }),
+    });
+
+    const resMulti = await sendPdaInviteHandler(reqMulti, {});
+    const dataMulti = await resMulti.json();
+
+    assert.equal(resMulti.status, 200);
+    assert.equal(dataMulti.ok, true);
+    assert.equal(dataMulti.sent_count, 2);
+    assert.equal(dataMulti.broker_copy_sent, true);
+    assert.equal(dataMulti.broker_copy_email, 'broker.desk@chartercorepro.com');
+
+    assert.equal(sentEmails.length, 2);
+    for (const sentItem of sentEmails) {
+      assert.deepEqual(sentItem.bcc, ['broker.desk@chartercorepro.com']);
+      assert.equal(sentItem.reply_to, 'broker.desk@chartercorepro.com');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// -----------------------------------------------------------------------------
+// TEST 19: Logo horizontal oficial, height="44", preheader oculto y MSO wrapper
+// -----------------------------------------------------------------------------
+test('19. Logo horizontal oficial (height="44"), preheader oculto, MSO conditional wrapper y botón CTA bulletproof', async () => {
+  const db = await setupTestDb();
+
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt
+    ) VALUES (
+      953, 'broker_mso_test', 'Armador MSO', 'owner@mso.com',
+      'M/V ATLANTIC MSO', '9112233', 'Bilbao', 'Rotterdam', 'Steel Plates', 12000
+    );
+  `);
+
+  const req = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+    },
+    body: JSON.stringify({
+      fixtureId: 953,
+      portRole: 'POL',
+      portName: 'Bilbao',
+      agencyName: 'Agencia Bilbao S.L.',
+      agencyEmail: 'pda@bilbao-agency.com',
+      send_email: false,
+    }),
+  });
+
+  const res = await sendPdaInviteHandler(req, {});
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+
+  const html = data.email_html;
+
+  // 1. Logo URL oficial horizontal (sin bloqueos erróneos)
+  assert.ok(html.includes('logo%20charter%20core%20pro.png'), 'Debe apuntar a la URL oficial del logo horizontal');
+  assert.ok(html.includes('calm-shortbread-55bcfc.netlify.app'), 'Debe incluir el host oficial calm-shortbread');
+
+  // 2. Preheader oculto para la bandeja de entrada de Outlook/Gmail
+  assert.ok(html.includes('mso-hide:all'), 'Debe incluir estilo mso-hide:all para el preheader oculto');
+  assert.ok(html.includes('Port PDA Proforma Request · Bilbao (POL)'), 'El preheader debe contener el puerto y rol');
+  assert.ok(html.includes('Ref: OFF-953'), 'El preheader debe contener la referencia');
+
+  // 3. MSO Conditional comments para tabla de 600px en Outlook
+  assert.ok(html.includes('<!--[if mso]><table role="presentation" align="center" border="0" cellspacing="0" cellpadding="0" width="600"><tr><td width="600"><![endif]-->'), 'Debe contener wrapper condicional MSO para Outlook');
+  assert.ok(html.includes('</table><!--[if mso]></td></tr></table><![endif]-->'), 'Debe cerrar el wrapper condicional MSO');
+
+  // 4. Botón CTA Bulletproof con border: 12px solid #0284c7; y color: #ffffff !important;
+  assert.ok(html.includes('border: 12px solid #0284c7;'), 'El botón CTA <a> debe incluir border: 12px solid #0284c7');
+  assert.ok(html.includes('color: #ffffff !important;'), 'El botón CTA <a> debe incluir color: #ffffff !important;');
+
+  // 5. Exactamente 1 <img> en la cabecera con width="175" height="44" y alt="Charter Core PRO"
+  const imgMatches = html.match(/<img\b[^>]*>/gi) || [];
+  assert.equal(imgMatches.length, 1, 'Debe haber exactamente un único <img>');
+  assert.ok(imgMatches[0].includes('width="175"'), 'El <img> debe incluir width="175"');
+  assert.ok(imgMatches[0].includes('height="44"'), 'El <img> debe incluir height="44" para evitar distorsión en Outlook');
+  assert.ok(imgMatches[0].includes('alt="Charter Core PRO"'), 'El <img> debe incluir alt="Charter Core PRO"');
+  assert.ok(imgMatches[0].includes('width:175px;'), 'El estilo del <img> debe incluir width:175px;');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 20: Frontend BrokerDeskWorkspace: Control BCC y canal único Resend
+// -----------------------------------------------------------------------------
+test('20. Frontend BrokerDeskWorkspace: Control de copia BCC con persistencia en localStorage y canal único Resend', () => {
+  const wsCode = readFileSync('src/components/BrokerDeskWorkspace.jsx', 'utf8');
+
+  // 1. Control compacto con checkbox "Enviarme copia de confirmación (BCC)"
+  assert.ok(wsCode.includes('Enviarme copia de confirmación (BCC)'), 'Debe contener el checkbox Enviarme copia de confirmación (BCC)');
+  assert.ok(wsCode.includes('seacharter_broker_copy_email'), 'Debe persistir y leer de seacharter_broker_copy_email en localStorage');
+
+  // 2. Envío de broker_email y send_copy_to_broker en handleSendPdaPortalInviteFromModal
+  assert.ok(wsCode.includes('broker_email: pdaRequestData.brokerEmail'), 'Debe enviar broker_email en payload');
+  assert.ok(wsCode.includes('send_copy_to_broker: Boolean(pdaRequestData.sendCopyToBroker)'), 'Debe enviar send_copy_to_broker en payload');
+
+  // 3. Envío de laycan en handleSendPdaPortalInviteFromModal
+  assert.ok(wsCode.includes('laycan: pdaRequestData.laycan'), 'Debe enviar laycan en payload a send-pda-invite');
+
+  // 4. Aviso de éxito con copia enviada
+  assert.ok(wsCode.includes('copia enviada a'), 'Debe mostrar texto "copia enviada a" en aviso de éxito');
+
+  // 5. Botones de acción: Canal único Resend, Vista Previa HTML y eliminación de .EML
+  assert.ok(wsCode.includes('Enviar Invitación Portal PDA (Resend)'), 'Debe incluir botón Enviar Invitación Portal PDA (Resend)');
+  assert.ok(wsCode.includes('Mostrar Vista Previa HTML'), 'Debe incluir botón Mostrar Vista Previa HTML');
+  assert.ok(!wsCode.includes('Abrir en Outlook (.EML HTML)'), 'No debe incluir el botón .EML en el modal PDA');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 21: POST /api/send-pda-invite prioriza laycan de body sobre fixture o fallback
+// -----------------------------------------------------------------------------
+test('21. POST /api/send-pda-invite prioriza laycan de body sobre fixture o fallback (muestra fecha real y no TBN / Prompt)', async () => {
+  const db = await setupTestDb();
+
+  // Fixture sin laycan_start ni laycan_end
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt,
+      laycan_start, laycan_end
+    ) VALUES (
+      954, 'broker_laycan_test', 'Armador Laycan', 'owner@laycan.com',
+      'M/V MEDITERRANEAN LAYCAN', '9123888', 'Algeciras', 'Livorno', 'Cement in bulk', 7500,
+      NULL, NULL
+    );
+  `);
+
+  const req = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+    },
+    body: JSON.stringify({
+      fixtureId: 954,
+      portRole: 'POL',
+      portName: 'Algeciras',
+      agencyName: 'Agencia Algeciras S.A.',
+      agencyEmail: 'pda@algeciras-agency.es',
+      send_email: false,
+      laycan: '2026-12-28 / 2027-01-01',
+    }),
+  });
+
+  const res = await sendPdaInviteHandler(req, {});
+  const data = await res.json();
+
+  assert.equal(res.status, 200);
+  assert.equal(data.ok, true);
+
+  // Verificar en HTML
+  assert.ok(data.email_html.includes('2026-12-28 / 2027-01-01'), 'El correo HTML debe mostrar el laycan real enviado');
+  assert.ok(!data.email_html.includes('TBN / Prompt'), 'El correo HTML NO debe caer en TBN / Prompt cuando laycan está presente');
+
+  // Verificar en texto plano
+  assert.ok(data.email_text.includes('2026-12-28 / 2027-01-01'), 'El texto plano debe mostrar el laycan real enviado');
+
+  // Caso 2: Envío sin fixtureId (creación de borrador ad-hoc) con laycan informado
+  const reqNoFix = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+    },
+    body: JSON.stringify({
+      portRole: 'POL',
+      portName: 'Sagunto',
+      agencyName: 'Agencia Sagunto',
+      agencyEmail: 'pda@sagunto-agency.es',
+      send_email: false,
+      laycan: '2026-12-28 / 2027-01-01',
+    }),
+  });
+
+  const resNoFix = await sendPdaInviteHandler(reqNoFix, {});
+  const dataNoFix = await resNoFix.json();
+
+  assert.equal(resNoFix.status, 200);
+  assert.equal(dataNoFix.ok, true);
+  assert.ok(dataNoFix.email_html.includes('2026-12-28 / 2027-01-01'), 'HTML sin fixtureId debe mostrar el laycan real');
+  assert.ok(!dataNoFix.email_html.includes('TBN / Prompt'), 'HTML sin fixtureId no debe mostrar TBN / Prompt cuando laycan está presente');
+});
+
 
 

@@ -3427,7 +3427,8 @@ test('49. Modal Solicitud de PDA para Agentes, Bóveda de PDAs en Expediente y C
 
   // Botones de acción del modal PDA
   assert.match(brokerDeskSource, /Copiar Solicitud PDA/, 'Debe incluir botón Copiar Solicitud PDA');
-  assert.match(brokerDeskSource, /Abrir en Outlook \(\.EML HTML\)|Enviar por Email \(mailto \/ Outlook\)/, 'Debe incluir botón Abrir en Outlook (.EML HTML)');
+  assert.match(brokerDeskSource, /Mostrar Vista Previa HTML/, 'Debe incluir botón Mostrar Vista Previa HTML');
+  assert.match(brokerDeskSource, /Enviar Invitación Portal PDA \(Resend\)/, 'Debe incluir botón Enviar Invitación Portal PDA (Resend)');
   assert.match(brokerDeskSource, /Copiar para WhatsApp/, 'Debe incluir botón Copiar para WhatsApp');
 
   // =========================================================================
