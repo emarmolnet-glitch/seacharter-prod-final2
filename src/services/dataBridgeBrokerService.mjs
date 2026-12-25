@@ -117,10 +117,17 @@ export function getActiveBrokerCorporateEmail() {
 }
 
 export function buildDataBridgeHeaders(additionalHeaders = {}) {
+  let extra = {};
+  if (typeof additionalHeaders === 'string' && additionalHeaders.trim()) {
+    extra = { 'x-user-id': additionalHeaders.trim() };
+  } else if (additionalHeaders && typeof additionalHeaders === 'object' && !Array.isArray(additionalHeaders)) {
+    extra = additionalHeaders;
+  }
+
   const headers = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
-    ...(additionalHeaders || {})
+    ...extra
   };
   const apiKey = getDataBridgeApiKey();
   if (apiKey && !headers['x-api-key']) {
@@ -169,12 +176,28 @@ export async function fetchBrokerMatch(params = {}) {
 
   query.set('limit', String(params.limit || 40));
 
-  const url = `${origin}/api/broker-match?${query.toString()}`;
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: buildDataBridgeHeaders(),
-    mode: 'cors'
-  });
+  let response = null;
+  const localUrl = `/api/broker-match?${query.toString()}`;
+
+  // Intentar primero contra el endpoint local de SeaCharter (mismo origen y con enriquecimiento Neon vessels_master)
+  try {
+    response = await fetch(localUrl, {
+      method: 'GET',
+      headers: buildDataBridgeHeaders(brokerUserId ? { 'x-user-id': String(brokerUserId) } : {}),
+    });
+  } catch (_) {
+    response = null;
+  }
+
+  // Fallback automático al origen remoto de DataBridge si el endpoint local no responde o falla
+  if (!response || !response.ok) {
+    const remoteUrl = `${origin}/api/broker-match?${query.toString()}`;
+    response = await fetch(remoteUrl, {
+      method: 'GET',
+      headers: buildDataBridgeHeaders(brokerUserId ? { 'x-user-id': String(brokerUserId) } : {}),
+      mode: 'cors'
+    });
+  }
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => ({}));
