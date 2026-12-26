@@ -1886,7 +1886,7 @@ export function GlobalMadreDrawer({
     return typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
   });
   const [isMadreOpen, setIsMadreOpen] = useState(isOpen);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(true);
   const [internalIsMuted, setInternalIsMuted] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [activeAuditContext, setActiveAuditContext] = useState(null);
@@ -2001,6 +2001,49 @@ export function GlobalMadreDrawer({
     }
   }, [isMadreOpen]);
 
+  // Mobile visualViewport handling to keep composer visible above virtual keyboard
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const handleViewportChange = () => {
+      const drawer = nodeRef.current;
+      if (!drawer) return;
+      if (!isMadreOpen || window.innerWidth >= 768) {
+        drawer.style.removeProperty('height');
+        drawer.style.removeProperty('top');
+        return;
+      }
+      const vv = window.visualViewport;
+      drawer.style.setProperty('height', `${vv.height}px`, 'important');
+      drawer.style.setProperty('top', `${vv.offsetTop}px`, 'important');
+    };
+    if (isMadreOpen && window.innerWidth < 768) {
+      handleViewportChange();
+    } else {
+      const drawer = nodeRef.current;
+      if (drawer) {
+        drawer.style.removeProperty('height');
+        drawer.style.removeProperty('top');
+      }
+    }
+    window.visualViewport.addEventListener('resize', handleViewportChange);
+    window.visualViewport.addEventListener('scroll', handleViewportChange);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', handleViewportChange);
+      window.visualViewport?.removeEventListener('scroll', handleViewportChange);
+      const drawer = nodeRef.current;
+      if (drawer) {
+        drawer.style.removeProperty('height');
+        drawer.style.removeProperty('top');
+      }
+    };
+  }, [isMadreOpen]);
+
+  useEffect(() => {
+    if (!inputValue && inputRef.current) {
+      inputRef.current.style.height = 'auto';
+    }
+  }, [inputValue]);
+
   // Global event bridge
   useEffect(() => {
     const handleToggle = () => {
@@ -2008,6 +2051,8 @@ export function GlobalMadreDrawer({
         const nextState = !prev;
         if (!nextState) {
           stopCurrentAudio();
+        } else {
+          setIsExpanded(true);
         }
         return nextState;
       });
@@ -2022,11 +2067,13 @@ export function GlobalMadreDrawer({
         return;
       }
       setIsMadreOpen(true);
+      setIsExpanded(true);
     };
 
     const handleWakeWord = () => {
       // Apertura permitida: Invocación explícita mediante Wake Word por voz
       setIsMadreOpen(true);
+      setIsExpanded(true);
     };
     
     const handleCloseEvent = () => {
@@ -2036,6 +2083,7 @@ export function GlobalMadreDrawer({
 
     const handleScanEvent = (e) => {
       setIsMadreOpen(true);
+      setIsExpanded(true);
       const question = e?.detail?.userFocusQuestion ?? inputValueRef.current ?? (inputRef?.current?.value || '');
       if (typeof handleScan === 'function') {
         handleScan(null, question);
@@ -2062,6 +2110,7 @@ export function GlobalMadreDrawer({
       window.toggleMadreDrawer = handleToggle;
       window.scanMadreScreen = (question) => {
         setIsMadreOpen(true);
+        setIsExpanded(true);
         if (typeof handleScan === 'function') {
           handleScan(null, question);
         }
@@ -2700,11 +2749,12 @@ export function GlobalMadreDrawer({
     <Draggable nodeRef={nodeRef} handle=".drag-handle" cancel="button, .madre-header-controls">
       <aside
         ref={nodeRef}
-        className={`fixed bottom-4 right-4 z-[9999] w-[min(620px,calc(100vw-120px))] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${isExpanded ? 'sm:w-[min(780px,calc(100vw-60px))]' : ''} ${currentLang === 'en' ? 'notranslate' : ''}`}
+        id="global-madre-drawer"
+        className={`global-madre-drawer fixed bottom-4 right-4 z-[9999] w-[min(620px,calc(100vw-120px))] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${isExpanded ? 'is-expanded sm:w-[min(760px,56vw)]' : ''} ${currentLang === 'en' ? 'notranslate' : ''}`}
         style={{
           bottom: '44px',
-          width: isExpanded ? 'min(780px, calc(100vw - 60px))' : 'min(620px, calc(100vw - 120px))',
-          height: isExpanded ? 'min(82vh, 760px)' : 'min(74vh, 680px)',
+          width: isExpanded ? 'min(760px, 56vw)' : 'min(620px, calc(100vw - 120px))',
+          height: isExpanded ? 'calc(100vh - 96px)' : 'min(74vh, 680px)',
           minHeight: '520px',
           maxHeight: 'calc(100vh - 60px)',
           ...(isRtl ? { left: '1rem', right: 'auto' } : {})
@@ -2737,6 +2787,7 @@ export function GlobalMadreDrawer({
           <div className="madre-header-controls flex flex-row items-center justify-end gap-1.5 shrink-0" style={{ marginLeft: 'auto' }}>
             <button 
               type="button" 
+              id="btn-madre-mute"
               onClick={toggleMute} 
               className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" 
               title={isMuted ? 'Activar voz' : 'Silenciar voz'}
@@ -2746,6 +2797,7 @@ export function GlobalMadreDrawer({
             </button>
             <button 
               type="button" 
+              id="btn-madre-expand"
               onClick={() => setIsExpanded(!isExpanded)} 
               className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-xs font-bold cursor-pointer shrink-0" 
               title={isExpanded ? 'Restaurar tamaño' : 'Expandir panel'}
@@ -2755,6 +2807,7 @@ export function GlobalMadreDrawer({
             </button>
             <button 
               type="button" 
+              id="btn-madre-reset"
               onClick={handleReset} 
               className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors text-sm cursor-pointer shrink-0" 
               title="Reiniciar"
@@ -2764,6 +2817,7 @@ export function GlobalMadreDrawer({
             </button>
             <button 
               type="button" 
+              id="btn-madre-close"
               onClick={handleClose} 
               className="text-gray-600 hover:bg-gray-100 rounded-md w-7 h-7 flex items-center justify-center transition-colors font-bold text-sm cursor-pointer shrink-0" 
               title="Cerrar"
@@ -2794,7 +2848,7 @@ export function GlobalMadreDrawer({
         )}
 
         {/* CUERPO DEL CHAT LIMPIO */}
-        <div className="flex-1 min-h-0 overflow-y-auto max-h-[60vh] bg-gray-50 p-4 flex flex-col gap-3">
+        <div id="madre-chat-body" className="flex-1 min-h-0 overflow-y-auto max-h-[60vh] bg-gray-50 p-4 flex flex-col gap-3">
           {messages.map((m) => (
             <div key={m.id} className={`flex flex-col w-full ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
               <div className={`text-xs max-w-[90%] sm:max-w-[88%] leading-relaxed font-medium p-3 rounded-xl shadow-sm border ${m.sender === 'user' ? 'bg-blue-50 border border-blue-100 text-gray-800 whitespace-pre-wrap' : m.isError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-white border border-gray-200 text-gray-800'}`}>
@@ -2821,13 +2875,53 @@ export function GlobalMadreDrawer({
         </div>
 
         {/* FOOTER */}
-        <div className="bg-white border-t border-gray-100 p-3 flex gap-2 items-center shrink-0">
-          <button type="button" onClick={handleMicClick} disabled={isLoading} className="flex items-center justify-center w-9 h-9 rounded-lg text-sm bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors disabled:opacity-50 shrink-0 cursor-pointer">
+        <div id="madre-composer-footer" className="bg-white border-t border-gray-100 p-3 flex gap-2 items-center shrink-0">
+          <button
+            type="button"
+            id="btn-madre-mic"
+            onClick={handleMicClick}
+            disabled={isLoading}
+            className="flex items-center justify-center w-9 h-9 sm:w-9 sm:h-9 rounded-lg text-sm bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+            title="Micrófono"
+            aria-label="Micrófono"
+          >
             🎙️
           </button>
-          <form onSubmit={handleSubmit} className="flex gap-2 flex-1">
-            <input ref={inputRef} type="text" value={inputValue} onChange={(e) => setInputValue(e.target.value)} disabled={isLoading} placeholder={currentLang === 'en' ? 'Comment to MADRE...' : 'Comenta a MADRE...'} className="bg-white border border-gray-200 text-gray-800 placeholder-gray-400 rounded-lg p-2 w-full text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all" />
-            <button type="submit" onClick={handleAudioUnlock} disabled={isLoading || !inputValue.trim()} className="px-4 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 shrink-0 cursor-pointer">
+          <form onSubmit={handleSubmit} className="flex gap-2 flex-1 items-end">
+            <textarea
+              ref={inputRef}
+              id="madre-composer-textarea"
+              rows={1}
+              value={inputValue}
+              onChange={(e) => {
+                setInputValue(e.target.value);
+                e.target.style.height = 'auto';
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (!isLoading && inputValue.trim()) {
+                    handleSubmit(e);
+                  }
+                }
+              }}
+              disabled={isLoading}
+              placeholder={currentLang === 'en' ? 'Ask MADRE...' : 'Consulta a MADRE...'}
+              aria-label="Consulta a MADRE... (Comenta a MADRE...)"
+              data-placeholder-legacy="Comenta a MADRE..."
+              className="madre-composer-input bg-white border border-gray-200 text-gray-800 placeholder-gray-400 rounded-lg p-2.5 w-full text-sm sm:text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all resize-none leading-relaxed"
+              style={{ minHeight: '44px', maxHeight: '120px', lineHeight: 1.4 }}
+            />
+            <button
+              type="submit"
+              id="btn-madre-submit"
+              onClick={handleAudioUnlock}
+              disabled={isLoading || !inputValue.trim()}
+              className="px-4 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 shrink-0 cursor-pointer h-9 sm:h-auto flex items-center justify-center"
+              title="Enviar"
+              aria-label="Enviar"
+            >
               Enviar
             </button>
           </form>

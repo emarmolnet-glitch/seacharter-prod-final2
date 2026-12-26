@@ -12142,6 +12142,31 @@
                 }
 
                 @media (max-width: 1023px) {
+                    /* Acceso a MADRE siempre visible y compacto (32x32) en tablet y móvil con sesión activa */
+                    body:not(.seacharter-unauth-locked) header.app-header #madre-topbar-button {
+                        display: inline-flex !important;
+                        width: 32px !important;
+                        height: 32px !important;
+                        min-width: 32px !important;
+                        min-height: 32px !important;
+                        padding: 0 !important;
+                        margin-right: 0 !important;
+                        flex-shrink: 0 !important;
+                    }
+                    body:not(.seacharter-unauth-locked) header.app-header #madre-topbar-button .madre-topbar-img,
+                    body:not(.seacharter-unauth-locked) header.app-header #madre-topbar-button #madre-topbar-img {
+                        width: 32px !important;
+                        height: 32px !important;
+                        min-width: 32px !important;
+                        min-height: 32px !important;
+                    }
+                    body.seacharter-unauth-locked #madre-topbar-button {
+                        display: none !important;
+                        visibility: hidden !important;
+                        opacity: 0 !important;
+                        pointer-events: none !important;
+                    }
+
                     header.app-header {
                         padding-left: 12px !important;
                         padding-right: 12px !important;
@@ -12219,6 +12244,93 @@
                     }
                 }
 
+                /* Tablet (768px–1023px) — MADRE panel grande casi a pantalla completa */
+                @media (max-width: 1023px) and (min-width: 768px) {
+                    #global-madre-drawer,
+                    .global-madre-drawer,
+                    #global-madre-drawer-root aside {
+                        position: fixed !important;
+                        top: calc(var(--header-height, 56px) + 8px) !important;
+                        left: 12px !important;
+                        right: 12px !important;
+                        bottom: 12px !important;
+                        width: auto !important;
+                        height: auto !important;
+                        max-width: none !important;
+                        max-height: none !important;
+                        z-index: 6000 !important;
+                        border-radius: 16px !important;
+                        transform: none !important;
+                    }
+                    #global-madre-drawer #madre-chat-body,
+                    .global-madre-drawer #madre-chat-body {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        overflow-y: auto !important;
+                    }
+
+                    #sea-assistant-panel:not([hidden]):not(.hidden):not([aria-hidden="true"]),
+                    .sca-panel:not([hidden]):not(.hidden):not([aria-hidden="true"]) {
+                        position: fixed !important;
+                        top: calc(var(--header-height, 56px) + 8px) !important;
+                        left: 12px !important;
+                        right: 12px !important;
+                        bottom: 12px !important;
+                        width: auto !important;
+                        height: auto !important;
+                        max-width: none !important;
+                        max-height: none !important;
+                        z-index: 6000 !important;
+                        border-radius: 16px !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        transform: none !important;
+                    }
+                    #sea-assistant-panel .sca-history,
+                    .sca-panel .sca-history {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        overflow-y: auto !important;
+                    }
+                }
+
+                /* Escritorio (>= 1024px) — MADRE y Cerebro.ia en modo expandido sin tope artificial */
+                @media (min-width: 1024px) {
+                    #global-madre-drawer.is-expanded,
+                    .global-madre-drawer.is-expanded,
+                    #global-madre-drawer-root aside.is-expanded {
+                        width: min(760px, 56vw) !important;
+                        height: calc(100vh - 96px) !important;
+                        max-height: calc(100vh - 96px) !important;
+                        bottom: 44px !important;
+                    }
+                    #global-madre-drawer.is-expanded #madre-chat-body,
+                    .global-madre-drawer.is-expanded #madre-chat-body {
+                        flex: 1 1 auto !important;
+                        max-height: none !important;
+                        min-height: 0 !important;
+                    }
+
+                    #sea-assistant-panel:not(.is-minimized):not([hidden]):not(.hidden):not([aria-hidden="true"]),
+                    .sca-panel:not(.is-minimized):not([hidden]):not(.hidden):not([aria-hidden="true"]) {
+                        width: min(760px, 56vw) !important;
+                        height: calc(100vh - 96px) !important;
+                        max-height: calc(100vh - 96px) !important;
+                        bottom: max(48px, calc(env(safe-area-inset-bottom) + 44px)) !important;
+                        right: max(24px, env(safe-area-inset-right)) !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                    }
+                    #sea-assistant-panel .sca-history,
+                    .sca-panel .sca-history {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                    }
+                }
+
                 @media (max-width: 767px) {
                     body.seacharter-unauth-locked header.app-header {
                         display: flex !important;
@@ -12284,13 +12396,182 @@
                     header.app-header #btn-collapse-header {
                         display: none !important;
                     }
-                    #header-auth-btn-wrapper {
+                    header.app-header .header-actions-right {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 6px !important;
                         flex-shrink: 0 !important;
                         margin-left: auto !important;
+                    }
+                    #header-auth-btn-wrapper {
+                        flex-shrink: 0 !important;
+                        margin-left: 0 !important;
                     }
                     #header-auth-btn {
                         min-height: 36px !important;
                         flex-shrink: 0 !important;
+                    }
+
+                    /* MADRE en Móvil (< 768px): Pantalla completa real 100dvh cómoda para escribir */
+                    #global-madre-drawer,
+                    .global-madre-drawer,
+                    #global-madre-drawer-root aside {
+                        position: fixed !important;
+                        inset: 0 !important;
+                        top: 0 !important;
+                        left: 0 !important;
+                        right: 0 !important;
+                        bottom: 0 !important;
+                        width: 100vw !important;
+                        height: 100dvh !important;
+                        min-height: 0 !important;
+                        max-width: 100vw !important;
+                        max-height: 100dvh !important;
+                        border-radius: 0 !important;
+                        z-index: 6500 !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        transform: none !important;
+                    }
+                    #global-madre-drawer .madre-header-controls #btn-madre-expand,
+                    .global-madre-drawer .madre-header-controls #btn-madre-expand {
+                        display: none !important;
+                    }
+                    #global-madre-drawer #btn-madre-close,
+                    .global-madre-drawer #btn-madre-close {
+                        min-width: 36px !important;
+                        min-height: 36px !important;
+                        width: 36px !important;
+                        height: 36px !important;
+                    }
+                    #global-madre-drawer #madre-chat-body,
+                    .global-madre-drawer #madre-chat-body {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        overflow-y: auto !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        padding: 14px 12px !important;
+                    }
+                    #global-madre-drawer #madre-composer-footer,
+                    .global-madre-drawer #madre-composer-footer {
+                        flex-shrink: 0 !important;
+                        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+                        border-top: 1px solid #e2e8f0 !important;
+                        background: #ffffff !important;
+                    }
+                    #global-madre-drawer #madre-composer-textarea,
+                    .global-madre-drawer #madre-composer-textarea,
+                    #global-madre-drawer .madre-composer-input,
+                    .global-madre-drawer .madre-composer-input {
+                        font-size: 16px !important;
+                        min-height: 44px !important;
+                        max-height: 120px !important;
+                        line-height: 1.4 !important;
+                    }
+                    #global-madre-drawer #btn-madre-mic,
+                    .global-madre-drawer #btn-madre-mic,
+                    #global-madre-drawer #btn-madre-submit,
+                    .global-madre-drawer #btn-madre-submit {
+                        min-width: 42px !important;
+                        min-height: 42px !important;
+                    }
+
+                    /* Cerebro.ia en Móvil (< 768px): Pantalla completa real 100dvh cómoda para escribir */
+                    #sea-assistant-panel:not([hidden]):not(.hidden):not([aria-hidden="true"]),
+                    .sca-panel:not([hidden]):not(.hidden):not([aria-hidden="true"]) {
+                        position: fixed !important;
+                        inset: 0 !important;
+                        top: 0 !important;
+                        left: 0 !important;
+                        right: 0 !important;
+                        bottom: 0 !important;
+                        width: 100vw !important;
+                        height: 100dvh !important;
+                        min-height: 0 !important;
+                        max-width: 100vw !important;
+                        max-height: 100dvh !important;
+                        border-radius: 0 !important;
+                        z-index: 6500 !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        transform: none !important;
+                    }
+                    #sea-assistant-panel .sca-header,
+                    .sca-panel .sca-header {
+                        display: flex !important;
+                        flex-direction: row !important;
+                        align-items: center !important;
+                        justify-content: space-between !important;
+                        width: 100% !important;
+                        padding: 10px 12px !important;
+                        border-radius: 0 !important;
+                        flex-shrink: 0 !important;
+                        box-sizing: border-box !important;
+                    }
+                    #sea-assistant-panel .sca-header-main,
+                    .sca-panel .sca-header-main {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 8px !important;
+                        flex-shrink: 0 !important;
+                    }
+                    #sea-assistant-panel .sca-header-actions,
+                    .sca-panel .sca-header-actions {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 6px !important;
+                        margin-left: auto !important;
+                        flex-shrink: 0 !important;
+                    }
+                    #sea-assistant-panel .sca-minimize,
+                    .sca-panel .sca-minimize {
+                        display: none !important;
+                    }
+                    #sea-assistant-panel .sca-close,
+                    .sca-panel .sca-close {
+                        min-width: 36px !important;
+                        min-height: 36px !important;
+                        width: 36px !important;
+                        height: 36px !important;
+                    }
+                    #sea-assistant-panel .sca-history,
+                    .sca-panel .sca-history {
+                        flex: 1 1 auto !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        overflow-y: auto !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        padding: 14px 12px !important;
+                    }
+                    #sea-assistant-panel .sca-form,
+                    .sca-panel .sca-form {
+                        flex-shrink: 0 !important;
+                        padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+                        border-top: 1px solid #e2e8f0 !important;
+                        background: #ffffff !important;
+                    }
+                    #sea-assistant-panel .sca-form > div.flex,
+                    .sca-panel .sca-form > div.flex {
+                        align-items: flex-end !important;
+                    }
+                    #sea-assistant-panel .sca-input,
+                    .sca-panel .sca-input {
+                        font-size: 16px !important;
+                        min-height: 44px !important;
+                        max-height: 120px !important;
+                        line-height: 1.4 !important;
+                    }
+                    #sea-assistant-panel .sca-clip-btn,
+                    .sca-panel .sca-clip-btn,
+                    #sea-assistant-panel .sca-mic,
+                    .sca-panel .sca-mic,
+                    #sea-assistant-panel .sca-send,
+                    .sca-panel .sca-send {
+                        min-width: 40px !important;
+                        min-height: 40px !important;
+                        width: 40px !important;
+                        height: 40px !important;
                     }
 
                     /* Ocultar barra blanca estrecha cuando el sidebar está cerrado en móvil */
@@ -12370,6 +12651,18 @@
                         font-size: 9px !important;
                         padding: 1px 5px !important;
                     }
+                }
+                /* Blindaje de ocultación para Cerebro.ia cuando está cerrado */
+                #sea-assistant-panel[hidden],
+                #sea-assistant-panel.hidden,
+                #sea-assistant-panel[aria-hidden="true"],
+                .sca-panel[hidden],
+                .sca-panel.hidden,
+                .sca-panel[aria-hidden="true"] {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
                 }
             </style>
 
@@ -56875,7 +57168,19 @@ function scheduleReactiveEngine() {
                                         body { margin: 0; background: #fff; color: #111827; font-family: Inter, Arial, sans-serif; }
                                         .cbam-report-print { width: 800px; max-width: calc(100vw - 48px); margin: 0 auto; padding: 32px; }
                                         @media print { .cbam-report-print { width: auto; max-width: none; padding: 0; } }
-                                    </style>
+                                        /* Blindaje de ocultación para Cerebro.ia cuando está cerrado */
+                #sea-assistant-panel[hidden],
+                #sea-assistant-panel.hidden,
+                #sea-assistant-panel[aria-hidden="true"],
+                .sca-panel[hidden],
+                .sca-panel.hidden,
+                .sca-panel[aria-hidden="true"] {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+            </style>
                                 </head>
                                 <body>
                                     <main class="cbam-report-print">${html}</main>
@@ -68581,7 +68886,19 @@ ADDITIONAL NOTES:
                         <style>
                             body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
                             pre { white-space: pre-wrap; font-size: 12px; line-height: 1.5; }
-                        </style>
+                            /* Blindaje de ocultación para Cerebro.ia cuando está cerrado */
+                #sea-assistant-panel[hidden],
+                #sea-assistant-panel.hidden,
+                #sea-assistant-panel[aria-hidden="true"],
+                .sca-panel[hidden],
+                .sca-panel.hidden,
+                .sca-panel[aria-hidden="true"] {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+            </style>
                     </head>
                     <body><pre>${escapeHtml(printText)}</pre></body>
                 </html>
