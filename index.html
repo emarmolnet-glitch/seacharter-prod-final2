@@ -1277,7 +1277,6 @@
         }
 
         body.mode-charterer-60 #global-view-mode-switch,
-        body.mode-charterer-60 #superadmin-role-switcher,
         body.mode-charterer-60 #btn-toggle-databridge,
         body.mode-charterer-60 #view-owner,
         body.mode-charterer-60 #view-broker {
@@ -35218,6 +35217,19 @@ function createRouteAnchorElement(type) {
         }
         window.toggleSidebarExpandCollapse = toggleSidebarExpandCollapse;
 
+        function openStowagePlanH18View(event) {
+            if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                if (event && typeof event.preventDefault === 'function') event.preventDefault();
+                if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+                window.openPlanUpgradeModal?.('Estiba 2D/3D (H18)');
+                return false;
+            }
+            if (typeof switchTab === 'function') {
+                switchTab('stowage');
+            }
+        }
+        window.openStowagePlanH18View = openStowagePlanH18View;
+
         function createModuleButton(moduleConfig, variant = 'primary') {
             const button = document.createElement('button');
             button.type = 'button';
@@ -35245,7 +35257,17 @@ function createRouteAnchorElement(type) {
             if (moduleConfig.presentation === 'module-overlay') {
                 button.setAttribute('aria-controls', 'tracking-live-overlay');
             }
-            button.addEventListener('click', () => {
+            button.addEventListener('click', (e) => {
+                if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                    const isShipper = moduleConfig.id === 'SHIPPER' || moduleConfig.id === 'shipper' || moduleConfig.id === 'portal-cargador';
+                    if (!isShipper) {
+                        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                        const label = getLocalizedModuleLabel(moduleConfig.label) || moduleConfig.label || 'Módulo Avanzado';
+                        window.openPlanUpgradeModal?.(label);
+                        return;
+                    }
+                }
                 if (typeof window !== 'undefined' && moduleConfig.id === 'map') {
                     window.lastLocatedFromBrokerDesk = false;
                 }
@@ -36874,7 +36896,8 @@ function createRouteAnchorElement(type) {
 
             function isPrivilegedSession() {
                 try {
-                    if (sessionStorage.getItem(PRIVILEGED_KEY) === 'true') return true;
+                    if (sessionStorage.getItem(PRIVILEGED_KEY) === 'true' || localStorage.getItem(PRIVILEGED_KEY) === 'true') return true;
+                    if (sessionStorage.getItem('seacharter_is_superadmin') === 'true' || localStorage.getItem('seacharter_is_superadmin') === 'true') return true;
                     const storedRole = sessionStorage.getItem(ROLE_LOCK_KEY);
                     if (storedRole === 'super_admin') return true;
                 } catch (_) {}
@@ -36883,13 +36906,20 @@ function createRouteAnchorElement(type) {
 
             window.isCharterer60Mode = function() {
                 try {
-                    const userRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                    const accessMode = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
+                    const chartererPlan = String(window.__seacharter_charterer_plan || sessionStorage.getItem('seacharter_charterer_plan') || localStorage.getItem('seacharter_charterer_plan') || '').toUpperCase();
                     const accountRole = (sessionStorage.getItem(ROLE_LOCK_KEY) || localStorage.getItem(ROLE_LOCK_KEY) || '').toLowerCase();
-                    if (userRole === 'OWNER' || accountRole === 'owner') {
+
+                    // Si el rol activo explícito es owner, broker o super_admin, no es modo 60
+                    if (accountRole === 'owner' || accountRole === 'broker' || accountRole === 'super_admin') {
                         return false;
                     }
-                    return sessionStorage.getItem(STORAGE_KEY) === 'CHARTERER_60' ||
-                           localStorage.getItem(STORAGE_KEY) === 'CHARTERER_60';
+
+                    // Si accessMode es CHARTERER_60 o plan es BASIC/60 o tiene la clase mode-charterer-60
+                    if (accessMode === 'CHARTERER_60' || chartererPlan === 'BASIC' || chartererPlan === '60' || chartererPlan === 'PLAN60' || document.body?.classList?.contains('mode-charterer-60')) {
+                        return true;
+                    }
+                    return false;
                 } catch (_) {
                     return false;
                 }
@@ -36951,7 +36981,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
-                            <span class="truncate">Cargador (60€) · Solo Portal</span>
+                            <span class="truncate">Cargador Básico (60€)</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-200/70 font-mono text-amber-800">60€</span>
@@ -36963,7 +36993,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
-                            <span class="truncate">Armador (OWN)</span>
+                            <span class="truncate">Simular Armador (OWN)</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-indigo-100 font-mono text-indigo-700">FLOTA</span>
@@ -36987,7 +37017,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-purple-600 shrink-0"></span>
-                            <span class="truncate">Super User · Libre</span>
+                            <span class="truncate">Super User · Ultra</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-purple-100 font-mono text-purple-700">ROOT</span>
@@ -36999,7 +37029,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-sky-600 shrink-0"></span>
-                            <span class="truncate">Broker • OWN+CHR</span>
+                            <span class="truncate">Bróker · Full</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700">MULTI</span>
@@ -37046,7 +37076,7 @@ function createRouteAnchorElement(type) {
                     <button type="button" data-switch-role="super_admin" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'super_admin' ? '#7e22ce' : '#1e293b'}; color:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'super_admin' ? '#ffffff' : '#a855f7'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Super User · Libre</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Super User · Ultra</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'super_admin' ? '#e9d5ff' : '#c084fc'}; flex-shrink:0; margin-left:4px;">ROOT</span>
                     </button>
@@ -37057,10 +37087,10 @@ function createRouteAnchorElement(type) {
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'owner' ? '#c7d2fe' : '#818cf8'}; flex-shrink:0; margin-left:4px;">FLOTA</span>
                     </button>
-                    <button type="button" data-switch-role="BROKER" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#0284c7' : '#1e293b'}; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#f1f5f9'};">
+                    <button type="button" data-switch-role="broker" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#0284c7' : '#1e293b'}; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#38bdf8'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Bróker</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Bróker · Full</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#bae6fd' : '#38bdf8'}; flex-shrink:0; margin-left:4px;">BROKER</span>
                     </button>
@@ -37074,7 +37104,7 @@ function createRouteAnchorElement(type) {
                     <button type="button" data-switch-role="plan60" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; background:${isMode60 ? '#b45309' : '#1e293b'}; color:${isMode60 ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${isMode60 ? '#ffffff' : '#f59e0b'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador (60€) · Solo Portal</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador Básico (60€) · Solo Publicar</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${isMode60 ? '#fde68a' : '#fbbf24'}; flex-shrink:0; margin-left:4px;">60€</span>
                     </button>
@@ -37098,6 +37128,9 @@ function createRouteAnchorElement(type) {
                 const pill = e.target.closest('#sidebar-role-pill');
                 if (pill) {
                     if (isPrivilegedSession()) {
+                        try {
+                            sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                        } catch (_) {}
                         e.preventDefault();
                         e.stopPropagation();
                         toggleRoleSwitcherMenu();
@@ -37121,22 +37154,99 @@ function createRouteAnchorElement(type) {
                     const targetMode = switchBtn.getAttribute('data-switch-role');
                     closeRoleSwitcherMenu();
 
+                    try {
+                        sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                    } catch (_) {}
+
                     if (targetMode === 'super_admin') {
                         window.setCharterer60Mode(false);
+                        try {
+                            sessionStorage.removeItem('seacharter_access_mode');
+                            localStorage.removeItem('seacharter_access_mode');
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
                         window.setAccountRoleLock('super_admin');
-                        sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
-                        window.__seacharter_charterer_plan = 'PRO';
+                        try {
+                            sessionStorage.setItem('seacharter_is_superadmin', 'true');
+                            sessionStorage.setItem('seacharter_access_mode', 'FULL');
+                            localStorage.setItem('seacharter_access_mode', 'FULL');
+                            sessionStorage.setItem('seacharter_account_role', 'super_admin');
+                            localStorage.setItem('seacharter_account_role', 'super_admin');
+                            sessionStorage.setItem('seacharter_user_role', 'SUPER_ADMIN');
+                            localStorage.setItem('seacharter_user_role', 'SUPER_ADMIN');
+                            sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
+                            localStorage.setItem('seacharter_charterer_plan', 'PRO');
+                            window.__seacharter_charterer_plan = 'PRO';
+                        } catch (_) {}
                         window.setBrokerGuest?.(false);
+
+                        // Actualizar inmediatamente vista activa y sidebar en 1 solo clic
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('owner');
+                        }
+                        if (typeof window.renderPrimaryNavigation === 'function') {
+                            window.renderPrimaryNavigation();
+                        }
+                        if (typeof switchTab === 'function') {
+                            switchTab('map');
+                        }
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
                     } else if (targetMode === 'owner') {
                         window.setCharterer60Mode(false);
+                        try {
+                            sessionStorage.removeItem('seacharter_access_mode');
+                            localStorage.removeItem('seacharter_access_mode');
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
                         window.setAccountRoleLock('owner');
+                        try {
+                            sessionStorage.setItem('seacharter_access_mode', 'FULL');
+                            localStorage.setItem('seacharter_access_mode', 'FULL');
+                            sessionStorage.setItem('seacharter_account_role', 'owner');
+                            localStorage.setItem('seacharter_account_role', 'owner');
+                            sessionStorage.setItem('seacharter_user_role', 'OWNER');
+                            localStorage.setItem('seacharter_user_role', 'OWNER');
+                        } catch (_) {}
                         window.setBrokerGuest?.(false);
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('owner');
+                        }
+                        if (typeof switchTab === 'function') {
+                            switchTab('OWNER');
+                        }
+                        if (typeof window.renderPrimaryNavigation === 'function') {
+                            window.renderPrimaryNavigation();
+                        }
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
                     } else if (targetMode === 'BROKER' || targetMode === 'broker') {
                         window.setCharterer60Mode(false);
+                        try {
+                            sessionStorage.removeItem('seacharter_access_mode');
+                            localStorage.removeItem('seacharter_access_mode');
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
                         window.setAccountRoleLock('broker');
-                        sessionStorage.setItem('seacharter_charterer_plan', 'STANDARD');
-                        sessionStorage.setItem('seacharter_plan', 'STANDARD');
-                        window.__seacharter_charterer_plan = 'STANDARD';
+                        try {
+                            sessionStorage.setItem('seacharter_access_mode', 'FULL');
+                            localStorage.setItem('seacharter_access_mode', 'FULL');
+                            sessionStorage.setItem('seacharter_account_role', 'broker');
+                            localStorage.setItem('seacharter_account_role', 'broker');
+                            sessionStorage.setItem('seacharter_user_role', 'BROKER');
+                            localStorage.setItem('seacharter_user_role', 'BROKER');
+                            sessionStorage.setItem('seacharter_charterer_plan', 'STANDARD');
+                            sessionStorage.setItem('seacharter_plan', 'STANDARD');
+                            window.__seacharter_charterer_plan = 'STANDARD';
+                        } catch (_) {}
                         if (typeof window.setBrokerGuest === 'function') {
                             window.setBrokerGuest(false);
                         } else {
@@ -37148,21 +37258,86 @@ function createRouteAnchorElement(type) {
                         if (typeof window.setGlobalViewMode === 'function') {
                             window.setGlobalViewMode('broker');
                         }
+                        if (typeof switchTab === 'function') {
+                            switchTab('BROKER');
+                        }
+                        if (typeof window.renderPrimaryNavigation === 'function') {
+                            window.renderPrimaryNavigation();
+                        }
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
                     } else if (targetMode === 'charterer' || targetMode === 'charterer_pro' || targetMode === 'plan120') {
                         window.setCharterer60Mode(false);
+                        try {
+                            sessionStorage.removeItem('seacharter_access_mode');
+                            localStorage.removeItem('seacharter_access_mode');
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
                         window.setAccountRoleLock('charterer');
-                        sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
-                        window.__seacharter_charterer_plan = 'PRO';
+                        try {
+                            sessionStorage.setItem('seacharter_access_mode', 'FULL');
+                            localStorage.setItem('seacharter_access_mode', 'FULL');
+                            sessionStorage.setItem('seacharter_account_role', 'charterer');
+                            localStorage.setItem('seacharter_account_role', 'charterer');
+                            sessionStorage.setItem('seacharter_user_role', 'CHARTERER');
+                            localStorage.setItem('seacharter_user_role', 'CHARTERER');
+                            sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
+                            localStorage.setItem('seacharter_charterer_plan', 'PRO');
+                            window.__seacharter_charterer_plan = 'PRO';
+                        } catch (_) {}
                         window.setBrokerGuest?.(false);
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('charterer');
+                        }
+                        if (typeof switchTab === 'function') {
+                            switchTab('SHIPPER');
+                        }
+                        if (typeof window.renderPrimaryNavigation === 'function') {
+                            window.renderPrimaryNavigation();
+                        }
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
                     } else if (targetMode === 'plan60') {
+                        try {
+                            sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                        } catch (_) {}
                         window.setAccountRoleLock('charterer');
+                        try {
+                            sessionStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+                            localStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+                            sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
+                            localStorage.setItem('seacharter_charterer_plan', 'BASIC');
+                            sessionStorage.setItem('seacharter_account_role', 'charterer');
+                            localStorage.setItem('seacharter_account_role', 'charterer');
+                            sessionStorage.setItem('seacharter_user_role', 'CHARTERER');
+                            localStorage.setItem('seacharter_user_role', 'CHARTERER');
+                            window.__seacharter_charterer_plan = 'BASIC';
+                        } catch (_) {}
                         window.setCharterer60Mode(true);
-                        sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
-                        window.__seacharter_charterer_plan = 'BASIC';
                         window.setBrokerGuest?.(false);
-                    }
-                    if (typeof window.applyRoleAndPlanRestrictions === 'function') {
-                        window.applyRoleAndPlanRestrictions();
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('charterer');
+                        }
+                        if (typeof switchTab === 'function') {
+                            switchTab('SHIPPER');
+                        }
+                        if (typeof window.renderPrimaryNavigation === 'function') {
+                            window.renderPrimaryNavigation();
+                        }
+                        if (typeof window.applyRoleAndPlanRestrictions === 'function') {
+                            window.applyRoleAndPlanRestrictions();
+                        }
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
                     }
                     return;
                 }
@@ -37269,11 +37444,6 @@ function createRouteAnchorElement(type) {
                     if (modeSwitch) {
                         modeSwitch.style.setProperty('display', 'none', 'important');
                         modeSwitch.classList.add('hidden');
-                    }
-                    const superSwitch = document.getElementById('superadmin-role-switcher');
-                    if (superSwitch) {
-                        superSwitch.style.setProperty('display', 'none', 'important');
-                        superSwitch.classList.add('hidden');
                     }
                     const dataBridgeBtn = document.getElementById('btn-toggle-databridge');
                     if (dataBridgeBtn) {
@@ -37432,6 +37602,10 @@ function createRouteAnchorElement(type) {
             // Hidratación automática no intrusiva desde la sesión autenticada
             async function hydrateAccountRoleLock() {
                 try {
+                    // Si el modo Cargador 60€ está activado o simulado explícitamente, preservarlo y no sobrescribir
+                    if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                        return;
+                    }
                     const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
                     if (res.ok) {
                         const data = await res.json();
@@ -37736,8 +37910,9 @@ function createRouteAnchorElement(type) {
                 if (!isShipperTab) {
                     const MODULE_NAMES = {
                         estimator: 'Calculadora de Viajes & Fletes TCE',
+                        calculadora: 'Calculadora de Viajes & Fletes TCE',
                         map: 'Mapa & Rutas AIS',
-                        ais: 'Inteligencia de Mercado AIS',
+                        ais: 'Inteligencia de Mercado AIS / Densidad',
                         databridge: 'DataBridge Hub',
                         landcharter: 'LandCharter & Transporte Terrestre',
                         owner: 'Portal del Armador',
@@ -37751,9 +37926,13 @@ function createRouteAnchorElement(type) {
                         decisiones: 'Soporte a Decisiones DSS',
                         compatibilidad: 'Compatibilidad de Buques',
                         multimodal: 'Operativa Multimodal & FCL',
-                        auditor: 'Auditoría Legal & Due Diligence'
+                        auditor: 'Auditoría Legal & Due Diligence',
+                        gencon: 'Editor de Cláusulas Contractuales (GENCON)',
+                        asbatankvoy: 'Editor ASBATANKVOY',
+                        cbam: 'Calculadora CBAM & Emisiones',
+                        tracking: 'Tracking AIS en Tiempo Real'
                     };
-                    const moduleLabel = MODULE_NAMES[tabId] || tabId;
+                    const moduleLabel = MODULE_NAMES[tabId] || tabId || 'Módulo Avanzado';
                     window.openPlanUpgradeModal?.(moduleLabel);
                     return false;
                 }
@@ -60704,6 +60883,10 @@ function scheduleReactiveEngine() {
         }
 
         async function generateMarketReport() {
+            if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                window.openPlanUpgradeModal?.('Reporte de Mercado');
+                return;
+            }
             try {
                 if (typeof showToast === 'function') {
                     showToast('📊 Generando SeaCharter Core PRO Market Report (PDF)...', true);
@@ -64147,6 +64330,12 @@ function scheduleReactiveEngine() {
         }
 
         async function generarInformeMasterOnClick(event) {
+        if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+            if (event && typeof event.preventDefault === 'function') event.preventDefault();
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            window.openPlanUpgradeModal?.('Informe Master');
+            return false;
+        }
         if (!event || !event.isTrusted) {
             console.warn("Llamada en background bloqueada: El informe solo se genera por clic manual.");
             return false; 

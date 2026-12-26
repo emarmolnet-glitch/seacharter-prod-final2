@@ -923,20 +923,25 @@ test('10. Eliminación de fuga a Naviera Atlántico Sur SL en login + autocuraci
   // Verificar que NO existe ningún buque de Naviera Atlántico Sur SL en la flota del usuario
   assert.ok(!fleetData.fleet.some((v) => ['KRISTELLA', 'PAWNEE'].includes(v.vesselName)));
 
-  // 7. Verificar que un x-user-id inexistente NUNCA cae en Naviera Atlántico Sur SL (debe ser 401)
+  // 7. En modo demo, un x-user-id inexistente/obsoleto resuelve la cuenta demo correspondiente con HTTP 200 y NUNCA cae en ARKLOW SHIPPING ULC
   const fakeUserReq = new Request('http://localhost/api/v1/owner/fleet', {
     method: 'GET',
     headers: {
       'x-user-id': '00000000-0000-0000-0000-000000000000',
       'Authorization': 'Bearer 00000000-0000-0000-0000-000000000000',
+      'x-role': 'OWNER',
     },
   });
 
   const fakeUserRes = await fleetHandler(fakeUserReq, {});
-  assert.equal(fakeUserRes.status, 401, 'Un candidateId inexistente debe responder 401 y NUNCA caer en cuenta demo');
+  assert.equal(fakeUserRes.status, 200, 'Un candidateId obsoleto en modo demo resuelve DEMO_OWNER_ORG_ID con 200 OK');
+  const fakeUserData = await fakeUserRes.json();
+  assert.equal(fakeUserData.organizationId, DEMO_OWNER_ORG_ID, 'Debe resolver DEMO_OWNER_ORG_ID');
+  assert.notEqual(fakeUserData.organizationId, realOrgId, 'NUNCA debe devolver ARKLOW SHIPPING ULC');
+  assert.ok(!fakeUserData.fleet.some((v) => v.vesselName.startsWith('ARKLOW VOYAGER ')), 'NUNCA debe devolver buques de ARKLOW');
 
   // 8. Verificar que una petición sin Authorization, sin x-user-id y sin cookie (solo x-role: OWNER o nada)
-  // NUNCA devuelve ARKLOW SHIPPING ULC ni ninguno de sus 10 buques reales
+  // resuelve la cuenta demo correspondiente y NUNCA devuelve ARKLOW SHIPPING ULC ni ninguno de sus 10 buques reales
   const unauthRoleReq = new Request('http://localhost/api/v1/owner/fleet', {
     method: 'GET',
     headers: {
@@ -945,30 +950,129 @@ test('10. Eliminación de fuga a Naviera Atlántico Sur SL en login + autocuraci
   });
   const unauthRoleRes = await fleetHandler(unauthRoleReq, {});
   const unauthRoleData = await unauthRoleRes.json().catch(() => ({}));
-  if (unauthRoleRes.status === 200) {
-    assert.notEqual(unauthRoleData.organizationId, realOrgId, 'Petición sin auth no debe devolver org de cliente real');
-    assert.notEqual(unauthRoleData.organization?.name, 'ARKLOW SHIPPING ULC');
-    assert.ok(
-      !(unauthRoleData.fleet || []).some((v) => v.vesselName.startsWith('ARKLOW VOYAGER ')),
-      'Petición sin auth no debe contener ningún buque de ARKLOW'
-    );
-  } else {
-    assert.ok([401, 403].includes(unauthRoleRes.status));
-  }
+  assert.equal(unauthRoleRes.status, 200);
+  assert.equal(unauthRoleData.organizationId, DEMO_OWNER_ORG_ID, 'Debe resolver DEMO_OWNER_ORG_ID');
+  assert.notEqual(unauthRoleData.organizationId, realOrgId, 'Petición sin auth no debe devolver org de cliente real');
+  assert.notEqual(unauthRoleData.organization?.name, 'ARKLOW SHIPPING ULC');
+  assert.ok(
+    !(unauthRoleData.fleet || []).some((v) => v.vesselName.startsWith('ARKLOW VOYAGER ')),
+    'Petición sin auth no debe contener ningún buque de ARKLOW'
+  );
 
   const emptyReq = new Request('http://localhost/api/v1/owner/fleet', {
     method: 'GET',
   });
   const emptyRes = await fleetHandler(emptyReq, {});
   const emptyData = await emptyRes.json().catch(() => ({}));
-  if (emptyRes.status === 200) {
-    assert.notEqual(emptyData.organizationId, realOrgId);
-    assert.notEqual(emptyData.organization?.name, 'ARKLOW SHIPPING ULC');
-    assert.ok(
-      !(emptyData.fleet || []).some((v) => v.vesselName.startsWith('ARKLOW VOYAGER ')),
-      'Petición vacía no debe contener buques de ARKLOW'
-    );
-  } else {
-    assert.ok([401, 403].includes(emptyRes.status));
+  assert.equal(emptyRes.status, 200);
+  assert.equal(emptyData.organizationId, DEMO_OWNER_ORG_ID);
+  assert.notEqual(emptyData.organizationId, realOrgId);
+  assert.notEqual(emptyData.organization?.name, 'ARKLOW SHIPPING ULC');
+  assert.ok(
+    !(emptyData.fleet || []).some((v) => v.vesselName.startsWith('ARKLOW VOYAGER ')),
+    'Petición vacía no debe contener buques de ARKLOW'
+  );
+});
+
+// ---------------------------------------------------------------------------
+// TEST 11: Modo Demo 1-Clic: x-role SUPER_ADMIN, OWNER y CHARTERER responden 200 OK
+// ---------------------------------------------------------------------------
+test('11. Modo Demo 1-Clic: x-role SUPER_ADMIN, OWNER y CHARTERER responden 200 OK sin fuga de datos reales', async () => {
+  const db = await setupTestDb();
+
+  const ADMIN_ORG_ID = '710ffd09-8d0f-4a04-9c61-68f04ce8e868';
+  const SUPER_ADMIN_USER_ID = '11111111-1111-1111-1111-111111111111';
+  const DEMO_OWNER_ORG_ID = '821aee12-9e1b-4f12-a123-55f04ce8e999';
+  const DEMO_CHARTERER_ORG_ID = '932bff23-0f2c-5a23-b234-66a15de9f111';
+  const REAL_CLIENT_ORG_ID = 'real-client-org-1234';
+
+  await db.query(`
+    INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
+    VALUES 
+      ($1, 'Rodahmar Maritime Operations SL', 'ADMIN', 'ACTIVE', 'VERIFIED'),
+      ($2, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED'),
+      ($3, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED'),
+      ($4, 'Cliente Confidencial Real SA', 'OWNER', 'ACTIVE', 'VERIFIED')
+    ON CONFLICT (id) DO NOTHING;
+  `, [ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID, REAL_CLIENT_ORG_ID]);
+
+  await db.query(`
+    INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+    VALUES 
+      ($1, $2, 'admin@rodahmar.com', 'scrypt:admin', 'Rodahmar Super Admin', 'SUPER_ADMIN', true),
+      ('user-demo-own', $3, 'owner@atlanticosur.com', 'scrypt:demo', 'Armador Demo', 'OWNER', true),
+      ('user-demo-chr', $4, 'charterer@glencore.com', 'scrypt:demo', 'Fletador Demo', 'CHARTERER', true),
+      ('user-real-client', $5, 'real@client.com', 'scrypt:real', 'Cliente Real Confidencial', 'OWNER', true)
+    ON CONFLICT (id) DO NOTHING;
+  `, [SUPER_ADMIN_USER_ID, ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID, REAL_CLIENT_ORG_ID]);
+
+  // Insertar un buque del cliente real para verificar que jamás se fuga en modo demo
+  await db.query(`
+    INSERT INTO vessels_master (imo_number, vessel_name, dwt, vessel_type, draft_meters, owner_company_id)
+    VALUES (9999991, 'BUQUE CONFIDENCIAL REAL', 35000, 'Bulk Carrier', 10.2, 8888);
+  `);
+  await db.query(`
+    INSERT INTO owner_vessel_positions (id, organization_id, imo_number, open_port, open_date, commercial_status)
+    VALUES ('pos-real-confidential', $1, 9999991, 'Rotterdam', '2026-12-30', 'OPEN');
+  `, [REAL_CLIENT_ORG_ID]);
+
+  // a) Modo demo x-role: SUPER_ADMIN responde HTTP 200 en /api/v1/owner/auth/me y /api/v1/owner/fleet
+  const demoAdminMeReq = new Request('http://localhost/api/v1/owner/auth/me', {
+    method: 'GET',
+    headers: { 'x-role': 'SUPER_ADMIN' },
+  });
+  const demoAdminMeRes = await authHandler(demoAdminMeReq, {});
+  const demoAdminMeData = await demoAdminMeRes.json();
+  assert.equal(demoAdminMeRes.status, 200, 'x-role: SUPER_ADMIN en modo demo debe responder HTTP 200');
+  assert.equal(demoAdminMeData.success, true);
+  assert.equal(demoAdminMeData.user.role, 'SUPER_ADMIN');
+
+  const demoAdminFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: { 'x-role': 'SUPER_ADMIN' },
+  });
+  const demoAdminFleetRes = await fleetHandler(demoAdminFleetReq, {});
+  const demoAdminFleetData = await demoAdminFleetRes.json();
+  assert.equal(demoAdminFleetRes.status, 200, 'x-role: SUPER_ADMIN en modo demo debe responder HTTP 200 en /fleet');
+  assert.equal(demoAdminFleetData.success, true);
+  assert.ok(!demoAdminFleetData.fleet.some((v) => v.vesselName === 'BUQUE CONFIDENCIAL REAL'));
+
+  // b) Modo demo x-role: OWNER responde HTTP 200 devolviendo DEMO_OWNER_ORG_ID y NUNCA datos reales
+  const demoOwnerFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: { 'x-role': 'OWNER' },
+  });
+  const demoOwnerFleetRes = await fleetHandler(demoOwnerFleetReq, {});
+  const demoOwnerFleetData = await demoOwnerFleetRes.json();
+  assert.equal(demoOwnerFleetRes.status, 200, 'x-role: OWNER en modo demo debe responder HTTP 200');
+  assert.equal(demoOwnerFleetData.success, true);
+  assert.equal(demoOwnerFleetData.organizationId, DEMO_OWNER_ORG_ID);
+  assert.notEqual(demoOwnerFleetData.organizationId, REAL_CLIENT_ORG_ID);
+  assert.ok(!demoOwnerFleetData.fleet.some((v) => v.vesselName === 'BUQUE CONFIDENCIAL REAL'));
+
+  // c) Modo demo x-role: CHARTERER responde HTTP 200 en /api/v1/owner/auth/me
+  const demoChrReq = new Request('http://localhost/api/v1/owner/auth/me', {
+    method: 'GET',
+    headers: { 'x-role': 'CHARTERER' },
+  });
+  const demoChrRes = await authHandler(demoChrReq, {});
+  const demoChrData = await demoChrRes.json();
+  assert.equal(demoChrRes.status, 200, 'x-role: CHARTERER en modo demo debe responder HTTP 200');
+  assert.equal(demoChrData.success, true);
+  assert.equal(demoChrData.user.role, 'CHARTERER');
+  assert.equal(demoChrData.organization.id, DEMO_CHARTERER_ORG_ID);
+  assert.notEqual(demoChrData.organization.id, REAL_CLIENT_ORG_ID);
+
+  // d) Si se desactiva explícitamente el modo demo (DISABLE_DEMO_FALLBACK='true'), las peticiones sin credenciales responden 401
+  process.env.DISABLE_DEMO_FALLBACK = 'true';
+  try {
+    const disabledDemoReq = new Request('http://localhost/api/v1/owner/fleet', {
+      method: 'GET',
+      headers: { 'x-role': 'OWNER' },
+    });
+    const disabledDemoRes = await fleetHandler(disabledDemoReq, {});
+    assert.equal(disabledDemoRes.status, 401, 'Con DISABLE_DEMO_FALLBACK=true debe responder 401');
+  } finally {
+    delete process.env.DISABLE_DEMO_FALLBACK;
   }
 });
