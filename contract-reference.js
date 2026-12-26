@@ -186,7 +186,7 @@
             if (payload.pol || payload.pod) {
                 try {
                     const sessionSyncPayload = {
-                        user_id: '1c8db801b-b053-4847-bbc4-edd7d0abbe0e',
+                        user_id: payload.user_id || '1c8db801b-b053-4847-bbc4-edd7d0abbe0e',
                         sync_id: normalized,
                         last_action_module: 'CORE_PRO_MATCHING',
                         last_sync_data: {
@@ -680,6 +680,11 @@
     }
 
     function handleEcosystemLinkClick(event, baseUrl) {
+        if (baseUrl && (baseUrl.includes('calm-shortbread-55bcfc') || baseUrl.includes('databridge'))) {
+            if (typeof globalObject.handleDataBridgeButtonClick === 'function') {
+                return globalObject.handleDataBridgeButtonClick(event);
+            }
+        }
         const currentReference = extractCurrentVoyageReference();
         const targetUrl = buildEcosystemUrl(baseUrl, currentReference);
         if (event?.currentTarget) {
@@ -697,7 +702,11 @@
         const dataBridgeLink = globalObject.document.getElementById('btn-toggle-databridge');
         const landCharterLink = globalObject.document.getElementById('btn-open-land-charter');
         if (dataBridgeLink) {
-            dataBridgeLink.setAttribute('href', buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef));
+            if (typeof globalObject.buildDataBridgeSynchronizedUrl === 'function') {
+                dataBridgeLink.setAttribute('href', globalObject.buildDataBridgeSynchronizedUrl('https://calm-shortbread-55bcfc.netlify.app/').toString());
+            } else {
+                dataBridgeLink.setAttribute('href', buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef));
+            }
         }
         if (landCharterLink) {
             landCharterLink.setAttribute('href', buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef));

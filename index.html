@@ -38592,6 +38592,9 @@ function createRouteAnchorElement(type) {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                    window.syncDataBridgeAndNeonOnStateChange('setAccountRoleLock');
+                }
             };
 
             window.updateSidebarRolePill = function() {
@@ -39062,6 +39065,9 @@ function createRouteAnchorElement(type) {
                         btnShadowEstimator.style.display = '';
                     }
                 }
+            }
+            if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                window.syncDataBridgeAndNeonOnStateChange('updateBottomLineRoleVisibility');
             }
             window.updateBottomLineRoleVisibility = updateBottomLineRoleVisibility;
 
@@ -83116,6 +83122,314 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             if (typeof window.updateBottomLineRoleVisibility === 'function') window.updateBottomLineRoleVisibility();
         };
 
+        function getRealtimeDataBridgeSessionParams() {
+            // 1. ref: referencia activa real (del gestor de contrato/URL/header EXPEDIENTE:)
+            let ref = '';
+            try {
+                ref = window.ContractRefManager?.getActiveContractRef?.() ||
+                      window.ContractReference?.getActiveContractRef?.() ||
+                      (typeof window.getActiveContractRef === 'function' ? window.getActiveContractRef() : null) ||
+                      (typeof window.extractCurrentVoyageReference === 'function' ? window.extractCurrentVoyageReference() : null);
+            } catch (_) {}
+
+            if (!ref || ref === '—' || ref === '-') {
+                try {
+                    const domCandidates = [
+                        document.getElementById('header-active-project-badge'),
+                        document.getElementById('header-voyage-ref-container'),
+                        document.getElementById('contract-reference'),
+                        document.getElementById('audit-contract-reference'),
+                        document.getElementById('current-voyage-reference'),
+                        document.getElementById('voyage-reference'),
+                        document.getElementById('quick-ref'),
+                        document.getElementById('new-estimation-current-reference'),
+                        document.getElementById('dossier-modal-reference'),
+                        document.getElementById('databridge-session-badge'),
+                        document.querySelector('[data-contract-reference]'),
+                        document.querySelector('[data-voyage-reference]'),
+                        document.querySelector('[data-project-ref]'),
+                        document.querySelector('input[name="contract_ref"]'),
+                        document.querySelector('input[name="reference"]')
+                    ];
+                    for (const el of domCandidates) {
+                        if (!el) continue;
+                        const val = (el.value || el.dataset?.projectRef || el.dataset?.reference || el.textContent || '').trim();
+                        if (!val || val === '—' || val === '-') continue;
+                        const match = val.match(/RDM\/[A-Z0-9_-]+/i);
+                        if (match) {
+                            ref = match[0];
+                            break;
+                        }
+                        const clean = val.replace(/^EXPEDIENTE:\s*/i, '').replace(/^REF:\s*/i, '').trim();
+                        if (clean && clean !== '—' && clean !== '-') {
+                            ref = clean;
+                            break;
+                        }
+                    }
+                } catch (_) {}
+            }
+            ref = String(ref || '').trim();
+
+            // 2. role: perfil activo normalizado ('super_admin', 'owner', 'broker', 'charterer')
+            const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+            let rawRole = '';
+            if (isMode60) {
+                rawRole = 'charterer';
+            } else {
+                try {
+                    rawRole = (typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : '') ||
+                              sessionStorage.getItem('seacharter_account_role') ||
+                              sessionStorage.getItem('seacharter_user_role') ||
+                              window.currentUser?.role ||
+                              'broker';
+                } catch (_) {
+                    rawRole = 'broker';
+                }
+            }
+            let normalizedRole = 'broker';
+            const cleanRole = String(rawRole).trim().toLowerCase();
+            if (cleanRole.includes('super') || cleanRole === 'admin') {
+                normalizedRole = 'super_admin';
+            } else if (cleanRole.includes('owner') || cleanRole.includes('armador') || cleanRole === 'own') {
+                normalizedRole = 'owner';
+            } else if (cleanRole.includes('charterer') || cleanRole.includes('cargador') || cleanRole.includes('fletador') || cleanRole === 'chr' || cleanRole.includes('shipper')) {
+                normalizedRole = 'charterer';
+            } else {
+                normalizedRole = 'broker';
+            }
+
+            // 3. view: vista activa ('OWN', 'CHR', 'BRK')
+            let normalizedView = 'OWN';
+            let rawView = '';
+            try {
+                rawView = typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : window.globalViewMode;
+            } catch (_) {}
+            if (!rawView) {
+                if (normalizedRole === 'owner') rawView = 'owner';
+                else if (normalizedRole === 'charterer') rawView = 'charterer';
+                else rawView = 'broker';
+            }
+            const cleanView = String(rawView).trim().toLowerCase();
+            if (cleanView === 'charterer' || cleanView === 'chr' || cleanView === 'shipper') {
+                normalizedView = 'CHR';
+            } else if (cleanView === 'broker' || cleanView === 'brk') {
+                normalizedView = 'BRK';
+            } else {
+                normalizedView = 'OWN';
+            }
+
+            // 4. uid y org: userId y organizationId de la sesión autenticada actual (nunca datos demo)
+            let uid = '';
+            let org = '';
+            try {
+                const isDemo = sessionStorage.getItem('seacharter_is_demo') === 'true' ||
+                               sessionStorage.getItem('seacharter_demo_mode') === 'true' ||
+                               localStorage.getItem('seacharter_is_demo') === 'true' ||
+                               localStorage.getItem('seacharter_demo_mode') === 'true';
+                if (!isDemo) {
+                    const rawUid = window.currentUser?.id ||
+                                   window.currentUser?.userId ||
+                                   sessionStorage.getItem('seacharter_user_id') ||
+                                   sessionStorage.getItem('userId') ||
+                                   localStorage.getItem('seacharter_user_id') ||
+                                   localStorage.getItem('userId') ||
+                                   '';
+                    const rawOrg = window.currentUser?.organizationId ||
+                                   window.currentUser?.organization_id ||
+                                   sessionStorage.getItem('seacharter_organization_id') ||
+                                   sessionStorage.getItem('organizationId') ||
+                                   localStorage.getItem('seacharter_organization_id') ||
+                                   localStorage.getItem('organizationId') ||
+                                   '';
+                    const sUid = String(rawUid).trim();
+                    const sOrg = String(rawOrg).trim();
+                    if (!sUid.toLowerCase().includes('demo') && sUid !== '1c8db801b-b053-4847-bbc4-edd7d0abbe0e') {
+                        uid = sUid;
+                    }
+                    if (!sOrg.toLowerCase().includes('demo') && sOrg !== 'default-account') {
+                        org = sOrg;
+                    }
+                }
+            } catch (_) {}
+
+            return { ref, role: normalizedRole, view: normalizedView, uid, org };
+        }
+        window.getRealtimeDataBridgeSessionParams = getRealtimeDataBridgeSessionParams;
+
+        function buildDataBridgeSynchronizedUrl(rawBaseUrl, sessionParams) {
+            const params = sessionParams || getRealtimeDataBridgeSessionParams();
+            const base = rawBaseUrl || 'https://calm-shortbread-55bcfc.netlify.app/';
+            const urlObj = new URL(base);
+
+            if (params.ref && String(params.ref).trim()) {
+                urlObj.searchParams.set('ref', String(params.ref).trim());
+            }
+            urlObj.searchParams.set('role', params.role || 'broker');
+            if (params.view) {
+                urlObj.searchParams.set('view', params.view);
+            }
+            if (params.uid) {
+                urlObj.searchParams.set('uid', params.uid);
+            }
+            if (params.org) {
+                urlObj.searchParams.set('org', params.org);
+            }
+            urlObj.searchParams.set('source', 'seacharter');
+
+            return urlObj;
+        }
+        window.buildDataBridgeSynchronizedUrl = buildDataBridgeSynchronizedUrl;
+
+        function openOrSyncDataBridgeWindow(targetUrl, targetOrigin, params) {
+            const syncPayload = {
+                type: 'COREPRO_SYNC_SESSION',
+                ref: params.ref || '',
+                role: params.role || 'broker',
+                view: params.view || 'OWN',
+                uid: params.uid || '',
+                org: params.org || '',
+                source: 'seacharter'
+            };
+
+            let databridgeWin = window.__databridge_window || null;
+            let isAlreadyOpen = false;
+            try {
+                isAlreadyOpen = Boolean(databridgeWin && !databridgeWin.closed);
+            } catch (_) {
+                isAlreadyOpen = false;
+            }
+
+            if (isAlreadyOpen && databridgeWin) {
+                try {
+                    databridgeWin.location.href = targetUrl;
+                    if (typeof databridgeWin.focus === 'function') {
+                        databridgeWin.focus();
+                    }
+                } catch (_) {
+                    databridgeWin = window.open(targetUrl, 'databridge_core_pro');
+                }
+                try {
+                    databridgeWin.postMessage(syncPayload, targetOrigin);
+                } catch (_) {
+                    try {
+                        databridgeWin.postMessage(syncPayload, '*');
+                    } catch (_) {}
+                }
+            } else {
+                databridgeWin = window.open(targetUrl, 'databridge_core_pro');
+            }
+            window.__databridge_window = databridgeWin;
+
+            setTimeout(() => {
+                try {
+                    if (window.__databridge_window && !window.__databridge_window.closed) {
+                        window.__databridge_window.postMessage(syncPayload, targetOrigin);
+                    }
+                } catch (_) {
+                    try {
+                        window.__databridge_window?.postMessage(syncPayload, '*');
+                    } catch (_) {}
+                }
+            }, 350);
+
+            return databridgeWin;
+        }
+        window.openOrSyncDataBridgeWindow = openOrSyncDataBridgeWindow;
+
+        let lastPersistedNeonSessionKey = '';
+        let neonSessionDebounceTimer = null;
+
+        function persistActiveSessionToNeon(params) {
+            const ref = params?.ref || getRealtimeDataBridgeSessionParams().ref;
+            const role = params?.role || getRealtimeDataBridgeSessionParams().role;
+            const view = params?.view || getRealtimeDataBridgeSessionParams().view;
+            const uid = params?.uid !== undefined ? params.uid : getRealtimeDataBridgeSessionParams().uid;
+            const org = params?.org !== undefined ? params.org : getRealtimeDataBridgeSessionParams().org;
+
+            const cacheKey = `${uid}|${org}|${role}|${view}|${ref}`;
+            if (cacheKey === lastPersistedNeonSessionKey) return;
+
+            if (neonSessionDebounceTimer) {
+                clearTimeout(neonSessionDebounceTimer);
+            }
+
+            neonSessionDebounceTimer = setTimeout(() => {
+                neonSessionDebounceTimer = null;
+                lastPersistedNeonSessionKey = cacheKey;
+
+                const payload = {
+                    id: 'current_session',
+                    key: 'current_session',
+                    session_ref: ref,
+                    currentSessionRef: ref,
+                    reference: ref,
+                    user_id: uid || '',
+                    organization_id: org || '',
+                    role,
+                    view,
+                    timestamp: Date.now()
+                };
+
+                try {
+                    if (window.ContractRefManager?.persistSessionToDatabase) {
+                        window.ContractRefManager.persistSessionToDatabase(ref, {
+                            user_id: uid || '',
+                            organization_id: org || '',
+                            role,
+                            view
+                        }, true);
+                    } else {
+                        fetch('/api/app-state', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        }).catch((e) => console.warn('[DataBridge] Error persistiendo sesión en Neon:', e));
+                    }
+                } catch (_) {}
+            }, 250);
+        }
+        window.persistActiveSessionToNeon = persistActiveSessionToNeon;
+
+        function syncDataBridgeAndNeonOnStateChange(sourceTrigger) {
+            const realtimeParams = getRealtimeDataBridgeSessionParams();
+            const { ref, role, view, uid, org } = realtimeParams;
+
+            if (typeof updateEcosystemMenuLinks === 'function') {
+                updateEcosystemMenuLinks();
+            }
+
+            let databridgeWin = window.__databridge_window || null;
+            let isAlreadyOpen = false;
+            try {
+                isAlreadyOpen = Boolean(databridgeWin && !databridgeWin.closed);
+            } catch (_) {
+                isAlreadyOpen = false;
+            }
+
+            if (isAlreadyOpen && databridgeWin) {
+                const syncPayload = {
+                    type: 'COREPRO_SYNC_SESSION',
+                    ref,
+                    role,
+                    view,
+                    uid,
+                    org,
+                    source: 'seacharter',
+                    trigger: sourceTrigger || 'state_change'
+                };
+                const targetOrigin = 'https://calm-shortbread-55bcfc.netlify.app';
+                try {
+                    databridgeWin.postMessage(syncPayload, targetOrigin);
+                } catch (_) {}
+                try {
+                    databridgeWin.postMessage(syncPayload, '*');
+                } catch (_) {}
+            }
+
+            persistActiveSessionToNeon(realtimeParams);
+        }
+        window.syncDataBridgeAndNeonOnStateChange = syncDataBridgeAndNeonOnStateChange;
+
         async function handleDataBridgeButtonClick(event) {
             if (event) {
                 if (typeof event.preventDefault === 'function') event.preventDefault();
@@ -83142,11 +83456,12 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 return false;
             }
 
-            // 3. SUPER_ADMIN, BROKER, OWNER o CHARTERER PRO -> llama al endpoint y abre URL en nueva pestaña
+            // 3. SUPER_ADMIN, BROKER, OWNER o CHARTERER PRO -> llama al endpoint y abre URL sincronizada
             const isChartererPro = profile.role === 'CHARTERER' && String(profile.plan || '').toUpperCase() === 'PRO';
+            const realtimeParams = getRealtimeDataBridgeSessionParams();
 
             try {
-                const sessionRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : (profile.sessionRef || '');
+                const sessionRef = realtimeParams.ref || (typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : (profile.sessionRef || ''));
                 const res = await fetch('/api/create-databridge-token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -83170,11 +83485,15 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 const data = await res.json();
 
                 if (data?.allowed && data?.url) {
-                    let targetUrl = data.url;
-                    if (isChartererPro && !targetUrl.includes('tab=') && !targetUrl.includes('view=')) {
-                        targetUrl += (targetUrl.includes('#') ? '&' : '#') + 'tab=bitacora';
+                    const targetUrlObj = buildDataBridgeSynchronizedUrl(data.url, realtimeParams);
+                    if (isChartererPro && !targetUrlObj.hash.includes('tab=') && !targetUrlObj.hash.includes('view=')) {
+                        targetUrlObj.hash += (targetUrlObj.hash ? '&' : '#') + 'tab=bitacora';
                     }
-                    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                    const targetUrl = targetUrlObj.toString();
+                    const targetOrigin = targetUrlObj.origin || 'https://calm-shortbread-55bcfc.netlify.app';
+
+                    openOrSyncDataBridgeWindow(targetUrl, targetOrigin, realtimeParams);
+                    persistActiveSessionToNeon(realtimeParams);
                     return true;
                 } else if (data?.upgradeRequired) {
                     openDataBridgeChartererProModal();
@@ -83182,9 +83501,11 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 }
             } catch (err) {
                 console.warn('[DataBridge] Error comunicando con /api/create-databridge-token, usando fallback:', err);
-                const currentRef = typeof extractCurrentVoyageReference === 'function' ? extractCurrentVoyageReference() : '';
-                const fallbackUrl = buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef);
-                window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+                const fallbackUrlObj = buildDataBridgeSynchronizedUrl('https://calm-shortbread-55bcfc.netlify.app/', realtimeParams);
+                const targetUrl = fallbackUrlObj.toString();
+                const targetOrigin = fallbackUrlObj.origin || 'https://calm-shortbread-55bcfc.netlify.app';
+                openOrSyncDataBridgeWindow(targetUrl, targetOrigin, realtimeParams);
+                persistActiveSessionToNeon(realtimeParams);
             }
             return false;
         }
@@ -83216,11 +83537,17 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
         window.handleEcosystemLinkClick = handleEcosystemLinkClick;
 
         function updateEcosystemMenuLinks() {
-            const currentRef = extractCurrentVoyageReference();
+            const realtimeParams = typeof getRealtimeDataBridgeSessionParams === 'function'
+                ? getRealtimeDataBridgeSessionParams()
+                : { ref: extractCurrentVoyageReference(), role: 'broker', view: 'OWN', uid: '', org: '' };
+            const currentRef = realtimeParams.ref;
             const dataBridgeLink = document.getElementById('btn-toggle-databridge');
             const landCharterLink = document.getElementById('btn-open-land-charter');
             if (dataBridgeLink) {
-                dataBridgeLink.setAttribute('href', buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef));
+                const dataBridgeSyncUrl = typeof buildDataBridgeSynchronizedUrl === 'function'
+                    ? buildDataBridgeSynchronizedUrl('https://calm-shortbread-55bcfc.netlify.app/', realtimeParams).toString()
+                    : buildEcosystemUrl('https://calm-shortbread-55bcfc.netlify.app/', currentRef);
+                dataBridgeLink.setAttribute('href', dataBridgeSyncUrl);
             }
             if (landCharterLink) {
                 landCharterLink.setAttribute('href', buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef));
@@ -83489,9 +83816,27 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
 
         window.addEventListener('contract-reference:changed', () => {
             if (typeof updateEcosystemMenuLinks === 'function') updateEcosystemMenuLinks();
+            if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                window.syncDataBridgeAndNeonOnStateChange('contract-reference:changed');
+            }
         });
         window.addEventListener('contract-reference:cleared', () => {
             if (typeof updateEcosystemMenuLinks === 'function') updateEcosystemMenuLinks();
+            if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                window.syncDataBridgeAndNeonOnStateChange('contract-reference:cleared');
+            }
+        });
+        window.addEventListener('globalviewmodechange', () => {
+            if (typeof updateEcosystemMenuLinks === 'function') updateEcosystemMenuLinks();
+            if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                window.syncDataBridgeAndNeonOnStateChange('globalviewmodechange');
+            }
+        });
+        window.addEventListener('seacharter:auth-changed', () => {
+            if (typeof updateEcosystemMenuLinks === 'function') updateEcosystemMenuLinks();
+            if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                window.syncDataBridgeAndNeonOnStateChange('seacharter:auth-changed');
+            }
         });
     </script>
 
@@ -90304,6 +90649,9 @@ window.actualizarGrabCapacityVisibility = function() {
                 try {
                     window.dispatchEvent(new CustomEvent('globalviewmodechange', { detail: { mode: next } }));
                 } catch (_) { /* navegadores sin CustomEvent */ }
+                if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
+                    window.syncDataBridgeAndNeonOnStateChange('setGlobalViewMode');
+                }
                 return next;
             }
 
