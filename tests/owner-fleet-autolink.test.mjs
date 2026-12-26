@@ -306,7 +306,8 @@ test('1. Armador invitado con 10 buques en vessels_master: se registra/inicia se
   assert.equal(firstVessel.flag, 'IE');
   assert.equal(firstVessel.latitude, 43.35);
   assert.equal(firstVessel.longitude, -3.05);
-  assert.equal(firstVessel.statusCategory, 'OPEN');
+  assert.equal(firstVessel.statusCategory, 'UNCONFIRMED');
+  assert.equal(firstVessel.isOpenConfirmed, false);
 });
 
 // ---------------------------------------------------------------------------

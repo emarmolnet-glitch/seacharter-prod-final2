@@ -40,6 +40,14 @@ export async function ensureFleetSyncColumns(pool: Pool | any): Promise<void> {
   try {
     await pool.query('ALTER TABLE vessels_master ADD COLUMN IF NOT EXISTS owner_company_id integer;');
   } catch (_) {}
+
+  try {
+    await pool.query('ALTER TABLE owner_vessel_positions ALTER COLUMN open_port DROP NOT NULL;');
+  } catch (_) {}
+
+  try {
+    await pool.query('ALTER TABLE owner_vessel_positions ALTER COLUMN open_date DROP NOT NULL;');
+  } catch (_) {}
 }
 
 /**
@@ -477,18 +485,10 @@ export async function syncVerifiedOwnerFleet(
     for (const vRow of vesselsToInsert) {
       const imoStr = cleanString(vRow.imo_number);
       const aisRow = aisMap.get(imoStr);
-      const openPort = cleanString(
-        aisRow?.last_port ||
-        vRow.last_port ||
-        aisRow?.current_destination ||
-        vRow.current_destination
-      ) || 'En Tránsito / Open';
-
-      const openDate = new Date().toISOString().slice(0, 10);
       const dwtNum = Number(vRow.dwt);
       const dwtK = dwtNum > 0 ? Math.round(dwtNum / 1000) : null;
       const dwtRangeLabel = dwtK ? `${dwtK}k MT ${vRow.vessel_type || 'Bulker'}` : (vRow.vessel_type || 'Handysize / Bulker');
-      const publicZoneLabel = `${openPort} / Zona Fletamento`;
+      const publicZoneLabel = 'Zona Fletamento';
       const positionId = crypto.randomUUID();
 
       const tuplePlaceholders: string[] = [];
@@ -498,9 +498,9 @@ export async function syncVerifiedOwnerFleet(
           case 'id': val = positionId; break;
           case 'organization_id': val = organizationId; break;
           case 'imo_number': val = imoStr; break;
-          case 'open_port': val = openPort; break;
-          case 'open_date': val = openDate; break;
-          case 'commercial_status': val = 'OPEN'; break;
+          case 'open_port': val = null; break;
+          case 'open_date': val = null; break;
+          case 'commercial_status': val = 'UNCONFIRMED'; break;
           case 'public_zone_label': val = publicZoneLabel; break;
           case 'dwt_range_label': val = dwtRangeLabel; break;
           case 'is_public_anonymized': val = true; break;

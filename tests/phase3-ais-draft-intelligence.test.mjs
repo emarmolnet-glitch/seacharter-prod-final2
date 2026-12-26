@@ -45,6 +45,7 @@ const {
   classifyVesselAisIntelligence,
   normalizeAisDestination,
   computeFleetAisSummary,
+  buildVesselOpenSuggestion,
 } = aisModule;
 
 const fleetHandler = loadTs('./netlify/functions/owner-fleet.ts').default;
@@ -541,4 +542,283 @@ test('6. getVesselMapColor asigna colores exactos y OwnerPortalWorkspace sincron
   assert.ok(firstUseIndex > declIndex, 'displayedFleet must be declared strictly before its first usage');
   const priorUseIndex = code.indexOf('displayedFleet');
   assert.equal(priorUseIndex, declIndex + 'const '.length, 'First occurrence of displayedFleet must be its own declaration');
+});
+
+test('7. buildVesselOpenSuggestion: clasificación comercial rigurosa y sugerencia de apertura en 1 clic', () => {
+  // 1) Buque auto-vinculado con open_port = 'En Tránsito / Open' y AIS LADEN rumbo a FRFOS:
+  //    isOpenConfirmed === false, commercialAvailability === 'IN_VOYAGE_AIS' y openSuggestion.suggestedPort === 'Fos-sur-Mer (FR)'
+  const intelLaden = classifyVesselAisIntelligence({
+    currentDraught: 8.5,
+    maxDraft: 10.0,
+    sog: 11.2,
+    navStatus: 0,
+    rawDestination: 'FRFOS',
+    eta: '2026-12-28T12:00:00Z',
+    aisUpdatedAt: new Date().toISOString(),
+  });
+
+  const res1 = buildVesselOpenSuggestion({
+    aisIntelligence: intelLaden,
+    commercialStatus: 'OPEN',
+    openPort: 'En Tránsito / Open',
+    notes: 'Flota real vinculada automáticamente desde SeaCharter DataBridge',
+    hasActiveVoyage: false,
+  });
+
+  assert.equal(res1.isOpenConfirmed, false, 'Buque auto-vinculado con En Tránsito / Open NO debe estar confirmado');
+  assert.equal(res1.commercialAvailability, 'IN_VOYAGE_AIS', 'Cargado navegando debe ser IN_VOYAGE_AIS');
+  assert.ok(res1.openSuggestion, 'Debe generar openSuggestion');
+  assert.equal(res1.openSuggestion.suggestedPort, 'Fos-sur-Mer (FR)', 'Puerto sugerido debe ser Fos-sur-Mer (FR)');
+  assert.match(res1.openSuggestion.reason, /cargado rumbo a Fos-sur-Mer \(FR\)/i);
+  assert.equal(res1.openSuggestion.confidence, 'HIGH');
+  assert.ok(res1.openSuggestion.suggestedDate, 'Debe incluir fecha sugerida estimada tras descarga');
+
+  // 2) Buque auto-vinculado con AIS BALLAST:
+  //    commercialAvailability === 'CANDIDATE_OPEN_AIS' y sugerencia activa
+  const intelBallast = classifyVesselAisIntelligence({
+    currentDraught: 5.0,
+    maxDraft: 10.0,
+    sog: 9.5,
+    navStatus: 0,
+    rawDestination: 'TBN',
+    eta: null,
+    aisUpdatedAt: new Date().toISOString(),
+  });
+
+  const res2 = buildVesselOpenSuggestion({
+    aisIntelligence: intelBallast,
+    commercialStatus: 'UNCONFIRMED',
+    openPort: null,
+    notes: 'Flota real vinculada automáticamente desde SeaCharter DataBridge',
+    hasActiveVoyage: false,
+  });
+
+  assert.equal(res2.isOpenConfirmed, false);
+  assert.equal(res2.commercialAvailability, 'CANDIDATE_OPEN_AIS', 'En lastre debe ser CANDIDATE_OPEN_AIS');
+  assert.ok(res2.openSuggestion, 'Debe tener sugerencia activa');
+  assert.equal(res2.openSuggestion.suggestedPort, null, 'TBN debe resolver sugerencia de puerto null para que armador elija');
+  assert.match(res2.openSuggestion.reason, /en lastre/i);
+
+  // 3) Buque confirmado manualmente por armador (commercial_status = 'OPEN', open_port = 'Aveiro'):
+  //    isOpenConfirmed === true, commercialAvailability === 'OPEN_CONFIRMED', openSuggestion === null
+  const res3 = buildVesselOpenSuggestion({
+    aisIntelligence: intelLaden,
+    commercialStatus: 'OPEN',
+    openPort: 'Aveiro',
+    notes: null,
+    hasActiveVoyage: false,
+  });
+
+  assert.equal(res3.isOpenConfirmed, true, 'Debe ser confirmado cuando armador indicó un puerto real');
+  assert.equal(res3.commercialAvailability, 'OPEN_CONFIRMED');
+  assert.equal(res3.openSuggestion, null, 'No debe sugerir apertura si ya está confirmada');
+
+  // 4) Buque en operativa / viaje activo:
+  const res4 = buildVesselOpenSuggestion({
+    aisIntelligence: intelLaden,
+    commercialStatus: 'OPEN',
+    openPort: 'Valencia',
+    notes: null,
+    hasActiveVoyage: true,
+  });
+  assert.equal(res4.isOpenConfirmed, false);
+  assert.equal(res4.commercialAvailability, 'EN_OPERATIVA');
+  assert.equal(res4.openSuggestion, null);
+});
+
+test('8. Integración en PGlite con owner-fleet.ts: buques auto-vinculados no salen como OPEN falso y sí incluyen openSuggestion', async () => {
+  const pglite = new PGlite();
+
+  await pglite.exec(`
+    CREATE TABLE organizations (
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      org_type text NOT NULL,
+      subscription_status text NOT NULL,
+      trial_ends_at timestamptz,
+      vetting_status text DEFAULT 'VERIFIED',
+      linked_company_id text
+    );
+
+    CREATE TABLE users (
+      id text PRIMARY KEY,
+      organization_id text NOT NULL,
+      email text NOT NULL,
+      full_name text,
+      role text NOT NULL,
+      is_active boolean DEFAULT true
+    );
+
+    CREATE TABLE owner_vessel_positions (
+      id text PRIMARY KEY,
+      organization_id text NOT NULL,
+      imo_number text NOT NULL,
+      open_port text,
+      open_date text,
+      commercial_status text DEFAULT 'UNCONFIRMED',
+      public_zone_label text,
+      dwt_range_label text,
+      is_public_anonymized boolean DEFAULT true,
+      notes text,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE vessels_master (
+      imo_number integer PRIMARY KEY,
+      mmsi text,
+      vessel_name text,
+      vessel_type text,
+      dwt integer,
+      draft_meters numeric,
+      current_destination text
+    );
+
+    CREATE TABLE ais_vessels (
+      imo_number text,
+      mmsi text,
+      vessel_name text,
+      latitude numeric,
+      longitude numeric,
+      speed numeric,
+      navigational_status text,
+      destination text,
+      draught text,
+      eta timestamptz,
+      last_seen_at timestamptz,
+      updated_at timestamptz DEFAULT now()
+    );
+
+    CREATE TABLE ports_master (
+      unlocode text PRIMARY KEY,
+      port_name text NOT NULL,
+      country_code text
+    );
+
+    CREATE TABLE voyages_tracking (
+      id text PRIMARY KEY,
+      owner_org_id text,
+      charterer_org_id text,
+      imo_number text,
+      mmsi text,
+      vessel_name text,
+      contract_ref text,
+      current_status text,
+      current_phase integer,
+      cargo_name text,
+      cargo_quantity_mt numeric,
+      pol_name text,
+      pod_name text,
+      closed_at timestamptz,
+      dynamic_eta_at timestamptz,
+      route_progress_pct numeric,
+      demurrage_usd numeric,
+      port_costs_usd numeric,
+      ais_latitude numeric,
+      ais_longitude numeric,
+      ais_updated_at timestamptz,
+      remaining_distance_nm numeric,
+      average_speed_knots numeric,
+      updated_at timestamptz DEFAULT now()
+    );
+  `);
+
+  await pglite.exec(`
+    INSERT INTO organizations (id, name, org_type, subscription_status)
+    VALUES ('org-test', 'Test Owner Corp', 'OWNER', 'ACTIVE');
+
+    INSERT INTO users (id, organization_id, email, role)
+    VALUES ('user-test', 'org-test', 'owner@test.com', 'OWNER');
+
+    INSERT INTO ports_master (unlocode, port_name, country_code)
+    VALUES ('FRFOS', 'Fos-sur-Mer', 'FR');
+
+    INSERT INTO vessels_master (imo_number, vessel_name, dwt, draft_meters, vessel_type)
+    VALUES 
+      (9111111, 'M/V AUTO SYNC LADEN', 32000, 10.0, 'Bulker'),
+      (9222222, 'M/V CONFIRMED VESSEL', 28000, 8.5, 'General Cargo');
+
+    -- Vessel 1: auto-synced unconfirmed (open_port = 'En Tránsito / Open', notes with DataBridge marker)
+    -- Vessel 2: manually confirmed (open_port = 'Aveiro', commercial_status = 'OPEN', notes = null)
+    INSERT INTO owner_vessel_positions (id, organization_id, imo_number, open_port, open_date, commercial_status, notes)
+    VALUES 
+      ('pos-auto', 'org-test', '9111111', 'En Tránsito / Open', '2026-12-26', 'OPEN', 'Flota real vinculada automáticamente desde SeaCharter DataBridge'),
+      ('pos-conf', 'org-test', '9222222', 'Aveiro', '2026-12-29', 'OPEN', null);
+
+    INSERT INTO ais_vessels (imo_number, vessel_name, latitude, longitude, speed, draught, destination, navigational_status, eta, last_seen_at)
+    VALUES 
+      ('9111111', 'AUTO SYNC LADEN', 43.4, 4.9, 12.0, '8.5', 'FRFOS', '0', NOW() + INTERVAL '2 days', NOW() - INTERVAL '10 minutes'),
+      ('9222222', 'CONFIRMED VESSEL', 40.6, -8.7, 0.1, '5.0', 'PTAVE', '5', null, NOW() - INTERVAL '30 minutes');
+  `);
+
+  setTestPool(pglite);
+
+  const req = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'x-user-id': 'user-test',
+      'x-organization-id': 'org-test',
+      'x-role': 'OWNER',
+    },
+  });
+
+  const res = await fleetHandler(req, {});
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.success, true);
+  assert.equal(data.fleet.length, 2);
+
+  const autoVessel = data.fleet.find((v) => v.imoNumber === '9111111');
+  const confVessel = data.fleet.find((v) => v.imoNumber === '9222222');
+
+  // Auto-synced vessel must NOT be OPEN
+  assert.equal(autoVessel.isOpenConfirmed, false, 'Auto-synced vessel must have isOpenConfirmed === false');
+  assert.equal(autoVessel.commercialAvailability, 'IN_VOYAGE_AIS');
+  assert.equal(autoVessel.statusCategory, 'UNCONFIRMED', 'StatusCategory must be UNCONFIRMED, never fake OPEN');
+  assert.equal(autoVessel.openPort, null, 'Auto-synced vessel must suppress fictitious En Tránsito / Open and return null');
+  assert.equal(autoVessel.openDate, '', 'Auto-synced vessel must suppress fictitious openDate and return empty string');
+  assert.ok(autoVessel.openSuggestion, 'Auto-synced vessel must have openSuggestion');
+  assert.equal(autoVessel.openSuggestion.suggestedPort, 'Fos-sur-Mer (FR)');
+
+  // Confirmed vessel must be OPEN
+  assert.equal(confVessel.isOpenConfirmed, true, 'Confirmed vessel must have isOpenConfirmed === true');
+  assert.equal(confVessel.commercialAvailability, 'OPEN_CONFIRMED');
+  assert.equal(confVessel.statusCategory, 'OPEN');
+  assert.equal(confVessel.openPort, 'Aveiro');
+  assert.equal(confVessel.openDate, '2026-12-29');
+  assert.equal(confVessel.openSuggestion, null);
+
+  // Stats openCount must only count confirmed open vessels (1, not 2)
+  assert.equal(data.stats.openCount, 1, 'Stats openCount must strictly count only confirmed open vessels');
+});
+
+test('9. OwnerPortalWorkspace.jsx declara badges comerciales honestos, banner 1-clic y filtro Open estricto', () => {
+  const code = readFileSync('./src/components/OwnerPortalWorkspace.jsx', 'utf8');
+
+  // Honest badges
+  assert.match(code, /v\.isOpenConfirmed/, 'Must check isOpenConfirmed for green OPEN badge');
+  assert.match(code, /En viaje \(AIS\)/, 'Must render En viaje (AIS) badge for IN_VOYAGE_AIS');
+  assert.match(code, /Posible Open \(AIS\)/, 'Must render Posible Open (AIS) badge for CANDIDATE_OPEN_AIS');
+  assert.match(code, /Sin confirmar/, 'Must render Sin confirmar badge');
+
+  // Unconfirmed availability display
+  assert.match(code, /Disponibilidad:.*?Sin confirmar por armador/, 'Must show Disponibilidad: Sin confirmar por armador when not confirmed');
+
+  // 1-Click AIS Suggestion Banner
+  assert.match(code, /Sugerencia AIS: ¿Declarar Open en/, 'Must render AIS suggestion banner text');
+  assert.match(code, /Confirmar Open/, 'Must render Confirmar Open button');
+  assert.match(code, /Ajustar/, 'Must render Ajustar button');
+  assert.match(code, /handleConfirmOpenSuggestion/, 'Must define handleConfirmOpenSuggestion');
+  assert.match(code, /handleAdjustOpenSuggestion/, 'Must define handleAdjustOpenSuggestion');
+
+  // Filter category
+  assert.match(code, /filterCategory === 'OPEN' && \(!v\.isOpenConfirmed \|\| v\.statusCategory !== 'OPEN'\)/, 'Must strictly filter confirmed OPEN vessels');
+
+  // Zero undefined stats references
+  assert.doesNotMatch(code, /stats\?\./, 'Must not contain undeclared stats?. references');
+  assert.match(code, /fleetStatusCounts/, 'Must declare fleetStatusCounts for filter counters');
+
+  // Globe map popup tooltip: Puerto Open replacement for unconfirmed vessels
+  assert.match(code, /txt\.includes\(['"]Puerto Open:['"]\) \|\| txt\.includes\(['"]Open Port:['"]\)/, 'Must detect Puerto Open or Open Port row in globe tooltip');
+  assert.match(code, /!vessel\.isOpenConfirmed/, 'Must check !vessel.isOpenConfirmed for globe tooltip');
+  assert.match(code, /Sin confirmar por armador/, 'Must render Sin confirmar por armador in globe tooltip when unconfirmed');
 });

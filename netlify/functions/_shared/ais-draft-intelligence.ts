@@ -358,3 +358,125 @@ export function computeFleetAisSummary(vessels: Array<{ aisIntelligence?: Vessel
 
   return summary;
 }
+
+export interface VesselOpenSuggestionInput {
+  aisIntelligence?: VesselAisIntelligence | null;
+  commercialStatus?: string | null;
+  openPort?: string | null;
+  notes?: string | null;
+  hasActiveVoyage?: boolean;
+}
+
+export interface VesselOpenSuggestion {
+  suggestedPort: string | null;
+  suggestedDate: string | null;
+  reason: string;
+  confidence: 'HIGH' | 'MEDIUM';
+}
+
+export type CommercialAvailability =
+  | 'OPEN_CONFIRMED'
+  | 'IN_VOYAGE_AIS'
+  | 'CANDIDATE_OPEN_AIS'
+  | 'EN_OPERATIVA'
+  | 'UNCONFIRMED';
+
+export interface VesselOpenSuggestionResult {
+  isAutoSyncedUnconfirmed: boolean;
+  commercialAvailability: CommercialAvailability;
+  isOpenConfirmed: boolean;
+  openSuggestion: VesselOpenSuggestion | null;
+}
+
+/**
+ * Evaluates whether a vessel is auto-synced/unconfirmed and builds an AIS-based open port & date suggestion.
+ */
+export function buildVesselOpenSuggestion(input: VesselOpenSuggestionInput): VesselOpenSuggestionResult {
+  const {
+    aisIntelligence,
+    commercialStatus,
+    openPort,
+    notes,
+    hasActiveVoyage = false,
+  } = input;
+
+  const cleanPort = String(openPort || '').trim();
+  const isOpenPortUnset = !cleanPort || /^(En Tr[aá]nsito \/ Open|TBN)$/i.test(cleanPort);
+  const isAutoSyncNotes = Boolean(notes && /vinculada autom[aá]ticamente|DataBridge/i.test(notes));
+
+  // Detect auto-synced unconfirmed position
+  const isAutoSyncedUnconfirmed =
+    commercialStatus === 'UNCONFIRMED' ||
+    (isOpenPortUnset && isAutoSyncNotes) ||
+    isOpenPortUnset;
+
+  let commercialAvailability: CommercialAvailability = 'UNCONFIRMED';
+
+  if (hasActiveVoyage || commercialStatus === 'EN_OPERATIVA' || commercialStatus === 'FIXED') {
+    commercialAvailability = 'EN_OPERATIVA';
+  } else if (commercialStatus === 'OPEN' && !isAutoSyncedUnconfirmed) {
+    commercialAvailability = 'OPEN_CONFIRMED';
+  } else if (isAutoSyncedUnconfirmed) {
+    if (aisIntelligence?.loadCondition === 'LADEN' || aisIntelligence?.loadCondition === 'PART_LADEN') {
+      commercialAvailability = 'IN_VOYAGE_AIS';
+    } else if (aisIntelligence?.loadCondition === 'BALLAST' || aisIntelligence?.isForOrders) {
+      commercialAvailability = 'CANDIDATE_OPEN_AIS';
+    } else {
+      commercialAvailability = 'UNCONFIRMED';
+    }
+  } else {
+    commercialAvailability = 'UNCONFIRMED';
+  }
+
+  const isOpenConfirmed = commercialAvailability === 'OPEN_CONFIRMED';
+
+  let openSuggestion: VesselOpenSuggestion | null = null;
+
+  if (!isOpenConfirmed && (commercialAvailability === 'IN_VOYAGE_AIS' || commercialAvailability === 'CANDIDATE_OPEN_AIS')) {
+    const rawDest = aisIntelligence?.cleanDestination ? String(aisIntelligence.cleanDestination).trim() : '';
+    const suggestedPort = (rawDest && rawDest !== 'FOR ORDERS') ? rawDest : null;
+
+    let suggestedDate: string | null = null;
+    if (aisIntelligence?.eta) {
+      const etaDate = new Date(aisIntelligence.eta);
+      if (!isNaN(etaDate.getTime())) {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const etaStr = etaDate.toISOString().slice(0, 10);
+        if (etaStr >= todayStr) {
+          if (aisIntelligence.loadCondition === 'LADEN' || aisIntelligence.loadCondition === 'PART_LADEN') {
+            const dischargeDate = new Date(etaDate.getTime() + 2 * 24 * 60 * 60 * 1000);
+            suggestedDate = dischargeDate.toISOString().slice(0, 10);
+          } else {
+            suggestedDate = etaStr;
+          }
+        }
+      }
+    }
+
+    let reason = 'AIS: en lastre / sin destino comercial confirmado';
+    if (
+      (aisIntelligence?.loadCondition === 'LADEN' || aisIntelligence?.loadCondition === 'PART_LADEN') &&
+      suggestedPort
+    ) {
+      reason = `AIS: cargado rumbo a ${suggestedPort} (apertura estimada tras descarga)`;
+    }
+
+    const hasRecentDraft = !aisIntelligence?.isStale && aisIntelligence?.currentDraught !== null && aisIntelligence?.currentDraught !== undefined;
+    const confidence: 'HIGH' | 'MEDIUM' = (suggestedPort && hasRecentDraft) ? 'HIGH' : 'MEDIUM';
+
+    openSuggestion = {
+      suggestedPort,
+      suggestedDate,
+      reason,
+      confidence,
+    };
+  }
+
+  return {
+    isAutoSyncedUnconfirmed,
+    commercialAvailability,
+    isOpenConfirmed,
+    openSuggestion,
+  };
+}
+

@@ -370,8 +370,16 @@ export function mapVesselsForGlobe(list = []) {
     const currentDraught = typeof intel?.currentDraught === 'number' ? intel.currentDraught : (v.current_draught_m ?? v.draftMeters);
     const maxDraft = typeof intel?.maxDraft === 'number' ? intel.maxDraft : v.draftMeters;
 
+    const isConfirmed = Boolean(v?.isOpenConfirmed);
+    const resolvedOpenPort = isConfirmed ? (v.openPort || v.open_port || '') : '';
+    const resolvedOpenDate = isConfirmed ? (v.openDate || v.open_date || '') : '';
+
     return {
       ...v,
+      openPort: resolvedOpenPort,
+      open_port: resolvedOpenPort,
+      openDate: resolvedOpenDate,
+      open_date: resolvedOpenDate,
       markerColor: color,
       pinColor: color,
       destination: dest,
@@ -799,11 +807,29 @@ export function OwnerPortalWorkspace() {
     };
   }, [fleet]);
 
+  // Commercial status counts for filter toggle buttons
+  const fleetStatusCounts = useMemo(() => {
+    let openCount = 0;
+    let operationalCount = 0;
+    for (const v of fleet) {
+      if (v.isOpenConfirmed) {
+        openCount++;
+      } else if (v.statusCategory === 'EN_OPERATIVA' || v.commercialAvailability === 'EN_OPERATIVA') {
+        operationalCount++;
+      }
+    }
+    return {
+      total: fleet.length,
+      openCount,
+      operationalCount,
+    };
+  }, [fleet]);
+
   // Filtered fleet: commercial status + AIS draft/operational filter + search query (declared before any effect/handler)
   const displayedFleet = useMemo(() => {
     return fleet.filter((v) => {
-      // 1. Commercial status category
-      if (filterCategory === 'OPEN' && v.statusCategory !== 'OPEN') return false;
+      // 1. Commercial status category: 'OPEN' filters strictly confirmed open vessels
+      if (filterCategory === 'OPEN' && (!v.isOpenConfirmed || v.statusCategory !== 'OPEN')) return false;
       if (filterCategory === 'EN_OPERATIVA' && v.statusCategory !== 'EN_OPERATIVA') return false;
 
       // 2. AIS Draft & Kinematic operational filter
@@ -2590,7 +2616,7 @@ export function OwnerPortalWorkspace() {
       const intel = vessel.aisIntelligence;
       if (!intel) return;
 
-      // 1. Status badge with v.aisIntelligence.statusLabel
+      // 1. Status badge with honest commercial / AIS status
       const headerRow = tooltip.firstElementChild;
       if (headerRow) {
         let badge = headerRow.querySelector('span');
@@ -2598,22 +2624,48 @@ export function OwnerPortalWorkspace() {
           badge = document.createElement('span');
           headerRow.appendChild(badge);
         }
-        badge.textContent = intel.statusLabel || vessel.statusCategory || 'OPEN';
-        let bg = '#ecfdf5', color = '#047857', border = '#a7f3d0';
-        if (intel.operationalState === 'MOORED') {
-          bg = '#eef2ff'; color = '#4338ca'; border = '#c7d2fe';
-        } else if (intel.operationalState === 'ANCHORED') {
+        let bg = '#f8fafc', color = '#64748b', border = '#cbd5e1', text = 'Sin confirmar';
+        if (vessel.isOpenConfirmed) {
+          text = '● OPEN';
+          bg = '#ecfdf5'; color = '#047857'; border = '#a7f3d0';
+        } else if (vessel.commercialAvailability === 'IN_VOYAGE_AIS') {
+          text = 'En viaje (AIS)';
+          bg = '#f1f5f9'; color = '#334155'; border = '#cbd5e1';
+        } else if (vessel.commercialAvailability === 'CANDIDATE_OPEN_AIS') {
+          text = 'Posible Open (AIS)';
+          bg = '#ecfeff'; color = '#0e7490'; border = '#a5f3fc';
+        } else if (vessel.commercialAvailability === 'EN_OPERATIVA' || vessel.statusCategory === 'EN_OPERATIVA') {
+          text = '▲ EN OPERATIVA';
           bg = '#fffbeb'; color = '#b45309'; border = '#fde68a';
-        } else if (intel.loadCondition === 'BALLAST') {
-          bg = '#eff6ff'; color = '#1d4ed8'; border = '#bfdbfe';
+        } else if (vessel.commercialAvailability === 'UNCONFIRMED') {
+          text = 'Sin confirmar';
+          bg = '#f8fafc'; color = '#64748b'; border = '#e2e8f0';
+        } else {
+          text = intel.statusLabel || 'Sin confirmar';
+          if (intel.operationalState === 'MOORED') {
+            bg = '#eef2ff'; color = '#4338ca'; border = '#c7d2fe';
+          } else if (intel.operationalState === 'ANCHORED') {
+            bg = '#fffbeb'; color = '#b45309'; border = '#fde68a';
+          } else if (intel.loadCondition === 'BALLAST') {
+            bg = '#eff6ff'; color = '#1d4ed8'; border = '#bfdbfe';
+          }
         }
+        badge.textContent = text;
         badge.style.cssText = `display:inline-block;padding:2px 8px;border-radius:4px;background:${bg};color:${color};font-size:12px;font-weight:700;border:1px solid ${border};`;
       }
 
-      // 2. Draft / Calado, Speed / Velocidad, Destination / Destino
+      // 2. Draft / Calado, Speed / Velocidad, Destination / Destino, Puerto Open / Disponibilidad
       const rows = tooltip.querySelectorAll('.globe-tooltip-row');
       rows.forEach((row) => {
         const txt = row.textContent || '';
+        if (txt.includes('Puerto Open:') || txt.includes('Open Port:')) {
+          if (!vessel.isOpenConfirmed) {
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Availability:' : 'Disponibilidad:'}</b> <span>${lang === 'en' ? 'Unconfirmed by owner' : 'Sin confirmar por armador'}</span>`;
+          } else if (vessel.openPort) {
+            const dateStr = vessel.openDate ? ` (${vessel.openDate})` : '';
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Open Port:' : 'Puerto Open:'}</b> <span>${vessel.openPort}${dateStr}</span>`;
+          }
+        }
         if (txt.includes('Calado:') || txt.includes('Draft:')) {
           const draftText = typeof intel.draftPct === 'number' && intel.currentDraught && intel.maxDraft
             ? `${intel.currentDraught}m / ${intel.maxDraft}m (${intel.draftPct}%)`
@@ -2768,6 +2820,68 @@ export function OwnerPortalWorkspace() {
       maritimeAlert('Error al actualizar posición: ' + (err.message || 'Error desconocido'));
     } finally {
       setIsSavingEdit(false);
+    }
+  };
+
+  // Handle Adjust Open Suggestion: open Quick Edit prefilling openPort and openDate from AIS
+  const handleAdjustOpenSuggestion = (v, e) => {
+    if (e) e.stopPropagation();
+    setEditingPosId(v.id);
+    setEditForm({
+      open_port: v.openSuggestion?.suggestedPort || v.openPort || '',
+      open_date: v.openSuggestion?.suggestedDate || v.openDate || new Date().toISOString().slice(0, 10),
+      commercial_status: 'OPEN',
+      public_zone_label: v.publicZoneLabel,
+      dwt_range_label: v.dwtRangeLabel,
+      notes: v.notes,
+    });
+  };
+
+  // Handle 1-Click Confirm Open from AIS suggestion
+  const handleConfirmOpenSuggestion = async (v, e) => {
+    if (e) e.stopPropagation();
+    const suggestedPort = v.openSuggestion?.suggestedPort;
+    const suggestedDate = v.openSuggestion?.suggestedDate || new Date().toISOString().slice(0, 10);
+
+    // If no suggestedPort available, open quick edit for manual port entry
+    if (!suggestedPort) {
+      handleAdjustOpenSuggestion(v, e);
+      return;
+    }
+
+    try {
+      // Optimistic instant local state update
+      setFleet((prev) =>
+        prev.map((item) =>
+          item.id === v.id
+            ? {
+                ...item,
+                isOpenConfirmed: true,
+                commercialAvailability: 'OPEN_CONFIRMED',
+                statusCategory: 'OPEN',
+                commercialStatus: 'OPEN',
+                openPort: suggestedPort,
+                openDate: suggestedDate,
+                openSuggestion: null,
+              }
+            : item
+        )
+      );
+
+      await fetchJsonSafe(`/api/v1/owner/positions/${v.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          commercial_status: 'OPEN',
+          open_port: suggestedPort,
+          open_date: suggestedDate,
+        }),
+      });
+
+      await loadPortalData();
+    } catch (err) {
+      maritimeAlert('Error al confirmar apertura: ' + (err.message || 'Error desconocido'));
+      await loadPortalData();
     }
   };
 
@@ -5914,7 +6028,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             filterCategory === 'ALL' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
                           }`}
                         >
-                          {tPortal('Todos', lang)}
+                          {tPortal('Todos', lang)} ({fleetStatusCounts.total})
                         </button>
                         <button
                           type="button"
@@ -5923,7 +6037,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             filterCategory === 'OPEN' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-700 hover:text-emerald-900'
                           }`}
                         >
-                          Open
+                          Open ({fleetStatusCounts.openCount})
                         </button>
                         <button
                           type="button"
@@ -5932,7 +6046,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             filterCategory === 'EN_OPERATIVA' ? 'bg-amber-600 text-white shadow-2xs' : 'text-amber-700 hover:text-amber-900'
                           }`}
                         >
-                          Operativa
+                          Operativa ({fleetStatusCounts.operationalCount})
                         </button>
                       </div>
                     </div>
@@ -6007,15 +6121,42 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               );
                             })()}
 
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isOpen
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {isOpen ? '● OPEN' : '▲ EN OPERATIVA'}
-                            </span>
+                            {/* Honest Commercial Status Badge */}
+                            {(() => {
+                              if (v.isOpenConfirmed) {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    ● OPEN
+                                  </span>
+                                );
+                              }
+                              if (v.commercialAvailability === 'IN_VOYAGE_AIS') {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300">
+                                    En viaje (AIS)
+                                  </span>
+                                );
+                              }
+                              if (v.commercialAvailability === 'CANDIDATE_OPEN_AIS') {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-50 text-cyan-800 border border-cyan-200">
+                                    Posible Open (AIS)
+                                  </span>
+                                );
+                              }
+                              if (v.commercialAvailability === 'EN_OPERATIVA' || v.statusCategory === 'EN_OPERATIVA') {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+                                    ▲ EN OPERATIVA
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200">
+                                  Sin confirmar
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -6138,6 +6279,49 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           )}
                         </div>
 
+                        {/* Banner compacto de Sugerencia AIS en 1 clic */}
+                        {v.openSuggestion && !v.isOpenConfirmed && !isEditing && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="my-2 p-2.5 rounded-lg border text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2"
+                            style={{ backgroundColor: '#f0f9ff', borderColor: '#bae6fd', color: '#0c4a6e' }}
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-sky-600 font-bold">💡</span>
+                              <span className="font-semibold text-slate-900">
+                                Sugerencia AIS: ¿Declarar Open en{' '}
+                                <strong className="text-sky-950 font-bold">
+                                  {v.openSuggestion.suggestedPort || 'puerto a indicar'}
+                                </strong>
+                                {v.openSuggestion.suggestedDate ? ` para el ${v.openSuggestion.suggestedDate}` : ''}?
+                              </span>
+                              {v.openSuggestion.reason && (
+                                <span className="text-[10px] text-sky-700 block sm:inline w-full sm:w-auto">
+                                  ({v.openSuggestion.reason})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={(e) => handleAdjustOpenSuggestion(v, e)}
+                                className="px-2 py-1 text-[11px] font-semibold rounded border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 transition cursor-pointer shadow-2xs"
+                              >
+                                Ajustar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => handleConfirmOpenSuggestion(v, e)}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded bg-sky-600 hover:bg-sky-700 text-white transition cursor-pointer shadow-2xs flex items-center gap-1"
+                              >
+                                <span>✓</span>
+                                <span>Confirmar Open</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Quick Edit Mode vs Read Mode */}
                         {isEditing ? (
                           <div className="space-y-2.5 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
@@ -6218,10 +6402,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           </div>
                         ) : (
                           <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                            <div className="flex items-center justify-between text-slate-600">
-                              <span><strong>Apertura:</strong> {v.openPort}</span>
-                              <span className="font-mono text-slate-900 font-bold">{formatFleetOpenDate(v.openDate, lang) || 'Disponible'}</span>
-                            </div>
+                            {v.isOpenConfirmed ? (
+                              <div className="flex items-center justify-between text-slate-600">
+                                <span><strong>Apertura:</strong> {v.openPort}</span>
+                                <span className="font-mono text-slate-900 font-bold">{formatFleetOpenDate(v.openDate, lang) || 'Disponible'}</span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between text-slate-500">
+                                <span><strong>Disponibilidad:</strong> Sin confirmar por armador</span>
+                                <span className="font-mono text-slate-400 text-[11px] italic">Pendiente confirmación</span>
+                              </div>
+                            )}
 
                             {v.notes && (
                               <p className="text-[11px] text-slate-600 italic bg-slate-50 p-2 rounded border border-slate-200/80">

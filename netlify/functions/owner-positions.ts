@@ -63,7 +63,7 @@ export default async (request: Request, context: Context) => {
         return Response.json({ success: false, error: 'La fecha de apertura (open_date) debe tener formato válido YYYY-MM-DD.' }, { status: 400 });
       }
 
-      const validStatuses = ['OPEN', 'ON_SUBS', 'FIXED', 'IN_PORT'];
+      const validStatuses = ['OPEN', 'ON_SUBS', 'FIXED', 'IN_PORT', 'UNCONFIRMED'];
       if (!validStatuses.includes(commercialStatus)) {
         return Response.json({
           success: false,
@@ -175,15 +175,24 @@ export default async (request: Request, context: Context) => {
         : existing.commercial_status;
       const publicZoneLabel = body.public_zone_label !== undefined ? String(body.public_zone_label).trim() : existing.public_zone_label;
       const dwtRangeLabel = body.dwt_range_label !== undefined ? String(body.dwt_range_label).trim() : existing.dwt_range_label;
-      const notes = body.notes !== undefined ? String(body.notes).trim() : existing.notes;
+      let notes = body.notes !== undefined ? String(body.notes).trim() : existing.notes;
       const isPublicAnonymized = body.is_public_anonymized !== undefined ? Boolean(body.is_public_anonymized) : existing.is_public_anonymized;
 
-      const validStatuses = ['OPEN', 'ON_SUBS', 'FIXED', 'IN_PORT'];
+      const validStatuses = ['OPEN', 'ON_SUBS', 'FIXED', 'IN_PORT', 'UNCONFIRMED'];
       if (commercialStatus && !validStatuses.includes(commercialStatus)) {
         return Response.json({
           success: false,
           error: `Estado comercial no válido: ${commercialStatus}. Valores permitidos: ${validStatuses.join(', ')}`
         }, { status: 400 });
+      }
+
+      // Limpiar nota de auto-vinculación si se confirma puerto abierto real
+      if (commercialStatus === 'OPEN' && openPort && !/^(En Tr[aá]nsito \/ Open|TBN)$/i.test(openPort)) {
+        if (notes && /vinculada autom[aá]ticamente|DataBridge/i.test(notes)) {
+          if (body.notes === undefined) {
+            notes = null;
+          }
+        }
       }
 
       const updateRes = await pool.query(`
