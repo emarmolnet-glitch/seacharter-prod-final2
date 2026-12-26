@@ -472,6 +472,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/v1/charterer/kyc-onboarding"
+  to = "/.netlify/functions/charterer-kyc-onboarding"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/charterer/kyc-onboarding/*"
+  to = "/.netlify/functions/charterer-kyc-onboarding"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/v1/charterer"
   to = "/.netlify/functions/charterer-portal"
   status = 200

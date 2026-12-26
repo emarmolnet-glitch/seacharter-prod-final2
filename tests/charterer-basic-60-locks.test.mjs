@@ -165,10 +165,24 @@ test('3. En modo Cargador Básico (60€), switchTab bloquea Mapa, Cálculo y Do
 // TEST 4: Transición limpia en 1 clic de Armador a Super User · Ultra
 // ---------------------------------------------------------------------------
 test('4. Al elegir Super User · Ultra desde Armador (OWN), se actualizan rol, vista y sidebar en 1 solo clic', () => {
+  const superAdminBlockMatch = indexHtml.match(/if\s*\(targetMode === 'super_admin'\)\s*\{([\s\S]*?)\}\s*else\s*if/);
+  assert.ok(superAdminBlockMatch, 'Debe existir el bloque if (targetMode === "super_admin")');
+  const superAdminBlock = superAdminBlockMatch[1];
+
   assert.match(
-    indexHtml,
-    /if\s*\(targetMode === 'super_admin'\)\s*\{[\s\S]*?window\.setAccountRoleLock\('super_admin'\);[\s\S]*?window\.renderPrimaryNavigation\(\);[\s\S]*?switchTab\('map'\);/,
-    'Al seleccionar super_admin debe llamar a setAccountRoleLock, renderPrimaryNavigation y switchTab(map) en el mismo handler'
+    superAdminBlock,
+    /window\.setGlobalViewMode\('broker'\);/,
+    'Al seleccionar super_admin debe llamar a window.setGlobalViewMode("broker")'
+  );
+  assert.doesNotMatch(
+    superAdminBlock,
+    /window\.setGlobalViewMode\('owner'\);/,
+    'Al seleccionar super_admin NUNCA debe llamar a window.setGlobalViewMode("owner")'
+  );
+  assert.match(
+    superAdminBlock,
+    /window\.setAccountRoleLock\('super_admin'\);[\s\S]*?window\.setGlobalViewMode\('broker'\);[\s\S]*?window\.renderPrimaryNavigation\(\);[\s\S]*?switchTab\('map'\);/,
+    'Al seleccionar super_admin debe llamar a setAccountRoleLock, setGlobalViewMode(broker), renderPrimaryNavigation y switchTab(map) en el mismo handler'
   );
 });
 

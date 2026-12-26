@@ -2043,6 +2043,7 @@ export function OwnerPortalWorkspace() {
       }
 
       // Determine initial mode: SuperAdmin or empty fleet defaults to RADAR_POL only if internal admin
+      const accountRole = String((typeof window !== 'undefined' ? (sessionStorage?.getItem('seacharter_account_role') || localStorage?.getItem('seacharter_account_role')) : '') || '').toLowerCase();
       const isAuthAdmin = accountRole !== 'owner' && (
         ['SUPER_ADMIN', 'ADMIN'].includes(String(authData?.role || authData?.user?.role || authData?.session?.role || '').toUpperCase()) ||
         Boolean(authData?.isSuperAdmin)

@@ -1,4 +1,4 @@
-import type { Config, Context } from '@netlify/functions';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import {
   extractOwnerSession,

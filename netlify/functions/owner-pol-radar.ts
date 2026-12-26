@@ -1,4 +1,3 @@
-import type { Config } from "@netlify/functions";
 import { getPool } from "../../db/index.js";
 import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
 
@@ -1275,8 +1274,4 @@ export default async (req: Request) => {
       { status: 500, headers }
     );
   }
-};
-
-export const config: Config = {
-  path: ["/api/v1/owner/pol-radar", "/api/v1/owner/pol-radar/*"],
 };

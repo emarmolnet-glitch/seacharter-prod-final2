@@ -1,4 +1,4 @@
-import type { Config, Context } from '@netlify/functions';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { normalizeLaytimeTerms, normalizeFreightTerms } from './_shared/charter-terms.js';
 import { validateAndParseMandateProof } from './charterer-portal.js';
@@ -511,8 +511,4 @@ export default async (request: Request, _context: Context) => {
       'Cache-Control': 'no-store',
     },
   });
-};
-
-export const config: Config = {
-  path: '/api/v1/charterer/kyc-onboarding',
 };
