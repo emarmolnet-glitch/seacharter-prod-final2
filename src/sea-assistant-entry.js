@@ -2922,7 +2922,7 @@ function mountSeaAssistant() {
   root.className = "sca-root";
   root.setAttribute("aria-label", "Asistente inteligente de SeaCharter");
   root.innerHTML = `
-    <div class="sca-panel w-[400px] h-[550px] flex flex-col bg-white rounded-xl shadow-2xl overflow-hidden" id="sea-assistant-panel" role="dialog" aria-labelledby="sea-assistant-title" hidden>
+    <div class="sca-panel flex flex-col bg-white rounded-xl shadow-2xl overflow-hidden" id="sea-assistant-panel" role="dialog" aria-labelledby="sea-assistant-title" hidden>
       <header class="sca-header flex justify-between items-center p-3 border-b bg-white rounded-t-xl">
         <div class="sca-header-main flex items-center gap-2 min-w-0 cursor-pointer hover:bg-gray-50 p-1.5 rounded-md transition-colors" id="sea-assistant-ai-switcher" title="Clic para cambiar de asistente">
           <span class="sca-presence-dot w-2.5 h-2.5 rounded-full bg-[#6366f1] shrink-0" id="sea-assistant-dot" aria-hidden="true"></span>
@@ -2940,12 +2940,12 @@ function mountSeaAssistant() {
       </div>
       <form class="sca-form w-full min-h-[70px] p-4 bg-gray-50 border-t flex flex-col gap-2 shrink-0">
         <div class="sca-attachments-tray flex flex-wrap gap-1.5" style="display: none;"></div>
-        <div class="flex flex-row items-center gap-2 w-full">
-          <label class="sca-clip-btn w-9 h-9 shrink-0 flex items-center justify-center rounded-lg border border-gray-300 text-gray-600 hover:text-teal-600 hover:bg-gray-100 cursor-pointer transition-colors" title="Adjuntar documentos (PDF, Excel, Word, Imágenes)">
+        <div class="flex flex-row items-end gap-2 w-full">
+          <label class="sca-clip-btn w-10 h-10 shrink-0 flex items-center justify-center rounded-lg border border-gray-300 text-gray-600 hover:text-teal-600 hover:bg-gray-100 cursor-pointer transition-colors" title="Adjuntar documentos (PDF, Excel, Word, Imágenes)">
             ${icons.clip}
             <input type="file" id="sca-file-input" multiple accept=".pdf, .xlsx, .xls, .docx, .txt, image/*" class="hidden" />
           </label>
-          <textarea class="sca-input flex-1 h-10 px-3 border border-gray-300 rounded-lg text-[14px] outline-none" rows="1" maxlength="2000" placeholder="${trChatText("Analizando con Data Bridge. Describe la carga...")}" aria-label="Mensaje para el asistente" required></textarea>
+          <textarea class="sca-input flex-1 px-3 border border-gray-300 rounded-lg text-[14px] outline-none" rows="1" maxlength="2000" placeholder="${trChatText("Analizando con Data Bridge. Describe la carga...")}" aria-label="Mensaje para el asistente" required style="min-height: 44px; max-height: 120px; line-height: 1.4;"></textarea>
           <button class="sca-mic w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#0e1b2a] text-white hover:bg-gray-800 transition-colors" id="sea-assistant-mic-btn" type="button" aria-label="Iniciar dictado por voz" aria-pressed="false" title="Dictar consulta" hidden>${icons.microphone}</button>
           <button class="sca-stop" type="button" aria-label="Detener respuesta" title="Detener respuesta" hidden>${icons.stop}</button>
           <button class="sca-send w-10 h-10 shrink-0 flex items-center justify-center rounded-lg bg-[#0e1b2a] text-white hover:bg-gray-800 transition-colors" type="submit" aria-label="Enviar mensaje" disabled>${icons.send}</button>
@@ -3192,7 +3192,7 @@ const fileInput = root.querySelector("#sca-file-input");
 
   const resizeInput = () => {
     input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 112)}px`;
+    input.style.height = `${Math.min(Math.max(input.scrollHeight, 44), 120)}px`;
   };
 
   const syncSendState = () => {
@@ -3317,6 +3317,43 @@ const fileInput = root.querySelector("#sca-file-input");
   }
 
   const FOOTER_CLEARANCE = 48; // Margen de seguridad sobre el footer
+  const syncVisualViewport = () => {
+    if (typeof window === "undefined" || !window.visualViewport || panel.hidden) return;
+    if (window.innerWidth < 768) {
+      const vv = window.visualViewport;
+      panel.style.setProperty("height", `${vv.height}px`, "important");
+      panel.style.setProperty("top", `${vv.offsetTop}px`, "important");
+    } else {
+      panel.style.removeProperty("height");
+      panel.style.removeProperty("top");
+    }
+  };
+
+  const clearVisualViewport = () => {
+    if (panel) {
+      panel.style.removeProperty("height");
+      panel.style.removeProperty("top");
+    }
+  };
+
+  if (typeof window !== "undefined" && window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncVisualViewport);
+    window.visualViewport.addEventListener("scroll", syncVisualViewport);
+  }
+
+  const resetDesktopPosition = () => {
+    hasCustomPosition = false;
+    position = { x: 0, y: 0 };
+    if (panel) {
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.right = "";
+      panel.style.bottom = "";
+      panel.style.removeProperty("height");
+      panel.style.removeProperty("min-height");
+    }
+  };
+
   const clampPosition = (x, y) => ({
     x: Math.min(Math.max(0, x), Math.max(0, window.innerWidth - panel.offsetWidth)),
     y: Math.min(Math.max(0, y), Math.max(0, window.innerHeight - panel.offsetHeight - FOOTER_CLEARANCE)),
@@ -3330,6 +3367,7 @@ const fileInput = root.querySelector("#sca-file-input");
   };
 
   const initializePosition = () => {
+    if (window.innerWidth < 1024) return;
     const rect = panel.getBoundingClientRect();
     position = clampPosition(rect.left, rect.top);
     hasCustomPosition = true;
@@ -3337,16 +3375,17 @@ const fileInput = root.querySelector("#sca-file-input");
   };
 
   const setOpen = (open) => {
-    panel.hidden = !open;
-    toggleButton.setAttribute("aria-expanded", String(open));
-    toggleButton.setAttribute("aria-label", open ? "Ocultar Asistente SeaCharter" : "Abrir Asistente SeaCharter");
+    const shouldOpen = Boolean(open);
+    panel.hidden = !shouldOpen;
+    toggleButton.setAttribute("aria-expanded", String(shouldOpen));
+    toggleButton.setAttribute("aria-label", shouldOpen ? "Ocultar Asistente SeaCharter" : "Abrir Asistente SeaCharter");
     if (footerToggle) {
-      footerToggle.setAttribute("aria-expanded", String(open));
-      footerToggle.classList.toggle("is-active", Boolean(open));
+      footerToggle.setAttribute("aria-expanded", String(shouldOpen));
+      footerToggle.classList.toggle("is-active", shouldOpen);
     }
     const chevron = toggleButton.querySelector(".sca-toggle-chevron");
     if (chevron) {
-      if (open) {
+      if (shouldOpen) {
         chevron.classList.remove("fa-chevron-left");
         chevron.classList.add("fa-chevron-right");
       } else {
@@ -3354,11 +3393,14 @@ const fileInput = root.querySelector("#sca-file-input");
         chevron.classList.add("fa-chevron-left");
       }
     }
-    if (open) {
+    if (shouldOpen) {
       panel.classList.remove("is-minimized");
       minimizeButton.setAttribute("aria-expanded", "true");
       minimizeButton.setAttribute("aria-label", "Minimizar asistente");
       minimizeButton.title = "Minimizar asistente";
+      minimizeButton.innerHTML = icons.minimize;
+      resetDesktopPosition();
+
       const currentLang = typeof getUILanguage === "function"
         ? getUILanguage()
         : (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang"))) || "es";
@@ -3377,11 +3419,14 @@ const fileInput = root.querySelector("#sca-file-input");
         appendMessage(createMessage("assistant", defaultGreeting));
       }
       requestAnimationFrame(() => {
-        if (!hasCustomPosition) initializePosition();
+        syncVisualViewport();
         input.focus();
       });
       scrollToLatest();
     } else {
+      clearVisualViewport();
+      resetDesktopPosition();
+      panel.classList.remove("is-minimized");
       if (recognitionStateRef.current.isListening || recognitionStateRef.current.isStarting) stopRecognition();
       cancelSpeech();
       if (footerToggle) {
@@ -3419,7 +3464,9 @@ const fileInput = root.querySelector("#sca-file-input");
   if (footerToggle) {
     footerToggle.addEventListener("click", (e) => {
       e.preventDefault();
-      setOpen(panel.hidden);
+      e.stopPropagation();
+      const isCurrentlyOpen = !panel.hidden && panel.style.display !== "none";
+      setOpen(!isCurrentlyOpen);
     });
   }
 
@@ -3431,20 +3478,36 @@ const fileInput = root.querySelector("#sca-file-input");
     if (target.closest?.(".dossier-modal, .swal2-container, #dossier-save-modal, .modal, .pac-container")) return;
     setOpen(false);
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) {
+      setOpen(false);
+    }
+  });
   speechToggle.addEventListener("click", () => setSpeechEnabled(!speechEnabled));
-  minimizeButton.addEventListener("click", () => {
+  minimizeButton.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     const minimized = panel.classList.toggle("is-minimized");
     minimizeButton.setAttribute("aria-expanded", String(!minimized));
     minimizeButton.setAttribute("aria-label", minimized ? "Restaurar asistente" : "Minimizar asistente");
     minimizeButton.title = minimized ? "Restaurar asistente" : "Minimizar asistente";
+    minimizeButton.innerHTML = minimized
+      ? `<svg viewBox="0 0 24 24" aria-hidden="true" style="width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>`
+      : icons.minimize;
     if (minimized && (recognitionStateRef.current.isListening || recognitionStateRef.current.isStarting)) stopRecognition();
     if (!minimized) {
-      position = clampPosition(position.x, position.y);
-      applyPosition();
+      if (hasCustomPosition) {
+        position = clampPosition(position.x, position.y);
+        applyPosition();
+      }
       requestAnimationFrame(() => input.focus());
     }
   });
-  closeButton.addEventListener("click", () => setOpen(false));
+  closeButton.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(false);
+  });
   stopButton.addEventListener("click", () => {
     stoppedByUser = Boolean(activeRequestController);
     activeRequestController?.abort();
@@ -3461,6 +3524,7 @@ const fileInput = root.querySelector("#sca-file-input");
   }
 
   header.addEventListener("mousedown", (event) => {
+    if (window.innerWidth < 1024) return;
     if (event.button !== 0 || event.target.closest("button") || event.target.closest("#sea-assistant-ai-switcher")) return;
 
     if (!hasCustomPosition) initializePosition();
@@ -3474,7 +3538,7 @@ const fileInput = root.querySelector("#sca-file-input");
   });
 
   window.addEventListener("mousemove", (event) => {
-    if (!isDragging) return;
+    if (!isDragging || window.innerWidth < 1024) return;
 
     position = clampPosition(
       event.clientX - dragStart.x,
@@ -3491,6 +3555,20 @@ const fileInput = root.querySelector("#sca-file-input");
   });
 
   window.addEventListener("resize", () => {
+    if (window.innerWidth < 1024) {
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.right = "";
+      panel.style.bottom = "";
+      hasCustomPosition = false;
+      if (window.innerWidth >= 768) {
+        clearVisualViewport();
+      } else if (!panel.hidden) {
+        syncVisualViewport();
+      }
+      return;
+    }
+    clearVisualViewport();
     if (!hasCustomPosition) return;
 
     position = clampPosition(position.x, position.y);

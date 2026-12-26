@@ -33,12 +33,15 @@ function loadTs(relPath) {
 
 const authHandler = loadTs('./netlify/functions/owner-auth.ts').default;
 
-const [indexHtml, ownerAuthTs, registerCaptureJs, tenantSettingsJs, tenantSettingsCss] = await Promise.all([
+const [indexHtml, ownerAuthTs, registerCaptureJs, tenantSettingsJs, tenantSettingsCss, globalMadreDrawerSource, seaAssistantCss, seaAssistantJs] = await Promise.all([
   readFileAsync(new URL('../index.html', import.meta.url), 'utf8'),
   readFileAsync(new URL('../netlify/functions/owner-auth.ts', import.meta.url), 'utf8'),
   readFileAsync(new URL('../src/utils/registerCaptureHook.mjs', import.meta.url), 'utf8'),
   readFileAsync(new URL('../src/tenant-settings.js', import.meta.url), 'utf8'),
   readFileAsync(new URL('../src/tenant-settings.css', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../src/components/GlobalMadreDrawer.jsx', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../assets/css/sea-assistant.css', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../src/sea-assistant-entry.js', import.meta.url), 'utf8'),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -430,4 +433,78 @@ test('9. Reglas responsive tablet (< 1024px) y móvil (< 768px) para acceso, mod
 
   // 7. Tenant settings responsive en < 640px
   assert.match(tenantSettingsCss, /@media\s*\(\s*max-width:\s*640px\s*\)[\s\S]*?#company-settings/, 'tenant-settings.css debe contener reglas para < 640px');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 10: MADRE panel abre en tamaño grande por defecto y reglas responsive
+// ---------------------------------------------------------------------------
+test('10. MADRE panel abre en tamaño grande por defecto y reglas responsive para escritorio, tablet y móvil', () => {
+  // 1. MADRE abre en tamaño grande/expandido por defecto
+  assert.match(globalMadreDrawerSource, /const \[isExpanded,\s*setIsExpanded\]\s*=\s*useState\(true\);/, 'MADRE debe iniciar con isExpanded = true por defecto');
+  assert.match(globalMadreDrawerSource, /setIsExpanded\(true\);/, 'handleOpen y handleToggle deben forzar isExpanded(true) al abrir');
+  assert.match(globalMadreDrawerSource, /min\(760px,\s*56vw\)/, 'MADRE en escritorio expandido debe tener ancho amplio min(760px, 56vw)');
+  assert.match(globalMadreDrawerSource, /calc\(100vh\s*-\s*96px\)/, 'MADRE en escritorio expandido debe tener altura calc(100vh - 96px)');
+
+  // 2. Reglas responsive para MADRE en tablet (@media (max-width: 1023px))
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?position:\s*fixed\s*!important/, 'Tablet (< 1024px) debe posicionar #global-madre-drawer fixed');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?z-index:\s*6000\s*!important/, 'Tablet (< 1024px) debe fijar z-index: 6000 !important para quedar sobre docks');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?top:\s*calc\(var\(--header-height,\s*56px\)\s*\+\s*8px\)\s*!important/, 'Tablet (< 1024px) debe ocupar el espacio útil bajo el header');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?border-radius:\s*16px\s*!important/, 'Tablet (< 1024px) debe fijar border-radius: 16px');
+
+  // 3. Reglas responsive para MADRE en pantalla completa 100dvh + font-size: 16px en móvil (@media (max-width: 767px))
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?height:\s*100dvh\s*!important/, 'Móvil (< 768px) debe ocupar 100dvh para pantalla completa real');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?min-height:\s*0\s*!important/, 'Móvil (< 768px) debe fijar min-height: 0 !important para no trabar el teclado');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#global-madre-drawer[\s\S]*?z-index:\s*6500\s*!important/, 'Móvil (< 768px) debe tener z-index: 6500 !important');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#madre-composer-textarea[\s\S]*?font-size:\s*16px\s*!important/, 'Móvil (< 768px) debe fijar font-size: 16px !important en composer para evitar zoom iOS');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#btn-madre-mic[\s\S]*?min-width:\s*42px\s*!important/, 'Móvil (< 768px) debe dar min-width: 42px al micrófono');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#btn-madre-close[\s\S]*?min-width:\s*36px\s*!important/, 'Móvil (< 768px) debe dar área táctil cómoda de 36px al botón cerrar');
+  assert.match(globalMadreDrawerSource, /drawer\.style\.setProperty\('height',\s*`\$\{vv\.height\}px`,\s*'important'\)/, 'MADRE debe sincronizar visualViewport con setProperty important');
+  assert.match(globalMadreDrawerSource, /placeholder=\{currentLang === 'en' \? 'Ask MADRE\.\.\.' : 'Consulta a MADRE\.\.\.'\}/, 'MADRE debe tener placeholder en inglés Ask MADRE...');
+
+  // 4. #madre-topbar-button no queda oculto en móvil cuando hay sesión activa
+  assert.match(indexHtml, /body:not\(\.seacharter-unauth-locked\)\s+header\.app-header\s+#madre-topbar-button\s*\{[\s\S]*?display:\s*inline-flex\s*!important/, '#madre-topbar-button debe ser inline-flex en móvil/tablet con sesión activa');
+  assert.match(indexHtml, /body:not\(\.seacharter-unauth-locked\)\s+header\.app-header\s+#madre-topbar-button\s*\{[\s\S]*?width:\s*32px\s*!important[\s\S]*?height:\s*32px\s*!important/, '#madre-topbar-button debe medir 32px x 32px en tablet/móvil');
+  assert.match(indexHtml, /body\.seacharter-unauth-locked\s+#madre-topbar-button\s*\{[\s\S]*?display:\s*none\s*!important/, '#madre-topbar-button debe permanecer oculto bajo body.seacharter-unauth-locked');
+  assert.match(indexHtml, /#global-madre-drawer\.is-expanded[\s\S]*?height:\s*calc\(100vh\s*-\s*96px\)\s*!important/, 'index.html debe fijar height: calc(100vh - 96px) !important en #global-madre-drawer.is-expanded');
+
+  // Verificar que #madre-topbar-button no está en la lista de exclusión móvil
+  const mobileHeaderMatch = indexHtml.match(/@media\s*\(\s*max-width:\s*767px\s*\)\s*\{([\s\S]*?)\n\s*@media\s*\(\s*max-width:\s*420px\s*\)/);
+  assert.ok(mobileHeaderMatch, 'Debe existir el bloque @media (max-width: 767px)');
+  assert.doesNotMatch(mobileHeaderMatch[1], /#madre-topbar-button\s*,\s*[\s\S]*?display:\s*none\s*!important/, '#madre-topbar-button no debe estar en la lista de elementos ocultos en móvil');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 11: Cerebro.ia en tamaño grande equivalente a MADRE y reglas responsive
+// ---------------------------------------------------------------------------
+test('11. Cerebro.ia abre en tamaño grande por defecto y reglas responsive para escritorio, tablet y móvil', () => {
+  // 1. Escritorio (>= 1024px) tamaño equivalente a MADRE
+  assert.match(seaAssistantCss, /\.sca-panel\s*\{[\s\S]*?width:\s*min\(760px,\s*56vw\)/, 'Cerebro.ia en escritorio debe tener width: min(760px, 56vw)');
+  assert.match(seaAssistantCss, /\.sca-panel\s*\{[\s\S]*?height:\s*calc\(100vh\s*-\s*96px\)/, 'Cerebro.ia en escritorio debe tener height: calc(100vh - 96px)');
+  assert.doesNotMatch(seaAssistantJs, /class="[^"]*w-\[400px\][^"]*"/, 'sea-assistant-entry.js no debe forzar w-[400px] inline');
+
+  // 2. Multilínea y textarea
+  assert.match(seaAssistantJs, /<textarea class="sca-input/, 'sea-assistant-entry.js debe declarar textarea para input multilínea');
+  assert.match(seaAssistantJs, /Math\.min\(Math\.max\(input\.scrollHeight,\s*44\),\s*120\)/, 'resizeInput debe auto-crecer entre 44px y 120px');
+  assert.match(seaAssistantCss, /\.sca-input\s*\{[\s\S]*?min-height:\s*44px/, 'sca-input debe tener min-height: 44px');
+
+  // 3. Tablet (768px - 1023px)
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#sea-assistant-panel[\s\S]*?position:\s*fixed\s*!important/, 'Tablet debe fijar position: fixed !important en #sea-assistant-panel');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#sea-assistant-panel[\s\S]*?z-index:\s*6000\s*!important/, 'Tablet debe fijar z-index: 6000 !important en #sea-assistant-panel');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#sea-assistant-panel[\s\S]*?border-radius:\s*16px\s*!important/, 'Tablet debe fijar border-radius: 16px !important en #sea-assistant-panel');
+
+  // 4. Móvil (< 768px) pantalla completa 100dvh, font-size: 16px y min-height: 0
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#sea-assistant-panel[\s\S]*?height:\s*100dvh\s*!important/, 'Móvil debe fijar height: 100dvh !important en #sea-assistant-panel');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#sea-assistant-panel[\s\S]*?min-height:\s*0\s*!important/, 'Móvil debe fijar min-height: 0 !important en #sea-assistant-panel');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?\.sca-input[\s\S]*?font-size:\s*16px\s*!important/, 'Móvil debe fijar font-size: 16px !important en .sca-input');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?\.sca-close[\s\S]*?min-width:\s*36px\s*!important/, 'Móvil debe dar 36px de min-width al botón cerrar');
+
+  // 5. VisualViewport en sea-assistant-entry.js
+  assert.match(seaAssistantJs, /panel\.style\.setProperty\("height",\s*`\$\{vv\.height\}px`,\s*"important"\)/, 'sea-assistant-entry.js debe sincronizar visualViewport');
+  assert.match(seaAssistantJs, /panel\.style\.setProperty\("top",\s*`\$\{vv\.offsetTop\}px`,\s*"important"\)/, 'sea-assistant-entry.js debe fijar top con visualViewport');
+
+  // 6. Protección de panel cerrado y reseteo de posición
+  assert.match(indexHtml, /#sea-assistant-panel\[hidden\][\s\S]*?display:\s*none\s*!important/, '#sea-assistant-panel[hidden] debe tener display: none !important');
+  assert.match(seaAssistantJs, /resetDesktopPosition\(\);[\s\S]*?panel\.classList\.remove\("is-minimized"\);/, 'Abrir y cerrar Cerebro.ia debe resetear posición desktop y clase minimizada');
+  assert.doesNotMatch(seaAssistantJs, /const setOpen\s*=\s*[\s\S]*?initializePosition\(\)[\s\S]*?const openFromContext/, 'initializePosition() NO debe ejecutarse dentro de setOpen en la apertura');
+  assert.match(seaAssistantJs, /header\.addEventListener\("mousedown"[\s\S]*?!hasCustomPosition[\s\S]*?initializePosition\(\)/, 'initializePosition() debe ejecutarse únicamente al arrastrar con mousedown');
 });
