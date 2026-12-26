@@ -2,7 +2,7 @@ import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
 import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites } from './_shared/owner-fleet-sync.js';
-import { classifyVesselAisIntelligence, computeFleetAisSummary } from './_shared/ais-draft-intelligence.js';
+import { classifyVesselAisIntelligence, computeFleetAisSummary, buildVesselOpenSuggestion } from './_shared/ais-draft-intelligence.js';
 
 export default async (request: Request, context: Context) => {
   // CORS & method check
@@ -439,11 +439,6 @@ export default async (request: Request, context: Context) => {
       const latitude = aisRow?.latitude ?? activeVoyage?.ais_latitude ?? vmRow?.vm_lat ?? null;
       const longitude = aisRow?.longitude ?? activeVoyage?.ais_longitude ?? vmRow?.vm_lon ?? null;
 
-      // Determine status category: OPEN vs EN_OPERATIVA
-      const isCommerciallyOpen = pos.commercial_status === 'OPEN';
-      const hasOngoingVoyage = activeVoyage !== null;
-      const statusCategory = isCommerciallyOpen && !hasOngoingVoyage ? 'OPEN' : 'EN_OPERATIVA';
-
       // Extract raw telemetry defensively
       const rawDraught =
         aisRow?.draught ??
@@ -490,15 +485,40 @@ export default async (request: Request, context: Context) => {
         portsByCode,
       });
 
+      // Commercial Availability & 1-Click AIS Open Suggestion
+      const hasOngoingVoyage = activeVoyage !== null;
+      const {
+        isAutoSyncedUnconfirmed,
+        commercialAvailability,
+        isOpenConfirmed,
+        openSuggestion,
+      } = buildVesselOpenSuggestion({
+        aisIntelligence,
+        commercialStatus: pos.commercial_status,
+        openPort: pos.open_port,
+        notes: pos.notes,
+        hasActiveVoyage: hasOngoingVoyage,
+      });
+
+      const statusCategory = isOpenConfirmed ? 'OPEN' : (commercialAvailability === 'EN_OPERATIVA' ? 'EN_OPERATIVA' : 'UNCONFIRMED');
+
+      // Suppress fictitious openPort and openDate for auto-synced or unconfirmed vessels
+      const shouldSuppressOpenDetails = isAutoSyncedUnconfirmed || (!isOpenConfirmed && commercialAvailability !== 'EN_OPERATIVA');
+      const resolvedOpenPort = shouldSuppressOpenDetails ? null : pos.open_port;
+      const resolvedOpenDate = shouldSuppressOpenDetails ? '' : (pos.open_date ? String(pos.open_date).slice(0, 10) : '');
+
       return {
         id: pos.id,
         positionId: pos.id,
         imoNumber: pos.imo_number,
         vesselName: vmRow?.vessel_name || aisRow?.ais_vessel_name || `M/V Buque IMO ${pos.imo_number}`,
-        openPort: pos.open_port,
-        openDate: pos.open_date ? String(pos.open_date).slice(0, 10) : '',
+        openPort: resolvedOpenPort,
+        openDate: resolvedOpenDate,
         commercialStatus: pos.commercial_status,
-        statusCategory, // 'OPEN' | 'EN_OPERATIVA'
+        commercialAvailability,
+        isOpenConfirmed,
+        openSuggestion,
+        statusCategory, // 'OPEN' | 'EN_OPERATIVA' | 'UNCONFIRMED'
         publicZoneLabel: pos.public_zone_label || 'Zona Comercial Fletamento',
         dwtRangeLabel: pos.dwt_range_label || (vmRow?.dwt ? `${Math.round(vmRow.dwt / 1000)}k MT` : 'Handysize / Bulker'),
         isPublicAnonymized: pos.is_public_anonymized,
@@ -561,7 +581,7 @@ export default async (request: Request, context: Context) => {
       fleetAisSummary,
       stats: {
         totalVessels: fleet.length,
-        openCount: fleet.filter(v => v.statusCategory === 'OPEN').length,
+        openCount: fleet.filter(v => v.isOpenConfirmed).length,
         operationalCount: fleet.filter(v => v.statusCategory === 'EN_OPERATIVA').length,
         activeVoyagesCount: voyages.filter(v => !v.closed_at).length,
       }
