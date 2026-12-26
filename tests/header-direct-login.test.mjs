@@ -383,3 +383,51 @@ test('8. Validación de sintaxis JS de todos los bloques <script> inline de inde
     `Se encontraron ${syntaxErrors.length} errores de sintaxis en scripts inline: ${JSON.stringify(syntaxErrors, null, 2)}`
   );
 });
+
+// ---------------------------------------------------------------------------
+// TEST 9: Verificación de reglas responsive para Tablet (< 1024px) y Móvil (< 768px)
+// ---------------------------------------------------------------------------
+test('9. Reglas responsive tablet (< 1024px) y móvil (< 768px) para acceso, modales, menú y Portal de Armador', () => {
+  // 1. Reglas para #seacharter-unauth-gate en tablet y móvil
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#seacharter-unauth-gate/, 'index.html debe declarar reglas tablet (< 1024px) para #seacharter-unauth-gate');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#seacharter-unauth-gate/, 'index.html debe declarar reglas móvil (< 768px) para #seacharter-unauth-gate');
+
+  // 2. Reglas para #seacharter-register-modal en móvil
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#seacharter-register-modal/, 'index.html debe declarar reglas móvil (< 768px) para #seacharter-register-modal');
+  assert.match(registerCaptureJs, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#seacharter-register-modal/, 'registerCaptureHook.mjs debe declarar reglas móvil (< 768px) para #seacharter-register-modal');
+
+  // 3. Reglas para #header-auth-menu flotante en body y con max-width seguro
+  assert.match(indexHtml, /#header-auth-menu\s*\{[\s\S]*?max-width:\s*calc\(100vw\s*-\s*24px\)\s*!important/, '#header-auth-menu debe tener max-width: calc(100vw - 24px) !important');
+  assert.match(indexHtml, /document\.body\.appendChild\(menu\)/, '#header-auth-menu debe adjuntarse dinámicamente a document.body');
+  assert.match(indexHtml, /menu\.style\.setProperty\('position',\s*'fixed',\s*'important'\)/, '#header-auth-menu debe fijar position: fixed !important');
+  assert.match(indexHtml, /menu\.style\.setProperty\('z-index',\s*'99999',\s*'important'\)/, '#header-auth-menu debe fijar z-index: 99999 !important');
+
+  // 4. Layout vertical del Portal de Armador en tablet y móvil con scroll fluido en #view-owner sin romper .hidden
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#view-owner\s*\{[\s\S]*?height:\s*100%\s*!important[\s\S]*?overflow-y:\s*auto\s*!important/, '#view-owner debe tener height: 100% y overflow-y: auto en tablet');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#view-owner\.hidden\s*\{[\s\S]*?display:\s*none\s*!important/, '#view-owner.hidden debe forzar display: none !important en tablet');
+
+  // Comprobación estricta: #view-owner NO debe forzar display: flex !important dentro de @media (max-width: 1023px)
+  const tabletMediaBlockMatch = indexHtml.match(/@media\s*\(\s*max-width:\s*1023px\s*\)\s*\{([\s\S]*?)\n\s*@media\s*\(\s*max-width:\s*767px\s*\)/);
+  assert.ok(tabletMediaBlockMatch, 'Debe existir el bloque @media (max-width: 1023px)');
+  const viewOwnerRuleMatch = tabletMediaBlockMatch[1].match(/#view-owner\s*\{([^}]*)\}/);
+  assert.ok(viewOwnerRuleMatch, 'Debe existir la regla #view-owner en tablet');
+  assert.doesNotMatch(viewOwnerRuleMatch[1], /display:\s*flex\s*!important/, '#view-owner en tablet NO debe declarar display: flex !important para no romper switchTab');
+
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#owner-fleet-globe-container[\s\S]*?380px/, 'index.html debe fijar altura del globo a 380px en tablet');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#owner-fleet-globe-container[\s\S]*?300px/, 'index.html debe fijar altura del globo a 300px en móvil');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?\.owner-fleet-panel[\s\S]*?width:\s*100%/, 'index.html debe asegurar panel de flota a 100% bajo el globo en tablet');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?\.owner-radar-pill-bar[\s\S]*?overflow-x:\s*auto/, 'index.html debe asegurar scroll horizontal en pastillas del radar en móvil');
+
+  // 5. Drawer flotante del sidebar en tablet y botón hamburguesa alineado junto a CC en #header-auth-btn-wrapper
+  assert.match(indexHtml, /<div id="header-auth-btn-wrapper"[\s\S]*?id="header-auth-btn"[\s\S]*?id="btn-header-sidebar-toggle"[\s\S]*?<\/div>/, '#btn-header-sidebar-toggle debe estar dentro de #header-auth-btn-wrapper junto a #header-auth-btn');
+  assert.match(indexHtml, /body\.seacharter-unauth-locked\s+#btn-header-sidebar-toggle\s*\{[\s\S]*?display:\s*none\s*!important/, 'Botón hamburguesa de cabecera debe ocultarse en standby globalmente');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#app-navigation-sidebar\.is-expanded[\s\S]*?position:\s*fixed\s*!important/, 'Sidebar expandido en tablet debe ser position: fixed !important');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*1023px\s*\)[\s\S]*?#app-navigation-sidebar\.is-expanded[\s\S]*?z-index:\s*4600\s*!important/, 'Sidebar expandido en tablet debe tener z-index: 4600 !important');
+
+  // 6. En móvil (< 768px), sidebar colapsado oculto y controles secundarios sin desborde
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#app-navigation-sidebar:not\(\.is-expanded\)\s*\{[\s\S]*?display:\s*none\s*!important/, '#app-navigation-sidebar cerrado debe estar oculto en móvil');
+  assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#global-view-mode-switch[\s\S]*?display:\s*none\s*!important/, '#global-view-mode-switch debe estar oculto en móvil');
+
+  // 7. Tenant settings responsive en < 640px
+  assert.match(tenantSettingsCss, /@media\s*\(\s*max-width:\s*640px\s*\)[\s\S]*?#company-settings/, 'tenant-settings.css debe contener reglas para < 640px');
+});
