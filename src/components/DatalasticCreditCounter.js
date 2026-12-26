@@ -32,7 +32,7 @@ export function mountDatalasticCreditCounter(host, options = {}) {
         variant: options.variant || host.dataset.creditVariant || 'toolbar',
     };
     if (resolvedOptions.rootId) host.id = resolvedOptions.rootId;
-    host.className = `datalastic-credit-counter datalastic-credit-counter--${resolvedOptions.variant}`;
+    host.classList.add('datalastic-credit-counter', `datalastic-credit-counter--${resolvedOptions.variant}`);
     host.innerHTML = `
         <span class="datalastic-credit-counter__icon" aria-hidden="true"><i class="fa-solid fa-gauge-high"></i></span>
         <span class="datalastic-credit-counter__copy">
