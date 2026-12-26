@@ -12009,8 +12009,33 @@
                 }
 
                 body.seacharter-unauth-locked #app-navigation-sidebar {
+                    display: none !important;
                     pointer-events: none !important;
                     user-select: none !important;
+                }
+
+                body.seacharter-unauth-locked header.app-header {
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: space-between !important;
+                    width: 100% !important;
+                }
+
+                body.seacharter-unauth-locked header.app-header .header-left {
+                    margin-right: auto !important;
+                }
+
+                body.seacharter-unauth-locked header.app-header .header-actions-right,
+                body.seacharter-unauth-locked .header-actions-right {
+                    margin-left: auto !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: flex-end !important;
+                }
+
+                body.seacharter-unauth-locked #header-auth-btn-wrapper,
+                body.seacharter-unauth-locked #header-auth-btn {
+                    margin-left: auto !important;
                 }
 
                 /* Ocultar franja blanca contextual y bordes/paddings en standby */
@@ -12028,14 +12053,13 @@
                     pointer-events: none !important;
                 }
 
-                body.seacharter-unauth-locked #view-map {
-                    padding: 0 !important;
-                    background: transparent !important;
-                }
-
-                body.seacharter-unauth-locked #map-command-shell,
+                body.seacharter-unauth-locked #view-map,
                 body.seacharter-unauth-locked #map-host,
-                body.seacharter-unauth-locked #map-container {
+                body.seacharter-unauth-locked #map-container,
+                body.seacharter-unauth-locked #map-command-shell {
+                    padding: 0 !important;
+                    background: #041322 !important;
+                    background-color: #041322 !important;
                     border: none !important;
                     border-radius: 0 !important;
                     box-shadow: none !important;
@@ -12077,7 +12101,7 @@
             </style>
 
             <!-- Botón / Avatar de Autenticación Directa (Header) -->
-            <div class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2" translate="no">
+            <div id="header-auth-btn-wrapper" class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2 ml-auto" translate="no" style="margin-left: auto !important;">
                 <button
                     type="button"
                     id="header-auth-btn"
@@ -12424,7 +12448,8 @@
                                 'seacharter_charterer_plan',
                                 'seacharter_simulated_role',
                                 'seacharter_demo_role',
-                                'seacharter_access_mode'
+                                'seacharter_access_mode',
+                                'seacharter_superadmin_explicit_plan60'
                             ];
                             for (const k of plan60Keys) {
                                 sessionStorage.removeItem(k);
@@ -12452,6 +12477,7 @@
                             'seacharter_is_demo',
                             'seacharter_trial_days',
                             'seacharter_trial_ends_at',
+                            'seacharter_superadmin_explicit_plan60',
                             'seacharter_full_name',
                             'userId',
                             'organizationId',
@@ -12534,7 +12560,7 @@
                                 window.setCharterer60Mode(false);
                             }
                             try {
-                                const plan60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role'];
+                                const plan60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role', 'seacharter_superadmin_explicit_plan60'];
                                 for (const k of plan60Keys) {
                                     sessionStorage.removeItem(k);
                                     localStorage.removeItem(k);
@@ -12626,8 +12652,13 @@
                         try {
                             const res = await fetch('/api/v1/owner/auth/me', { credentials: 'include' });
                             if (res.ok) {
-                                const data = await res.json();
-                                if (data?.success && data.user) {
+                                const data = await res.json().catch(() => ({}));
+                                const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' ||
+                                                      data.user?.id === '22222222-2222-2222-2222-222222222222' ||
+                                                      data.organization?.name === 'Naviera Atlántico Sur SL';
+                                const hasExplicitLocalUser = Boolean(sessionStorage.getItem('seacharter_user_id') || localStorage.getItem('seacharter_user_id'));
+
+                                if (data?.success && data.user && (!isDemoAccount || hasExplicitLocalUser)) {
                                     window.currentUser = {
                                         id: data.user.id,
                                         userId: data.user.id,
@@ -12646,9 +12677,53 @@
                                     } catch (_) {}
                                     updateHeaderAuthButton();
                                     window.updateUnauthGateState?.();
+                                    return;
+                                }
+                            }
+
+                            // Si GET /api/v1/owner/auth/me responde 401 o devuelve una cuenta marcada como demo/invitado no solicitada:
+                            // limpiar cualquier residuo de localStorage/sessionStorage, fijar window.currentUser = null, situar en switchTab('map') y activar #seacharter-unauth-gate + startMapEarthStandbyRotation()
+                            const isSpecialInvite = typeof window.isGuestOrInviteActive === 'function' ? window.isGuestOrInviteActive() : false;
+                            if (!isSpecialInvite) {
+                                window.currentUser = null;
+                                const cleanupKeys = [
+                                    'seacharter_user_id',
+                                    'seacharter_user_role',
+                                    'seacharter_account_role',
+                                    'seacharter_organization_id',
+                                    'seacharter_org_name',
+                                    'seacharter_user_email',
+                                    'seacharter_email',
+                                    'seacharter_authenticated',
+                                    'seacharter_owner_token',
+                                    'seacharter_access_mode',
+                                    'seacharter_is_superadmin',
+                                    'seacharter_superadmin_privileged',
+                                    'seacharter_demo_mode',
+                                    'seacharter_is_demo',
+                                    'seacharter_trial_days',
+                                    'seacharter_trial_ends_at',
+                                    'seacharter_full_name',
+                                    'seacharter_superadmin_explicit_plan60',
+                                    'userId',
+                                    'organizationId',
+                                    'orgName',
+                                    'token',
+                                    'email',
+                                    'user_role',
+                                    'account_role',
+                                    'access_mode'
+                                ];
+                                for (const k of cleanupKeys) {
+                                    try { sessionStorage.removeItem(k); } catch (_) {}
+                                    try { localStorage.removeItem(k); } catch (_) {}
+                                }
+                                if (typeof switchTab === 'function') {
+                                    switchTab('map');
                                 }
                             }
                         } catch (_) {}
+                        updateHeaderAuthButton();
                         window.updateUnauthGateState?.();
                     };
 
@@ -37853,7 +37928,7 @@ function createRouteAnchorElement(type) {
                                      (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
                                      String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
                     if (isSuper) {
-                        return false;
+                        return sessionStorage.getItem('seacharter_superadmin_explicit_plan60') === 'true';
                     }
 
                     const accessMode = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
@@ -38111,6 +38186,8 @@ function createRouteAnchorElement(type) {
                     if (targetMode === 'super_admin') {
                         window.setCharterer60Mode(false);
                         try {
+                            sessionStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                            localStorage.removeItem('seacharter_superadmin_explicit_plan60');
                             sessionStorage.removeItem('seacharter_access_mode');
                             localStorage.removeItem('seacharter_access_mode');
                             document.body?.classList?.remove('mode-charterer-60');
@@ -38149,6 +38226,8 @@ function createRouteAnchorElement(type) {
                     } else if (targetMode === 'owner') {
                         window.setCharterer60Mode(false);
                         try {
+                            sessionStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                            localStorage.removeItem('seacharter_superadmin_explicit_plan60');
                             sessionStorage.removeItem('seacharter_access_mode');
                             localStorage.removeItem('seacharter_access_mode');
                             document.body?.classList?.remove('mode-charterer-60');
@@ -38181,6 +38260,8 @@ function createRouteAnchorElement(type) {
                     } else if (targetMode === 'BROKER' || targetMode === 'broker') {
                         window.setCharterer60Mode(false);
                         try {
+                            sessionStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                            localStorage.removeItem('seacharter_superadmin_explicit_plan60');
                             sessionStorage.removeItem('seacharter_access_mode');
                             localStorage.removeItem('seacharter_access_mode');
                             document.body?.classList?.remove('mode-charterer-60');
@@ -38223,6 +38304,8 @@ function createRouteAnchorElement(type) {
                     } else if (targetMode === 'charterer' || targetMode === 'charterer_pro' || targetMode === 'plan120') {
                         window.setCharterer60Mode(false);
                         try {
+                            sessionStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                            localStorage.removeItem('seacharter_superadmin_explicit_plan60');
                             sessionStorage.removeItem('seacharter_access_mode');
                             localStorage.removeItem('seacharter_access_mode');
                             document.body?.classList?.remove('mode-charterer-60');
@@ -38258,6 +38341,7 @@ function createRouteAnchorElement(type) {
                     } else if (targetMode === 'plan60') {
                         try {
                             sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                            sessionStorage.setItem('seacharter_superadmin_explicit_plan60', 'true');
                         } catch (_) {}
                         window.setAccountRoleLock('charterer');
                         try {
@@ -38501,7 +38585,7 @@ function createRouteAnchorElement(type) {
             };
 
             window.openPlanUpgradeModal = function(moduleLabel) {
-                // Si NO hay sesión activa o es Super Admin, no disparar modal de upgrade
+                // Si NO hay sesión activa o es Super Admin (sin plan60 explícito), no disparar modal de upgrade
                 if (typeof window.hasActiveRealSession === 'function' && !window.hasActiveRealSession()) {
                     return;
                 }
@@ -38510,7 +38594,9 @@ function createRouteAnchorElement(type) {
                                      (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
                                      String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
                 if (isSuperUser) {
-                    return;
+                    if (sessionStorage.getItem('seacharter_superadmin_explicit_plan60') !== 'true') {
+                        return;
+                    }
                 }
                 window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', {
                     detail: { moduleLabel: moduleLabel || 'Módulo Avanzado' }
@@ -38520,6 +38606,11 @@ function createRouteAnchorElement(type) {
             const applyCharterer60Startup = function() {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
+                }
+                const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
+                if (!hasSession) {
+                    document.body?.classList?.remove('mode-charterer-60');
+                    return;
                 }
                 const storedRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
                 const storedAccount = (sessionStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_account_role') || '').toLowerCase();
@@ -38563,6 +38654,10 @@ function createRouteAnchorElement(type) {
             // Hidratación automática no intrusiva desde la sesión autenticada
             async function hydrateAccountRoleLock() {
                 try {
+                    if (sessionStorage.getItem('seacharter_superadmin_explicit_plan60') === 'true') {
+                        return;
+                    }
+
                     const isSuperUserSession = (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
                                                 localStorage.getItem('seacharter_is_superadmin') === 'true' ||
                                                 (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
@@ -38572,7 +38667,7 @@ function createRouteAnchorElement(type) {
                     if (isSuperUserSession) {
                         window.setCharterer60Mode?.(false);
                         try {
-                            const p60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role'];
+                            const p60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role', 'seacharter_superadmin_explicit_plan60'];
                             for (const k of p60Keys) {
                                 sessionStorage.removeItem(k);
                                 localStorage.removeItem(k);
@@ -38585,11 +38680,37 @@ function createRouteAnchorElement(type) {
                     if (!isSuperUserSession && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
                         return;
                     }
-                    const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data?.success) {
-                            const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' || data.user?.id === '11111111-1111-1111-1111-111111111111';
+                    const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store', credentials: 'include' });
+                    if (!res.ok || res.status === 401) {
+                        const isSpecialInvite = typeof window.isGuestOrInviteActive === 'function' ? window.isGuestOrInviteActive() : false;
+                        if (!isSpecialInvite) {
+                            window.currentUser = null;
+                            if (typeof window.switchTab === 'function') {
+                                window.switchTab('map');
+                            }
+                            if (typeof window.updateUnauthGateState === 'function') {
+                                window.updateUnauthGateState();
+                            }
+                        }
+                        return;
+                    }
+                    const data = await res.json().catch(() => ({}));
+                    if (data?.success) {
+                        const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' ||
+                                              data.user?.id === '22222222-2222-2222-2222-222222222222' ||
+                                              data.organization?.name === 'Naviera Atlántico Sur SL';
+                        const hasExplicitLocalUser = Boolean(sessionStorage.getItem('seacharter_user_id') || localStorage.getItem('seacharter_user_id'));
+                        if (isDemoAccount && !hasExplicitLocalUser) {
+                            // Demo no solicitada: limpiar y abortar hidratación
+                            window.currentUser = null;
+                            if (typeof window.switchTab === 'function') {
+                                window.switchTab('map');
+                            }
+                            if (typeof window.updateUnauthGateState === 'function') {
+                                window.updateUnauthGateState();
+                            }
+                            return;
+                        }
                             const userRole = String(data.user?.role || '').toUpperCase();
                             const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
                             const subStatus = String(data.organization?.subscriptionStatus || data.session?.subscriptionStatus || '').toUpperCase();
@@ -38688,7 +38809,6 @@ function createRouteAnchorElement(type) {
                                 return;
                             }
                         }
-                    }
                     if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                         window.applyRoleAndPlanRestrictions();
                     }
