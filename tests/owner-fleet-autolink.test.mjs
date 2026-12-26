@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import nodeCrypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -538,10 +539,14 @@ test('5. Idempotencia y protección de linked_company_id: no sobrescribe si la o
     VALUES ($1, 'Pre-Existing Org', 'OWNER', '7777');
   `, [orgId]);
 
+  const salt5 = nodeCrypto.randomBytes(16).toString('hex');
+  const key5 = nodeCrypto.scryptSync('password123', salt5, 64).toString('hex');
+  const hash5 = `scrypt:${salt5}:${key5}`;
+
   await db.query(`
     INSERT INTO users (id, organization_id, email, password_hash, role, is_active)
-    VALUES ($1, $2, 'preexisting@owner.com', 'scrypt:salt:dummy', 'OWNER', true);
-  `, [userId, orgId]);
+    VALUES ($1, $2, 'preexisting@owner.com', $3, 'OWNER', true);
+  `, [userId, orgId, hash5]);
 
   // Nueva invitación que trae otro company_id ('8888')
   await db.query(`
@@ -554,6 +559,7 @@ test('5. Idempotencia y protección de linked_company_id: no sobrescribe si la o
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'preexisting@owner.com',
+      password: 'password123',
       role: 'OWNER',
     }),
   });
@@ -880,10 +886,14 @@ test('10. Eliminación de fuga a Naviera Atlántico Sur SL en login + autocuraci
     VALUES ($1, 'ARKLOW SHIPPING ULC', 'OWNER', '36506', 'TRIAL');
   `, [realOrgId]);
 
+  const salt10 = nodeCrypto.randomBytes(16).toString('hex');
+  const key10 = nodeCrypto.scryptSync('password123', salt10, 64).toString('hex');
+  const hash10 = `scrypt:${salt10}:${key10}`;
+
   await db.query(`
     INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
-    VALUES ($1, $2, 'prueba.arklow1@chartercorepro.com', 'scrypt:salt:dummy', 'Arklow User Real', 'OWNER', true);
-  `, [realUserId, realOrgId]);
+    VALUES ($1, $2, 'prueba.arklow1@chartercorepro.com', $3, 'Arklow User Real', 'OWNER', true);
+  `, [realUserId, realOrgId, hash10]);
 
   // Invitación verificada en circular_offers para este email
   await db.query(`
@@ -897,6 +907,7 @@ test('10. Eliminación de fuga a Naviera Atlántico Sur SL en login + autocuraci
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: 'prueba.arklow1@chartercorepro.com',
+      password: 'password123',
       role: 'OWNER',
     }),
   });

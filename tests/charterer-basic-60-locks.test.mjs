@@ -16,17 +16,17 @@ const [indexHtml, appJsx, shipperPortalSource, redirectsSource] = await Promise.
 test('1. Role switcher declara exactamente las 5 opciones y la píldora muestra las etiquetas correctas', () => {
   // Selector de roles desplegable (superadmin-role-switcher)
   assert.match(indexHtml, /Super User · Ultra/, 'Debe contener opción Super User · Ultra');
-  assert.match(indexHtml, /Simular Armador \(OWN\)/, 'Debe contener opción Simular Armador (OWN)');
-  assert.match(indexHtml, /Bróker · Full/, 'Debe contener opción Bróker · Full');
-  assert.match(indexHtml, /Cargador · PRO/, 'Debe contener opción Cargador · PRO');
+  assert.match(indexHtml, /Armador \(OWN\)/, 'Debe contener opción Armador (OWN)');
+  assert.match(indexHtml, /Bróker \(BRK\)/, 'Debe contener opción Bróker (BRK)');
+  assert.match(indexHtml, /Cargador \(CHR\)/, 'Debe contener opción Cargador (CHR)');
   assert.match(indexHtml, /Cargador Básico \(60€\) · Solo Publicar/, 'Debe contener opción Cargador Básico (60€) · Solo Publicar');
 
   // Píldora de rol superior izquierda (updateSidebarRolePill)
   assert.match(indexHtml, /<span class="truncate">Cargador Básico \(60€\)<\/span>/, 'Píldora debe mostrar Cargador Básico (60€)');
   assert.match(indexHtml, /<span class="truncate">Super User · Ultra<\/span>/, 'Píldora debe mostrar Super User · Ultra para super_admin');
-  assert.match(indexHtml, /<span class="truncate">Bróker · Full<\/span>/, 'Píldora debe mostrar Bróker · Full para broker');
-  assert.match(indexHtml, /<span class="truncate">Simular Armador \(OWN\)<\/span>/, 'Píldora debe mostrar Simular Armador (OWN) para owner');
-  assert.match(indexHtml, /<span class="truncate">Cargador · PRO<\/span>/, 'Píldora debe mostrar Cargador · PRO para charterer');
+  assert.match(indexHtml, /<span class="truncate">Bróker \(BRK\)<\/span>/, 'Píldora debe mostrar Bróker (BRK) para broker');
+  assert.match(indexHtml, /<span class="truncate">Armador \(OWN\)<\/span>/, 'Píldora debe mostrar Armador (OWN) para owner');
+  assert.match(indexHtml, /<span class="truncate">Cargador \(CHR\)<\/span>/, 'Píldora debe mostrar Cargador (CHR) para charterer');
 });
 
 // ---------------------------------------------------------------------------

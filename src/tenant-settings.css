@@ -1,6 +1,10 @@
 #company-settings { width:min(900px,94vw); max-height:90vh; padding:0; color:#1e293b; border:1px solid #e2e8f0; border-radius:12px; background:white; box-shadow:0 24px 80px #0f172a44; }
 #company-settings::backdrop { background:#0f172a99; }
-#company-settings header { display:flex; align-items:center; justify-content:space-between; padding:24px; border-bottom:1px solid #e2e8f0; }
+#company-settings header { display:flex !important; align-items:center !important; justify-content:space-between !important; width:100% !important; background:linear-gradient(135deg, #082538 0%, #0e3a53 100%) !important; padding:16px 24px !important; border-bottom:1px solid rgba(255, 255, 255, 0.12) !important; }
+#company-settings header h2 { color:#ffffff !important; font-weight:700 !important; text-transform:uppercase !important; margin:0 !important; font-size:16px !important; }
+#company-settings header .settings-description { color:#cbd5e1 !important; font-size:11px !important; font-weight:600 !important; text-transform:uppercase !important; margin:4px 0 0 0 !important; letter-spacing:0.04em !important; }
+#company-settings header button[data-close] { margin-left:auto !important; flex-shrink:0 !important; width:32px !important; height:32px !important; min-width:32px !important; min-height:32px !important; padding:0 !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; border-radius:8px !important; background:rgba(255, 255, 255, 0.10) !important; border:1px solid rgba(255, 255, 255, 0.22) !important; color:#ffffff !important; font-size:18px !important; line-height:1 !important; cursor:pointer !important; transition:all 0.15s ease !important; }
+#company-settings header button[data-close]:hover { background:rgba(255, 255, 255, 0.20) !important; border-color:rgba(255, 255, 255, 0.35) !important; }
 #company-settings h2,#company-settings h3 { color:#1e3a8a; font-weight:900; text-transform:uppercase; }
 #company-settings nav { display:flex; gap:8px; padding:16px 24px; border-bottom:1px solid #e2e8f0; flex-wrap:wrap; }
 #company-settings button { padding:9px 14px; border-radius:8px; border:1px solid #e2e8f0; cursor:pointer; }

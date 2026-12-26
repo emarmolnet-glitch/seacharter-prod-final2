@@ -12,7 +12,7 @@ const modal = document.createElement('dialog');
 modal.id = 'company-settings';
 modal.className = 'bg-white border border-slate-200 rounded-xl text-slate-800';
 modal.setAttribute('aria-labelledby', 'company-settings-title');
-modal.innerHTML = `<header><div><h2 id="company-settings-title" class="text-blue-900 font-black uppercase">Configuración de Empresa</h2><p class="settings-description">Datos privados de tu empresa · Editor GENCON</p></div><button type="button" data-close aria-label="Cerrar configuración">✕</button></header><nav role="tablist" aria-label="Configuración"></nav><div class="settings-content"><p id="settings-message" role="status" aria-live="polite"></p><div id="settings-body"></div></div>`;
+modal.innerHTML = `<header style="display:flex;align-items:center;justify-content:space-between;width:100%;background:linear-gradient(135deg,#082538 0%,#0e3a53 100%) !important;padding:16px 24px;border-bottom:1px solid rgba(255,255,255,0.12);"><div><h2 id="company-settings-title" style="color:#ffffff !important;font-weight:700;text-transform:uppercase;margin:0;font-size:16px;">Configuración de Empresa</h2><p class="settings-description" style="color:#cbd5e1 !important;font-size:11px;font-weight:600;text-transform:uppercase;margin:4px 0 0 0;">DATOS FISCALES DE TU EMPRESA · EDITOR GENCON</p></div><button type="button" data-close aria-label="Cerrar configuración" style="margin-left:auto;flex-shrink:0;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(255,255,255,0.10) !important;border:1px solid rgba(255,255,255,0.22) !important;color:#ffffff !important;font-size:18px;cursor:pointer;">✕</button></header><nav role="tablist" aria-label="Configuración"></nav><div class="settings-content"><p id="settings-message" role="status" aria-live="polite"></p><div id="settings-body"></div></div>`;
 document.body.append(modal);
 const body = modal.querySelector('#settings-body');
 const message = modal.querySelector('#settings-message');
@@ -98,7 +98,24 @@ function render() {
     } catch (error) { notify(error.message, true); }
     finally { busy = false; save.disabled = false; }
   };
-  const signout = document.createElement('button'); signout.type = 'button'; signout.textContent = 'Cerrar sesión de empresa'; signout.style.marginTop = '20px'; signout.onclick = async () => { if (busy) return; await logout(); data = null; generation++; updateSelectors(); renderLogin(); notify('Sesión cerrada.'); }; panel.append(signout);
+  const signout = document.createElement('button');
+  signout.type = 'button';
+  signout.textContent = 'Cerrar sesión de empresa';
+  signout.style.marginTop = '20px';
+  signout.onclick = async () => {
+    if (busy) return;
+    if (typeof window.performDirectLogout === 'function') {
+      await window.performDirectLogout();
+    } else {
+      await logout();
+      data = null;
+      generation++;
+      updateSelectors();
+      renderLogin();
+      notify('Sesión cerrada.');
+    }
+  };
+  panel.append(signout);
 }
 async function load() {
   notify('Cargando configuración…'); body.replaceChildren();

@@ -1639,15 +1639,29 @@
         return true;
     }
 
-    function setAutoRotate(enabled, key = DEFAULT_KEY) {
+    function setAutoRotate(enabled, key = DEFAULT_KEY, speed = 0.8) {
         const view = getView(key);
         if (!view) return false;
         const shouldRotate = Boolean(enabled);
         view.autoRotate = shouldRotate;
-        view.controls.autoRotate = shouldRotate;
-        view.controls.update?.();
+        if (view.controls) {
+            view.controls.autoRotate = shouldRotate;
+            if (typeof speed === 'number') {
+                view.controls.autoRotateSpeed = speed;
+            }
+            view.controls.update?.();
+        }
         updateAutoRotateControl(view);
         return view.autoRotate;
+    }
+
+    function updateControls(key = DEFAULT_KEY) {
+        const view = getView(key);
+        if (view?.controls?.update) {
+            view.controls.update();
+            return true;
+        }
+        return false;
     }
 
     function toggleAutoRotate(key = DEFAULT_KEY) {
@@ -2226,6 +2240,7 @@
         resetCamera,
         setAutoRotate,
         toggleAutoRotate,
+        updateControls,
         getVesselColor,
         normalizeVessels: prepareVessels,
         getInstance: (key = DEFAULT_KEY) => getView(key)?.adapter || null,
