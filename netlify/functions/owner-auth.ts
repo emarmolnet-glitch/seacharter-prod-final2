@@ -6,6 +6,8 @@ import {
   ensureSeedData,
 } from './_shared/owner-auth-helper.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
+import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites } from './_shared/owner-fleet-sync.js';
+import { ensureCircularOffersTable } from './_shared/circular-offers-db.js';
 
 function computeTrialEndsAt(trialEndsAt: any, createdAt?: any): string | null {
   if (trialEndsAt) {
@@ -151,6 +153,8 @@ export default async (request: Request, _context: Context) => {
         try {
           await pool.query("ALTER TABLE organizations ADD COLUMN IF NOT EXISTS trial_ends_at timestamptz DEFAULT (NOW() + INTERVAL '15 days');");
         } catch (_) {}
+        await ensureFleetSyncColumns(pool);
+        await ensureCircularOffersTable(pool);
 
         // 1. Bloquear secuestro de cuentas existentes: si ya existe, responder 409 Conflict SIN emitir sesión ni cookie
         const existingUserRes = await pool.query(`${targetUserQuery} AND LOWER(u.email) = $1 LIMIT 1;`, [email]);
@@ -289,6 +293,38 @@ export default async (request: Request, _context: Context) => {
           console.warn('[owner-auth] Non-blocking reputation event error on register:', repErr);
         }
 
+        // 3. AUTO-VINCULACIÓN SEGURA DE FLOTA REAL (ZERO-LEAK)
+        let verifiedCompanyId: string | null = null;
+        let offeredImos: string[] = [];
+        let synced_vessels_count = 0;
+
+        if (targetRole === 'OWNER') {
+          try {
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, requestedRef);
+            verifiedCompanyId = resolved.verifiedCompanyId;
+            offeredImos = resolved.offeredImos;
+
+            if (verifiedCompanyId) {
+              try {
+                await pool.query(`
+                  UPDATE organizations
+                  SET linked_company_id = $1
+                  WHERE id = $2 AND linked_company_id IS NULL;
+                `, [verifiedCompanyId, user.organization_id]);
+              } catch (upOrgErr) {
+                console.warn('[owner-auth] Note saving linked_company_id on register:', upOrgErr);
+              }
+            }
+
+            if (verifiedCompanyId || offeredImos.length > 0) {
+              const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, verifiedCompanyId, offeredImos);
+              synced_vessels_count = syncRes.synced_vessels_count;
+            }
+          } catch (circErr) {
+            console.warn('[owner-auth] Note resolving circular_offers on register:', circErr);
+          }
+        }
+
         return Response.json({
           success: true,
           message: `Usuario registrado con éxito como ${user.role} (${user.org_name}).`,
@@ -319,10 +355,14 @@ export default async (request: Request, _context: Context) => {
             trial_ends_at: user.trial_ends_at,
             trial_days: trialDays,
             vettingStatus: user.vetting_status,
+            linked_company_id: verifiedCompanyId || null,
+            linkedCompanyId: verifiedCompanyId || null,
           },
           trial_days: trialDays,
           linked_expedientes_count,
           claimed_ref,
+          synced_vessels_count,
+          linked_company_id: verifiedCompanyId || null,
         }, {
           headers: {
             'Access-Control-Allow-Origin': '*',
@@ -428,6 +468,97 @@ export default async (request: Request, _context: Context) => {
         ? computeTrialEndsAt(finalTrialEndsAt, user.user_created_at)
         : (finalTrialEndsAt ? new Date(finalTrialEndsAt).toISOString() : null);
 
+      // Sincronización segura de flota para rol OWNER en login
+      let synced_vessels_count = 0;
+      let effectiveLinkedCompanyId: string | null = null;
+
+      if (finalRole === 'OWNER') {
+        try {
+          await ensureFleetSyncColumns(pool);
+          await ensureCircularOffersTable(pool);
+
+          // 1. Obtener linked_company_id ya existente en organizations
+          try {
+            const orgCheck = await pool.query(
+              `SELECT linked_company_id FROM organizations WHERE id = $1;`,
+              [user.organization_id]
+            );
+            if (orgCheck.rows.length > 0 && orgCheck.rows[0].linked_company_id) {
+              effectiveLinkedCompanyId = String(orgCheck.rows[0].linked_company_id).trim();
+            }
+          } catch (_) {}
+
+          // 2. Resolver empresa verificada desde invitaciones (orden estricto anti-suplantación)
+          const loginClaimedRef = String(body.ref || url.searchParams.get('ref') || '').trim();
+          const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, loginClaimedRef);
+          const verifiedCompanyId = resolved.verifiedCompanyId;
+          const offeredImos = resolved.offeredImos;
+
+          // Si hay company_id verificado y la organización aún no lo tenía, persistirlo (sin sobrescribir)
+          if (verifiedCompanyId && !effectiveLinkedCompanyId) {
+            try {
+              await pool.query(`
+                UPDATE organizations
+                SET linked_company_id = $1
+                WHERE id = $2 AND linked_company_id IS NULL;
+              `, [verifiedCompanyId, user.organization_id]);
+              effectiveLinkedCompanyId = verifiedCompanyId;
+            } catch (upOrgErr) {
+              console.warn('[owner-auth] Note updating linked_company_id on login:', upOrgErr);
+            }
+          } else if (verifiedCompanyId && effectiveLinkedCompanyId && verifiedCompanyId !== effectiveLinkedCompanyId) {
+            // Autocuración: si la organización ya tenía linked_company_id pero no tiene buques en vessels_master,
+            // y resolveVerifiedCompanyFromInvites resolvió un verifiedCompanyId distinto con buques reales (o fleet_count > 0):
+            let currentHasVessels = false;
+            try {
+              const chk = await pool.query(
+                `SELECT 1 FROM vessels_master WHERE owner_company_id = $1::integer LIMIT 1;`,
+                [parseInt(effectiveLinkedCompanyId, 10)]
+              );
+              currentHasVessels = Boolean(chk.rows && chk.rows.length > 0);
+            } catch (_) {}
+
+            if (!currentHasVessels) {
+              let verifiedHasFleet = false;
+              try {
+                const vChk = await pool.query(
+                  `SELECT 1 FROM vessels_master WHERE owner_company_id = $1::integer LIMIT 1;`,
+                  [parseInt(verifiedCompanyId, 10)]
+                );
+                verifiedHasFleet = Boolean(vChk.rows && vChk.rows.length > 0);
+                if (!verifiedHasFleet) {
+                  const mcChk = await pool.query(
+                    `SELECT fleet_count FROM maritime_companies WHERE id = $1::integer LIMIT 1;`,
+                    [parseInt(verifiedCompanyId, 10)]
+                  );
+                  verifiedHasFleet = Number(mcChk.rows[0]?.fleet_count || 0) > 0;
+                }
+              } catch (_) {}
+
+              if (verifiedHasFleet) {
+                try {
+                  await pool.query(
+                    `UPDATE organizations SET linked_company_id = $1 WHERE id = $2;`,
+                    [verifiedCompanyId, user.organization_id]
+                  );
+                  effectiveLinkedCompanyId = verifiedCompanyId;
+                } catch (upOrgErr) {
+                  console.warn('[owner-auth] Note updating healed linked_company_id on login:', upOrgErr);
+                }
+              }
+            }
+          }
+
+          // 3. Sincronizar flota verificada si existe company_id o buques ofertados
+          if (effectiveLinkedCompanyId || offeredImos.length > 0) {
+            const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, effectiveLinkedCompanyId, offeredImos);
+            synced_vessels_count = syncRes.synced_vessels_count;
+          }
+        } catch (syncErr: any) {
+          console.warn('[owner-auth] Note syncing owner fleet on login:', syncErr?.message || syncErr);
+        }
+      }
+
       return Response.json({
         success: true,
         message: `Sesión iniciada con éxito como ${finalRole} (${user.org_name}).`,
@@ -460,8 +591,12 @@ export default async (request: Request, _context: Context) => {
           trial_ends_at: finalTrialEndsAt,
           trial_days: finalTrialDays,
           vettingStatus: user.vetting_status,
+          linked_company_id: effectiveLinkedCompanyId || null,
+          linkedCompanyId: effectiveLinkedCompanyId || null,
         },
         trial_days: finalTrialDays,
+        synced_vessels_count,
+        linked_company_id: effectiveLinkedCompanyId || null,
       }, {
         headers: {
           'Access-Control-Allow-Origin': '*',

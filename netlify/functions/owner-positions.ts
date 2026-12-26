@@ -1,4 +1,4 @@
-import type { Config, Context } from '@netlify/functions';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, checkTenantAccess } from './_shared/owner-auth-helper.js';
 
@@ -230,11 +230,4 @@ export default async (request: Request, context: Context) => {
       error: `Error de servidor: ${error?.message || 'Error desconocido'}`
     }, { status: 500 });
   }
-};
-
-export const config: Config = {
-  path: [
-    '/api/v1/owner/positions',
-    '/api/v1/owner/positions/:id',
-  ],
 };

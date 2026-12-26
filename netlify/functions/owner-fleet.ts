@@ -1,6 +1,7 @@
-import type { Config, Context } from '@netlify/functions';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
+import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites } from './_shared/owner-fleet-sync.js';
 
 export default async (request: Request, context: Context) => {
   // CORS & method check
@@ -48,7 +49,113 @@ export default async (request: Request, context: Context) => {
       ORDER BY p.open_date ASC, p.updated_at DESC;
     `, [effectiveOrgId]);
 
-    const positions = positionsRes.rows;
+    let positions = positionsRes.rows;
+
+    // Si aún no tiene buques registrados pero tiene invitación o linked_company_id verificado, sincronizar su flota automáticamente
+    if (positions.length === 0) {
+      try {
+        await ensureFleetSyncColumns(pool);
+
+        const orgRes = await pool.query(
+          `SELECT linked_company_id FROM organizations WHERE id = $1;`,
+          [effectiveOrgId]
+        );
+        let targetCompanyId = orgRes.rows[0]?.linked_company_id || null;
+        let offeredImos: string[] = [];
+
+        // Si linked_company_id es NULL o no tiene buques en vessels_master, auto-resolver o autocurar
+        if (session.email) {
+          if (!targetCompanyId) {
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+            if (resolved.verifiedCompanyId) {
+              targetCompanyId = resolved.verifiedCompanyId;
+              try {
+                await pool.query(
+                  `UPDATE organizations SET linked_company_id = $1 WHERE id = $2 AND linked_company_id IS NULL;`,
+                  [targetCompanyId, effectiveOrgId]
+                );
+              } catch (upErr) {
+                console.warn('[owner-fleet] Note saving resolved linked_company_id:', upErr);
+              }
+            }
+            offeredImos = resolved.offeredImos || [];
+          } else {
+            // Verificar si targetCompanyId actual tiene buques reales
+            let currentHasVessels = false;
+            try {
+              const chk = await pool.query(
+                `SELECT 1 FROM vessels_master WHERE owner_company_id = $1::integer LIMIT 1;`,
+                [parseInt(targetCompanyId, 10)]
+              );
+              currentHasVessels = Boolean(chk.rows && chk.rows.length > 0);
+            } catch (_) {}
+
+            if (!currentHasVessels) {
+              const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+              if (resolved.verifiedCompanyId && resolved.verifiedCompanyId !== targetCompanyId) {
+                try {
+                  await pool.query(
+                    `UPDATE organizations SET linked_company_id = $1 WHERE id = $2;`,
+                    [resolved.verifiedCompanyId, effectiveOrgId]
+                  );
+                  targetCompanyId = resolved.verifiedCompanyId;
+                  offeredImos = resolved.offeredImos || [];
+                } catch (upErr) {
+                  console.warn('[owner-fleet] Note updating healed linked_company_id:', upErr);
+                }
+              }
+            }
+          }
+        }
+
+        if (targetCompanyId || offeredImos.length > 0) {
+          let syncRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, targetCompanyId, offeredImos);
+
+          // Autocuración: si dio 0 buques pero resolveVerifiedCompanyFromInvites resolvió un verifiedCompanyId distinto con buques:
+          if (syncRes.synced_vessels_count === 0 && session.email) {
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+            if (resolved.verifiedCompanyId && resolved.verifiedCompanyId !== targetCompanyId) {
+              const healRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, resolved.verifiedCompanyId, resolved.offeredImos);
+              if (healRes.synced_vessels_count > 0) {
+                try {
+                  await pool.query(
+                    `UPDATE organizations SET linked_company_id = $1 WHERE id = $2;`,
+                    [resolved.verifiedCompanyId, effectiveOrgId]
+                  );
+                  targetCompanyId = resolved.verifiedCompanyId;
+                  syncRes = healRes;
+                } catch (healErr) {
+                  console.warn('[owner-fleet] Note updating healed linked_company_id on fleet fetch:', healErr);
+                }
+              }
+            }
+          }
+
+          if (syncRes.synced_vessels_count > 0) {
+            const rePositionsRes = await pool.query(`
+              SELECT 
+                p.id,
+                p.organization_id,
+                p.imo_number,
+                p.open_port,
+                p.open_date,
+                p.public_zone_label,
+                p.dwt_range_label,
+                p.commercial_status,
+                p.is_public_anonymized,
+                p.notes,
+                p.updated_at
+              FROM owner_vessel_positions p
+              WHERE p.organization_id = $1
+              ORDER BY p.open_date ASC, p.updated_at DESC;
+            `, [effectiveOrgId]);
+            positions = rePositionsRes.rows;
+          }
+        }
+      } catch (syncErr: any) {
+        console.warn('[owner-fleet] Note syncing fleet on demand:', syncErr?.message || syncErr);
+      }
+    }
 
     // 2. Fetch all voyages for this organization (or matching IMO)
     const voyagesRes = await pool.query(`
@@ -83,6 +190,39 @@ export default async (request: Request, context: Context) => {
 
     const voyages = voyagesRes.rows;
 
+    // Inspect available columns on vessels_master once to ensure resilience across environments
+    let vmCols = new Set<string>();
+    try {
+      const colRes = await pool.query(
+        `SELECT column_name FROM information_schema.columns WHERE LOWER(table_name) = 'vessels_master'`
+      );
+      vmCols = new Set<string>(colRes.rows.map((r: any) => String(r.column_name).toLowerCase()));
+    } catch (_) {}
+
+    const hasVmCol = (c: string) => vmCols.size === 0 || vmCols.has(c.toLowerCase());
+    const selVmName = hasVmCol('vessel_name') ? 'vessel_name' : 'NULL AS vessel_name';
+    const selVmDwt = hasVmCol('dwt') ? 'dwt' : 'NULL AS dwt';
+    const selVmType = hasVmCol('vessel_type') ? 'vessel_type' : 'NULL AS vessel_type';
+    const selVmFlag = hasVmCol('flag') ? 'flag' : 'NULL AS flag';
+    const selVmYear = hasVmCol('year_built') ? 'year_built' : 'NULL AS year_built';
+    const selVmGross = hasVmCol('gross_tonnage') ? 'gross_tonnage' : 'NULL AS gross_tonnage';
+    const selVmNet = hasVmCol('net_tonnage') ? 'net_tonnage' : 'NULL AS net_tonnage';
+    const selVmDraft = hasVmCol('draft_meters') ? 'draft_meters' : 'NULL AS draft_meters';
+    const selVmLoa = hasVmCol('loa_meters') ? 'loa_meters' : 'NULL AS loa_meters';
+    const selVmBeam = hasVmCol('beam_meters') ? 'beam_meters' : 'NULL AS beam_meters';
+    const selVmLat = hasVmCol('latitude') ? 'latitude as vm_lat' : 'NULL AS vm_lat';
+    const selVmLon = hasVmCol('longitude') ? 'longitude as vm_lon' : 'NULL AS vm_lon';
+    const selVmOwner = hasVmCol('owner_manager') ? 'owner_manager' : 'NULL AS owner_manager';
+    const selVmGears = hasVmCol('has_gears') ? 'has_gears' : 'NULL AS has_gears';
+    const selVmMmsi = hasVmCol('mmsi') ? 'mmsi' : 'NULL AS mmsi';
+
+    // Check if ais_vessels exists for reading cached positions
+    let hasAisTable = false;
+    try {
+      const aCheck = await pool.query(`SELECT 1 FROM information_schema.tables WHERE LOWER(table_name) = 'ais_vessels' LIMIT 1;`);
+      hasAisTable = Boolean(aCheck.rows && aCheck.rows.length > 0);
+    } catch (_) {}
+
     // 3. For each position, enrich with technical particulars from vessels_master and live AIS from ais_vessels
     const fleet = await Promise.all(positions.map(async (pos) => {
       const imoStr = String(pos.imo_number).trim();
@@ -93,21 +233,21 @@ export default async (request: Request, context: Context) => {
       if (!isNaN(imoInt)) {
         const vmRes = await pool.query(`
           SELECT 
-            vessel_name,
-            dwt,
-            vessel_type,
-            flag,
-            year_built,
-            gross_tonnage,
-            net_tonnage,
-            draft_meters,
-            loa_meters,
-            beam_meters,
-            latitude as vm_lat,
-            longitude as vm_lon,
-            owner_manager,
-            has_gears,
-            mmsi
+            ${selVmName},
+            ${selVmDwt},
+            ${selVmType},
+            ${selVmFlag},
+            ${selVmYear},
+            ${selVmGross},
+            ${selVmNet},
+            ${selVmDraft},
+            ${selVmLoa},
+            ${selVmBeam},
+            ${selVmLat},
+            ${selVmLon},
+            ${selVmOwner},
+            ${selVmGears},
+            ${selVmMmsi}
           FROM vessels_master
           WHERE imo_number = $1
           LIMIT 1;
@@ -117,19 +257,23 @@ export default async (request: Request, context: Context) => {
 
       // Query ais_vessels for live coordinates
       let aisRow: any = null;
-      const aisRes = await pool.query(`
-        SELECT 
-          latitude,
-          longitude,
-          last_seen_at,
-          mmsi,
-          vessel_name as ais_vessel_name
-        FROM ais_vessels
-        WHERE imo_number = $1
-        ORDER BY last_seen_at DESC
-        LIMIT 1;
-      `, [imoStr]);
-      aisRow = aisRes.rows[0] || null;
+      if (hasAisTable) {
+        try {
+          const aisRes = await pool.query(`
+            SELECT 
+              latitude,
+              longitude,
+              last_seen_at,
+              mmsi,
+              vessel_name as ais_vessel_name
+            FROM ais_vessels
+            WHERE imo_number = $1
+            ORDER BY last_seen_at DESC
+            LIMIT 1;
+          `, [imoStr]);
+          aisRow = aisRes.rows[0] || null;
+        } catch (_) {}
+      }
 
       // Match active voyage if any
       const activeVoyage = voyages.find(v => 
@@ -227,8 +371,4 @@ export default async (request: Request, context: Context) => {
       error: `Error de servidor al consultar flota: ${error?.message || 'Error desconocido'}`
     }, { status: 500 });
   }
-};
-
-export const config: Config = {
-  path: '/api/v1/owner/fleet',
 };

@@ -684,6 +684,21 @@ export function OwnerPortalWorkspace() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
+  const authBlockedRef = useRef(false);
+
+  const handleOpenOwnerLogin = useCallback((tab = 'login') => {
+    if (typeof window !== 'undefined') {
+      if (typeof window.openRegisterModal === 'function') {
+        window.openRegisterModal({ role: 'OWNER' });
+        if (typeof window.switchAuthTab === 'function') {
+          window.switchAuthTab(tab);
+        }
+      } else {
+        window.dispatchEvent(new CustomEvent('seacharter:open-auth-modal', { detail: { role: 'OWNER', tab } }));
+      }
+    }
+  }, []);
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
   const [selectedInquiryId, setSelectedInquiryId] = useState(null);
@@ -1412,7 +1427,9 @@ export function OwnerPortalWorkspace() {
     window.addEventListener('voyage-params:updated', handleStateChange);
 
     const interval = setInterval(() => {
-      refreshEstimationSnapshot();
+      if (!authBlockedRef.current && !authRequired) {
+        refreshEstimationSnapshot();
+      }
     }, 1500);
 
     return () => {
@@ -1422,7 +1439,7 @@ export function OwnerPortalWorkspace() {
       window.removeEventListener('voyage-params:updated', handleStateChange);
       clearInterval(interval);
     };
-  }, [refreshEstimationSnapshot]);
+  }, [refreshEstimationSnapshot, authRequired]);
 
   const activeVesselDisplay = useMemo(() => {
     const s = estimationSnapshot;
@@ -1685,10 +1702,33 @@ export function OwnerPortalWorkspace() {
 
   // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
+    // Circuit breaker: si la sesión está bloqueada por 401 previo, no emitir peticiones a owner API
+    if (authBlockedRef.current && typeof url === 'string' && url.includes('/api/v1/owner/')) {
+      const err = new Error('HTTP 401: Sesión no verificada. Autenticación requerida.');
+      err.status = 401;
+      err.isAuthBlocked = true;
+      throw err;
+    }
+
     const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
     const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
+    let storedUserId = '';
+    if (typeof window !== 'undefined') {
+      storedUserId = window.currentUser?.id || window.currentUser?.userId || '';
+      if (!storedUserId) {
+        try {
+          storedUserId = sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || sessionStorage?.getItem('userId') || localStorage?.getItem('userId') || '';
+        } catch (_) {}
+      }
+    }
     const activeSession = sessionRef.current || session;
-    const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+    const sessionUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+    // Dar prioridad al seacharter_user_id recién guardado en storage o window.currentUser si difiere de sessionRef.current
+    let activeUserId = storedUserId || sessionUserId;
+    if (storedUserId && sessionUserId && storedUserId !== sessionUserId) {
+      activeUserId = storedUserId;
+      sessionRef.current = null;
+    }
     const authHeaders = (!isCrossOrigin && activeUserId) ? {
       'x-user-id': activeUserId,
       'Authorization': `Bearer ${activeUserId}`,
@@ -1703,6 +1743,47 @@ export function OwnerPortalWorkspace() {
         ...(options.headers || {}),
       },
     });
+
+    // CIRCUIT BREAKER PARA HTTP 401: Bloqueo inmediato de ráfagas
+    if (res.status === 401) {
+      authBlockedRef.current = true;
+      setAuthRequired(true);
+
+      if (typeof window !== 'undefined') {
+        try {
+          const storedRole = String(
+            sessionStorage?.getItem('seacharter_user_role') ||
+            localStorage?.getItem('seacharter_user_role') ||
+            sessionStorage?.getItem('role') ||
+            localStorage?.getItem('role') ||
+            ''
+          ).toUpperCase();
+
+          // Si el rol en storage era OWNER (sesión de armador caducada o inexistente en esta BD),
+          // limpiar seacharter_user_id obsoleto de storage SIN borrar sesiones válidas de BROKER
+          if (storedRole === 'OWNER') {
+            sessionStorage?.removeItem('seacharter_user_id');
+            localStorage?.removeItem('seacharter_user_id');
+            sessionStorage?.removeItem('userId');
+            localStorage?.removeItem('userId');
+            try {
+              document.cookie = 'seacharter_user_id=; path=/; max-age=0; SameSite=Lax';
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      let errMsg = 'HTTP 401: Sesión no verificada. Inicie sesión con su cuenta de Armador.';
+      if (contentType.includes('application/json')) {
+        const errData = await res.json().catch(() => null);
+        if (errData?.error) errMsg = `HTTP 401: ${errData.error}`;
+      }
+      const err = new Error(errMsg);
+      err.status = 401;
+      err.isAuthBlocked = true;
+      throw err;
+    }
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
@@ -1737,6 +1818,7 @@ export function OwnerPortalWorkspace() {
     onlyAnchored = radarOnlyAnchored,
     onlyBallast = radarOnlyBallast
   ) => {
+    if (authBlockedRef.current || authRequired) return;
     if (!targetPol || !targetPol.lat || !targetPol.lon) return;
     setIsRadarLoading(true);
     try {
@@ -1819,7 +1901,7 @@ export function OwnerPortalWorkspace() {
     } finally {
       setIsRadarLoading(false);
     }
-  }, [selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, radarOnlyBallast, controlMode]);
+  }, [selectedPol, radarRadius, radarMinDwt, radarMaxDwt, radarMaxDraft, radarOnlyAnchored, radarOnlyBallast, controlMode, authRequired]);
 
   const handlePolQueryChange = async (val) => {
     setPolQuery(val);
@@ -1859,6 +1941,46 @@ export function OwnerPortalWorkspace() {
 
   // Fetch session & initial / manual refresh data
   const loadPortalData = useCallback(async (isManualRefresh = false) => {
+    // 0. Si el circuit breaker de autenticación está activo y no es una recarga forzada, salir de inmediato
+    if (authBlockedRef.current && !isManualRefresh) {
+      return;
+    }
+
+    // Comprobar credenciales locales: si el usuario es BROKER o no hay activeUserId,
+    // bloquear peticiones de armador y marcar authRequired sin mostrar banner rojo 401
+    let storedUserId = '';
+    let storedUserRole = '';
+    if (typeof window !== 'undefined') {
+      storedUserId = window.currentUser?.id || window.currentUser?.userId || '';
+      storedUserRole = String(window.currentUser?.role || '').toUpperCase();
+      if (!storedUserId) {
+        try {
+          storedUserId = sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || sessionStorage?.getItem('userId') || localStorage?.getItem('userId') || '';
+        } catch (_) {}
+      }
+      if (!storedUserRole) {
+        try {
+          storedUserRole = String(
+            sessionStorage?.getItem('seacharter_user_role') ||
+            localStorage?.getItem('seacharter_user_role') ||
+            sessionStorage?.getItem('role') ||
+            localStorage?.getItem('role') ||
+            ''
+          ).toUpperCase();
+        } catch (_) {}
+      }
+    }
+
+    const isBrokerUser = storedUserRole === 'BROKER';
+    if (!storedUserId || isBrokerUser) {
+      authBlockedRef.current = true;
+      setAuthRequired(true);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      setErrorMsg('');
+      return;
+    }
+
     if (isManualRefresh) {
       setIsRefreshing(true);
     } else {
@@ -1870,11 +1992,34 @@ export function OwnerPortalWorkspace() {
       const antiCacheParam = `_ts=${ts}`;
 
       // 1. Fetch current session / auth
-      const authData = await fetchJsonSafe(`/api/v1/owner/auth/me?${antiCacheParam}`, { cache: 'no-store' });
-      if (authData?.success) {
-        sessionRef.current = authData;
-        setSession(authData);
+      let authData = null;
+      try {
+        authData = await fetchJsonSafe(`/api/v1/owner/auth/me?${antiCacheParam}`, { cache: 'no-store' });
+      } catch (authErr) {
+        if (authErr?.status === 401 || authErr?.isAuthBlocked) {
+          authBlockedRef.current = true;
+          setAuthRequired(true);
+          setErrorMsg(''); // Silenciar el banner rojo técnico de HTTP 401
+          setIsLoading(false);
+          setIsRefreshing(false);
+          return;
+        }
+        throw authErr;
       }
+
+      if (!authData?.success) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        setErrorMsg('');
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
+
+      sessionRef.current = authData;
+      setSession(authData);
+      setAuthRequired(false);
+      authBlockedRef.current = false;
 
       // 2. Fetch fleet & voyages
       const fleetData = await fetchJsonSafe(`/api/v1/owner/fleet?${antiCacheParam}`, { cache: 'no-store' });
@@ -1920,16 +2065,25 @@ export function OwnerPortalWorkspace() {
         setOwnerRecapsList(Array.from(mergedRecapsMap.values()));
       }
     } catch (err) {
-      console.error('[OwnerPortal] Error loading data:', err);
-      setErrorMsg(err.message || 'Error de conexión con el servidor del portal.');
+      if (err?.status === 401 || err?.isAuthBlocked) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        setErrorMsg('');
+      } else {
+        console.error('[OwnerPortal] Error loading data:', err);
+        setErrorMsg(err.message || 'Error de conexión con el servidor del portal.');
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [isChartererBlocked]);
+  }, [isChartererBlocked, loadPolRadar]);
 
   // Recarga silenciosa anti-caché de solicitudes
   const reloadInquiriesSilently = useCallback(async () => {
+    if (authBlockedRef.current || authRequired) {
+      return;
+    }
     try {
       const ts = Date.now();
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?_ts=${ts}`, { cache: 'no-store' });
@@ -1965,14 +2119,19 @@ export function OwnerPortalWorkspace() {
         setOwnerRecapsList(Array.from(mergedRecapsMap.values()));
       }
     } catch (err) {
+      if (err?.status === 401 || err?.isAuthBlocked) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        return;
+      }
       console.warn('[OwnerPortal] Error en recarga silenciosa de consultas:', err);
     }
-  }, [isChartererBlocked]);
+  }, [isChartererBlocked, authRequired]);
 
   // Sondeo silencioso ligero cada 25 segundos solo con pestaña visible
   useEffect(() => {
     const pollInterval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!authBlockedRef.current && !authRequired && typeof document !== 'undefined' && document.visibilityState === 'visible') {
         reloadInquiriesSilently();
       }
     }, 25000);
@@ -1980,7 +2139,7 @@ export function OwnerPortalWorkspace() {
     return () => {
       clearInterval(pollInterval);
     };
-  }, [reloadInquiriesSilently]);
+  }, [reloadInquiriesSilently, authRequired]);
 
   // Toast automático de 7 segundos
   useEffect(() => {
@@ -1998,7 +2157,9 @@ export function OwnerPortalWorkspace() {
   // Sincronización automática de consultas entre Portal Cargador y Portal Armador
   useEffect(() => {
     const handleInquiriesUpdated = () => {
-      reloadInquiriesSilently();
+      if (!authBlockedRef.current && !authRequired) {
+        reloadInquiriesSilently();
+      }
     };
 
     window.addEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
@@ -2008,7 +2169,9 @@ export function OwnerPortalWorkspace() {
       if (typeof BroadcastChannel !== 'undefined') {
         channel = new BroadcastChannel('seacharter_inquiries_sync');
         channel.onmessage = () => {
-          reloadInquiriesSilently();
+          if (!authBlockedRef.current && !authRequired) {
+            reloadInquiriesSilently();
+          }
         };
       }
     } catch (bcErr) {
@@ -2018,13 +2181,15 @@ export function OwnerPortalWorkspace() {
     const handleNavViewChange = (e) => {
       const view = e?.detail?.view || e?.detail;
       if (view === 'OWNER' || view === 'owner' || view === 'portal-armador') {
-        reloadInquiriesSilently();
+        if (!authBlockedRef.current && !authRequired) {
+          reloadInquiriesSilently();
+        }
       }
     };
     window.addEventListener('navigation:view-change', handleNavViewChange);
 
     const handleVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!authBlockedRef.current && !authRequired && typeof document !== 'undefined' && document.visibilityState === 'visible') {
         reloadInquiriesSilently();
       }
     };
@@ -2042,18 +2207,43 @@ export function OwnerPortalWorkspace() {
         channel.close();
       }
     };
-  }, [reloadInquiriesSilently]);
+  }, [reloadInquiriesSilently, authRequired]);
+
+  // Listener para re-hidratar sesión al dispararse auth-changed o login
+  useEffect(() => {
+    const handleAuthChanged = () => {
+      authBlockedRef.current = false;
+      setAuthRequired(false);
+      sessionRef.current = null;
+      loadPortalData(true);
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+    if (typeof window !== 'undefined') {
+      window.refreshOwnerPortalFleet = () => {
+        authBlockedRef.current = false;
+        setAuthRequired(false);
+        sessionRef.current = null;
+        loadPortalData(true);
+      };
+    }
+    return () => {
+      window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
+      if (typeof window !== 'undefined' && window.refreshOwnerPortalFleet) {
+        delete window.refreshOwnerPortalFleet;
+      }
+    };
+  }, [loadPortalData]);
 
   // Recarga silenciosa anti-caché al cambiar a la pestaña 'vetting'
   useEffect(() => {
-    if (activeTab === 'vetting') {
+    if (activeTab === 'vetting' && !authBlockedRef.current && !authRequired) {
       reloadInquiriesSilently();
     }
-  }, [activeTab, reloadInquiriesSilently]);
+  }, [activeTab, reloadInquiriesSilently, authRequired]);
 
   // 3D Globe Lifecycle: GlobalFleetGlobe + Zoom to berths & docks
   useEffect(() => {
-    if (activeTab !== 'control' || isLoading) return;
+    if (activeTab !== 'control' || isLoading || authRequired) return;
 
     let isSubscribed = true;
     let resizeObserver = null;
@@ -2152,11 +2342,11 @@ export function OwnerPortalWorkspace() {
       resizeObserver?.disconnect();
       destroyGlobalFleetGlobe(OWNER_GLOBE_KEY);
     };
-  }, [activeTab, fleet, isLoading]);
+  }, [activeTab, fleet, isLoading, authRequired]);
 
   // Dynamic Globe Synchronization between Radar POL and My Fleet
   useEffect(() => {
-    if (activeTab !== 'control' || typeof window === 'undefined' || !window.GlobalFleetGlobe?.updateVessels) return;
+    if (activeTab !== 'control' || authRequired || typeof window === 'undefined' || !window.GlobalFleetGlobe?.updateVessels) return;
 
     const polKey = `${selectedPol?.unlocode || ''}_${selectedPol?.lat || ''}_${selectedPol?.lon || ''}`;
     const polChanged = prevPolRef.current !== null && prevPolRef.current !== polKey;
@@ -4648,9 +4838,100 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       )}
 
       {/* ========================================================================= */}
-      {/* CONTENIDO PRINCIPAL: 3 PESTAÑAS                                           */}
+      {/* CONTENIDO PRINCIPAL: 3 PESTAÑAS O TARJETA DE ACCESO REQUERIDO              */}
       {/* ========================================================================= */}
-      <div className={`flex-1 min-h-0 flex ${activeTab === 'control' ? 'min-h-[700px]' : ''}`}>
+      {authRequired ? (
+        <div className="flex-1 flex items-center justify-center p-6 bg-slate-900/95 overflow-y-auto min-h-[600px]">
+          <div className="max-w-xl w-full bg-slate-950/90 border border-slate-800 rounded-3xl p-8 sm:p-10 shadow-2xl backdrop-blur-md text-center flex flex-col items-center animate-in fade-in zoom-in-95 duration-200 my-auto">
+            {/* Maritime Icon Badge */}
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600/30 to-indigo-600/10 border border-blue-500/30 text-blue-400 flex items-center justify-center text-2xl mb-6 shadow-inner">
+              <i className="fa-solid fa-anchor"></i>
+            </div>
+
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20 mb-3">
+              <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+              {tPortal('Portal del Armador & Torre de Control', lang)}
+            </span>
+
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight mb-3">
+              {tPortal('Inicia sesión con tu cuenta de Armador para acceder a tu flota y Torre de Control', lang)}
+            </h2>
+
+            <p className="text-xs sm:text-sm text-slate-400 max-w-md leading-relaxed mb-6">
+              {tPortal(
+                'Acceso reservado a armadores, operadores marítimos y gestores de flota para monitorizar buques Open, evaluar fletes y gestionar recaps comerciales en entorno seguro.',
+                lang
+              )}
+            </p>
+
+            {/* Aviso contextual si se conmutó desde bróker */}
+            {typeof window !== 'undefined' && String(window.currentUser?.role || localStorage?.getItem('seacharter_user_role') || '').toUpperCase() === 'BROKER' && (
+              <div className="w-full bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 mb-6 text-left flex items-start gap-2.5 text-xs text-amber-200">
+                <i className="fa-solid fa-circle-info text-amber-400 mt-0.5 text-sm shrink-0"></i>
+                <div className="flex-1 leading-normal">
+                  <span className="font-bold">{tPortal('Sesión de Bróker detectada:', lang)} </span>
+                  {tPortal('Has conmutado al Portal Armador con una cuenta de corretaje activa. Para ver tu flota y recibir ofertas directas, inicia sesión o regístrate como Armador.', lang)}
+                </div>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
+              <button
+                type="button"
+                onClick={() => handleOpenOwnerLogin('login')}
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs tracking-wide transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <i className="fa-solid fa-right-to-bracket text-xs"></i>
+                <span>{tPortal('Iniciar Sesión como Armador', lang)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenOwnerLogin('register')}
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs tracking-wide transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <i className="fa-solid fa-user-plus text-xs text-slate-400"></i>
+                <span>{tPortal('Crear Cuenta de Armador (Trial 15 días)', lang)}</span>
+              </button>
+            </div>
+
+            {/* Feature Highlights Grid */}
+            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-6 border-t border-slate-800/80 text-left">
+              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
+                <div className="text-blue-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+                  <i className="fa-solid fa-ship text-[11px]"></i>
+                  <span>{tPortal('Flota en Tiempo Real', lang)}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {tPortal('Seguimiento AIS 3D de buques Open, en operativa y fondeados.', lang)}
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
+                <div className="text-emerald-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+                  <i className="fa-solid fa-tower-broadcast text-[11px]"></i>
+                  <span>{tPortal('Radar POL & Fletes', lang)}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {tPortal('Detección inteligente de cargas compatibles en radio portuario.', lang)}
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
+                <div className="text-indigo-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+                  <i className="fa-solid fa-shield-halved text-[11px]"></i>
+                  <span>{tPortal('Doble Ciego Comercial', lang)}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-snug">
+                  {tPortal('Cero fugas de información sensible e intermediación blindada.', lang)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className={`flex-1 min-h-0 flex ${activeTab === 'control' ? 'min-h-[700px]' : ''}`}>
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 1: TORRE DE CONTROL (GLOBO 3D + FLOTA OPEN / EN OPERATIVA)      */}
         {/* ----------------------------------------------------------------------- */}
@@ -7357,6 +7638,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           </div>
         )}
       </div>
+      )}
       {/* FIN WRAPPER SCROLLABLE VERTICAL DE CONTENIDO */}
       </div>
       </div>

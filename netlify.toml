@@ -484,6 +484,30 @@
   force = true
 
 [[redirects]]
+  from = "/api/v1/owner/fleet"
+  to = "/.netlify/functions/owner-fleet"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/owner/fleet/*"
+  to = "/.netlify/functions/owner-fleet"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/owner/positions"
+  to = "/.netlify/functions/owner-positions"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/v1/owner/positions/*"
+  to = "/.netlify/functions/owner-positions"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/v1/recap-workflow"
   to = "/.netlify/functions/recap-workflow"
   status = 200
