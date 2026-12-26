@@ -574,6 +574,9 @@ test('6. Verificación de seguridad de arquitectura: ninguna función Netlify ex
     './netlify/functions/owner-auth.ts',
     './netlify/functions/owner-fleet.ts',
     './netlify/functions/owner-positions.ts',
+    './netlify/functions/owner-pol-radar.ts',
+    './netlify/functions/charterer-portal.ts',
+    './netlify/functions/charterer-kyc-onboarding.ts',
     './netlify/functions/_shared/owner-fleet-sync.ts',
   ];
 
@@ -678,6 +681,11 @@ test('8. Verificación de public/_redirects: contiene las 4 rutas /api/v1/owner/
     '/api/v1/owner/fleet/* /.netlify/functions/owner-fleet 200!',
     '/api/v1/owner/positions /.netlify/functions/owner-positions 200!',
     '/api/v1/owner/positions/* /.netlify/functions/owner-positions 200!',
+    '/api/v1/owner/pol-radar /.netlify/functions/owner-pol-radar 200!',
+    '/api/v1/owner/pol-radar/* /.netlify/functions/owner-pol-radar 200!',
+    '/api/v1/charterer/kyc-onboarding /.netlify/functions/charterer-kyc-onboarding 200!',
+    '/api/v1/charterer /.netlify/functions/charterer-portal 200!',
+    '/api/v1/charterer/* /.netlify/functions/charterer-portal 200!',
   ];
 
   for (const route of requiredRoutes) {

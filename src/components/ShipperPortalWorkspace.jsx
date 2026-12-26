@@ -249,6 +249,47 @@ export default function ShipperPortalWorkspace() {
   const [errorMsg, setErrorMsg] = useState('');
   const [authRequired, setAuthRequired] = useState(false);
   const authBlockedRef = useRef(false);
+  const silentReloadFailuresRef = useRef(0);
+  const silentPollingPausedRef = useRef(false);
+
+  // Helper reforzado para verificar si la vista del Portal Cargador está visible y activa en pantalla
+  const isChartererViewActive = useCallback(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+
+    // 1. Comprobar que #view-owner y #view-broker no sean la vista activa
+    const viewOwnerEl = document.getElementById('view-owner') || document.getElementById('view-OWNER');
+    if (viewOwnerEl && !viewOwnerEl.classList.contains('hidden') && viewOwnerEl.offsetParent !== null && viewOwnerEl.style.display !== 'none') {
+      return false;
+    }
+
+    const viewBrokerEl = document.getElementById('view-broker') || document.getElementById('view-BROKER');
+    if (viewBrokerEl && !viewBrokerEl.classList.contains('hidden') && viewBrokerEl.offsetParent !== null && viewBrokerEl.style.display !== 'none') {
+      return false;
+    }
+
+    // 2. Comprobar elemento DOM del Portal Cargador: debe estar realmente visible en pantalla (offsetParent !== null y sin clase hidden)
+    const viewShipperEl = document.getElementById('view-shipper') || document.getElementById('view-SHIPPER');
+    if (!viewShipperEl) return false;
+
+    const isShipperVisible = !viewShipperEl.classList.contains('hidden') &&
+      viewShipperEl.style.display !== 'none' &&
+      viewShipperEl.offsetParent !== null;
+
+    if (!isShipperVisible) return false;
+
+    // 3. Comprobar variables de navegación
+    const currentView = String(window.currentView || '').toUpperCase();
+    if (currentView && currentView !== 'SHIPPER' && currentView !== 'PORTAL-CARGADOR') {
+      return false;
+    }
+
+    const globalMode = String(typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : (window.globalViewMode || '')).toLowerCase();
+    if (globalMode && globalMode !== 'charterer' && globalMode !== 'shipper') {
+      return false;
+    }
+
+    return true;
+  }, []);
   const [activeCounterOfferInquiryId, setActiveCounterOfferInquiryId] = useState(null);
   const [counterOfferRate, setCounterOfferRate] = useState('');
   const [counterOfferNotes, setCounterOfferNotes] = useState('');
@@ -518,7 +559,9 @@ export default function ShipperPortalWorkspace() {
     window.addEventListener('voyage-params:updated', handleStateChange);
 
     const interval = setInterval(() => {
-      refreshEstimationSnapshot();
+      if (isChartererViewActive()) {
+        refreshEstimationSnapshot();
+      }
     }, 1500);
 
     return () => {
@@ -812,20 +855,6 @@ export default function ShipperPortalWorkspace() {
   const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
   const [cargoSubmitError, setCargoSubmitError] = useState('');
 
-  // Helper para verificar si la vista del Portal Cargador está visible y activa
-  const isChartererViewActive = useCallback(() => {
-    if (typeof window === 'undefined') return true;
-    const currentView = String(window.currentView || '').toUpperCase();
-    const globalMode = String(typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : (window.globalViewMode || '')).toLowerCase();
-    const viewShipperEl = typeof document !== 'undefined' ? (document.getElementById('view-shipper') || document.getElementById('view-SHIPPER')) : null;
-    const isDomVisible = viewShipperEl ? (!viewShipperEl.classList.contains('hidden') && viewShipperEl.style.display !== 'none') : true;
-
-    if (currentView) {
-      return (currentView === 'SHIPPER' || currentView === 'PORTAL-CARGADOR') && isDomVisible;
-    }
-    return (globalMode === 'charterer') && isDomVisible;
-  }, []);
-
   // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
     // Circuit breaker: si la sesión está bloqueada por 401 previo, no emitir peticiones
@@ -958,6 +987,10 @@ export default function ShipperPortalWorkspace() {
       return;
     }
 
+    // Reanudar sondeo silencioso en recargas explícitas
+    silentReloadFailuresRef.current = 0;
+    silentPollingPausedRef.current = false;
+
     if (authBlockedRef.current && !isManualRefresh) {
       return;
     }
@@ -1038,7 +1071,7 @@ export default function ShipperPortalWorkspace() {
 
   // Recarga silenciosa anti-caché de cargas
   const reloadInquiriesSilently = useCallback(async () => {
-    if (authBlockedRef.current || authRequired || !isChartererViewActive()) {
+    if (silentPollingPausedRef.current || authBlockedRef.current || authRequired || !isChartererViewActive()) {
       return;
     }
     try {
@@ -1046,6 +1079,8 @@ export default function ShipperPortalWorkspace() {
       const orgParam = selectedOrgId ? `?organization_id=${encodeURIComponent(selectedOrgId)}&_ts=${Date.now()}` : `?_ts=${Date.now()}`;
       const inqData = await fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`, { cache: 'no-store' });
       if (inqData?.success) {
+        silentReloadFailuresRef.current = 0;
+        silentPollingPausedRef.current = false;
         const nextInquiries = inqData.inquiries || [];
         const seen = getShipperSeenMap(orgKey) || {};
         const { alerts: currentAlerts } = getShipperInquiryAlerts(orgKey, nextInquiries, seen);
@@ -1084,6 +1119,14 @@ export default function ShipperPortalWorkspace() {
         setErrorMsg('');
         return;
       }
+      if (err?.status === 404 || (err?.status >= 500 && err?.status < 600)) {
+        silentReloadFailuresRef.current += 1;
+        if (silentReloadFailuresRef.current >= 2) {
+          silentPollingPausedRef.current = true;
+          console.warn(`[ShipperPortal] Sondeo silencioso pausado tras ${silentReloadFailuresRef.current} fallos repetidos (HTTP ${err?.status}). Se reanudará al recargar o entrar a la vista.`);
+          return;
+        }
+      }
       console.warn('[ShipperPortal] Error en recarga silenciosa de cargas:', err);
     }
   }, [selectedOrgId, profile?.organization?.id, authRequired, isChartererViewActive]);
@@ -1091,7 +1134,7 @@ export default function ShipperPortalWorkspace() {
   // Sondeo ligero cada 25 segundos solo con pestaña visible y vista activa
   useEffect(() => {
     const pollInterval = setInterval(() => {
-      if (!authBlockedRef.current && !authRequired && isChartererViewActive() && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!silentPollingPausedRef.current && !authBlockedRef.current && !authRequired && isChartererViewActive() && typeof document !== 'undefined' && document.visibilityState === 'visible') {
         reloadInquiriesSilently();
       }
     }, 25000);
@@ -1112,8 +1155,10 @@ export default function ShipperPortalWorkspace() {
 
   // Initial load
   useEffect(() => {
-    loadPortalData();
-  }, [loadPortalData]);
+    if (isChartererViewActive()) {
+      loadPortalData();
+    }
+  }, [loadPortalData, isChartererViewActive]);
 
   // Sincronización reactiva automática con Portal Armador (CustomEvent + BroadcastChannel)
   useEffect(() => {
@@ -1151,6 +1196,8 @@ export default function ShipperPortalWorkspace() {
     const handleNavViewChange = (e) => {
       const view = e?.detail?.view || e?.detail;
       if (view === 'SHIPPER' || view === 'shipper' || view === 'portal-cargador') {
+        silentReloadFailuresRef.current = 0;
+        silentPollingPausedRef.current = false;
         if (authBlockedRef.current || authRequired) {
           loadPortalData(true);
         } else {
@@ -1163,6 +1210,8 @@ export default function ShipperPortalWorkspace() {
     const handleModeChange = (e) => {
       const mode = e?.detail?.mode || e?.detail;
       if (mode === 'charterer') {
+        silentReloadFailuresRef.current = 0;
+        silentPollingPausedRef.current = false;
         if (authBlockedRef.current || authRequired) {
           loadPortalData(true);
         } else {
@@ -1190,6 +1239,8 @@ export default function ShipperPortalWorkspace() {
     const handleAuthChanged = () => {
       authBlockedRef.current = false;
       setAuthRequired(false);
+      silentReloadFailuresRef.current = 0;
+      silentPollingPausedRef.current = false;
       sessionRef.current = null;
       if (isChartererViewActive()) {
         loadPortalData(true);
@@ -1200,6 +1251,8 @@ export default function ShipperPortalWorkspace() {
       window.refreshChartererPortal = () => {
         authBlockedRef.current = false;
         setAuthRequired(false);
+        silentReloadFailuresRef.current = 0;
+        silentPollingPausedRef.current = false;
         sessionRef.current = null;
         loadPortalData(true);
       };
