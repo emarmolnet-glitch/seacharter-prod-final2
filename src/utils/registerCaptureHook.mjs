@@ -935,31 +935,47 @@ export async function handleRegisterFormSubmit(e) {
 
     // Almacenar credenciales de sesión en cliente
     const userId = data.user?.id || data.session?.userId || data.session?.token || '';
+    const orgId = data.organization?.id || data.session?.organizationId || '';
+    const orgName = data.organization?.name || data.session?.orgName || '';
     const userRole = sanitizeRole(data.user?.role || data.session?.role || role || 'CHARTERER');
+    const userEmail = data.user?.email || data.session?.email || email;
     const subStatus = data.organization?.subscriptionStatus || data.organization?.subscription_status || data.session?.subscriptionStatus || 'TRIAL';
     const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
     const isOwnerTrial = userRole === 'OWNER';
 
-    if (userId) {
-      try {
-        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('seacharter_user_id', userId);
-        if (typeof localStorage !== 'undefined') localStorage.setItem('seacharter_user_id', userId);
-      } catch (_) {}
-    }
+    const storageMap = {
+      seacharter_user_id: userId,
+      seacharter_organization_id: orgId,
+      seacharter_org_name: orgName,
+      seacharter_owner_token: userId,
+      seacharter_authenticated: 'true',
+      seacharter_user_role: userRole,
+      seacharter_account_role: userRole,
+      seacharter_email: userEmail,
+      seacharter_access_mode: userRole,
+      seacharter_subscription_status: subStatus,
+      userId: userId,
+      organizationId: orgId,
+      orgName: orgName,
+      token: userId,
+      email: userEmail,
+      user_role: userRole,
+      account_role: userRole,
+      access_mode: userRole,
+    };
+    if (trialEndsAt) storageMap.seacharter_trial_ends_at = trialEndsAt;
+    if (isOwnerTrial || isTrial15) storageMap.seacharter_trial_days = '15';
+
     try {
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('seacharter_authenticated', 'true');
-        sessionStorage.setItem('seacharter_user_role', userRole);
-        sessionStorage.setItem('seacharter_subscription_status', subStatus);
-        if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
-        if (isOwnerTrial || isTrial15) sessionStorage.setItem('seacharter_trial_days', '15');
+        for (const [k, v] of Object.entries(storageMap)) {
+          if (v) sessionStorage.setItem(k, String(v));
+        }
       }
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('seacharter_authenticated', 'true');
-        localStorage.setItem('seacharter_user_role', userRole);
-        localStorage.setItem('seacharter_subscription_status', subStatus);
-        if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
-        if (isOwnerTrial || isTrial15) localStorage.setItem('seacharter_trial_days', '15');
+        for (const [k, v] of Object.entries(storageMap)) {
+          if (v) localStorage.setItem(k, String(v));
+        }
       }
     } catch (_) {}
 
@@ -968,17 +984,27 @@ export async function handleRegisterFormSubmit(e) {
 
     // 2. Actualizar window.currentUser y disparar hidratación
     if (typeof window !== 'undefined') {
-      window.currentUser = data.user || {
+      window.currentUser = {
         id: userId,
-        email,
+        userId: userId,
+        organizationId: orgId,
+        organization_id: orgId,
+        orgName: orgName,
+        email: userEmail,
         role: userRole,
-        fullName
+        fullName: data.user?.fullName || data.user?.full_name || fullName || ''
       };
       if (typeof window.refreshUserSession === 'function') {
         try { window.refreshUserSession(); } catch (_) {}
       }
       if (typeof window.hydrateAccountRoleLock === 'function') {
         try { window.hydrateAccountRoleLock(); } catch (_) {}
+      }
+      window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+        detail: { user: window.currentUser, session: data.session }
+      }));
+      if (typeof window.refreshOwnerPortalFleet === 'function') {
+        try { window.refreshOwnerPortalFleet(); } catch (_) {}
       }
     }
 
@@ -995,9 +1021,6 @@ export async function handleRegisterFormSubmit(e) {
       if (typeof window.updateChartererTrialBanner === 'function') {
         try { window.updateChartererTrialBanner(); } catch (_) {}
       }
-      window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
-        detail: { user: window.currentUser, session: data.session }
-      }));
     }
 
     // Feedback visual
@@ -1088,31 +1111,47 @@ export async function handleLoginFormSubmit(e) {
     }
 
     const userId = data.user?.id || data.session?.userId || data.session?.token || '';
+    const orgId = data.organization?.id || data.session?.organizationId || '';
+    const orgName = data.organization?.name || data.session?.orgName || '';
     const userRole = sanitizeRole(data.user?.role || data.session?.role || 'CHARTERER');
+    const userEmail = data.user?.email || data.session?.email || email;
     const subStatus = data.organization?.subscriptionStatus || data.organization?.subscription_status || data.session?.subscriptionStatus || 'TRIAL';
     const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
     const isOwnerTrial = userRole === 'OWNER';
 
-    if (userId) {
-      try {
-        if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('seacharter_user_id', userId);
-        if (typeof localStorage !== 'undefined') localStorage.setItem('seacharter_user_id', userId);
-      } catch (_) {}
-    }
+    const storageMap = {
+      seacharter_user_id: userId,
+      seacharter_organization_id: orgId,
+      seacharter_org_name: orgName,
+      seacharter_owner_token: userId,
+      seacharter_authenticated: 'true',
+      seacharter_user_role: userRole,
+      seacharter_account_role: userRole,
+      seacharter_email: userEmail,
+      seacharter_access_mode: userRole,
+      seacharter_subscription_status: subStatus,
+      userId: userId,
+      organizationId: orgId,
+      orgName: orgName,
+      token: userId,
+      email: userEmail,
+      user_role: userRole,
+      account_role: userRole,
+      access_mode: userRole,
+    };
+    if (trialEndsAt) storageMap.seacharter_trial_ends_at = trialEndsAt;
+    if (isOwnerTrial) storageMap.seacharter_trial_days = '15';
+
     try {
       if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('seacharter_authenticated', 'true');
-        sessionStorage.setItem('seacharter_user_role', userRole);
-        sessionStorage.setItem('seacharter_subscription_status', subStatus);
-        if (trialEndsAt) sessionStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
-        if (isOwnerTrial) sessionStorage.setItem('seacharter_trial_days', '15');
+        for (const [k, v] of Object.entries(storageMap)) {
+          if (v) sessionStorage.setItem(k, String(v));
+        }
       }
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('seacharter_authenticated', 'true');
-        localStorage.setItem('seacharter_user_role', userRole);
-        localStorage.setItem('seacharter_subscription_status', subStatus);
-        if (trialEndsAt) localStorage.setItem('seacharter_trial_ends_at', trialEndsAt);
-        if (isOwnerTrial) localStorage.setItem('seacharter_trial_days', '15');
+        for (const [k, v] of Object.entries(storageMap)) {
+          if (v) localStorage.setItem(k, String(v));
+        }
       }
     } catch (_) {}
 
@@ -1121,12 +1160,27 @@ export async function handleLoginFormSubmit(e) {
 
     // 2. Hidratación de sesión
     if (typeof window !== 'undefined') {
-      window.currentUser = data.user || data.session;
+      window.currentUser = {
+        id: userId,
+        userId: userId,
+        organizationId: orgId,
+        organization_id: orgId,
+        orgName: orgName,
+        email: userEmail,
+        role: userRole,
+        fullName: data.user?.fullName || data.user?.full_name || data.session?.fullName || ''
+      };
       if (typeof window.refreshUserSession === 'function') {
         try { window.refreshUserSession(); } catch (_) {}
       }
       if (typeof window.hydrateAccountRoleLock === 'function') {
         try { window.hydrateAccountRoleLock(); } catch (_) {}
+      }
+      window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+        detail: { user: window.currentUser, session: data.session }
+      }));
+      if (typeof window.refreshOwnerPortalFleet === 'function') {
+        try { window.refreshOwnerPortalFleet(); } catch (_) {}
       }
     }
 
@@ -1141,9 +1195,6 @@ export async function handleLoginFormSubmit(e) {
       if (typeof window.updateChartererTrialBanner === 'function') {
         try { window.updateChartererTrialBanner(); } catch (_) {}
       }
-      window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
-        detail: { user: window.currentUser, session: data.session }
-      }));
     }
 
     if (typeof window.showToast === 'function') {

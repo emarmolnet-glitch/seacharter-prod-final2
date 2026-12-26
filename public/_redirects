@@ -21,6 +21,10 @@
 /api/guest-circular-offer/* /.netlify/functions/guest-circular-offer 200!
 /api/v1/owner/auth /.netlify/functions/owner-auth 200!
 /api/v1/owner/auth/* /.netlify/functions/owner-auth 200!
+/api/v1/owner/fleet /.netlify/functions/owner-fleet 200!
+/api/v1/owner/fleet/* /.netlify/functions/owner-fleet 200!
+/api/v1/owner/positions /.netlify/functions/owner-positions 200!
+/api/v1/owner/positions/* /.netlify/functions/owner-positions 200!
 /recap-invite /recap-invite.html 200!
 /recap-invite/* /recap-invite.html 200!
 /pda-invite /pda-invite.html 200!
