@@ -61,7 +61,17 @@ export default async (request: Request, _context: Context) => {
         return Response.json({ success: false, error: auth.error }, { status: auth.status });
       }
 
-      const subStatus = auth.session.subscriptionStatus || 'TRIAL';
+      const isSuperUser = String(auth.session.email || '').toLowerCase() === 'chartering@chartercorepro.com' ||
+                          auth.session.role === 'SUPER_ADMIN' ||
+                          auth.session.role === 'ADMIN';
+
+      const effectiveRole = isSuperUser ? 'SUPER_ADMIN' : auth.session.role;
+      const effectiveSubStatus = isSuperUser ? 'ACTIVE' : (auth.session.subscriptionStatus || 'TRIAL');
+      const effectiveOrgName = String(auth.session.email || '').toLowerCase() === 'chartering@chartercorepro.com'
+        ? 'Charter Core PRO'
+        : (isSuperUser ? (auth.session.orgName || 'Charter Core PRO') : auth.session.orgName);
+
+      const subStatus = effectiveSubStatus;
       const trialEndsAt = subStatus === 'TRIAL'
         ? computeTrialEndsAt(auth.session.trialEndsAt)
         : (auth.session.trialEndsAt ? new Date(auth.session.trialEndsAt).toISOString() : null);
@@ -72,15 +82,16 @@ export default async (request: Request, _context: Context) => {
           id: auth.session.userId,
           email: auth.session.email,
           fullName: auth.session.fullName,
-          role: auth.session.role,
+          role: effectiveRole,
         },
         organization: {
           id: auth.session.organizationId,
-          name: auth.session.orgName,
-          orgType: auth.session.orgType,
-          subscriptionStatus: subStatus,
-          trialEndsAt,
-          vettingStatus: auth.session.vettingStatus,
+          name: effectiveOrgName,
+          orgType: isSuperUser ? 'ADMIN' : auth.session.orgType,
+          subscriptionStatus: effectiveSubStatus,
+          subscription_status: effectiveSubStatus,
+          trialEndsAt: isSuperUser ? null : trialEndsAt,
+          vettingStatus: isSuperUser ? 'VERIFIED' : auth.session.vettingStatus,
           taxIdVat: auth.session.taxIdVat || null,
           fiscalAddress: auth.session.fiscalAddress || null,
           contactEmail: auth.session.contactEmail || null,
@@ -88,6 +99,21 @@ export default async (request: Request, _context: Context) => {
         }
       }, {
         headers: { 'Access-Control-Allow-Origin': '*' }
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // POST /api/v1/owner/auth/logout -> Clear auth cookie
+    // ------------------------------------------------------------------------
+    if (request.method === 'POST' && url.pathname.toLowerCase().endsWith('/logout')) {
+      return Response.json({
+        success: true,
+        message: 'Sesión cerrada con éxito.'
+      }, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Set-Cookie': 'seacharter_user_id=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax',
+        }
       });
     }
 
@@ -117,6 +143,7 @@ export default async (request: Request, _context: Context) => {
           u.email,
           u.full_name,
           u.role,
+          u.password_hash,
           u.created_at as user_created_at,
           o.name as org_name,
           o.org_type,
@@ -381,6 +408,14 @@ export default async (request: Request, _context: Context) => {
       if (email) {
         const res = await pool.query(`${targetUserQuery} AND LOWER(u.email) = $1 LIMIT 1;`, [email]);
         rows = res.rows;
+
+        // Soporte si chartering@chartercorepro.com o superadmin aún no tiene fila directa pero existe la org admin
+        if (rows.length === 0 && (email === 'chartering@chartercorepro.com' || role === 'SUPER_ADMIN')) {
+          const adminRes = await pool.query(`${targetUserQuery} AND (u.role = 'SUPER_ADMIN' OR u.role = 'ADMIN') LIMIT 1;`);
+          if (adminRes.rows.length > 0) {
+            rows = adminRes.rows;
+          }
+        }
       } else if (role === 'SUPER_ADMIN') {
         const res = await pool.query(`${targetUserQuery} AND u.role = 'SUPER_ADMIN' LIMIT 1;`);
         rows = res.rows;
@@ -395,22 +430,50 @@ export default async (request: Request, _context: Context) => {
 
       const user = rows[0];
 
-      // Verificación de contraseña mediante scrypt
+      // Verificación de contraseña segura (scrypt o variable de entorno SUPERADMIN_PASSWORD para Super Admin)
+      const isLoginEndpoint = url.pathname.toLowerCase().endsWith('/login');
       const rawPassword = body.password ? String(body.password).trim() : '';
-      if (rawPassword && user.password_hash && typeof user.password_hash === 'string' && user.password_hash.startsWith('scrypt:')) {
-        try {
-          const parts = user.password_hash.split(':');
-          if (parts.length === 3) {
-            const salt = parts[1];
-            const expectedKey = parts[2];
-            const actualKey = crypto.scryptSync(rawPassword, salt, 64).toString('hex');
-            const match = crypto.timingSafeEqual(Buffer.from(actualKey, 'hex'), Buffer.from(expectedKey, 'hex'));
-            if (!match) {
-              return Response.json({ success: false, error: 'Contraseña incorrecta.' }, { status: 401 });
+
+      if (isLoginEndpoint && !rawPassword) {
+        return Response.json({ success: false, error: 'Contraseña requerida.' }, { status: 401 });
+      }
+
+      if (rawPassword || isLoginEndpoint) {
+        let passwordVerified = false;
+
+        // 1. Verificación mediante scrypt si existe formato scrypt:salt:key
+        if (user.password_hash && typeof user.password_hash === 'string' && user.password_hash.startsWith('scrypt:')) {
+          try {
+            const parts = user.password_hash.split(':');
+            if (parts.length === 3) {
+              const salt = parts[1];
+              const expectedKey = parts[2];
+              const actualKey = crypto.scryptSync(rawPassword, salt, 64).toString('hex');
+              if (actualKey.length === expectedKey.length && crypto.timingSafeEqual(Buffer.from(actualKey, 'hex'), Buffer.from(expectedKey, 'hex'))) {
+                passwordVerified = true;
+              }
+            }
+          } catch (_) {}
+        }
+
+        // 2. Soporte Super Admin / chartering@chartercorepro.com contra process.env.SUPERADMIN_PASSWORD
+        if (!passwordVerified && (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || email === 'chartering@chartercorepro.com')) {
+          const superadminEnvPass = (process.env.SUPERADMIN_PASSWORD || '').trim();
+          if (superadminEnvPass) {
+            const bufRaw = Buffer.from(rawPassword);
+            const bufEnv = Buffer.from(superadminEnvPass);
+            if (Buffer.byteLength(bufRaw) === Buffer.byteLength(bufEnv)) {
+              try {
+                if (crypto.timingSafeEqual(bufRaw, bufEnv)) {
+                  passwordVerified = true;
+                }
+              } catch (_) {}
             }
           }
-        } catch (_) {
-          return Response.json({ success: false, error: 'Error al verificar credenciales.' }, { status: 401 });
+        }
+
+        if (!passwordVerified) {
+          return Response.json({ success: false, error: 'Contraseña incorrecta.' }, { status: 401 });
         }
       }
 
@@ -420,6 +483,10 @@ export default async (request: Request, _context: Context) => {
       let finalSubStatus = user.subscription_status || 'TRIAL';
       let finalTrialDays = user.trial_days || 15;
       let finalTrialEndsAt = user.trial_ends_at;
+
+      const isSuperUser = String(user.email || '').toLowerCase() === 'chartering@chartercorepro.com' ||
+                          user.role === 'SUPER_ADMIN' ||
+                          user.role === 'ADMIN';
 
       const requestedRole = String(body.requested_role || '').trim().toUpperCase();
       if (requestedRole === 'OWNER' && (user.role === 'CHARTERER' || user.role === 'AGENT')) {
@@ -559,38 +626,45 @@ export default async (request: Request, _context: Context) => {
         }
       }
 
+      const effectiveRole = isSuperUser ? 'SUPER_ADMIN' : finalRole;
+      const effectiveOrgType = isSuperUser ? 'ADMIN' : finalOrgType;
+      const effectiveSubStatus = isSuperUser ? 'ACTIVE' : subStatus;
+      const effectiveOrgName = String(user.email || '').toLowerCase() === 'chartering@chartercorepro.com'
+        ? 'Charter Core PRO'
+        : (isSuperUser ? (user.org_name || 'Charter Core PRO') : user.org_name);
+
       return Response.json({
         success: true,
-        message: `Sesión iniciada con éxito como ${finalRole} (${user.org_name}).`,
+        message: `Sesión iniciada con éxito como ${effectiveRole} (${effectiveOrgName}).`,
         session: {
           token: user.user_id,
           userId: user.user_id,
           organizationId: user.organization_id,
-          role: finalRole,
+          role: effectiveRole,
           email: user.email,
           fullName: user.full_name,
-          orgName: user.org_name,
-          subscriptionStatus: subStatus,
-          trialEndsAt,
+          orgName: effectiveOrgName,
+          subscriptionStatus: effectiveSubStatus,
+          trialEndsAt: isSuperUser ? null : trialEndsAt,
           trial_days: finalTrialDays,
         },
         user: {
           id: user.user_id,
           email: user.email,
           fullName: user.full_name,
-          role: finalRole,
+          role: effectiveRole,
         },
         organization: {
           id: user.organization_id,
-          name: user.org_name,
-          orgType: finalOrgType,
-          org_type: finalOrgType,
-          subscriptionStatus: subStatus,
-          subscription_status: subStatus,
-          trialEndsAt,
-          trial_ends_at: finalTrialEndsAt,
+          name: effectiveOrgName,
+          orgType: effectiveOrgType,
+          org_type: effectiveOrgType,
+          subscriptionStatus: effectiveSubStatus,
+          subscription_status: effectiveSubStatus,
+          trialEndsAt: isSuperUser ? null : trialEndsAt,
+          trial_ends_at: isSuperUser ? null : finalTrialEndsAt,
           trial_days: finalTrialDays,
-          vettingStatus: user.vetting_status,
+          vettingStatus: isSuperUser ? 'VERIFIED' : user.vetting_status,
           linked_company_id: effectiveLinkedCompanyId || null,
           linkedCompanyId: effectiveLinkedCompanyId || null,
         },

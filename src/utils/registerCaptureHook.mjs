@@ -472,8 +472,8 @@ export function ensureRegisterModalElement() {
               </h3>
             </div>
           </div>
-          <!-- Botón de cierre oculto para compatibilidad con tests unitarios; en pantalla real no se muestra -->
-          <button type="button" id="register-close-btn" class="hidden text-slate-400 hover:text-white p-1 rounded-lg" style="display: none;" aria-label="Cerrar">&times;</button>
+          <!-- Botón de cierre -->
+          <button type="button" id="register-close-btn" data-allow-charterer-60="true" onclick="window.closeRegisterModal ? window.closeRegisterModal() : this.closest('#seacharter-register-modal')?.classList.add('hidden')" class="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer transition text-lg leading-none" aria-label="Cerrar">&times;</button>
         </div>
 
         <!-- Selector de Pestañas: Crear Cuenta vs Iniciar Sesión con estilos inline forzados -->
@@ -611,25 +611,39 @@ export function ensureRegisterModalElement() {
             <label class="block font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1" for="login-input-password">
               Contraseña *
             </label>
-            <input
-              type="password"
-              id="login-input-password"
-              name="password"
-              required
-              autocomplete="current-password"
-              placeholder="Tu contraseña de acceso"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-xs font-medium text-slate-900 bg-white"
-            />
+            <div class="relative">
+              <input
+                type="password"
+                id="login-input-password"
+                name="password"
+                required
+                autocomplete="off"
+                placeholder="Tu contraseña de acceso"
+                class="w-full px-3 py-2 pr-10 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 text-xs font-medium text-slate-900 bg-white"
+              />
+              <button
+                type="button"
+                id="login-toggle-password-btn"
+                data-allow-charterer-60="true"
+                onclick="(function(btn){ const inp = document.getElementById('login-input-password'); if (!inp) return; const isPw = inp.type === 'password'; inp.type = isPw ? 'text' : 'password'; btn.textContent = isPw ? '👁️' : '👁️‍🗨️'; })(this)"
+                class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs p-1 cursor-pointer select-none bg-transparent border-none"
+                title="Mostrar / ocultar contraseña"
+                aria-label="Mostrar u ocultar contraseña"
+              >
+                👁️‍🗨️
+              </button>
+            </div>
           </div>
 
           <div class="pt-1">
             <button
               type="submit"
               id="login-submit-btn"
-              style="background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: none !important; border-radius: 0.75rem !important; padding: 0.65rem 1rem !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 0.5rem !important; width: 100% !important; font-size: 0.75rem !important;"
-              class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition duration-150 cursor-pointer flex items-center justify-center gap-2"
+              data-allow-charterer-60="true"
+              style="background-color: #0284c7 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: none !important; border-radius: 0.75rem !important; padding: 0.65rem 1rem !important; cursor: pointer !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 0.5rem !important; width: 100% !important; font-size: 0.75rem !important;"
+              class="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-md hover:shadow-lg transition duration-150 cursor-pointer flex items-center justify-center gap-2"
             >
-              <span id="login-submit-label">Iniciar Sesión</span>
+              <span id="login-submit-label">Entrar</span>
               <span id="login-submit-spinner" class="hidden">⏳</span>
             </button>
           </div>
@@ -706,7 +720,7 @@ export function ensureRegisterModalElement() {
 /**
  * Abre el modal/muro de registro y precarga los campos email, role, ref, company y trial.
  */
-export function openRegisterModal({ role, email, ref, company, trial } = {}) {
+export function openRegisterModal({ role, email, ref, company, trial, initialTab } = {}) {
   activateRegisterGate();
 
   const modal = ensureRegisterModalElement();
@@ -823,7 +837,14 @@ export function openRegisterModal({ role, email, ref, company, trial } = {}) {
     headerIcon.textContent = targetRole === 'OWNER' ? '🚢' : targetRole === 'BROKER' ? '💼' : '⚓';
   }
 
-  switchAuthTab('register');
+  if (initialTab === 'login') {
+    switchAuthTab('login');
+  } else {
+    switchAuthTab('register');
+  }
+  if (typeof window !== 'undefined' && typeof window.resetDirectLoginForm === 'function') {
+    window.resetDirectLoginForm();
+  }
   modal.classList.remove('hidden');
 }
 
@@ -831,6 +852,9 @@ export function openRegisterModal({ role, email, ref, company, trial } = {}) {
  * Cierra el modal de registro y limpia los parámetros de la URL.
  */
 export function closeRegisterModal() {
+  if (typeof window !== 'undefined' && typeof window.resetDirectLoginForm === 'function') {
+    window.resetDirectLoginForm();
+  }
   const modal = document.getElementById('seacharter-register-modal');
   if (modal) {
     modal.classList.add('hidden');
@@ -952,6 +976,7 @@ export async function handleRegisterFormSubmit(e) {
       seacharter_user_role: userRole,
       seacharter_account_role: userRole,
       seacharter_email: userEmail,
+      seacharter_user_email: userEmail,
       seacharter_access_mode: userRole,
       seacharter_subscription_status: subStatus,
       userId: userId,
@@ -999,6 +1024,12 @@ export async function handleRegisterFormSubmit(e) {
       }
       if (typeof window.hydrateAccountRoleLock === 'function') {
         try { window.hydrateAccountRoleLock(); } catch (_) {}
+      }
+      if (typeof window.updateHeaderAuthButton === 'function') {
+        try { window.updateHeaderAuthButton(); } catch (_) {}
+      }
+      if (typeof window.updateSidebarRolePill === 'function') {
+        try { window.updateSidebarRolePill(); } catch (_) {}
       }
       window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
         detail: { user: window.currentUser, session: data.session }
@@ -1083,7 +1114,7 @@ export async function handleLoginFormSubmit(e) {
   }
 
   if (submitBtn) submitBtn.disabled = true;
-  if (submitLabel) submitLabel.textContent = 'Iniciando sesión…';
+  if (submitLabel) submitLabel.textContent = 'Verificando…';
   if (submitSpinner) submitSpinner.classList.remove('hidden');
   if (errorEl) errorEl.classList.add('hidden');
 
@@ -1096,6 +1127,7 @@ export async function handleLoginFormSubmit(e) {
     const res = await fetch('/api/v1/owner/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({
         email,
         password,
@@ -1118,26 +1150,46 @@ export async function handleLoginFormSubmit(e) {
     const subStatus = data.organization?.subscriptionStatus || data.organization?.subscription_status || data.session?.subscriptionStatus || 'TRIAL';
     const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
     const isOwnerTrial = userRole === 'OWNER';
+    const isSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || String(userEmail).toLowerCase() === 'chartering@chartercorepro.com';
+
+    const effectiveRole = isSuperAdmin ? 'SUPER_ADMIN' : userRole;
+    const effectiveOrgName = String(userEmail).toLowerCase() === 'chartering@chartercorepro.com' ? 'Charter Core PRO' : orgName;
+    const effectiveSubStatus = isSuperAdmin ? 'ACTIVE' : subStatus;
+
+    if (isSuperAdmin) {
+      if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
+        window.setCharterer60Mode(false);
+      }
+      try {
+        const plan60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role'];
+        for (const k of plan60Keys) {
+          sessionStorage.removeItem(k);
+          localStorage.removeItem(k);
+        }
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+    }
 
     const storageMap = {
       seacharter_user_id: userId,
       seacharter_organization_id: orgId,
-      seacharter_org_name: orgName,
+      seacharter_org_name: effectiveOrgName,
       seacharter_owner_token: userId,
       seacharter_authenticated: 'true',
-      seacharter_user_role: userRole,
-      seacharter_account_role: userRole,
+      seacharter_user_role: effectiveRole,
+      seacharter_account_role: isSuperAdmin ? 'super_admin' : effectiveRole.toLowerCase(),
       seacharter_email: userEmail,
-      seacharter_access_mode: userRole,
-      seacharter_subscription_status: subStatus,
+      seacharter_user_email: userEmail,
+      seacharter_access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
+      seacharter_subscription_status: effectiveSubStatus,
       userId: userId,
       organizationId: orgId,
-      orgName: orgName,
+      orgName: effectiveOrgName,
       token: userId,
       email: userEmail,
-      user_role: userRole,
-      account_role: userRole,
-      access_mode: userRole,
+      user_role: effectiveRole,
+      account_role: isSuperAdmin ? 'super_admin' : effectiveRole.toLowerCase(),
+      access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
     };
     if (trialEndsAt) storageMap.seacharter_trial_ends_at = trialEndsAt;
     if (isOwnerTrial) storageMap.seacharter_trial_days = '15';
@@ -1147,16 +1199,53 @@ export async function handleLoginFormSubmit(e) {
         for (const [k, v] of Object.entries(storageMap)) {
           if (v) sessionStorage.setItem(k, String(v));
         }
+        if (!isSuperAdmin) {
+          sessionStorage.removeItem('seacharter_is_superadmin');
+          sessionStorage.removeItem('seacharter_superadmin_privileged');
+        } else {
+          sessionStorage.setItem('seacharter_is_superadmin', 'true');
+          sessionStorage.setItem('seacharter_superadmin_privileged', 'true');
+        }
       }
       if (typeof localStorage !== 'undefined') {
         for (const [k, v] of Object.entries(storageMap)) {
           if (v) localStorage.setItem(k, String(v));
         }
+        if (!isSuperAdmin) {
+          localStorage.removeItem('seacharter_is_superadmin');
+          localStorage.removeItem('seacharter_superadmin_privileged');
+        } else {
+          localStorage.setItem('seacharter_is_superadmin', 'true');
+          localStorage.setItem('seacharter_superadmin_privileged', 'true');
+        }
       }
     } catch (_) {}
 
+    // Limpiar CHARTERER_60 salvo que sea plan básico 60€
+    const isPlan60 = subStatus === 'BASIC_60';
+    if (!isPlan60) {
+      if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
+        window.setCharterer60Mode(false);
+      }
+      try {
+        sessionStorage.removeItem('seacharter_access_mode_60');
+        document.body?.classList?.remove('mode-charterer-60');
+      } catch (_) {}
+    }
+
     // 1. Aterrizar y activar Modo Cargador 60€ / candados antes de desactivar el muro
-    navigateToRolePortal(userRole);
+    if (isSuperAdmin) {
+      if (typeof window !== 'undefined') {
+        if (typeof window.setGlobalViewMode === 'function') {
+          window.setGlobalViewMode('broker');
+        }
+        if (typeof window.switchTab === 'function') {
+          window.switchTab('map');
+        }
+      }
+    } else {
+      navigateToRolePortal(userRole);
+    }
 
     // 2. Hidratación de sesión
     if (typeof window !== 'undefined') {
@@ -1165,9 +1254,9 @@ export async function handleLoginFormSubmit(e) {
         userId: userId,
         organizationId: orgId,
         organization_id: orgId,
-        orgName: orgName,
+        orgName: effectiveOrgName,
         email: userEmail,
-        role: userRole,
+        role: effectiveRole,
         fullName: data.user?.fullName || data.user?.full_name || data.session?.fullName || ''
       };
       if (typeof window.refreshUserSession === 'function') {
@@ -1175,6 +1264,12 @@ export async function handleLoginFormSubmit(e) {
       }
       if (typeof window.hydrateAccountRoleLock === 'function') {
         try { window.hydrateAccountRoleLock(); } catch (_) {}
+      }
+      if (typeof window.updateHeaderAuthButton === 'function') {
+        try { window.updateHeaderAuthButton(); } catch (_) {}
+      }
+      if (typeof window.updateSidebarRolePill === 'function') {
+        try { window.updateSidebarRolePill(); } catch (_) {}
       }
       window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
         detail: { user: window.currentUser, session: data.session }
@@ -1185,6 +1280,9 @@ export async function handleLoginFormSubmit(e) {
     }
 
     // 3. Limpiar parámetros, desactivar muro y ocultar modal
+    if (typeof window !== 'undefined' && typeof window.resetDirectLoginForm === 'function') {
+      window.resetDirectLoginForm();
+    }
     cleanRegisterUrlParams();
     deactivateRegisterGate();
     const modal = document.getElementById('seacharter-register-modal');
@@ -1208,7 +1306,7 @@ export async function handleLoginFormSubmit(e) {
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
-    if (submitLabel) submitLabel.textContent = 'Iniciar Sesión';
+    if (submitLabel) submitLabel.textContent = 'Entrar';
     if (submitSpinner) submitSpinner.classList.add('hidden');
   }
 }

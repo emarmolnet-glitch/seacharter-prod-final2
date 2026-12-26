@@ -11936,6 +11936,914 @@
                 </button>
             </div>
 
+            <!-- Estilos forzados con !important para Avatar, Botón Header y Overlay de Bloqueo Corporativo -->
+            <style>
+                header.app-header {
+                    z-index: 5000 !important;
+                }
+                #header-auth-btn {
+                    background: rgba(255, 255, 255, 0.08) !important;
+                    background-color: rgba(255, 255, 255, 0.08) !important;
+                    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+                    color: #f8fafc !important;
+                    -webkit-text-fill-color: #f8fafc !important;
+                }
+                #header-auth-btn:not(.is-active-avatar):hover {
+                    background: rgba(255, 255, 255, 0.16) !important;
+                    background-color: rgba(255, 255, 255, 0.16) !important;
+                    border-color: rgba(255, 255, 255, 0.35) !important;
+                }
+                #header-auth-btn.is-active-avatar {
+                    background: linear-gradient(135deg, #0e3a53 0%, #0284c7 100%) !important;
+                    background-color: #0e3a53 !important;
+                    border: 1.5px solid rgba(255, 255, 255, 0.35) !important;
+                    color: #ffffff !important;
+                    -webkit-text-fill-color: #ffffff !important;
+                }
+                #header-auth-btn.is-active-avatar:hover {
+                    filter: brightness(1.1);
+                    border-color: rgba(255, 255, 255, 0.5) !important;
+                }
+
+                /* Overlay de Bloqueo Corporativo (Standby / No Auth) */
+                #seacharter-register-modal {
+                    z-index: 10000 !important;
+                }
+                #seacharter-unauth-gate {
+                    position: fixed;
+                    top: var(--header-height, 56px);
+                    left: 0;
+                    right: 0;
+                    bottom: 0;
+                    z-index: 4500;
+                    pointer-events: auto;
+                    background: transparent;
+                    display: flex;
+                    align-items: center;
+                    justify-content: flex-end;
+                    padding: 32px 56px;
+                    box-sizing: border-box;
+                }
+                #seacharter-unauth-gate.hidden {
+                    display: none !important;
+                }
+
+                #unauth-gate-brand-right {
+                    background: transparent !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: flex-end;
+                    text-align: right;
+                    max-width: 340px;
+                    gap: 10px;
+                }
+
+                @media (max-width: 768px) {
+                    #seacharter-unauth-gate {
+                        align-items: flex-end !important;
+                        justify-content: flex-end !important;
+                        padding: 20px !important;
+                    }
+                }
+
+                body.seacharter-unauth-locked #app-navigation-sidebar {
+                    pointer-events: none !important;
+                    user-select: none !important;
+                }
+
+                /* Ocultar franja blanca contextual y bordes/paddings en standby */
+                body.seacharter-unauth-locked #module-help-banner,
+                body.seacharter-unauth-locked .contextual-guide-banner,
+                body.seacharter-unauth-locked #contextual-guide-banner {
+                    display: none !important;
+                    visibility: hidden !important;
+                    height: 0 !important;
+                    min-height: 0 !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    border: none !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+
+                body.seacharter-unauth-locked #view-map {
+                    padding: 0 !important;
+                    background: transparent !important;
+                }
+
+                body.seacharter-unauth-locked #map-command-shell,
+                body.seacharter-unauth-locked #map-host,
+                body.seacharter-unauth-locked #map-container {
+                    border: none !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                }
+
+                /* Ocultar controles privados en el header durante standby */
+                body.seacharter-unauth-locked .header-center,
+                body.seacharter-unauth-locked #header-vessel-search-container,
+                body.seacharter-unauth-locked #header-voyage-ref-container,
+                body.seacharter-unauth-locked #btn-confirm-fixture-master,
+                body.seacharter-unauth-locked #madre-topbar-button,
+                body.seacharter-unauth-locked #global-view-mode-switch,
+                body.seacharter-unauth-locked #global-view-mode-badge,
+                body.seacharter-unauth-locked #btn-open-faq-modal,
+                body.seacharter-unauth-locked #connection-status-root {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+
+                body.seacharter-unauth-locked .map-control-stack,
+                body.seacharter-unauth-locked #btn-map-fullscreen,
+                body.seacharter-unauth-locked #btn-return-broker-map,
+                body.seacharter-unauth-locked .footer-dock-pill,
+                body.seacharter-unauth-locked .footer-cerebro-pill,
+                body.seacharter-unauth-locked #footer-cerebro-toggle,
+                body.seacharter-unauth-locked #footer-map-inputs-toggle,
+                body.seacharter-unauth-locked .footer-dock-divider,
+                body.seacharter-unauth-locked #map-input-overlay,
+                body.seacharter-unauth-locked #map-left-panels-container,
+                body.seacharter-unauth-locked #bottom-metrics-container,
+                body.seacharter-unauth-locked #footer-map-dock-group {
+                    display: none !important;
+                    visibility: hidden !important;
+                    opacity: 0 !important;
+                    pointer-events: none !important;
+                }
+            </style>
+
+            <!-- Botón / Avatar de Autenticación Directa (Header) -->
+            <div class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2" translate="no">
+                <button
+                    type="button"
+                    id="header-auth-btn"
+                    data-allow-charterer-60="true"
+                    onclick="window.handleHeaderAuthClick(event)"
+                    class="header-auth-btn transition-all duration-150 cursor-pointer select-none focus:outline-none"
+                    style="height: 32px; border-radius: 9999px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; color: #f8fafc !important; -webkit-text-fill-color: #f8fafc !important; font-size: 12px; font-weight: 600; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center;"
+                    title="Iniciar sesión directa con email y contraseña"
+                    aria-haspopup="true"
+                    aria-expanded="false"
+                >
+                    Acceder
+                </button>
+
+                <!-- Menú desplegable de la redonda -->
+                <div
+                    id="header-auth-menu"
+                    data-allow-charterer-60="true"
+                    class="hidden absolute right-0 top-full mt-2 w-72 bg-white text-slate-800 rounded-xl border border-slate-200 shadow-xl z-[9999] overflow-hidden text-xs select-none animate-in fade-in zoom-in-95 duration-100"
+                    style="display: none;"
+                    role="menu"
+                    aria-orientation="vertical"
+                    aria-labelledby="header-auth-btn"
+                >
+                    <!-- Renderizado dinámicamente por updateHeaderAuthButton -->
+                </div>
+            </div>
+
+            <!-- Script de Autenticación Directa y Avatar en Header -->
+            <script>
+                (function initHeaderDirectAuth() {
+                    function getCompanyInitials(orgName, fullName, email) {
+                        let raw = String(orgName || fullName || (email ? String(email).split('@')[0] : '') || '').trim();
+                        if (!raw) return 'CC';
+
+                        // Eliminar antes de partir palabras las abreviaturas con puntos cuando haya más texto (ej. S.L., S.A., S.L.U.)
+                        const stripped = raw.replace(/\bS\.?\s*L\.?U?\.?\b/gi, ' ')
+                                            .replace(/\bS\.?\s*A\.?\b/gi, ' ')
+                                            .replace(/\bU\.?\s*L\.?\s*C\.?\b/gi, ' ')
+                                            .replace(/\s+/g, ' ')
+                                            .trim();
+                        if (stripped.length > 0) {
+                            raw = stripped;
+                        }
+
+                        // Limpiar puntuación y normalizar espacios
+                        raw = raw.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()\"'?<>@\[\]\\]/g, ' ').replace(/\s+/g, ' ').trim();
+                        if (!raw) return 'CC';
+
+                        // Lista de sufijos legales y conectores a filtrar si hay más palabras
+                        const ignoredWords = new Set([
+                            'SL', 'SA', 'SLU', 'ULC', 'LTD', 'LLC', 'INC', 'CORP', 'GMBH',
+                            'DE', 'DEL', 'LA', 'THE', 'AND', '&'
+                        ]);
+
+                        const allWords = raw.split(' ').filter(Boolean);
+                        const filteredWords = allWords.filter(w => !ignoredWords.has(w.toUpperCase()));
+
+                        const wordsToUse = filteredWords.length > 0 ? filteredWords : allWords;
+
+                        if (wordsToUse.length >= 2) {
+                            const first = wordsToUse[0].charAt(0).toUpperCase();
+                            const second = wordsToUse[1].charAt(0).toUpperCase();
+                            if (first && second) return first + second;
+                        }
+
+                        if (wordsToUse.length === 1) {
+                            const single = wordsToUse[0].replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]/g, '').toUpperCase();
+                            if (single.length >= 2) return single.slice(0, 2);
+                            if (single.length === 1) return single + 'C';
+                        }
+
+                        return 'CC';
+                    }
+                    window.getCompanyInitials = getCompanyInitials;
+
+                    function hasActiveRealSession() {
+                        if (window.currentUser && window.currentUser.id && !window.__seacharter_is_broker_guest) {
+                            return true;
+                        }
+                        try {
+                            if (sessionStorage.getItem('seacharter_authenticated') === 'true' || localStorage.getItem('seacharter_authenticated') === 'true') {
+                                return true;
+                            }
+                            const sId = sessionStorage.getItem('seacharter_user_id');
+                            const lId = localStorage.getItem('seacharter_user_id');
+                            const isGuest = sessionStorage.getItem('seacharter_is_broker_guest') === 'true' || window.__seacharter_is_broker_guest === true;
+                            if ((sId || lId) && !isGuest) {
+                                return true;
+                            }
+                        } catch (_) {}
+                        return false;
+                    }
+                    window.hasActiveRealSession = hasActiveRealSession;
+
+                    function updateHeaderAuthButton() {
+                        const btn = document.getElementById('header-auth-btn');
+                        const menu = document.getElementById('header-auth-menu');
+                        if (!btn) return;
+
+                        if (hasActiveRealSession()) {
+                            const orgName = window.currentUser?.orgName || sessionStorage.getItem('seacharter_org_name') || localStorage.getItem('seacharter_org_name') || '';
+                            const fullName = window.currentUser?.fullName || sessionStorage.getItem('seacharter_full_name') || localStorage.getItem('seacharter_full_name') || '';
+                            const email = window.currentUser?.email || sessionStorage.getItem('seacharter_email') || sessionStorage.getItem('seacharter_user_email') || localStorage.getItem('seacharter_user_email') || '';
+                            const role = String(window.currentUser?.role || sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || 'BROKER').toUpperCase();
+                            const initials = getCompanyInitials(orgName, fullName, email);
+
+                            btn.className = 'header-auth-btn is-active-avatar relative transition-all duration-150 cursor-pointer select-none focus:outline-none flex items-center justify-center';
+                            btn.style.cssText = 'height: 32px; width: 32px; min-width: 32px; border-radius: 9999px; background: linear-gradient(135deg, #0e3a53 0%, #0284c7 100%) !important; background-color: #0e3a53 !important; border: 1.5px solid rgba(255, 255, 255, 0.35) !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-size: 11.5px; font-weight: 700; letter-spacing: 0.03em; padding: 0; display: inline-flex; align-items: center; justify-content: center; position: relative;';
+                            btn.setAttribute('title', `${orgName || fullName || 'Empresa'} · ${email}`);
+                            btn.innerHTML = `
+                                <span class="leading-none select-none notranslate" translate="no">${initials}</span>
+                                <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#10b981] border-[1.5px] border-[#082538] shadow-xs" title="Sesión activa"></span>
+                            `;
+
+                            if (menu) {
+                                let roleLabel = 'Bróker';
+                                let roleBadgeBg = '#e0f2fe';
+                                let roleBadgeColor = '#0369a1';
+                                if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
+                                    roleLabel = 'Super User';
+                                    roleBadgeBg = '#f3e8ff';
+                                    roleBadgeColor = '#7e22ce';
+                                } else if (role === 'OWNER') {
+                                    roleLabel = 'Armador';
+                                    roleBadgeBg = '#e0e7ff';
+                                    roleBadgeColor = '#4338ca';
+                                } else if (role === 'CHARTERER') {
+                                    roleLabel = 'Cargador';
+                                    roleBadgeBg = '#d1fae5';
+                                    roleBadgeColor = '#047857';
+                                }
+
+                                menu.innerHTML = `
+                                    <div class="p-3 bg-slate-50 border-b border-slate-100 flex items-center gap-3">
+                                        <div class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center font-bold text-white text-xs shadow-xs" style="background: linear-gradient(135deg, #0e3a53 0%, #0284c7 100%); border: 1.5px solid rgba(255, 255, 255, 0.3);">
+                                            ${initials}
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <div class="font-bold text-slate-900 text-xs truncate" title="${orgName || fullName || 'Empresa'}">
+                                                ${orgName || fullName || 'Empresa'}
+                                            </div>
+                                            <div class="text-[11px] text-slate-500 truncate" title="${email}">
+                                                ${email}
+                                            </div>
+                                            <div class="mt-1">
+                                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider font-mono" style="background:${roleBadgeBg}; color:${roleBadgeColor};">
+                                                    ${roleLabel}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="p-1 space-y-0.5">
+                                        <button
+                                            type="button"
+                                            data-allow-charterer-60="true"
+                                            onclick="window.handleHeaderCompanySettingsClick();"
+                                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 text-slate-700 hover:text-slate-900 font-semibold flex items-center gap-2 cursor-pointer transition"
+                                        >
+                                            <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21V3h12v18M16 9h4v12M8 7h4M8 11h4M8 15h4M2 21h20"/></svg>
+                                            <span>Configuración de Empresa</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            data-allow-charterer-60="true"
+                                            onclick="window.handleHeaderSwitchAccountClick();"
+                                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 text-slate-700 hover:text-slate-900 font-semibold flex items-center gap-2 cursor-pointer transition"
+                                        >
+                                            <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+                                            <span>Cambiar de cuenta</span>
+                                        </button>
+                                    </div>
+                                    <div class="border-t border-slate-100 p-1">
+                                        <button
+                                            type="button"
+                                            data-allow-charterer-60="true"
+                                            onclick="window.performDirectLogout();"
+                                            class="w-full text-left px-3 py-2 rounded-lg hover:bg-rose-50 text-[#dc2626] font-semibold flex items-center gap-2 cursor-pointer transition"
+                                        >
+                                            <svg class="w-4 h-4 text-[#dc2626]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                                            <span>Cerrar sesión</span>
+                                        </button>
+                                    </div>
+                                `;
+                            }
+                        } else {
+                            btn.className = 'header-auth-btn transition-all duration-150 cursor-pointer select-none focus:outline-none';
+                            btn.style.cssText = 'height: 32px; border-radius: 9999px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; color: #f8fafc !important; -webkit-text-fill-color: #f8fafc !important; font-size: 12px; font-weight: 600; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center;';
+                            btn.setAttribute('title', 'Iniciar sesión directa con email y contraseña');
+                            btn.textContent = 'Acceder';
+                            if (menu) {
+                                menu.classList.add('hidden');
+                                menu.style.display = 'none';
+                            }
+                        }
+                    }
+                    window.updateHeaderAuthButton = updateHeaderAuthButton;
+
+                    window.handleHeaderAuthClick = function(e) {
+                        if (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }
+                        if (hasActiveRealSession()) {
+                            const menu = document.getElementById('header-auth-menu');
+                            if (!menu) return;
+                            const isHidden = menu.classList.contains('hidden') || menu.style.display === 'none';
+                            if (isHidden) {
+                                menu.classList.remove('hidden');
+                                menu.style.display = 'block';
+                                document.getElementById('header-auth-btn')?.setAttribute('aria-expanded', 'true');
+                            } else {
+                                menu.classList.add('hidden');
+                                menu.style.display = 'none';
+                                document.getElementById('header-auth-btn')?.setAttribute('aria-expanded', 'false');
+                            }
+                        } else {
+                            window.openDirectLoginModal();
+                        }
+                    };
+
+                    window.handleHeaderCompanySettingsClick = function() {
+                        const menu = document.getElementById('header-auth-menu');
+                        if (menu) {
+                            menu.classList.add('hidden');
+                            menu.style.display = 'none';
+                        }
+                        document.getElementById('company-settings-open')?.click();
+                    };
+
+                    window.handleHeaderSwitchAccountClick = function() {
+                        const menu = document.getElementById('header-auth-menu');
+                        if (menu) {
+                            menu.classList.add('hidden');
+                            menu.style.display = 'none';
+                        }
+                        window.openDirectLoginModal();
+                    };
+
+                    window.resetDirectLoginForm = function() {
+                        const form = document.getElementById('seacharter-login-form');
+                        if (form && typeof form.reset === 'function') {
+                            try { form.reset(); } catch (_) {}
+                        }
+
+                        const emailInput = document.getElementById('login-input-email');
+                        if (emailInput) {
+                            emailInput.value = '';
+                            try { emailInput.setAttribute('value', ''); } catch (_) {}
+                        }
+
+                        const passwordInput = document.getElementById('login-input-password');
+                        if (passwordInput) {
+                            passwordInput.value = '';
+                            passwordInput.type = 'password';
+                            try { passwordInput.setAttribute('value', ''); } catch (_) {}
+                            try { passwordInput.setAttribute('autocomplete', 'off'); } catch (_) {}
+                        }
+
+                        const toggleBtn = document.getElementById('login-toggle-password-btn');
+                        if (toggleBtn) {
+                            toggleBtn.textContent = '👁️‍🗨️';
+                            toggleBtn.setAttribute('title', 'Mostrar contraseña');
+                        }
+
+                        const errorEl = document.getElementById('login-error-msg');
+                        if (errorEl) {
+                            errorEl.textContent = '';
+                            errorEl.classList.add('hidden');
+                        }
+
+                        const regErrorEl = document.getElementById('register-error-msg');
+                        if (regErrorEl) {
+                            regErrorEl.textContent = '';
+                            regErrorEl.classList.add('hidden');
+                        }
+                    };
+
+                    window.openDirectLoginModal = function() {
+                        window.resetDirectLoginForm?.();
+                        if (typeof window.openRegisterModal === 'function') {
+                            window.openRegisterModal({ initialTab: 'login' });
+                        }
+                        if (typeof window.switchAuthTab === 'function') {
+                            window.switchAuthTab('login');
+                        }
+                        const modal = document.getElementById('seacharter-register-modal');
+                        if (modal) {
+                            modal.classList.remove('hidden');
+                        }
+                        setTimeout(() => {
+                            window.resetDirectLoginForm?.();
+                            const emailInput = document.getElementById('login-input-email');
+                            if (emailInput) {
+                                emailInput.focus();
+                                emailInput.select?.();
+                            }
+                        }, 50);
+                    };
+
+                    window.closeDirectLoginModal = function() {
+                        window.resetDirectLoginForm?.();
+                        if (typeof window.closeRegisterModal === 'function') {
+                            window.closeRegisterModal();
+                        } else {
+                            const modal = document.getElementById('seacharter-register-modal');
+                            if (modal) modal.classList.add('hidden');
+                        }
+                    };
+
+                    window.performDirectLogout = async function() {
+                        try {
+                            await fetch('/api/v1/owner/auth/logout', {
+                                method: 'POST',
+                                credentials: 'include'
+                            });
+                        } catch (_) {}
+
+                        // 1. Cerrar cualquier modal abierto
+                        try {
+                            const compModal = document.getElementById('company-settings');
+                            if (compModal && typeof compModal.close === 'function') {
+                                compModal.close();
+                            }
+                        } catch (_) {}
+                        try {
+                            const regModal = document.getElementById('seacharter-register-modal');
+                            if (regModal) regModal.classList.add('hidden');
+                        } catch (_) {}
+                        try {
+                            const upgModal = document.getElementById('plan-upgrade-modal-root');
+                            if (upgModal) upgModal.classList.add('hidden');
+                        } catch (_) {}
+
+                        // 2. Limpiar rigurosamente cualquier modo 60€ y candados antes de cambiar de tab
+                        if (typeof window.setCharterer60Mode === 'function') {
+                            window.setCharterer60Mode(false);
+                        }
+                        try {
+                            const plan60Keys = [
+                                'seacharter_access_mode_60',
+                                'seacharter_charterer_60',
+                                'seacharter_plan_60',
+                                'seacharter_charterer_plan',
+                                'seacharter_simulated_role',
+                                'seacharter_demo_role',
+                                'seacharter_access_mode'
+                            ];
+                            for (const k of plan60Keys) {
+                                sessionStorage.removeItem(k);
+                                localStorage.removeItem(k);
+                            }
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
+
+                        // 2. Limpiar sesión y almacenamiento
+                        window.currentUser = null;
+                        const keysToRemove = [
+                            'seacharter_user_id',
+                            'seacharter_user_role',
+                            'seacharter_account_role',
+                            'seacharter_organization_id',
+                            'seacharter_org_name',
+                            'seacharter_user_email',
+                            'seacharter_email',
+                            'seacharter_authenticated',
+                            'seacharter_owner_token',
+                            'seacharter_access_mode',
+                            'seacharter_is_superadmin',
+                            'seacharter_superadmin_privileged',
+                            'seacharter_demo_mode',
+                            'seacharter_is_demo',
+                            'seacharter_trial_days',
+                            'seacharter_trial_ends_at',
+                            'seacharter_full_name',
+                            'userId',
+                            'organizationId',
+                            'orgName',
+                            'token',
+                            'email',
+                            'user_role',
+                            'account_role',
+                            'access_mode'
+                        ];
+                        for (const k of keysToRemove) {
+                            try { sessionStorage.removeItem(k); } catch (_) {}
+                            try { localStorage.removeItem(k); } catch (_) {}
+                        }
+
+                        // 3. Resetear campos de contraseña y correo
+                        window.resetDirectLoginForm?.();
+
+                        // 4. Salir de portales privados y volver al mapa neutro sin sesión
+                        if (typeof window.setGlobalViewMode === 'function') {
+                            window.setGlobalViewMode('broker');
+                        }
+                        if (typeof switchTab === 'function') {
+                            switchTab('map');
+                        }
+
+                        const menu = document.getElementById('header-auth-menu');
+                        if (menu) {
+                            menu.classList.add('hidden');
+                            menu.style.display = 'none';
+                        }
+
+                        updateHeaderAuthButton();
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
+
+                        window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+                            detail: { user: null, session: null }
+                        }));
+                        window.updateUnauthGateState?.();
+                    };
+
+                    window.performDirectLogin = async function(email, password) {
+                        const res = await fetch('/api/v1/owner/auth/login', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify({ email, password })
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || !data.success) {
+                            throw new Error(data.error || 'Credenciales no válidas.');
+                        }
+
+                        const userId = data.user?.id || data.session?.userId || data.session?.token || '';
+                        const orgId = data.organization?.id || data.session?.organizationId || '';
+                        const orgName = data.organization?.name || data.session?.orgName || '';
+                        const userRole = String(data.user?.role || data.session?.role || 'CHARTERER').toUpperCase();
+                        const userEmail = data.user?.email || data.session?.email || email;
+                        const isSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || String(userEmail).toLowerCase() === 'chartering@chartercorepro.com';
+
+                        const effectiveRole = isSuperAdmin ? 'SUPER_ADMIN' : userRole;
+                        const effectiveOrgName = String(userEmail).toLowerCase() === 'chartering@chartercorepro.com' ? 'Charter Core PRO' : orgName;
+                        const effectiveSubStatus = isSuperAdmin ? 'ACTIVE' : (data.organization?.subscription_status || data.organization?.subscriptionStatus || '');
+
+                        window.currentUser = {
+                            id: userId,
+                            userId: userId,
+                            organizationId: orgId,
+                            organization_id: orgId,
+                            orgName: effectiveOrgName,
+                            email: userEmail,
+                            role: effectiveRole,
+                            fullName: data.user?.fullName || data.user?.full_name || data.session?.fullName || ''
+                        };
+
+                        if (isSuperAdmin) {
+                            if (typeof window.setCharterer60Mode === 'function') {
+                                window.setCharterer60Mode(false);
+                            }
+                            try {
+                                const plan60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role'];
+                                for (const k of plan60Keys) {
+                                    sessionStorage.removeItem(k);
+                                    localStorage.removeItem(k);
+                                }
+                                document.body?.classList?.remove('mode-charterer-60');
+                            } catch (_) {}
+                        }
+
+                        const storageEntries = {
+                            seacharter_user_id: userId,
+                            seacharter_user_role: effectiveRole,
+                            seacharter_account_role: isSuperAdmin ? 'super_admin' : effectiveRole.toLowerCase(),
+                            seacharter_organization_id: orgId,
+                            seacharter_org_name: effectiveOrgName,
+                            seacharter_user_email: userEmail,
+                            seacharter_email: userEmail,
+                            seacharter_authenticated: 'true',
+                            seacharter_owner_token: userId,
+                            seacharter_access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
+                            seacharter_subscription_status: effectiveSubStatus,
+                        };
+
+                        for (const [k, v] of Object.entries(storageEntries)) {
+                            if (v) {
+                                try { sessionStorage.setItem(k, String(v)); } catch (_) {}
+                                try { localStorage.setItem(k, String(v)); } catch (_) {}
+                            }
+                        }
+
+                        if (!isSuperAdmin) {
+                            try { sessionStorage.removeItem('seacharter_is_superadmin'); } catch (_) {}
+                            try { sessionStorage.removeItem('seacharter_superadmin_privileged'); } catch (_) {}
+                            try { localStorage.removeItem('seacharter_is_superadmin'); } catch (_) {}
+                            try { localStorage.removeItem('seacharter_superadmin_privileged'); } catch (_) {}
+                        } else {
+                            try { sessionStorage.setItem('seacharter_is_superadmin', 'true'); } catch (_) {}
+                            try { sessionStorage.setItem('seacharter_superadmin_privileged', 'true'); } catch (_) {}
+                            try { localStorage.setItem('seacharter_is_superadmin', 'true'); } catch (_) {}
+                            try { localStorage.setItem('seacharter_superadmin_privileged', 'true'); } catch (_) {}
+                            if (typeof window.setGlobalViewMode === 'function') {
+                                window.setGlobalViewMode('broker');
+                            }
+                        }
+
+                        const subStatus = data.organization?.subscription_status || data.organization?.subscriptionStatus || '';
+                        const isPlan60 = subStatus === 'BASIC_60';
+                        if (!isPlan60) {
+                            if (typeof window.setCharterer60Mode === 'function') {
+                                window.setCharterer60Mode(false);
+                            }
+                            try {
+                                sessionStorage.removeItem('seacharter_access_mode_60');
+                                document.body?.classList?.remove('mode-charterer-60');
+                            } catch (_) {}
+                        }
+
+                        updateHeaderAuthButton();
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
+
+                        window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+                            detail: { user: window.currentUser, session: data.session }
+                        }));
+                        window.updateUnauthGateState?.();
+
+                        if (isSuperAdmin) {
+                            if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('broker');
+                            if (typeof switchTab === 'function') switchTab('map');
+                        } else if (userRole === 'OWNER') {
+                            if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('owner');
+                            if (typeof switchTab === 'function') switchTab('OWNER');
+                        } else if (userRole === 'CHARTERER') {
+                            if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('charterer');
+                            if (typeof switchTab === 'function') switchTab('SHIPPER');
+                        } else {
+                            if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('broker');
+                            if (typeof switchTab === 'function') switchTab('BROKER');
+                        }
+
+                        window.resetDirectLoginForm?.();
+                        window.closeDirectLoginModal?.();
+                        return data;
+                    };
+
+                    window.hydrateHeaderAuth = async function() {
+                        updateHeaderAuthButton();
+                        window.updateUnauthGateState?.();
+                        try {
+                            const res = await fetch('/api/v1/owner/auth/me', { credentials: 'include' });
+                            if (res.ok) {
+                                const data = await res.json();
+                                if (data?.success && data.user) {
+                                    window.currentUser = {
+                                        id: data.user.id,
+                                        userId: data.user.id,
+                                        organizationId: data.organization?.id,
+                                        organization_id: data.organization?.id,
+                                        orgName: data.organization?.name,
+                                        email: data.user.email,
+                                        role: data.user.role,
+                                        fullName: data.user.fullName
+                                    };
+                                    try {
+                                        sessionStorage.setItem('seacharter_authenticated', 'true');
+                                        if (data.organization?.name) sessionStorage.setItem('seacharter_org_name', data.organization.name);
+                                        if (data.user.email) sessionStorage.setItem('seacharter_user_email', data.user.email);
+                                        if (data.user.role) sessionStorage.setItem('seacharter_user_role', data.user.role);
+                                    } catch (_) {}
+                                    updateHeaderAuthButton();
+                                    window.updateUnauthGateState?.();
+                                }
+                            }
+                        } catch (_) {}
+                        window.updateUnauthGateState?.();
+                    };
+
+                    let standbyAnimId = null;
+                    let isStandbyRotating = false;
+                    let standbyRetryTimer = null;
+                    let standbyRetryCount = 0;
+                    let globeRotationActivated = false;
+
+                    function startMapEarthStandbyRotation() {
+                        if (isStandbyRotating) return;
+                        isStandbyRotating = true;
+                        globeRotationActivated = false;
+                        standbyRetryCount = 0;
+
+                        if (typeof switchTab === 'function') {
+                            try { switchTab('map'); } catch (_) {}
+                        }
+
+                        try {
+                            if (window.GlobalFleetGlobe?.updateVessels) {
+                                window.GlobalFleetGlobe.updateVessels([], 'main');
+                            }
+                        } catch (_) {}
+
+                        if (typeof ensureRouteMapReady === 'function') {
+                            try { ensureRouteMapReady('map-host'); } catch (_) {}
+                        }
+
+                        function tryActivateGlobeControls() {
+                            if (!isStandbyRotating || globeRotationActivated) return;
+                            if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.setAutoRotate === 'function') {
+                                const inst = window.GlobalFleetGlobe.getInstance?.('main');
+                                if (inst) {
+                                    window.GlobalFleetGlobe.setAutoRotate(true, 'main', 0.8);
+                                    if (typeof window.GlobalFleetGlobe.focusCoordinates === 'function') {
+                                        window.GlobalFleetGlobe.focusCoordinates(18, -24, 'main', 2.5, 600);
+                                    }
+                                    globeRotationActivated = true;
+                                    return;
+                                }
+                            }
+                            if (standbyRetryCount < 25) {
+                                standbyRetryCount++;
+                                standbyRetryTimer = setTimeout(tryActivateGlobeControls, 120);
+                            }
+                        }
+                        tryActivateGlobeControls();
+
+                        function rotateStep() {
+                            if (!isStandbyRotating) return;
+
+                            // 1. Si Three.js / Globe.gl está activo, actualizar sus controles para el avance de frame
+                            if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.updateControls === 'function') {
+                                window.GlobalFleetGlobe.updateControls('main');
+                            }
+
+                            // 2. Si MapLibre / Mapbox GL estuviera activo como motor
+                            const mapInstance = window.map || (typeof map !== 'undefined' ? map : null);
+                            if (mapInstance && typeof mapInstance.getCenter === 'function' && typeof mapInstance.jumpTo === 'function') {
+                                try {
+                                    if (typeof mapInstance.setProjection === 'function') {
+                                        try { mapInstance.setProjection({ name: 'globe' }); } catch (_) {}
+                                    }
+                                    const isLoaded = typeof mapInstance.isStyleLoaded === 'function' ? mapInstance.isStyleLoaded() : true;
+                                    if (isLoaded) {
+                                        const center = mapInstance.getCenter();
+                                        if (center && typeof center.lng === 'number') {
+                                            const newLng = center.lng + 0.075;
+                                            const normalizedLng = newLng > 180 ? newLng - 360 : newLng;
+                                            mapInstance.jumpTo({
+                                                center: [normalizedLng, 18],
+                                                zoom: (typeof mapInstance.getZoom === 'function' && mapInstance.getZoom() > 2.5) ? 1.5 : (mapInstance.getZoom ? mapInstance.getZoom() : 1.5),
+                                                pitch: 0
+                                            });
+                                        }
+                                    }
+                                } catch (_) {}
+                            }
+
+                            standbyAnimId = requestAnimationFrame(rotateStep);
+                        }
+
+                        if (standbyAnimId) cancelAnimationFrame(standbyAnimId);
+                        standbyAnimId = requestAnimationFrame(rotateStep);
+                    }
+                    window.startMapEarthStandbyRotation = startMapEarthStandbyRotation;
+
+                    function stopMapEarthStandbyRotation() {
+                        isStandbyRotating = false;
+                        globeRotationActivated = false;
+                        if (standbyRetryTimer) {
+                            clearTimeout(standbyRetryTimer);
+                            standbyRetryTimer = null;
+                        }
+                        if (standbyAnimId) {
+                            cancelAnimationFrame(standbyAnimId);
+                            standbyAnimId = null;
+                        }
+                        if (window.GlobalFleetGlobe && typeof window.GlobalFleetGlobe.setAutoRotate === 'function') {
+                            try { window.GlobalFleetGlobe.setAutoRotate(false, 'main'); } catch (_) {}
+                        }
+                    }
+                    window.stopMapEarthStandbyRotation = stopMapEarthStandbyRotation;
+
+                    function isGuestOrInviteActive() {
+                        if (typeof window === 'undefined') return false;
+                        try {
+                            if (sessionStorage.getItem('seacharter_is_broker_guest') === 'true' || window.__seacharter_is_broker_guest === true) {
+                                return true;
+                            }
+                            const p = window.location?.pathname || '';
+                            if (p.includes('-invite') || p.includes('circular-offer')) {
+                                return true;
+                            }
+                            const search = window.location?.search || '';
+                            if (/[?&](guest_token|invite|register|token)=/i.test(search)) {
+                                return true;
+                            }
+                            // ref= SOLO se considera invitación si va acompañado de email= o role=
+                            if (/[?&]ref=/i.test(search) && (/[?&]email=/i.test(search) || /[?&]role=/i.test(search))) {
+                                return true;
+                            }
+                        } catch (_) {}
+                        return false;
+                    }
+                    window.isGuestOrInviteActive = isGuestOrInviteActive;
+
+                    function updateUnauthGateState() {
+                        const gate = document.getElementById('seacharter-unauth-gate');
+                        const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
+                        const isSpecialInvite = isGuestOrInviteActive();
+
+                        if (!hasSession && !isSpecialInvite) {
+                            document.body?.classList?.add('seacharter-unauth-locked');
+                            if (gate) {
+                                gate.classList.remove('hidden');
+                                gate.style.display = 'flex';
+                                gate.setAttribute('aria-hidden', 'false');
+                            }
+                            startMapEarthStandbyRotation();
+                        } else {
+                            document.body?.classList?.remove('seacharter-unauth-locked');
+                            if (gate) {
+                                gate.classList.add('hidden');
+                                gate.style.display = 'none';
+                                gate.setAttribute('aria-hidden', 'true');
+                            }
+                            stopMapEarthStandbyRotation();
+                        }
+                    }
+                    window.updateUnauthGateState = updateUnauthGateState;
+
+                    document.addEventListener('click', function(e) {
+                        const menu = document.getElementById('header-auth-menu');
+                        const btn = document.getElementById('header-auth-btn');
+                        if (menu && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+                            menu.classList.add('hidden');
+                            menu.style.display = 'none';
+                            btn?.setAttribute('aria-expanded', 'false');
+                        }
+                    });
+
+                    document.addEventListener('keydown', function(e) {
+                        if (e.key === 'Escape') {
+                            const menu = document.getElementById('header-auth-menu');
+                            if (menu && !menu.classList.contains('hidden') && menu.style.display !== 'none') {
+                                menu.classList.add('hidden');
+                                menu.style.display = 'none';
+                                document.getElementById('header-auth-btn')?.setAttribute('aria-expanded', 'false');
+                            }
+                            window.closeDirectLoginModal?.();
+                        }
+                    });
+
+                    window.addEventListener('seacharter:auth-changed', function() {
+                        updateHeaderAuthButton();
+                        if (typeof window.updateSidebarRolePill === 'function') {
+                            window.updateSidebarRolePill();
+                        }
+                        window.updateUnauthGateState?.();
+                    });
+
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', () => {
+                            window.hydrateHeaderAuth();
+                            window.updateUnauthGateState();
+                        });
+                    } else {
+                        window.hydrateHeaderAuth();
+                        window.updateUnauthGateState();
+                    }
+                })();
+            </script>
+
             <!-- Botón Colapsar Cabecera de Navegación -->
             <button
                 type="button"
@@ -11952,6 +12860,50 @@
             </button>
         </div>
     </header>
+
+    <!-- OVERLAY DE BLOQUEO CORPORATIVO (STANDBY CUANDO NO HAY SESIÓN) -->
+    <div id="seacharter-unauth-gate" class="hidden" aria-hidden="true">
+        <div id="unauth-gate-brand-right" class="select-none pointer-events-auto notranslate" translate="no">
+            <!-- Píldora superior minimalista (misma estética del header) -->
+            <div
+                class="unauth-gate-pill inline-flex items-center gap-2"
+                style="background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; border-radius: 9999px; padding: 5px 12px;"
+            >
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; background-color: #38bdf8; box-shadow: 0 0 8px #38bdf8; display: inline-block;"></span>
+                <span style="color: #f8fafc !important; -webkit-text-fill-color: #f8fafc !important; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; font-family: inherit;">
+                    ACCESO RESTRINGIDO · SESIÓN REQUERIDA
+                </span>
+            </div>
+
+            <!-- Título de marca idéntico al header con pastilla PRO -->
+            <div class="flex items-center justify-end" style="line-height: 1.1;">
+                <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-size: 24px; font-weight: 900; letter-spacing: 0.02em; line-height: 1.1; font-family: inherit;">
+                    CHARTER CORE
+                </span>
+                <span
+                    class="pastilla-pro-unauth inline-flex items-center justify-center select-none"
+                    style="background: #ffffff !important; background-color: #ffffff !important; color: #082538 !important; -webkit-text-fill-color: #082538 !important; border: none !important; border-radius: 9999px; font-size: 11px; font-weight: 800; padding: 2px 8px; margin-left: 6px; vertical-align: middle; line-height: 1.2;"
+                >PRO</span>
+            </div>
+
+            <!-- Subtítulo limpio -->
+            <p style="color: #cbd5e1 !important; -webkit-text-fill-color: #cbd5e1 !important; font-size: 12px; font-weight: 500; letter-spacing: 0.02em; margin: 0; font-family: inherit;">
+                SeaCharter Core PRO · Private Maritime Suite
+            </p>
+
+            <!-- Línea sutil de acción clicable -->
+            <button
+                type="button"
+                id="unauth-gate-login-trigger"
+                data-allow-charterer-60="true"
+                onclick="window.openDirectLoginModal ? window.openDirectLoginModal() : null"
+                class="hover:underline transition-all"
+                style="background: transparent !important; background-color: transparent !important; border: none !important; box-shadow: none !important; color: #7dd3fc !important; -webkit-text-fill-color: #7dd3fc !important; font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 4px 0; outline: none; font-family: inherit;"
+            >
+                Pulsa Acceder para iniciar sesión →
+            </button>
+        </div>
+    </div>
 
     <!-- WORKSPACE CON SIDEBAR IZQUIERDO Y CONTENEDOR PRINCIPAL -->
     <div id="app-body-container" class="app-body-container flex-1 flex flex-row overflow-hidden relative w-full min-h-0">
@@ -12187,12 +13139,6 @@
                             </button>
                         </li>
                         <li class="tools-dropdown-item">
-                            <button id="company-settings-open" type="button" class="tools-dropdown-action" title="Configuración de Empresa" aria-label="Configuración de Empresa">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 21V3h12v18M16 9h4v12M8 7h4M8 11h4M8 15h4M2 21h20"/></svg>
-                                <span>Configuración de Empresa</span>
-                            </button>
-                        </li>
-                        <li class="tools-dropdown-item">
                             <button id="load-session-btn" onclick="loadAuditSession()" class="tools-dropdown-action" title="Cargar Sesión" aria-label="Cargar Sesión">
                                 <svg class="header-utility-icon w-4 h-4 text-slate-600" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -12202,17 +13148,9 @@
                                 <span>Cargar Sesión</span>
                             </button>
                         </li>
-                        <li class="tools-dropdown-item">
-                            <button onclick="exitAuditSession(); closeMobileSessionMenu();" data-allow-charterer-60="true" class="tools-dropdown-action" title="Salir" aria-label="Salir">
-                                <svg class="header-utility-icon w-4 h-4 text-slate-600" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                                    <polyline points="16 17 21 12 16 7" />
-                                    <line x1="21" y1="12" x2="9" y2="12" />
-                                </svg>
-                                <span>Salir</span>
-                            </button>
-                        </li>
                     </ul>
+                    <!-- Trigger oculto para interoperabilidad con src/tenant-settings.js sin duplicar en menú visual -->
+                    <button id="company-settings-open" type="button" class="hidden sr-only" style="display: none !important;" aria-hidden="true" tabindex="-1"></button>
                 </div>
 
                 <!-- Selector de Idioma (Sidebar) -->
@@ -36906,6 +37844,18 @@ function createRouteAnchorElement(type) {
 
             window.isCharterer60Mode = function() {
                 try {
+                    // Si NO hay sesión activa real o es Super Admin, NUNCA es modo 60€
+                    if (typeof window.hasActiveRealSession === 'function' && !window.hasActiveRealSession()) {
+                        return false;
+                    }
+                    const isSuper = (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                     localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                     (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                     String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
+                    if (isSuper) {
+                        return false;
+                    }
+
                     const accessMode = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
                     const chartererPlan = String(window.__seacharter_charterer_plan || sessionStorage.getItem('seacharter_charterer_plan') || localStorage.getItem('seacharter_charterer_plan') || '').toUpperCase();
                     const accountRole = (sessionStorage.getItem(ROLE_LOCK_KEY) || localStorage.getItem(ROLE_LOCK_KEY) || '').toLowerCase();
@@ -36993,7 +37943,7 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
-                            <span class="truncate">Simular Armador (OWN)</span>
+                            <span class="truncate">Armador (OWN)</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
                             <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-indigo-100 font-mono text-indigo-700">FLOTA</span>
@@ -37005,10 +37955,10 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
-                            <span class="truncate">Cargador · PRO</span>
+                            <span class="truncate">Cargador (CHR)</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
-                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">PRO</span>
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-emerald-100 font-mono text-emerald-700">CHR</span>
                             ${caretHtml}
                         </span>
                     `;
@@ -37029,10 +37979,10 @@ function createRouteAnchorElement(type) {
                     pill.innerHTML = `
                         <span class="flex items-center gap-1.5 min-w-0 truncate">
                             <span class="w-2 h-2 rounded-full bg-sky-600 shrink-0"></span>
-                            <span class="truncate">Bróker · Full</span>
+                            <span class="truncate">Bróker (BRK)</span>
                         </span>
                         <span class="flex items-center gap-1 shrink-0">
-                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700">MULTI</span>
+                            <span class="text-[9px] uppercase px-1 py-0.2 rounded bg-sky-100 font-mono text-sky-700">BRK</span>
                             ${caretHtml}
                         </span>
                     `;
@@ -37069,7 +38019,7 @@ function createRouteAnchorElement(type) {
                     <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:4px; margin-bottom:6px; border-bottom:1px solid #1e293b;">
                         <span style="font-size:9px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.05em; display:flex; align-items:center; gap:4px;">
                             <span style="width:6px; height:6px; border-radius:50%; background:#a855f7;"></span>
-                            Simulador de Perfil / Rol
+                            Perfil / Rol Activo
                         </span>
                         <button type="button" data-switcher-close="true" data-allow-charterer-60="true" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:13px; line-height:1; padding:0 2px;" title="Cerrar">&times;</button>
                     </div>
@@ -37083,23 +38033,23 @@ function createRouteAnchorElement(type) {
                     <button type="button" data-switch-role="owner" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'owner' ? '#4338ca' : '#1e293b'}; color:${!isMode60 && accountRole === 'owner' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'owner' ? '#ffffff' : '#6366f1'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Simular Armador (OWN)</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Armador (OWN)</span>
                         </span>
                         <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'owner' ? '#c7d2fe' : '#818cf8'}; flex-shrink:0; margin-left:4px;">FLOTA</span>
                     </button>
                     <button type="button" data-switch-role="broker" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#0284c7' : '#1e293b'}; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#ffffff' : '#38bdf8'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Bróker · Full</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Bróker (BRK)</span>
                         </span>
-                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#bae6fd' : '#38bdf8'}; flex-shrink:0; margin-left:4px;">BROKER</span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && (accountRole === 'broker' || accountRole === 'BROKER') ? '#bae6fd' : '#38bdf8'}; flex-shrink:0; margin-left:4px;">BRK</span>
                     </button>
                     <button type="button" data-switch-role="charterer" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; margin-bottom:3px; background:${!isMode60 && accountRole === 'charterer' ? '#047857' : '#1e293b'}; color:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                             <span style="width:8px; height:8px; border-radius:50%; background:${!isMode60 && accountRole === 'charterer' ? '#ffffff' : '#10b981'}; flex-shrink:0;"></span>
-                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador · PRO</span>
+                            <span style="overflow:hidden; text-overflow:ellipsis;">Cargador (CHR)</span>
                         </span>
-                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">PRO</span>
+                        <span style="font-size:9px; font-family:monospace; color:${!isMode60 && accountRole === 'charterer' ? '#a7f3d0' : '#34d399'}; flex-shrink:0; margin-left:4px;">CHR</span>
                     </button>
                     <button type="button" data-switch-role="plan60" data-allow-charterer-60="true" style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:6px 8px; border-radius:6px; cursor:pointer; text-align:left; font-size:11px; font-weight:600; border:none; background:${isMode60 ? '#b45309' : '#1e293b'}; color:${isMode60 ? '#ffffff' : '#f1f5f9'};">
                         <span style="display:flex; align-items:center; gap:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
@@ -37551,6 +38501,17 @@ function createRouteAnchorElement(type) {
             };
 
             window.openPlanUpgradeModal = function(moduleLabel) {
+                // Si NO hay sesión activa o es Super Admin, no disparar modal de upgrade
+                if (typeof window.hasActiveRealSession === 'function' && !window.hasActiveRealSession()) {
+                    return;
+                }
+                const isSuperUser = (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                     localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                     (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                     String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
+                if (isSuperUser) {
+                    return;
+                }
                 window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', {
                     detail: { moduleLabel: moduleLabel || 'Módulo Avanzado' }
                 }));
@@ -37602,8 +38563,26 @@ function createRouteAnchorElement(type) {
             // Hidratación automática no intrusiva desde la sesión autenticada
             async function hydrateAccountRoleLock() {
                 try {
-                    // Si el modo Cargador 60€ está activado o simulado explícitamente, preservarlo y no sobrescribir
-                    if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                    const isSuperUserSession = (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                                localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                                (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                                (localStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                                String(sessionStorage.getItem('seacharter_user_email') || localStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
+
+                    if (isSuperUserSession) {
+                        window.setCharterer60Mode?.(false);
+                        try {
+                            const p60Keys = ['seacharter_access_mode_60', 'seacharter_charterer_60', 'seacharter_plan_60', 'seacharter_simulated_role', 'seacharter_demo_role'];
+                            for (const k of p60Keys) {
+                                sessionStorage.removeItem(k);
+                                localStorage.removeItem(k);
+                            }
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } catch (_) {}
+                    }
+
+                    // Si el modo Cargador 60€ está activado o simulado explícitamente y NO es superadmin, preservarlo y no sobrescribir
+                    if (!isSuperUserSession && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
                         return;
                     }
                     const res = await fetch('/api/v1/owner/auth/me?_ts=' + Date.now(), { cache: 'no-store' });
@@ -37614,10 +38593,18 @@ function createRouteAnchorElement(type) {
                             const userRole = String(data.user?.role || '').toUpperCase();
                             const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
                             const subStatus = String(data.organization?.subscriptionStatus || data.session?.subscriptionStatus || '').toUpperCase();
-                            const isSuperOrDemo = isDemoAccount || userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+                            const isSuperOrDemo = isSuperUserSession || isDemoAccount || userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || String(data.user?.email || '').toLowerCase() === 'chartering@chartercorepro.com';
 
                             if (isSuperOrDemo) {
-                                try { sessionStorage.setItem(PRIVILEGED_KEY, 'true'); } catch (_) {}
+                                try {
+                                    sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                                    sessionStorage.setItem('seacharter_is_superadmin', 'true');
+                                    sessionStorage.setItem('seacharter_superadmin_privileged', 'true');
+                                    localStorage.setItem('seacharter_is_superadmin', 'true');
+                                    localStorage.setItem('seacharter_superadmin_privileged', 'true');
+                                    window.setCharterer60Mode?.(false);
+                                    document.body?.classList?.remove('mode-charterer-60');
+                                } catch (_) {}
                             }
 
                             // Cuentas de captación / TRIAL / Consignatarios: ancladas estrictamente en Modo Cargador 60€
