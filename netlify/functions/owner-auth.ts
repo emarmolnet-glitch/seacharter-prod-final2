@@ -56,9 +56,38 @@ export default async (request: Request, _context: Context) => {
     // GET /api/v1/owner/auth/me -> Returns current user, org & subscription
     // ------------------------------------------------------------------------
     if (request.method === 'GET') {
+      // Si NO viene una cookie seacharter_user_id válida ni cabecera explícita de sesión autenticada,
+      // devolver HTTP 401 { success: false, authenticated: false } y NUNCA hacer fallback silencioso.
+      const cookieHeader = request.headers.get('cookie') || '';
+      let cookieUserId = '';
+      if (cookieHeader) {
+        const cookies = Object.fromEntries(
+          cookieHeader.split(';').map(c => {
+            const [k, v] = c.trim().split('=');
+            return [k, decodeURIComponent(v || '')];
+          })
+        );
+        cookieUserId = cookies['seacharter_user_id'] || cookies['owner_user_id'] || '';
+      }
+      const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+      const xUserId = request.headers.get('x-user-id')?.trim() || '';
+      const xRole = request.headers.get('x-role')?.trim() || '';
+      const queryUserId = url.searchParams.get('session_user_id') || url.searchParams.get('user_id') || '';
+
+      if (!cookieUserId && !authHeader && !xUserId && !xRole && !queryUserId) {
+        return Response.json({
+          success: false,
+          authenticated: false,
+          error: 'No se pudo verificar la sesión. Proporcione credenciales válidas o inicie sesión (HTTP 401 Unauthorized).'
+        }, {
+          status: 401,
+          headers: { 'Access-Control-Allow-Origin': '*' }
+        });
+      }
+
       const auth = await authenticateOwnerRequest(request);
       if (!auth.session) {
-        return Response.json({ success: false, error: auth.error }, { status: auth.status });
+        return Response.json({ success: false, authenticated: false, error: auth.error }, { status: auth.status, headers: { 'Access-Control-Allow-Origin': '*' } });
       }
 
       const isSuperUser = String(auth.session.email || '').toLowerCase() === 'chartering@chartercorepro.com' ||

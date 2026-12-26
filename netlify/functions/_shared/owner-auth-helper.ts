@@ -392,6 +392,12 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   // Si no se proporcionó candidateId o es obsoleto/no existe en BD:
   // Fallback demo seguro por rol (salvo que esté desactivado explícitamente con DISABLE_DEMO_FALLBACK=true)
   if (rows.length === 0) {
+    const isAuthMe = url.pathname.toLowerCase().endsWith('/auth/me');
+    // En /auth/me, si NO se proporcionó candidateId válido en BD ni una cabecera de rol explícita, NUNCA hacer fallback demo
+    if (isAuthMe && !xRole) {
+      return null;
+    }
+
     const allowDemoFallback = process.env.DISABLE_DEMO_FALLBACK !== 'true';
 
     if (!allowDemoFallback) {

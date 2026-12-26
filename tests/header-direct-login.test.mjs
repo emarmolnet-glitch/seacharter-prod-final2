@@ -1,14 +1,44 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readFileSync } from 'node:fs';
+import { readFile as readFileAsync } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
+import esbuild from 'esbuild';
+
+const require = createRequire(import.meta.url);
+
+function loadTs(relPath) {
+  const fullPath = path.resolve(relPath);
+  const code = readFileSync(fullPath, 'utf8');
+  const compiled = esbuild.transformSync(code, { loader: 'ts', format: 'cjs' }).code;
+  const mod = { exports: {} };
+  const customRequire = (p) => {
+    if (p.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(fullPath), p);
+      if (path.extname(resolved) === '') {
+        const withTs = resolved + '.ts';
+        return loadTs(withTs);
+      }
+      const withTs = resolved.replace(/\.js$/, '.ts');
+      return loadTs(withTs);
+    }
+    return require(p);
+  };
+  const fn = new Function('module', 'exports', 'require', compiled);
+  fn(mod, mod.exports, customRequire);
+  return mod.exports;
+}
+
+const authHandler = loadTs('./netlify/functions/owner-auth.ts').default;
 
 const [indexHtml, ownerAuthTs, registerCaptureJs, tenantSettingsJs, tenantSettingsCss] = await Promise.all([
-  readFile(new URL('../index.html', import.meta.url), 'utf8'),
-  readFile(new URL('../netlify/functions/owner-auth.ts', import.meta.url), 'utf8'),
-  readFile(new URL('../src/utils/registerCaptureHook.mjs', import.meta.url), 'utf8'),
-  readFile(new URL('../src/tenant-settings.js', import.meta.url), 'utf8'),
-  readFile(new URL('../src/tenant-settings.css', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../index.html', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../netlify/functions/owner-auth.ts', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../src/utils/registerCaptureHook.mjs', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../src/tenant-settings.js', import.meta.url), 'utf8'),
+  readFileAsync(new URL('../src/tenant-settings.css', import.meta.url), 'utf8'),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -212,4 +242,144 @@ test('6. Pantalla de bloqueo #seacharter-unauth-gate, clase seacharter-unauth-lo
   // 8. registerCaptureHook.mjs e index.html limpian modo 60 para isSuperAdmin
   assert.match(registerCaptureJs, /isSuperAdmin[\s\S]*?seacharter_access_mode_60[\s\S]*?mode-charterer-60/, 'registerCaptureHook.mjs debe limpiar modo 60 para isSuperAdmin');
   assert.match(indexHtml, /isSuperAdmin[\s\S]*?seacharter_access_mode_60[\s\S]*?mode-charterer-60/, 'index.html debe limpiar modo 60 para isSuperAdmin');
+
+  // 9. Ocultación del sidebar izquierdo bajo seacharter-unauth-locked y anclaje a la derecha de Acceder
+  assert.match(indexHtml, /body\.seacharter-unauth-locked\s+#app-navigation-sidebar\s*\{[\s\S]*?display:\s*none\s*!important/, 'body.seacharter-unauth-locked debe ocultar #app-navigation-sidebar con display: none !important');
+  assert.match(indexHtml, /body\.seacharter-unauth-locked[\s\S]*?\.header-actions-right[\s\S]*?margin-left:\s*auto\s*!important/, 'body.seacharter-unauth-locked debe forzar margin-left: auto !important en la zona derecha del header');
+
+  // 10. Backend: GET /api/v1/owner/auth/me sin sesión/cookie responde HTTP 401 y NUNCA hace fallback a Naviera Atlántico Sur SL
+  assert.match(ownerAuthTs, /if\s*\(!cookieUserId\s*&&\s*!authHeader\s*&&\s*!xUserId\s*&&\s*!xRole\s*&&\s*!queryUserId\)\s*\{[\s\S]*?status:\s*401/, 'owner-auth.ts debe verificar ausencia de credenciales y responder 401');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 7: Modo Cargador Básico (60€) funcional para Super User al seleccionarlo manualmente
+// ---------------------------------------------------------------------------
+test('7. Modo Cargador Básico (60€) funcional para Super User al seleccionarlo manualmente vía data-switch-role="plan60"', async () => {
+  // a) Comprobación de respuesta 401 sin sesión en backend
+  const unauthReq = new Request('http://localhost/api/v1/owner/auth/me', {
+    method: 'GET',
+  });
+  const unauthRes = await authHandler(unauthReq, {});
+  assert.equal(unauthRes.status, 401, 'Sin sesión debe responder HTTP 401');
+  const unauthData = await unauthRes.json();
+  assert.equal(unauthData.success, false);
+  assert.equal(unauthData.authenticated, false);
+  assert.notEqual(unauthData.organization?.name, 'Naviera Atlántico Sur SL');
+
+  // b) Evaluar funciones isCharterer60Mode y openPlanUpgradeModal en entorno simulado
+  const is60Start = indexHtml.indexOf('window.isCharterer60Mode = function() {');
+  const is60End = indexHtml.indexOf('window.getAccountRoleLock = function() {', is60Start);
+  assert.ok(is60Start !== -1 && is60End !== -1, 'isCharterer60Mode debe estar declarado');
+  const is60Code = indexHtml.slice(is60Start, is60End);
+
+  const upgradeModalStart = indexHtml.indexOf('window.openPlanUpgradeModal = function(moduleLabel) {');
+  const upgradeModalEnd = indexHtml.indexOf('const applyCharterer60Startup = function() {', upgradeModalStart);
+  assert.ok(upgradeModalStart !== -1 && upgradeModalEnd !== -1, 'openPlanUpgradeModal debe estar declarado');
+  const upgradeModalCode = indexHtml.slice(upgradeModalStart, upgradeModalEnd);
+
+  const mockStorage = new Map();
+  const dispatchedEvents = [];
+
+  const sandbox = {
+    sessionStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    localStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    document: {
+      body: { classList: { contains: () => false, add: () => {}, remove: () => {} } },
+      getElementById: () => null,
+    },
+    window: {
+      hasActiveRealSession: () => true,
+      dispatchEvent: (evt) => dispatchedEvents.push(evt),
+    },
+    CustomEvent: class CustomEvent {
+      constructor(type, init) {
+        this.type = type;
+        this.detail = init?.detail !== undefined ? init.detail : init;
+      }
+    },
+  };
+  sandbox.window.sessionStorage = sandbox.sessionStorage;
+  sandbox.window.localStorage = sandbox.localStorage;
+
+  const script = `
+    const STORAGE_KEY = 'seacharter_access_mode';
+    const ROLE_LOCK_KEY = 'seacharter_account_role';
+    ${is60Code}
+    ${upgradeModalCode}
+  `;
+  vm.runInNewContext(script, sandbox);
+
+  // 1. Al entrar como Super User normal, isCharterer60Mode() debe retornar false
+  mockStorage.set('seacharter_is_superadmin', 'true');
+  mockStorage.set('seacharter_account_role', 'super_admin');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'Super User por defecto debe tener isCharterer60Mode() === false');
+
+  // openPlanUpgradeModal no debe disparar eventos para Super User libre
+  dispatchedEvents.length = 0;
+  sandbox.window.openPlanUpgradeModal('Resumen');
+  assert.equal(dispatchedEvents.length, 0, 'openPlanUpgradeModal no debe disparar para Super User libre');
+
+  // 2. Al seleccionar plan60 explícitamente como Super User, isCharterer60Mode() retorna true
+  mockStorage.set('seacharter_superadmin_explicit_plan60', 'true');
+  mockStorage.set('seacharter_account_role', 'charterer');
+  assert.equal(sandbox.window.isCharterer60Mode(), true, 'Super User con plan60 explícito debe retornar true');
+
+  // openPlanUpgradeModal sí debe disparar evento para auditar el modal
+  sandbox.window.openPlanUpgradeModal('Calculadora');
+  assert.equal(dispatchedEvents.length, 1, 'openPlanUpgradeModal debe disparar evento en modo 60€ auditado');
+  assert.equal(dispatchedEvents[0].type, 'shipper:plan-upgrade-required');
+  assert.equal(dispatchedEvents[0].detail.moduleLabel, 'Calculadora');
+
+  // 3. Al cambiar a otro rol (p.ej. super_admin u owner), se limpia la bandera y vuelve a false
+  mockStorage.delete('seacharter_superadmin_explicit_plan60');
+  mockStorage.set('seacharter_account_role', 'super_admin');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'Al cambiar de rol se desactiva modo 60€');
+
+  // 4. Sin sesión activa real (hasActiveRealSession() === false), devuelve false
+  sandbox.window.hasActiveRealSession = () => false;
+  mockStorage.set('seacharter_superadmin_explicit_plan60', 'true');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'Sin sesión activa debe retornar siempre false');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 8: Validación de sintaxis JS de todos los bloques <script> inline de index.html
+// ---------------------------------------------------------------------------
+test('8. Validación de sintaxis JS de todos los bloques <script> inline de index.html', () => {
+  const scriptTagRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match;
+  let scriptCount = 0;
+  const syntaxErrors = [];
+
+  while ((match = scriptTagRegex.exec(indexHtml)) !== null) {
+    const attrs = match[1];
+    const code = match[2];
+
+    // Ignorar scripts externos con src=
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    // Ignorar JSON-LD o scripts de datos
+    if (/type\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) continue;
+
+    scriptCount++;
+    try {
+      esbuild.transformSync(code, { loader: 'js' });
+    } catch (err) {
+      const lineInHtml = indexHtml.slice(0, match.index).split('\n').length;
+      syntaxErrors.push({ scriptIndex: scriptCount, lineInHtml, message: err.message });
+    }
+  }
+
+  assert.ok(scriptCount >= 10, `Debe haber al menos 10 scripts inline validados (encontrados: ${scriptCount})`);
+  assert.equal(
+    syntaxErrors.length,
+    0,
+    `Se encontraron ${syntaxErrors.length} errores de sintaxis en scripts inline: ${JSON.stringify(syntaxErrors, null, 2)}`
+  );
 });
