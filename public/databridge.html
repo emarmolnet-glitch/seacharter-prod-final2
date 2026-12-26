@@ -2029,9 +2029,21 @@
             if (!data) return;
             if (data.type === 'MULTIMODAL_LEDGER_SYNC' && data.payload) {
                 addMultimodalLedgerItem(data.payload);
-            } else if (data.type === 'active_core_pro_session' || data.type === 'contract-reference:changed' || data.type === 'SEACHARTER_SESSION_UPDATE') {
-                const ref = extractReferenceFromValue(data.reference || data.payload || data);
-                if (ref) updateActiveCoreProSession({ reference: ref, timestamp: Date.now() });
+            } else if (data.type === 'COREPRO_SYNC_SESSION' || data.type === 'active_core_pro_session' || data.type === 'contract-reference:changed' || data.type === 'SEACHARTER_SESSION_UPDATE') {
+                const ref = extractReferenceFromValue(data.ref || data.reference || data.payload || data);
+                if (ref) updateActiveCoreProSession({ reference: ref, role: data.role, view: data.view, uid: data.uid, org: data.org, timestamp: Date.now() });
+                if (data.role) {
+                    try { sessionStorage.setItem('databridge_active_role', data.role); } catch (_) {}
+                }
+                if (data.view) {
+                    try { sessionStorage.setItem('databridge_active_view', data.view); } catch (_) {}
+                }
+                if (data.uid) {
+                    try { sessionStorage.setItem('databridge_active_uid', data.uid); } catch (_) {}
+                }
+                if (data.org) {
+                    try { sessionStorage.setItem('databridge_active_org', data.org); } catch (_) {}
+                }
             } else if (data.type === 'active_core_pro_session_cleared') {
                 updateActiveCoreProSession(null);
             }

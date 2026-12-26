@@ -482,6 +482,66 @@ export default async (req: Request) => {
 
     const persisted = result.rows[0];
 
+    // Persistir la sesión activa asociada a (user_id, organization_id, role, ref) en Neon
+    const userId = String(parsedBody.user_id || parsedBody.userId || "").trim();
+    const orgId = String(parsedBody.organization_id || parsedBody.organizationId || "").trim();
+    const role = String(parsedBody.role || "").trim();
+    const view = String(parsedBody.view || "").trim();
+
+    if (userId) {
+      try {
+        const sessionPayload = {
+          user_id: userId,
+          organization_id: orgId || null,
+          role: role || null,
+          view: view || null,
+          reference: currentSessionRef || null,
+          updated_at: new Date().toISOString(),
+        };
+
+        const sessionId = `user_${userId}`;
+        await pool.query(
+          `INSERT INTO user_sessions (session_id, current_session_ref, session_data, updated_at)
+           VALUES ($1, $2, $3::jsonb, NOW())
+           ON CONFLICT (session_id) DO UPDATE
+           SET current_session_ref = EXCLUDED.current_session_ref,
+               session_data = user_sessions.session_data || EXCLUDED.session_data,
+               updated_at = NOW()`,
+          [sessionId, currentSessionRef || "", JSON.stringify(sessionPayload)]
+        );
+
+        await pool.query(
+          `INSERT INTO app_state (key, value, session_ref, current_session_ref, updated_at)
+           VALUES ($1, $2, $2, $2, NOW())
+           ON CONFLICT (key) DO UPDATE
+           SET value = EXCLUDED.value,
+               session_ref = EXCLUDED.session_ref,
+               current_session_ref = EXCLUDED.current_session_ref,
+               updated_at = NOW()`,
+          [`core_pro_active_session_${userId}`, currentSessionRef || ""]
+        );
+      } catch (sessErr: any) {
+        console.warn("[app-state] Failed to persist user_session in Neon:", sessErr?.message);
+      }
+    }
+
+    if (orgId) {
+      try {
+        await pool.query(
+          `INSERT INTO app_state (key, value, session_ref, current_session_ref, updated_at)
+           VALUES ($1, $2, $2, $2, NOW())
+           ON CONFLICT (key) DO UPDATE
+           SET value = EXCLUDED.value,
+               session_ref = EXCLUDED.session_ref,
+               current_session_ref = EXCLUDED.current_session_ref,
+               updated_at = NOW()`,
+          [`core_pro_active_session_${orgId}`, currentSessionRef || ""]
+        );
+      } catch (orgErr: any) {
+        console.warn("[app-state] Failed to persist org session in Neon:", orgErr?.message);
+      }
+    }
+
     // ---------------------------------------------------------
     // UPSERT estructural de datos de viaje (POL/POD) en Neon DB
     // ---------------------------------------------------------
