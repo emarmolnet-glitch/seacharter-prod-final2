@@ -336,6 +336,61 @@ export function ProtectedPdfViewer({ dataUrl, lang, tPortal }) {
 }
 
 // =========================================================================
+// HELPER: COLORES DE PINES GIS SEGÚN TELEMETRÍA AIS (FASE 3)
+// =========================================================================
+export function getVesselMapColor(v) {
+  const intel = v?.aisIntelligence;
+  if (!intel || intel.operationalState === 'UNKNOWN') {
+    return '#64748b'; // Gris pizarra (Sin telemetría)
+  }
+  if (intel.operationalState === 'MOORED') {
+    return '#4f46e5'; // Índigo (Atracado)
+  }
+  if (intel.operationalState === 'ANCHORED') {
+    return '#f59e0b'; // Ámbar (Fondeado)
+  }
+  if (intel.loadCondition === 'BALLAST') {
+    return '#2563eb'; // Azul (En lastre)
+  }
+  if (intel.loadCondition === 'LADEN' || intel.loadCondition === 'PART_LADEN') {
+    return '#10b981'; // Verde esmeralda (Cargado)
+  }
+  return '#64748b';
+}
+
+export function mapVesselsForGlobe(list = []) {
+  if (!Array.isArray(list)) return [];
+  return list.map((v) => {
+    const intel = v?.aisIntelligence;
+    const color = getVesselMapColor(v);
+    const dest = intel?.isForOrders
+      ? 'FOR ORDERS'
+      : (intel?.cleanDestination || v.current_destination || v.destination || '');
+    const sog = typeof intel?.sog === 'number' ? intel.sog : (v.speed != null ? Number(v.speed) : null);
+    const currentDraught = typeof intel?.currentDraught === 'number' ? intel.currentDraught : (v.current_draught_m ?? v.draftMeters);
+    const maxDraft = typeof intel?.maxDraft === 'number' ? intel.maxDraft : v.draftMeters;
+
+    return {
+      ...v,
+      markerColor: color,
+      pinColor: color,
+      destination: dest,
+      current_destination: dest,
+      speed: sog,
+      sog: sog,
+      currentDraught,
+      current_draught_m: currentDraught,
+      draftMeters: maxDraft,
+      draft_meters: maxDraft,
+      is_ballast: intel?.loadCondition === 'BALLAST',
+      loadCondition: intel?.loadCondition || v.loadCondition,
+      load_condition: intel?.loadCondition || v.load_condition,
+      statusCategory: intel?.statusLabel || v.statusCategory,
+    };
+  });
+}
+
+// =========================================================================
 // HELPER: LECTURA REACTIVA DEL ESTADO DEL ESTIMADOR / MOTOR (VISTA ARMADOR)
 // =========================================================================
 function readLiveEstimationStateOwner(fleet = []) {
@@ -700,6 +755,84 @@ export function OwnerPortalWorkspace() {
     }
   }, []);
   const [filterCategory, setFilterCategory] = useState('ALL'); // 'ALL' | 'OPEN' | 'EN_OPERATIVA'
+  const [fleetAisFilter, setFleetAisFilter] = useState('ALL'); // 'ALL' | 'LADEN' | 'BALLAST' | 'ANCHORED_MOORED'
+  const [fleetSearchQuery, setFleetSearchQuery] = useState('');
+
+  const fleetAisCounts = useMemo(() => {
+    let laden = 0;
+    let ballast = 0;
+    let anchored = 0;
+    let moored = 0;
+    let unknown = 0;
+
+    for (const v of fleet) {
+      const intel = v.aisIntelligence;
+      if (intel) {
+        if (intel.operationalState === 'MOORED') {
+          moored++;
+        } else if (intel.operationalState === 'ANCHORED') {
+          anchored++;
+        }
+
+        if (intel.loadCondition === 'LADEN' || intel.loadCondition === 'PART_LADEN') {
+          laden++;
+        } else if (intel.loadCondition === 'BALLAST') {
+          ballast++;
+        }
+
+        if (intel.operationalState === 'UNKNOWN') {
+          unknown++;
+        }
+      } else {
+        unknown++;
+      }
+    }
+
+    return {
+      total: fleet.length,
+      laden,
+      ballast,
+      anchored,
+      moored,
+      anchoredMoored: anchored + moored,
+      unknown,
+    };
+  }, [fleet]);
+
+  // Filtered fleet: commercial status + AIS draft/operational filter + search query (declared before any effect/handler)
+  const displayedFleet = useMemo(() => {
+    return fleet.filter((v) => {
+      // 1. Commercial status category
+      if (filterCategory === 'OPEN' && v.statusCategory !== 'OPEN') return false;
+      if (filterCategory === 'EN_OPERATIVA' && v.statusCategory !== 'EN_OPERATIVA') return false;
+
+      // 2. AIS Draft & Kinematic operational filter
+      if (fleetAisFilter === 'LADEN') {
+        const cond = v.aisIntelligence?.loadCondition;
+        if (cond !== 'LADEN' && cond !== 'PART_LADEN') return false;
+      } else if (fleetAisFilter === 'BALLAST') {
+        if (v.aisIntelligence?.loadCondition !== 'BALLAST') return false;
+      } else if (fleetAisFilter === 'ANCHORED_MOORED') {
+        const op = v.aisIntelligence?.operationalState;
+        if (op !== 'ANCHORED' && op !== 'MOORED') return false;
+      }
+
+      // 3. Search query
+      if (fleetSearchQuery && fleetSearchQuery.trim()) {
+        const q = fleetSearchQuery.trim().toLowerCase();
+        const vName = (v.vesselName || '').toLowerCase();
+        const imo = String(v.imoNumber || v.imo || '').toLowerCase();
+        const port = (v.openPort || '').toLowerCase();
+        const cleanDest = (v.aisIntelligence?.cleanDestination || '').toLowerCase();
+        const rawDest = (v.aisIntelligence?.rawDestination || '').toLowerCase();
+        if (!vName.includes(q) && !imo.includes(q) && !port.includes(q) && !cleanDest.includes(q) && !rawDest.includes(q)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }, [fleet, filterCategory, fleetAisFilter, fleetSearchQuery]);
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED' | 'BLOCKED'
   const [selectedInquiryId, setSelectedInquiryId] = useState(null);
   const selectedInquiry = useMemo(() => {
@@ -2318,10 +2451,11 @@ export function OwnerPortalWorkspace() {
               );
             }
           } else if (fleet && fleet.length > 0) {
-            globeApi.updateVessels?.(fleet, OWNER_GLOBE_KEY);
+            const globeFleet = mapVesselsForGlobe(displayedFleet.length > 0 ? displayedFleet : fleet);
+            globeApi.updateVessels?.(globeFleet, OWNER_GLOBE_KEY);
 
             // Focus on first vessel or center camera
-            const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+            const firstValid = globeFleet.find((v) => Number(v.latitude) && Number(v.longitude));
             if (firstValid) {
               globeApi.focusCoordinates?.(
                 Number(firstValid.latitude),
@@ -2397,15 +2531,16 @@ export function OwnerPortalWorkspace() {
       if (window.GlobalFleetGlobe?.setRouteSegments) {
         window.GlobalFleetGlobe.setRouteSegments(null, OWNER_GLOBE_KEY, { persist: false });
       }
-      window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
+      const globeFleet = mapVesselsForGlobe(displayedFleet);
+      window.GlobalFleetGlobe.updateVessels(globeFleet, OWNER_GLOBE_KEY);
       if (modeChanged || (isFirstRun && !focusedImoRef.current)) {
-        const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+        const firstValid = globeFleet.find((v) => Number(v.latitude) && Number(v.longitude));
         if (firstValid && !focusedImoRef.current) {
           window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
         }
       }
     }
-  }, [controlMode, radarVessels, fleet, activeTab, selectedPol]);
+  }, [controlMode, radarVessels, displayedFleet, activeTab, selectedPol]);
 
   // Focus a specific vessel camera on globe down to berth level
   const handleFocusVessel = (v) => {
@@ -2422,7 +2557,8 @@ export function OwnerPortalWorkspace() {
       const performFocus = () => {
         const globeApi = window.GlobalFleetGlobe;
         if (globeApi) {
-          globeApi.selectVessel?.(v, OWNER_GLOBE_KEY);
+          const mappedV = mapVesselsForGlobe([v])[0] || v;
+          globeApi.selectVessel?.(mappedV, OWNER_GLOBE_KEY);
           globeApi.focusCoordinates?.(lat, lon, OWNER_GLOBE_KEY, 0.04, 700, { isVesselFocus: true });
         }
       };
@@ -2434,6 +2570,70 @@ export function OwnerPortalWorkspace() {
       }
     }
   };
+
+  // Dynamic enrichment of Map Vessel Popup with aisIntelligence
+  useEffect(() => {
+    if (!focusedImo || typeof document === 'undefined' || activeTab !== 'control') return;
+    const vessel = fleet.find((v) => String(v.imoNumber || v.imo || v.imo_number) === String(focusedImo));
+    if (!vessel) return;
+
+    const timer = setTimeout(() => {
+      const container = document.getElementById('owner-fleet-globe-container');
+      if (!container) return;
+      const cleanImo = String(focusedImo).replace(/\D/g, '');
+      const anchor = container.querySelector(`[data-vessel-imo="${cleanImo}"]`);
+      if (!anchor) return;
+
+      const tooltip = anchor.querySelector('.globe-radar-tooltip');
+      if (!tooltip) return;
+
+      const intel = vessel.aisIntelligence;
+      if (!intel) return;
+
+      // 1. Status badge with v.aisIntelligence.statusLabel
+      const headerRow = tooltip.firstElementChild;
+      if (headerRow) {
+        let badge = headerRow.querySelector('span');
+        if (!badge) {
+          badge = document.createElement('span');
+          headerRow.appendChild(badge);
+        }
+        badge.textContent = intel.statusLabel || vessel.statusCategory || 'OPEN';
+        let bg = '#ecfdf5', color = '#047857', border = '#a7f3d0';
+        if (intel.operationalState === 'MOORED') {
+          bg = '#eef2ff'; color = '#4338ca'; border = '#c7d2fe';
+        } else if (intel.operationalState === 'ANCHORED') {
+          bg = '#fffbeb'; color = '#b45309'; border = '#fde68a';
+        } else if (intel.loadCondition === 'BALLAST') {
+          bg = '#eff6ff'; color = '#1d4ed8'; border = '#bfdbfe';
+        }
+        badge.style.cssText = `display:inline-block;padding:2px 8px;border-radius:4px;background:${bg};color:${color};font-size:12px;font-weight:700;border:1px solid ${border};`;
+      }
+
+      // 2. Draft / Calado, Speed / Velocidad, Destination / Destino
+      const rows = tooltip.querySelectorAll('.globe-tooltip-row');
+      rows.forEach((row) => {
+        const txt = row.textContent || '';
+        if (txt.includes('Calado:') || txt.includes('Draft:')) {
+          const draftText = typeof intel.draftPct === 'number' && intel.currentDraught && intel.maxDraft
+            ? `${intel.currentDraught}m / ${intel.maxDraft}m (${intel.draftPct}%)`
+            : `Max ${intel.maxDraft || vessel.draftMeters || 'N/D'}m (AIS n/d)`;
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Draft:' : 'Calado:'}</b> <span>${draftText}</span>`;
+        }
+        if (txt.includes('Velocidad:') || txt.includes('Speed:')) {
+          if (typeof intel.sog === 'number') {
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Speed:' : 'Velocidad:'}</b> <span>${intel.sog} kn</span>`;
+          }
+        }
+        if (txt.includes('Destino:') || txt.includes('Destination:')) {
+          const dest = intel.isForOrders ? 'FOR ORDERS' : (intel.cleanDestination || 'N/D');
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Destination:' : 'Destino:'}</b> <span>${dest}</span>`;
+        }
+      });
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [focusedImo, fleet, lang, activeTab]);
 
   // Real navigation helper connecting to Tracking / Executive Dashboard & Laytime
   const navigateToTrackingVoyage = (contractRef, tab = 'executive') => {
@@ -4169,13 +4369,6 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     }
   };
 
-  // Filtered fleet
-  const displayedFleet = fleet.filter((v) => {
-    if (filterCategory === 'OPEN') return v.statusCategory === 'OPEN';
-    if (filterCategory === 'EN_OPERATIVA') return v.statusCategory === 'EN_OPERATIVA';
-    return true;
-  });
-
   // Filtered inquiries with blocked shippers isolation
   const displayedInquiries = inquiries.filter((inq) => {
     const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vettingSnapshot?.target_channel || 'BOTH';
@@ -4996,20 +5189,33 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   </span>
                 </div>
               ) : (
-                <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
-                  <span className="text-xs font-bold text-slate-700">{tPortal('Radar GIS Armador:', lang)}</span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    Open ({fleet.filter((v) => v.statusCategory === 'OPEN').length})
+                <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-1.5 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto max-w-[calc(100%-2rem)]">
+                  <span className="text-xs font-bold text-slate-700 mr-1">{tPortal('Radar GIS Armador:', lang)}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    Total: {fleetAisCounts.total}
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                    {tPortal('En Operativa', lang)} ({fleet.filter((v) => v.statusCategory === 'EN_OPERATIVA').length})
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200" title={lang === 'en' ? 'Laden vessels' : 'Buques cargados'}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#10b981' }}></span>
+                    {tPortal('Cargados', lang)} ({fleetAisCounts.laden})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#7c3aed]"></span>
-                    {tPortal('Fondeado', lang)} ({fleet.filter((v) => v.statusCategory === 'FONDEADO' || v.statusCategory === 'ANCHORED' || v.commercialStatus === 'FONDEADO' || String(v.navigationStatus ?? v.navStatus ?? '').trim() === '1' || /anchor|fondead/i.test(String(v.navigationStatus ?? v.navStatus ?? '')) || v.portAnchored).length})
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200" title={lang === 'en' ? 'Vessels in ballast' : 'Buques en lastre'}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#2563eb' }}></span>
+                    {tPortal('En lastre', lang)} ({fleetAisCounts.ballast})
                   </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title={lang === 'en' ? 'Anchored vessels' : 'Buques fondeados'}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f59e0b' }}></span>
+                    {tPortal('Fondeados', lang)} ({fleetAisCounts.anchored})
+                  </span>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200" title={lang === 'en' ? 'Moored vessels' : 'Buques atracados'}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4f46e5' }}></span>
+                    {tPortal('Atracados', lang)} ({fleetAisCounts.moored})
+                  </span>
+                  {fleetAisCounts.unknown > 0 && (
+                    <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200" title={lang === 'en' ? 'Vessels without AIS' : 'Buques sin telemetría AIS'}>
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#64748b' }}></span>
+                      {tPortal('Sin AIS', lang)} ({fleetAisCounts.unknown})
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -5065,8 +5271,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           window.GlobalFleetGlobe.setRouteSegments(null, OWNER_GLOBE_KEY, { persist: false });
                         }
                         if (window.GlobalFleetGlobe?.updateVessels) {
-                          window.GlobalFleetGlobe.updateVessels(fleet, OWNER_GLOBE_KEY);
-                          const firstValid = fleet.find((v) => Number(v.latitude) && Number(v.longitude));
+                          const globeFleet = mapVesselsForGlobe(displayedFleet);
+                          window.GlobalFleetGlobe.updateVessels(globeFleet, OWNER_GLOBE_KEY);
+                          const firstValid = globeFleet.find((v) => Number(v.latitude) && Number(v.longitude));
                           if (firstValid) {
                             window.GlobalFleetGlobe.focusCoordinates?.(Number(firstValid.latitude), Number(firstValid.longitude), OWNER_GLOBE_KEY, 1.3, 1200);
                           }
@@ -5562,56 +5769,180 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               ) : (
                 <>
                   {/* Fleet Toolbar */}
-                  <div className="p-4 border-b border-slate-200 bg-white sticky top-0 z-10 flex items-center justify-between">
-                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
+                  <div className="p-4 border-b border-slate-200 bg-white sticky top-0 z-10 space-y-3">
+                    {/* Top Row: Search Input + Add Vessel Button */}
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                          🔍
+                        </span>
+                        <input
+                          type="text"
+                          value={fleetSearchQuery}
+                          onChange={(e) => setFleetSearchQuery(e.target.value)}
+                          placeholder={tPortal('Buscar buque, IMO, puerto o destino...', lang)}
+                          className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 font-medium placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
+                        />
+                        {fleetSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setFleetSearchQuery('')}
+                            className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() => setFilterCategory('ALL')}
-                        style={filterCategory === 'ALL' ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' } : {}}
-                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                          filterCategory === 'ALL' ? '!bg-blue-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        onClick={() => setShowAddVesselModal(true)}
+                        style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
                       >
-                        Todos ({fleet.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterCategory('OPEN')}
-                        style={filterCategory === 'OPEN' ? { backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' } : {}}
-                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                          filterCategory === 'OPEN' ? '!bg-emerald-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Open
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterCategory('EN_OPERATIVA')}
-                        style={filterCategory === 'EN_OPERATIVA' ? { backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' } : {}}
-                        className={`px-2.5 py-1 rounded font-bold cursor-pointer transition ${
-                          filterCategory === 'EN_OPERATIVA' ? '!bg-amber-600 !text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Operativa
+                        <span>+</span>
+                        <span>{tPortal('Alta Buque (IMO)', lang)}</span>
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowAddVesselModal(true)}
-                      style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-                    >
-                      <span>+</span>
-                      <span>Alta Buque (IMO)</span>
-                    </button>
+                    {/* Bottom Row: Quick AIS Filter Pills + Commercial Status Switcher */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      {/* AIS Quick Filter Pills: Todos, Cargados, En lastre, Fondeados / Atracados */}
+                      <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setFleetAisFilter('ALL')}
+                          style={
+                            fleetAisFilter === 'ALL'
+                              ? { backgroundColor: '#0f172a', color: '#ffffff', borderColor: '#0f172a' }
+                              : { backgroundColor: '#f1f5f9', color: '#0f172a', borderColor: '#e2e8f0' }
+                          }
+                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
+                        >
+                          <span>{tPortal('Todos', lang)}</span>
+                          <span
+                            style={
+                              fleetAisFilter === 'ALL'
+                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
+                                : { backgroundColor: '#e2e8f0', color: '#0f172a' }
+                            }
+                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
+                          >
+                            {fleetAisCounts.total}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setFleetAisFilter('LADEN')}
+                          style={
+                            fleetAisFilter === 'LADEN'
+                              ? { backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' }
+                              : { backgroundColor: '#ecfdf5', color: '#065f46', borderColor: '#a7f3d0' }
+                          }
+                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
+                        >
+                          <span>🟢</span>
+                          <span>{tPortal('Cargados', lang)}</span>
+                          <span
+                            style={
+                              fleetAisFilter === 'LADEN'
+                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
+                                : { backgroundColor: '#d1fae5', color: '#065f46' }
+                            }
+                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
+                          >
+                            {fleetAisCounts.laden}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setFleetAisFilter('BALLAST')}
+                          style={
+                            fleetAisFilter === 'BALLAST'
+                              ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }
+                              : { backgroundColor: '#eff6ff', color: '#1e40af', borderColor: '#bfdbfe' }
+                          }
+                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
+                        >
+                          <span>🔵</span>
+                          <span>{tPortal('En lastre', lang)}</span>
+                          <span
+                            style={
+                              fleetAisFilter === 'BALLAST'
+                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
+                                : { backgroundColor: '#dbeafe', color: '#1e40af' }
+                            }
+                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
+                          >
+                            {fleetAisCounts.ballast}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setFleetAisFilter('ANCHORED_MOORED')}
+                          style={
+                            fleetAisFilter === 'ANCHORED_MOORED'
+                              ? { backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' }
+                              : { backgroundColor: '#fffbeb', color: '#92400e', borderColor: '#fde68a' }
+                          }
+                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
+                        >
+                          <span>⚓</span>
+                          <span>{tPortal('Fondeados / Atracados', lang)}</span>
+                          <span
+                            style={
+                              fleetAisFilter === 'ANCHORED_MOORED'
+                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
+                                : { backgroundColor: '#fef3c7', color: '#92400e' }
+                            }
+                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
+                          >
+                            {fleetAisCounts.anchoredMoored}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Commercial status toggle: Todos / Open / Operativa */}
+                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setFilterCategory('ALL')}
+                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
+                            filterCategory === 'ALL' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                          }`}
+                        >
+                          {tPortal('Todos', lang)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterCategory('OPEN')}
+                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
+                            filterCategory === 'OPEN' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-700 hover:text-emerald-900'
+                          }`}
+                        >
+                          Open
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterCategory('EN_OPERATIVA')}
+                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
+                            filterCategory === 'EN_OPERATIVA' ? 'bg-amber-600 text-white shadow-2xs' : 'text-amber-700 hover:text-amber-900'
+                          }`}
+                        >
+                          Operativa
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
               {/* Fleet List */}
               <div className="p-4 space-y-3 flex-1">
                 {displayedFleet.length === 0 ? (
                   <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-400">
-                    <p className="text-sm font-semibold">No hay buques en esta categoría.</p>
+                    <p className="text-sm font-semibold">{tPortal('No hay buques en esta categoría o filtro.', lang)}</p>
                   </div>
                 ) : (
                   displayedFleet.map((v) => {
@@ -5641,7 +5972,41 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            {/* AIS Telemetry Condition Badge */}
+                            {(() => {
+                              const intel = v.aisIntelligence;
+                              if (!intel || intel.operationalState === 'UNKNOWN') {
+                                return (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200 inline-flex items-center gap-1">
+                                    <span>○</span>
+                                    <span>{tPortal('Sin AIS', lang)}</span>
+                                  </span>
+                                );
+                              }
+                              let colorClass = 'bg-slate-100 text-slate-600 border-slate-200';
+                              let dotIcon = '●';
+                              if (intel.operationalState === 'MOORED') {
+                                colorClass = 'bg-indigo-50 text-indigo-700 border-indigo-200';
+                                dotIcon = '🏢';
+                              } else if (intel.operationalState === 'ANCHORED') {
+                                colorClass = 'bg-amber-50 text-amber-800 border-amber-200';
+                                dotIcon = '⚓';
+                              } else if (intel.loadCondition === 'BALLAST') {
+                                colorClass = 'bg-blue-50 text-blue-700 border-blue-200';
+                                dotIcon = '🔵';
+                              } else if (intel.loadCondition === 'LADEN' || intel.loadCondition === 'PART_LADEN') {
+                                colorClass = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                                dotIcon = '🟢';
+                              }
+                              return (
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border inline-flex items-center gap-1 ${colorClass}`}>
+                                  <span>{dotIcon}</span>
+                                  <span>{intel.statusLabel}</span>
+                                </span>
+                              );
+                            })()}
+
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                                 isOpen
@@ -5652,6 +6017,125 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               {isOpen ? '● OPEN' : '▲ EN OPERATIVA'}
                             </span>
                           </div>
+                        </div>
+
+                        {/* Bloque compacto de Telemetría AIS */}
+                        <div className="my-2 p-2.5 rounded-lg bg-slate-50/80 border border-slate-200/80 space-y-2 text-xs">
+                          {/* Calado real: barra fina de progreso + texto 8.1m / 9.5m (85%) */}
+                          <div>
+                            <div className="flex items-center justify-between text-xs mb-1">
+                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                {tPortal('Calado AIS', lang)}
+                              </span>
+                              {typeof v.aisIntelligence?.draftPct === 'number' && v.aisIntelligence?.currentDraught && v.aisIntelligence?.maxDraft ? (
+                                <span className="font-mono font-bold text-slate-800 text-[11px]">
+                                  {v.aisIntelligence.currentDraught}m / {v.aisIntelligence.maxDraft}m ({v.aisIntelligence.draftPct}%)
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic text-[11px]">
+                                  {tPortal('Calado AIS n/d', lang)}
+                                </span>
+                              )}
+                            </div>
+                            {typeof v.aisIntelligence?.draftPct === 'number' && (
+                              <div className="w-full bg-slate-200/70 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    v.aisIntelligence.loadCondition === 'LADEN'
+                                      ? 'bg-emerald-600'
+                                      : v.aisIntelligence.loadCondition === 'PART_LADEN'
+                                      ? 'bg-amber-500'
+                                      : 'bg-blue-600'
+                                  }`}
+                                  style={{ width: `${v.aisIntelligence.draftPct}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Destino real AIS + velocidad + ETA + frescura */}
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap pt-0.5 border-t border-slate-200/60">
+                            <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                              {v.aisIntelligence?.cleanDestination ? (
+                                <span
+                                  className="font-bold text-slate-800 flex items-center gap-1"
+                                  title={
+                                    v.aisIntelligence.rawDestination && v.aisIntelligence.rawDestination !== v.aisIntelligence.cleanDestination
+                                      ? `AIS original: ${v.aisIntelligence.rawDestination}`
+                                      : undefined
+                                  }
+                                >
+                                  <span className="text-blue-600">➔</span>
+                                  <span>{v.aisIntelligence.cleanDestination}</span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic">
+                                  {tPortal('Destino n/d', lang)}
+                                </span>
+                              )}
+
+                              {v.aisIntelligence?.isForOrders && (
+                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                  FOR ORDERS
+                                </span>
+                              )}
+
+                              {typeof v.aisIntelligence?.sog === 'number' && (
+                                <span className="font-mono text-slate-600 font-bold">
+                                  {v.aisIntelligence.sog} kn
+                                </span>
+                              )}
+
+                              {v.aisIntelligence?.eta && (
+                                <span className="text-slate-500 font-mono text-[10px]">
+                                  ETA: {String(v.aisIntelligence.eta).slice(0, 10)}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Indicador de frescura */}
+                            {(v.aisIntelligence?.isStale || !v.aisIntelligence?.aisUpdatedAt) && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                                {v.aisIntelligence?.aisAgeMinutes && v.aisIntelligence.aisAgeMinutes > 1440
+                                  ? 'AIS >24h'
+                                  : tPortal('Sin AIS reciente', lang)}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Panel de detalle ampliado cuando el buque está enfocado / seleccionado */}
+                          {isFocused && (
+                            <div className="pt-2 border-t border-blue-200 text-[11px] text-slate-600 space-y-1 bg-blue-50/50 -mx-2.5 -mb-2.5 p-2.5 rounded-b-lg">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-blue-900">{tPortal('Posición Telemetría', lang)}:</span>
+                                <span className="font-mono text-slate-800">
+                                  {v.latitude && v.longitude ? `${Number(v.latitude).toFixed(3)}°, ${Number(v.longitude).toFixed(3)}°` : 'N/D'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-blue-900">{tPortal('Estado AIS Bruto', lang)}:</span>
+                                <span className="font-mono text-slate-700">{v.aisIntelligence?.navStatus ?? 'N/D'}</span>
+                              </div>
+                              {v.aisIntelligence?.rawDestination && v.aisIntelligence.rawDestination !== v.aisIntelligence.cleanDestination && (
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-blue-900">{tPortal('Texto Destino AIS', lang)}:</span>
+                                  <span className="font-mono text-slate-700 truncate max-w-[200px]" title={v.aisIntelligence.rawDestination}>
+                                    {v.aisIntelligence.rawDestination}
+                                  </span>
+                                </div>
+                              )}
+                              {v.aisIntelligence?.aisAgeMinutes !== null && v.aisIntelligence?.aisAgeMinutes !== undefined && (
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-blue-900">{tPortal('Última señal recibida', lang)}:</span>
+                                  <span className="text-slate-700">
+                                    {v.aisIntelligence.aisAgeMinutes < 60
+                                      ? `${v.aisIntelligence.aisAgeMinutes} min`
+                                      : `${Math.round(v.aisIntelligence.aisAgeMinutes / 60)} h`}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Quick Edit Mode vs Read Mode */}
