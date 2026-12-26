@@ -1713,26 +1713,74 @@ export function OwnerPortalWorkspace() {
     const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
     const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
     let storedUserId = '';
+    let storedUserRole = '';
     if (typeof window !== 'undefined') {
       storedUserId = window.currentUser?.id || window.currentUser?.userId || '';
+      storedUserRole = String(window.currentUser?.role || '').toUpperCase();
       if (!storedUserId) {
         try {
           storedUserId = sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || sessionStorage?.getItem('userId') || localStorage?.getItem('userId') || '';
         } catch (_) {}
       }
+      if (!storedUserRole) {
+        try {
+          storedUserRole = String(
+            sessionStorage?.getItem('seacharter_user_role') ||
+            localStorage?.getItem('seacharter_user_role') ||
+            sessionStorage?.getItem('role') ||
+            localStorage?.getItem('role') ||
+            ''
+          ).toUpperCase();
+        } catch (_) {}
+      }
     }
+
+    const accountRole = String(
+      (typeof window !== 'undefined' ? (sessionStorage?.getItem('seacharter_account_role') || localStorage?.getItem('seacharter_account_role')) : '') || ''
+    ).toLowerCase();
+
+    let isSuperAdmin = Boolean(
+      (typeof window !== 'undefined' && (
+        window.currentUser?.role === 'SUPER_ADMIN' ||
+        window.currentUser?.role === 'ADMIN' ||
+        window.currentUser?.isSuperAdmin ||
+        sessionStorage?.getItem('seacharter_is_superadmin') === 'true' ||
+        localStorage?.getItem('seacharter_is_superadmin') === 'true' ||
+        sessionStorage?.getItem('seacharter_account_role') === 'super_admin' ||
+        localStorage?.getItem('seacharter_account_role') === 'super_admin' ||
+        (typeof window.getAccountRoleLock === 'function' && window.getAccountRoleLock() === 'super_admin') ||
+        ['SUPER_ADMIN', 'ADMIN'].includes(String(sessionStorage?.getItem('seacharter_user_role') || localStorage?.getItem('seacharter_user_role') || '').toUpperCase())
+      ))
+    );
+
+    if (accountRole === 'owner') {
+      isSuperAdmin = false;
+    }
+
+    const hasRealOwnerOrAdminSession = isSuperAdmin || (storedUserRole === 'OWNER' && storedUserId && storedUserId !== '11111111-1111-1111-1111-111111111111');
+
     const activeSession = sessionRef.current || session;
     const sessionUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
-    // Dar prioridad al seacharter_user_id recién guardado en storage o window.currentUser si difiere de sessionRef.current
-    let activeUserId = storedUserId || sessionUserId;
-    if (storedUserId && sessionUserId && storedUserId !== sessionUserId) {
-      activeUserId = storedUserId;
-      sessionRef.current = null;
+    let activeUserId = (hasRealOwnerOrAdminSession && (storedUserId || sessionUserId)) ? (storedUserId || sessionUserId) : '';
+
+    if (accountRole === 'owner' && activeUserId === '11111111-1111-1111-1111-111111111111') {
+      activeUserId = '';
     }
-    const authHeaders = (!isCrossOrigin && activeUserId) ? {
-      'x-user-id': activeUserId,
-      'Authorization': `Bearer ${activeUserId}`,
-    } : {};
+
+    let authHeaders = {};
+    if (!isCrossOrigin) {
+      if (hasRealOwnerOrAdminSession && activeUserId) {
+        authHeaders = {
+          'x-user-id': activeUserId,
+          'Authorization': `Bearer ${activeUserId}`,
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'OWNER',
+        };
+      } else {
+        authHeaders = {
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'OWNER',
+        };
+      }
+    }
     const res = await fetch(url, {
       credentials: options.credentials || 'include',
       ...options,
@@ -1946,41 +1994,6 @@ export function OwnerPortalWorkspace() {
       return;
     }
 
-    // Comprobar credenciales locales: si el usuario es BROKER o no hay activeUserId,
-    // bloquear peticiones de armador y marcar authRequired sin mostrar banner rojo 401
-    let storedUserId = '';
-    let storedUserRole = '';
-    if (typeof window !== 'undefined') {
-      storedUserId = window.currentUser?.id || window.currentUser?.userId || '';
-      storedUserRole = String(window.currentUser?.role || '').toUpperCase();
-      if (!storedUserId) {
-        try {
-          storedUserId = sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || sessionStorage?.getItem('userId') || localStorage?.getItem('userId') || '';
-        } catch (_) {}
-      }
-      if (!storedUserRole) {
-        try {
-          storedUserRole = String(
-            sessionStorage?.getItem('seacharter_user_role') ||
-            localStorage?.getItem('seacharter_user_role') ||
-            sessionStorage?.getItem('role') ||
-            localStorage?.getItem('role') ||
-            ''
-          ).toUpperCase();
-        } catch (_) {}
-      }
-    }
-
-    const isBrokerUser = storedUserRole === 'BROKER';
-    if (!storedUserId || isBrokerUser) {
-      authBlockedRef.current = true;
-      setAuthRequired(true);
-      setIsLoading(false);
-      setIsRefreshing(false);
-      setErrorMsg('');
-      return;
-    }
-
     if (isManualRefresh) {
       setIsRefreshing(true);
     } else {
@@ -2030,8 +2043,11 @@ export function OwnerPortalWorkspace() {
       }
 
       // Determine initial mode: SuperAdmin or empty fleet defaults to RADAR_POL only if internal admin
-      const isAuthAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(authData?.role || authData?.user?.role || authData?.session?.role || '').toUpperCase()) || Boolean(authData?.isSuperAdmin);
-      if (!isAuthAdmin) {
+      const isAuthAdmin = accountRole !== 'owner' && (
+        ['SUPER_ADMIN', 'ADMIN'].includes(String(authData?.role || authData?.user?.role || authData?.session?.role || '').toUpperCase()) ||
+        Boolean(authData?.isSuperAdmin)
+      );
+      if (!isAuthAdmin || accountRole === 'owner') {
         setControlMode('MY_FLEET');
         setHasSetInitialMode(true);
       } else {
@@ -2181,12 +2197,26 @@ export function OwnerPortalWorkspace() {
     const handleNavViewChange = (e) => {
       const view = e?.detail?.view || e?.detail;
       if (view === 'OWNER' || view === 'owner' || view === 'portal-armador') {
-        if (!authBlockedRef.current && !authRequired) {
+        if (authBlockedRef.current || authRequired) {
+          loadPortalData(true);
+        } else {
           reloadInquiriesSilently();
         }
       }
     };
     window.addEventListener('navigation:view-change', handleNavViewChange);
+
+    const handleModeChange = (e) => {
+      const mode = e?.detail?.mode || e?.detail;
+      if (mode === 'owner') {
+        if (authBlockedRef.current || authRequired) {
+          loadPortalData(true);
+        } else {
+          reloadInquiriesSilently();
+        }
+      }
+    };
+    window.addEventListener('globalviewmodechange', handleModeChange);
 
     const handleVisibilityChange = () => {
       if (!authBlockedRef.current && !authRequired && typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -2200,6 +2230,7 @@ export function OwnerPortalWorkspace() {
     return () => {
       window.removeEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
       window.removeEventListener('navigation:view-change', handleNavViewChange);
+      window.removeEventListener('globalviewmodechange', handleModeChange);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
@@ -4841,23 +4872,23 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* CONTENIDO PRINCIPAL: 3 PESTAÑAS O TARJETA DE ACCESO REQUERIDO              */}
       {/* ========================================================================= */}
       {authRequired ? (
-        <div className="flex-1 flex items-center justify-center p-6 bg-slate-900/95 overflow-y-auto min-h-[600px]">
-          <div className="max-w-xl w-full bg-slate-950/90 border border-slate-800 rounded-3xl p-8 sm:p-10 shadow-2xl backdrop-blur-md text-center flex flex-col items-center animate-in fade-in zoom-in-95 duration-200 my-auto">
+        <div className="flex-1 flex items-center justify-center p-6 bg-slate-50 overflow-y-auto min-h-[600px]">
+          <div className="max-w-xl w-full bg-white border border-slate-200 rounded-3xl p-8 sm:p-10 shadow-lg text-center flex flex-col items-center animate-in fade-in zoom-in-95 duration-200 my-auto">
             {/* Maritime Icon Badge */}
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-600/30 to-indigo-600/10 border border-blue-500/30 text-blue-400 flex items-center justify-center text-2xl mb-6 shadow-inner">
+            <div className="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center text-2xl mb-6 shadow-sm">
               <i className="fa-solid fa-anchor"></i>
             </div>
 
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-blue-500/10 text-blue-400 border border-blue-500/20 mb-3">
-              <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-blue-50 text-blue-700 border border-blue-200 mb-3">
+              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
               {tPortal('Portal del Armador & Torre de Control', lang)}
             </span>
 
-            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight mb-3">
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mb-3">
               {tPortal('Inicia sesión con tu cuenta de Armador para acceder a tu flota y Torre de Control', lang)}
             </h2>
 
-            <p className="text-xs sm:text-sm text-slate-400 max-w-md leading-relaxed mb-6">
+            <p className="text-xs sm:text-sm text-slate-600 max-w-md leading-relaxed mb-6">
               {tPortal(
                 'Acceso reservado a armadores, operadores marítimos y gestores de flota para monitorizar buques Open, evaluar fletes y gestionar recaps comerciales en entorno seguro.',
                 lang
@@ -4866,8 +4897,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
             {/* Aviso contextual si se conmutó desde bróker */}
             {typeof window !== 'undefined' && String(window.currentUser?.role || localStorage?.getItem('seacharter_user_role') || '').toUpperCase() === 'BROKER' && (
-              <div className="w-full bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 mb-6 text-left flex items-start gap-2.5 text-xs text-amber-200">
-                <i className="fa-solid fa-circle-info text-amber-400 mt-0.5 text-sm shrink-0"></i>
+              <div className="w-full bg-amber-50 border border-amber-200 rounded-xl p-3 mb-6 text-left flex items-start gap-2.5 text-xs text-amber-800">
+                <i className="fa-solid fa-circle-info text-amber-600 mt-0.5 text-sm shrink-0"></i>
                 <div className="flex-1 leading-normal">
                   <span className="font-bold">{tPortal('Sesión de Bróker detectada:', lang)} </span>
                   {tPortal('Has conmutado al Portal Armador con una cuenta de corretaje activa. Para ver tu flota y recibir ofertas directas, inicia sesión o regístrate como Armador.', lang)}
@@ -4880,7 +4911,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <button
                 type="button"
                 onClick={() => handleOpenOwnerLogin('login')}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs tracking-wide transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs tracking-wide transition shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <i className="fa-solid fa-right-to-bracket text-xs"></i>
                 <span>{tPortal('Iniciar Sesión como Armador', lang)}</span>
@@ -4889,41 +4920,41 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <button
                 type="button"
                 onClick={() => handleOpenOwnerLogin('register')}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs tracking-wide transition flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs tracking-wide transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                <i className="fa-solid fa-user-plus text-xs text-slate-400"></i>
+                <i className="fa-solid fa-user-plus text-xs text-slate-500"></i>
                 <span>{tPortal('Crear Cuenta de Armador (Trial 15 días)', lang)}</span>
               </button>
             </div>
 
             {/* Feature Highlights Grid */}
-            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-6 border-t border-slate-800/80 text-left">
-              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
-                <div className="text-blue-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-6 border-t border-slate-200 text-left">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-blue-600 font-bold text-xs flex items-center gap-1.5 mb-1">
                   <i className="fa-solid fa-ship text-[11px]"></i>
                   <span>{tPortal('Flota en Tiempo Real', lang)}</span>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-slate-600 leading-snug">
                   {tPortal('Seguimiento AIS 3D de buques Open, en operativa y fondeados.', lang)}
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
-                <div className="text-emerald-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-emerald-600 font-bold text-xs flex items-center gap-1.5 mb-1">
                   <i className="fa-solid fa-tower-broadcast text-[11px]"></i>
                   <span>{tPortal('Radar POL & Fletes', lang)}</span>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-slate-600 leading-snug">
                   {tPortal('Detección inteligente de cargas compatibles en radio portuario.', lang)}
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/60">
-                <div className="text-indigo-400 font-bold text-xs flex items-center gap-1.5 mb-1">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-indigo-600 font-bold text-xs flex items-center gap-1.5 mb-1">
                   <i className="fa-solid fa-shield-halved text-[11px]"></i>
                   <span>{tPortal('Doble Ciego Comercial', lang)}</span>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-slate-600 leading-snug">
                   {tPortal('Cero fugas de información sensible e intermediación blindada.', lang)}
                 </p>
               </div>

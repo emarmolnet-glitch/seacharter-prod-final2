@@ -247,6 +247,8 @@ export default function ShipperPortalWorkspace() {
   const [isSyncingKyc, setIsSyncingKyc] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
+  const authBlockedRef = useRef(false);
   const [activeCounterOfferInquiryId, setActiveCounterOfferInquiryId] = useState(null);
   const [counterOfferRate, setCounterOfferRate] = useState('');
   const [counterOfferNotes, setCounterOfferNotes] = useState('');
@@ -810,16 +812,103 @@ export default function ShipperPortalWorkspace() {
   const [isSubmittingCargo, setIsSubmittingCargo] = useState(false);
   const [cargoSubmitError, setCargoSubmitError] = useState('');
 
+  // Helper para verificar si la vista del Portal Cargador está visible y activa
+  const isChartererViewActive = useCallback(() => {
+    if (typeof window === 'undefined') return true;
+    const currentView = String(window.currentView || '').toUpperCase();
+    const globalMode = String(typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : (window.globalViewMode || '')).toLowerCase();
+    const viewShipperEl = typeof document !== 'undefined' ? (document.getElementById('view-shipper') || document.getElementById('view-SHIPPER')) : null;
+    const isDomVisible = viewShipperEl ? (!viewShipperEl.classList.contains('hidden') && viewShipperEl.style.display !== 'none') : true;
+
+    if (currentView) {
+      return (currentView === 'SHIPPER' || currentView === 'PORTAL-CARGADOR') && isDomVisible;
+    }
+    return (globalMode === 'charterer') && isDomVisible;
+  }, []);
+
   // Safe fetch helper verifying content-type and res.ok before parsing JSON
   const fetchJsonSafe = async (url, options = {}) => {
+    // Circuit breaker: si la sesión está bloqueada por 401 previo, no emitir peticiones
+    if (authBlockedRef.current && typeof url === 'string' && (url.includes('/api/v1/charterer/') || url.includes('/api/v1/owner/'))) {
+      const err = new Error('HTTP 401: Sesión no verificada. Autenticación requerida.');
+      err.status = 401;
+      err.isAuthBlocked = true;
+      throw err;
+    }
+
     const isCrossOrigin = typeof url === 'string' && /^https?:\/\//i.test(url) && (typeof window !== 'undefined' ? !url.startsWith(window.location.origin) : true);
     const apiHeaders = (!isCrossOrigin && typeof getMaritimeApiHeaders === 'function') ? getMaritimeApiHeaders() : {};
+
+    let storedUserId = '';
+    let storedUserRole = '';
+    if (typeof window !== 'undefined') {
+      storedUserId = window.currentUser?.id || window.currentUser?.userId || '';
+      storedUserRole = String(window.currentUser?.role || '').toUpperCase();
+      if (!storedUserId) {
+        try {
+          storedUserId = sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || sessionStorage?.getItem('userId') || localStorage?.getItem('userId') || '';
+        } catch (_) {}
+      }
+      if (!storedUserRole) {
+        try {
+          storedUserRole = String(
+            sessionStorage?.getItem('seacharter_user_role') ||
+            localStorage?.getItem('seacharter_user_role') ||
+            sessionStorage?.getItem('role') ||
+            localStorage?.getItem('role') ||
+            ''
+          ).toUpperCase();
+        } catch (_) {}
+      }
+    }
+
+    const accountRole = String(
+      (typeof window !== 'undefined' ? (sessionStorage?.getItem('seacharter_account_role') || localStorage?.getItem('seacharter_account_role')) : '') || ''
+    ).toLowerCase();
+
+    let isSuperAdmin = Boolean(
+      (typeof window !== 'undefined' && (
+        window.currentUser?.role === 'SUPER_ADMIN' ||
+        window.currentUser?.role === 'ADMIN' ||
+        window.currentUser?.isSuperAdmin ||
+        sessionStorage?.getItem('seacharter_is_superadmin') === 'true' ||
+        localStorage?.getItem('seacharter_is_superadmin') === 'true' ||
+        sessionStorage?.getItem('seacharter_account_role') === 'super_admin' ||
+        localStorage?.getItem('seacharter_account_role') === 'super_admin' ||
+        (typeof window.getAccountRoleLock === 'function' && window.getAccountRoleLock() === 'super_admin') ||
+        ['SUPER_ADMIN', 'ADMIN'].includes(String(sessionStorage?.getItem('seacharter_user_role') || localStorage?.getItem('seacharter_user_role') || '').toUpperCase())
+      ))
+    );
+
+    if (accountRole === 'charterer') {
+      isSuperAdmin = false;
+    }
+
+    const hasRealChartererOrAdminSession = isSuperAdmin || (storedUserRole === 'CHARTERER' && storedUserId && storedUserId !== '11111111-1111-1111-1111-111111111111');
+
     const activeSession = sessionRef.current || session;
-    const activeUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
-    const authHeaders = (!isCrossOrigin && activeUserId) ? {
-      'x-user-id': activeUserId,
-      'Authorization': `Bearer ${activeUserId}`,
-    } : {};
+    const sessionUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
+    let activeUserId = (hasRealChartererOrAdminSession && (storedUserId || sessionUserId)) ? (storedUserId || sessionUserId) : '';
+
+    if (accountRole === 'charterer' && activeUserId === '11111111-1111-1111-1111-111111111111') {
+      activeUserId = '';
+    }
+
+    let authHeaders = {};
+    if (!isCrossOrigin) {
+      if (hasRealChartererOrAdminSession && activeUserId) {
+        authHeaders = {
+          'x-user-id': activeUserId,
+          'Authorization': `Bearer ${activeUserId}`,
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'CHARTERER',
+        };
+      } else {
+        authHeaders = {
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'CHARTERER',
+        };
+      }
+    }
+
     const res = await fetch(url, {
       credentials: options.credentials || 'include',
       ...options,
@@ -830,6 +919,24 @@ export default function ShipperPortalWorkspace() {
         ...(options.headers || {}),
       },
     });
+
+    if (res.status === 401) {
+      authBlockedRef.current = true;
+      setAuthRequired(true);
+      setErrorMsg('');
+
+      const contentType = res.headers.get('content-type') || '';
+      let errMsg = 'HTTP 401: Sesión no verificada. Inicie sesión con su cuenta de Cargador.';
+      if (contentType.includes('application/json')) {
+        const errData = await res.json().catch(() => null);
+        if (errData?.error) errMsg = `HTTP 401: ${errData.error}`;
+      }
+      const err = new Error(errMsg);
+      err.status = 401;
+      err.isAuthBlocked = true;
+      throw err;
+    }
+
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
       const err = new Error(errJson.error || `Error ${res.status}: ${res.statusText}`);
@@ -842,7 +949,19 @@ export default function ShipperPortalWorkspace() {
   };
 
   // Load portal data (profile + inquiries)
-  const loadPortalData = useCallback(async (orgIdOverride = '') => {
+  const loadPortalData = useCallback(async (arg1 = false, arg2 = '') => {
+    const isManualRefresh = typeof arg1 === 'boolean' ? arg1 : false;
+    const orgIdOverride = typeof arg1 === 'string' ? arg1 : (typeof arg2 === 'string' ? arg2 : '');
+
+    // Si la vista de Cargador no está activa/visible y no es una recarga manual, no realizar peticiones
+    if (!isChartererViewActive() && !isManualRefresh) {
+      return;
+    }
+
+    if (authBlockedRef.current && !isManualRefresh) {
+      return;
+    }
+
     setIsLoading(true);
     setErrorMsg('');
     try {
@@ -852,8 +971,17 @@ export default function ShipperPortalWorkspace() {
         if (authData?.success) {
           sessionRef.current = authData;
           setSession(authData);
+          setAuthRequired(false);
+          authBlockedRef.current = false;
         }
       } catch (authErr) {
+        if (authErr?.status === 401 || authErr?.isAuthBlocked) {
+          authBlockedRef.current = true;
+          setAuthRequired(true);
+          setErrorMsg('');
+          setIsLoading(false);
+          return;
+        }
         console.warn('[ShipperPortal] Notice fetching session:', authErr);
       }
 
@@ -866,6 +994,8 @@ export default function ShipperPortalWorkspace() {
         if (Array.isArray(profData.availableChartererOrgs)) {
           setAvailableOrgs(profData.availableChartererOrgs);
         }
+        setAuthRequired(false);
+        authBlockedRef.current = false;
       }
 
       // 2. Inquiries
@@ -893,15 +1023,24 @@ export default function ShipperPortalWorkspace() {
         prevUnreadIdsRef.current = new Set(initialAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
       }
     } catch (err) {
+      if (err?.status === 401 || err?.isAuthBlocked) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        setErrorMsg('');
+        return;
+      }
       console.error('[ShipperPortal] Error cargando datos:', err);
       setErrorMsg(err.message || 'No se pudieron recuperar los datos del portal.');
     } finally {
       setIsLoading(false);
     }
-  }, [selectedOrgId]);
+  }, [selectedOrgId, isChartererViewActive]);
 
   // Recarga silenciosa anti-caché de cargas
   const reloadInquiriesSilently = useCallback(async () => {
+    if (authBlockedRef.current || authRequired || !isChartererViewActive()) {
+      return;
+    }
     try {
       const orgKey = selectedOrgId || profile?.organization?.id || 'default';
       const orgParam = selectedOrgId ? `?organization_id=${encodeURIComponent(selectedOrgId)}&_ts=${Date.now()}` : `?_ts=${Date.now()}`;
@@ -939,14 +1078,20 @@ export default function ShipperPortalWorkspace() {
         setRecapsList(Array.from(mergedRecapsMap.values()));
       }
     } catch (err) {
+      if (err?.status === 401 || err?.isAuthBlocked) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        setErrorMsg('');
+        return;
+      }
       console.warn('[ShipperPortal] Error en recarga silenciosa de cargas:', err);
     }
-  }, [selectedOrgId, profile?.organization?.id]);
+  }, [selectedOrgId, profile?.organization?.id, authRequired, isChartererViewActive]);
 
-  // Sondeo ligero cada 25 segundos solo con pestaña visible
+  // Sondeo ligero cada 25 segundos solo con pestaña visible y vista activa
   useEffect(() => {
     const pollInterval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!authBlockedRef.current && !authRequired && isChartererViewActive() && typeof document !== 'undefined' && document.visibilityState === 'visible') {
         reloadInquiriesSilently();
       }
     }, 25000);
@@ -954,7 +1099,7 @@ export default function ShipperPortalWorkspace() {
     return () => {
       clearInterval(pollInterval);
     };
-  }, [reloadInquiriesSilently]);
+  }, [reloadInquiriesSilently, authRequired, isChartererViewActive]);
 
   // Toast automático de 7 segundos
   useEffect(() => {
@@ -973,7 +1118,9 @@ export default function ShipperPortalWorkspace() {
   // Sincronización reactiva automática con Portal Armador (CustomEvent + BroadcastChannel)
   useEffect(() => {
     const handleInquiriesUpdated = () => {
-      reloadInquiriesSilently();
+      if (!authBlockedRef.current && !authRequired && isChartererViewActive()) {
+        reloadInquiriesSilently();
+      }
     };
 
     window.addEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
@@ -983,7 +1130,9 @@ export default function ShipperPortalWorkspace() {
       if (typeof BroadcastChannel !== 'undefined') {
         channel = new BroadcastChannel('seacharter_inquiries_sync');
         channel.onmessage = () => {
-          reloadInquiriesSilently();
+          if (!authBlockedRef.current && !authRequired && isChartererViewActive()) {
+            reloadInquiriesSilently();
+          }
         };
       }
     } catch (bcErr) {
@@ -991,7 +1140,7 @@ export default function ShipperPortalWorkspace() {
     }
 
     const handleVisibilityChange = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (!authBlockedRef.current && !authRequired && isChartererViewActive() && typeof document !== 'undefined' && document.visibilityState === 'visible') {
         reloadInquiriesSilently();
       }
     };
@@ -999,8 +1148,34 @@ export default function ShipperPortalWorkspace() {
       document.addEventListener('visibilitychange', handleVisibilityChange);
     }
 
+    const handleNavViewChange = (e) => {
+      const view = e?.detail?.view || e?.detail;
+      if (view === 'SHIPPER' || view === 'shipper' || view === 'portal-cargador') {
+        if (authBlockedRef.current || authRequired) {
+          loadPortalData(true);
+        } else {
+          reloadInquiriesSilently();
+        }
+      }
+    };
+    window.addEventListener('navigation:view-change', handleNavViewChange);
+
+    const handleModeChange = (e) => {
+      const mode = e?.detail?.mode || e?.detail;
+      if (mode === 'charterer') {
+        if (authBlockedRef.current || authRequired) {
+          loadPortalData(true);
+        } else {
+          reloadInquiriesSilently();
+        }
+      }
+    };
+    window.addEventListener('globalviewmodechange', handleModeChange);
+
     return () => {
       window.removeEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
+      window.removeEventListener('navigation:view-change', handleNavViewChange);
+      window.removeEventListener('globalviewmodechange', handleModeChange);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
@@ -1008,7 +1183,34 @@ export default function ShipperPortalWorkspace() {
         channel.close();
       }
     };
-  }, [reloadInquiriesSilently]);
+  }, [reloadInquiriesSilently, loadPortalData, authRequired, isChartererViewActive]);
+
+  // Listener para re-armar sesión al dispararse auth-changed o login
+  useEffect(() => {
+    const handleAuthChanged = () => {
+      authBlockedRef.current = false;
+      setAuthRequired(false);
+      sessionRef.current = null;
+      if (isChartererViewActive()) {
+        loadPortalData(true);
+      }
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+    if (typeof window !== 'undefined') {
+      window.refreshChartererPortal = () => {
+        authBlockedRef.current = false;
+        setAuthRequired(false);
+        sessionRef.current = null;
+        loadPortalData(true);
+      };
+    }
+    return () => {
+      window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
+      if (typeof window !== 'undefined' && window.refreshChartererPortal) {
+        delete window.refreshChartererPortal;
+      }
+    };
+  }, [loadPortalData, isChartererViewActive]);
 
   const currentOrgKey = selectedOrgId || profile?.organization?.id || 'default';
 
@@ -2047,20 +2249,24 @@ Departamento de Fletamentos
     return inq.status === inquiryFilter;
   });
 
+  const isMode60 = Boolean(
+    isMode60Active ||
+    (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode())
+  );
   const company = profile?.company || {};
   const capabilities = profile?.capabilities || {};
-  const isChartererPro = !isMode60Active && (
+  const isChartererPro = !isMode60 && (
     capabilities.planCode === 'CHARTERER_PRO' ||
     capabilities.planCode === 'CHARTERER_ENTERPRISE' ||
-    capabilities.planCode === 'CHARTERER_BASIC' ||
     Boolean(capabilities.canAccessCalculator) ||
-    Boolean(capabilities.canAccessDataBridge) ||
-    company.orgType === 'ADMIN'
+    Boolean(capabilities.canAccessDataBridge)
   );
 
-  const planLabel = isChartererPro
-    ? tPortal('Suscripción Activa · Cargador PRO', lang)
-    : tPortal('Plan Publicación de Cargas', lang);
+  const planLabel = isMode60
+    ? tPortal('Cargador Básico (60€)', lang)
+    : (isChartererPro
+      ? tPortal('Suscripción Activa · Cargador PRO', lang)
+      : tPortal('Plan Publicación de Cargas', lang));
 
   // Sincronización reactiva con la Barra Lateral Izquierda (Single Sidebar Architecture)
   useEffect(() => {
@@ -2375,7 +2581,7 @@ Departamento de Fletamentos
         )}
 
         {/* Banner de error si existe */}
-        {errorMsg && (
+        {errorMsg && !authRequired && (
           <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-6 py-2.5 text-xs font-semibold flex items-center justify-between z-10 shrink-0">
             <div className="flex items-center gap-2">
               <span>⚠️</span>
@@ -2388,9 +2594,104 @@ Departamento de Fletamentos
         )}
 
         {/* ------------------------------------------------------------------- */}
-        {/* CONTENEDOR PRINCIPAL CON SCROLL VERTICAL FLUIDO                    */}
+        {/* CONTENEDOR PRINCIPAL CON SCROLL VERTICAL FLUIDO O ACCESO REQUERIDO */}
         {/* ------------------------------------------------------------------- */}
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
+        {authRequired ? (
+          <div className="flex-1 flex items-center justify-center p-6 bg-slate-50 overflow-y-auto min-h-[600px]">
+            <div className="max-w-xl w-full bg-white border border-slate-200 rounded-3xl p-8 sm:p-10 shadow-lg text-center flex flex-col items-center animate-in fade-in zoom-in-95 duration-200 my-auto">
+              {/* Maritime Cargo Icon Badge */}
+              <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center text-2xl mb-6 shadow-sm">
+                <i className="fa-solid fa-boxes-stacked"></i>
+              </div>
+
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 mb-3">
+                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
+                {tPortal ? tPortal('Portal del Cargador & Cargas Activas', lang) : 'Portal del Cargador & Cargas Activas'}
+              </span>
+
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mb-3">
+                {tPortal ? tPortal('Inicia sesión con tu cuenta de Cargador para gestionar tus ofertas y cargas', lang) : 'Inicia sesión con tu cuenta de Cargador para gestionar tus ofertas y cargas'}
+              </h2>
+
+              <p className="text-xs sm:text-sm text-slate-600 max-w-md leading-relaxed mb-6">
+                {tPortal ? tPortal('Acceso reservado a fletadores, exportadores y operadores de carga para publicar requerimientos, evaluar armadores y formalizar recaps.', lang) : 'Acceso reservado a fletadores, exportadores y operadores de carga para publicar requerimientos, evaluar armadores y formalizar recaps.'}
+              </p>
+
+              {/* Action Buttons */}
+              <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-3 mb-8">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined') {
+                      if (typeof window.openRegisterModal === 'function') {
+                        window.openRegisterModal({ role: 'CHARTERER' });
+                        if (typeof window.switchAuthTab === 'function') window.switchAuthTab('login');
+                      } else {
+                        window.dispatchEvent(new CustomEvent('seacharter:open-auth-modal', { detail: { role: 'CHARTERER', tab: 'login' } }));
+                      }
+                    }
+                  }}
+                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs tracking-wide transition shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <i className="fa-solid fa-right-to-bracket text-xs"></i>
+                  <span>{tPortal ? tPortal('Iniciar Sesión como Cargador', lang) : 'Iniciar Sesión como Cargador'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined') {
+                      if (typeof window.openRegisterModal === 'function') {
+                        window.openRegisterModal({ role: 'CHARTERER' });
+                        if (typeof window.switchAuthTab === 'function') window.switchAuthTab('register');
+                      } else {
+                        window.dispatchEvent(new CustomEvent('seacharter:open-auth-modal', { detail: { role: 'CHARTERER', tab: 'register' } }));
+                      }
+                    }
+                  }}
+                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs tracking-wide transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <i className="fa-solid fa-user-plus text-xs text-slate-500"></i>
+                  <span>{tPortal ? tPortal('Crear Cuenta de Cargador', lang) : 'Crear Cuenta de Cargador'}</span>
+                </button>
+              </div>
+
+              {/* Feature Highlights Grid */}
+              <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-6 border-t border-slate-200 text-left">
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-emerald-600 font-bold text-xs flex items-center gap-1.5 mb-1">
+                    <i className="fa-solid fa-box-open text-[11px]"></i>
+                    <span>{tPortal ? tPortal('Publicación Inmediata', lang) : 'Publicación Inmediata'}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {tPortal ? tPortal('Distribución instantánea a red de armadores y brokers.', lang) : 'Distribución instantánea a red de armadores y brokers.'}
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-blue-600 font-bold text-xs flex items-center gap-1.5 mb-1">
+                    <i className="fa-solid fa-certificate text-[11px]"></i>
+                    <span>{tPortal ? tPortal('KYC Verificado', lang) : 'KYC Verificado'}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {tPortal ? tPortal('Acreditación VIES y cumplimiento normativo internacional.', lang) : 'Acreditación VIES y cumplimiento normativo internacional.'}
+                  </p>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-indigo-600 font-bold text-xs flex items-center gap-1.5 mb-1">
+                    <i className="fa-solid fa-handshake text-[11px]"></i>
+                    <span>{tPortal ? tPortal('Ofertas en Tiempo Real', lang) : 'Ofertas en Tiempo Real'}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {tPortal ? tPortal('Negociación directa y formalización rápida de fletes.', lang) : 'Negociación directa y formalización rápida de fletes.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col bg-[#0B3040]" style={{ backgroundColor: '#0B3040' }}>
         {/* =========================================================================
             PANEL INLINE: CHECKLIST DE CONTRATACIÓN & DECISIÓN (LIGHT UI CARGADOR)
             ========================================================================= */}
@@ -4847,6 +5148,7 @@ Departamento de Fletamentos
         )}
         </div>
       </div>
+      )}
 
       {/* ------------------------------------------------------------------- */}
       {/* POPOVER FLOTANTE DE NOVEDADES (FIXED Z-[9999] SIN RECORTE)          */}

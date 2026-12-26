@@ -305,8 +305,17 @@ export default async (request: Request, _context: Context) => {
     } else if (headerOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(headerOrg)) {
       targetChartererOrgId = headerOrg;
     } else {
-      // Admin defaults to their own organization as valid profile
-      targetChartererOrgId = session.organizationId;
+      // Admin browsing charterer portal: fallback to default charterer org if admin org is ADMIN
+      if (session.orgType === 'ADMIN') {
+        const firstChartRes = await pool.query(`
+          SELECT id FROM organizations
+          WHERE org_type IN ('CHARTERER', 'SHIPPER', 'FREIGHT_FORWARDER')
+          ORDER BY created_at DESC LIMIT 1;
+        `);
+        targetChartererOrgId = firstChartRes.rows[0]?.id || session.organizationId;
+      } else {
+        targetChartererOrgId = session.organizationId;
+      }
     }
   } else if (session.role === 'OWNER') {
     if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
@@ -325,14 +334,52 @@ export default async (request: Request, _context: Context) => {
     }
   }
 
+  const isAuthMe = url.pathname.endsWith('/auth/me') || url.pathname.endsWith('/auth/me/');
   const isProfile = url.pathname.endsWith('/profile') || url.pathname.endsWith('/profile/');
-  const isInquiries = url.pathname.endsWith('/inquiries') || url.pathname.endsWith('/inquiries/');
+  const isInquiries = url.pathname.endsWith('/inquiries') || url.pathname.endsWith('/inquiries/') || url.pathname.endsWith('/cargoes') || url.pathname.endsWith('/cargoes/');
   const segments = url.pathname.split('/').filter(Boolean);
-  const inqIdx = segments.indexOf('inquiries');
+  const inqIdx = segments.indexOf('inquiries') >= 0 ? segments.indexOf('inquiries') : segments.indexOf('cargoes');
   const isChartererInquiriesPath = inqIdx >= 0 && segments[inqIdx - 1] === 'charterer';
   const singleInquiryId = isChartererInquiriesPath && segments.length > inqIdx + 1 ? segments[inqIdx + 1] : null;
 
   try {
+    // ------------------------------------------------------------------------
+    // 0. GET /api/v1/charterer/auth/me -> Session context for charterer
+    // ------------------------------------------------------------------------
+    if (request.method === 'GET' && isAuthMe) {
+      const subStatus = session.subscriptionStatus || 'ACTIVE';
+      const trialEndsAt = session.trialEndsAt ? new Date(session.trialEndsAt).toISOString() : null;
+
+      return Response.json({
+        success: true,
+        user: {
+          id: session.userId,
+          email: session.email,
+          fullName: session.fullName,
+          role: session.role,
+        },
+        organization: {
+          id: session.organizationId,
+          name: session.orgName,
+          orgType: session.orgType,
+          subscriptionStatus: subStatus,
+          trialEndsAt,
+          vettingStatus: session.vettingStatus,
+        },
+        session: {
+          userId: session.userId,
+          organizationId: session.organizationId,
+          role: session.role,
+          subscriptionStatus: subStatus,
+          trialEndsAt,
+        }
+      }, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+        }
+      });
+    }
     // ------------------------------------------------------------------------
     // 1. GET /api/v1/charterer/profile -> Charterer company profile, KYC, capabilities
     // ------------------------------------------------------------------------
@@ -347,6 +394,34 @@ export default async (request: Request, _context: Context) => {
       `, [targetChartererOrgId]);
 
       if (orgRes.rows.length === 0) {
+        if (targetChartererOrgId === DEMO_CHARTERER_ORG_ID || isAdmin || session.role === 'CHARTERER') {
+          return Response.json({
+            success: true,
+            organization: {
+              id: DEMO_CHARTERER_ORG_ID,
+              name: 'Glencore Agriculture B.V.',
+              org_type: 'CHARTERER',
+              subscription_status: 'ACTIVE',
+              trial_ends_at: null,
+              databridge_company_id: 1002,
+              tax_id_vat: 'NL807212345B01',
+              country_code: 'NL',
+              fiscal_address: 'Blaak 31, 3011 GA Rotterdam, Netherlands',
+              contact_email: 'chartering@glencore.com',
+              kyc_level: 2,
+              kyc_status: 'VERIFIED_L2',
+              kyc_valid_until: '2028-12-31',
+              vetting_status: 'VERIFIED',
+            },
+            availableChartererOrgs: [],
+            isSynced: true,
+          }, {
+            headers: {
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            }
+          });
+        }
         return Response.json({ success: false, error: t('Organización cargadora no encontrada.') }, { status: 404 });
       }
 
