@@ -179,6 +179,32 @@ export function activateRegisterGate() {
           -webkit-text-fill-color: #4f46e5 !important;
           border-bottom: 2px solid #4f46e5 !important;
         }
+
+        @media (max-width: 767px) {
+          #seacharter-register-modal main {
+            padding: 12px !important;
+            align-items: center !important;
+          }
+          #seacharter-register-modal main > div {
+            width: calc(100vw - 24px) !important;
+            max-width: 420px !important;
+            max-height: 90dvh !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+          }
+          #seacharter-register-modal input,
+          #seacharter-register-modal select,
+          #seacharter-register-modal textarea {
+            font-size: 16px !important;
+          }
+          #seacharter-register-modal #register-submit-btn,
+          #seacharter-register-modal #login-submit-btn {
+            min-height: 42px !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+          }
+        }
       `;
     }
   } catch (err) {

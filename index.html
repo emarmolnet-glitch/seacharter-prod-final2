@@ -11754,7 +11754,7 @@
     <!-- NAVBAR TOP -->
     <header class="app-header bg-[#0B1F3A] border-b border-[#1E293B] px-4 py-2 md:px-6 flex items-center justify-end md:justify-between shadow-md shrink-0 no-print z-50 h-14" role="banner" aria-label="Cabecera principal de navegación">
         <!-- IZQUIERDA: LOGO CORPORATIVO -->
-        <div class="header-left hidden md:flex items-center gap-2 shrink-0">
+        <div class="header-left flex items-center gap-2 shrink-0">
             <span class="sr-only">SeaCharter Core PRO</span>
             <span class="hidden" style="display: none !important;" aria-hidden="true">RODAHMAR ENGINE CORE PRO ENGINE</span>
             <h1 class="header-app-title text-sm md:text-base tracking-tight flex items-center whitespace-nowrap gap-2 m-0 p-0" style="font-weight: 600; letter-spacing: -0.01em; color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important;">
@@ -12000,11 +12000,43 @@
                     gap: 10px;
                 }
 
-                @media (max-width: 768px) {
+                /* Tablet: 768px a 1023px */
+                @media (max-width: 1023px) and (min-width: 768px) {
                     #seacharter-unauth-gate {
                         align-items: flex-end !important;
                         justify-content: flex-end !important;
-                        padding: 20px !important;
+                        padding: 24px 28px !important;
+                    }
+                }
+
+                /* Móvil: < 768px */
+                @media (max-width: 767px) {
+                    #seacharter-unauth-gate {
+                        align-items: flex-end !important;
+                        justify-content: flex-end !important;
+                        padding: 16px 20px !important;
+                        background: linear-gradient(to top, rgba(4, 19, 34, 0.85) 0%, transparent 100%) !important;
+                        pointer-events: none !important;
+                    }
+                    #unauth-gate-brand-right {
+                        pointer-events: auto !important;
+                        max-width: 100% !important;
+                        gap: 6px !important;
+                    }
+                    #unauth-gate-brand-right .unauth-gate-pill span:last-child {
+                        font-size: 9px !important;
+                    }
+                    #unauth-gate-brand-right .unauth-gate-title-text {
+                        font-size: 19px !important;
+                    }
+                    #unauth-gate-brand-right p {
+                        font-size: 11px !important;
+                    }
+                    #unauth-gate-login-trigger {
+                        min-height: 36px !important;
+                        display: inline-flex !important;
+                        align-items: center !important;
+                        font-size: 11px !important;
                     }
                 }
 
@@ -12012,6 +12044,12 @@
                     display: none !important;
                     pointer-events: none !important;
                     user-select: none !important;
+                }
+
+                body.seacharter-unauth-locked #btn-header-sidebar-toggle {
+                    display: none !important;
+                    pointer-events: none !important;
+                    visibility: hidden !important;
                 }
 
                 body.seacharter-unauth-locked header.app-header {
@@ -12098,10 +12136,245 @@
                     opacity: 0 !important;
                     pointer-events: none !important;
                 }
+
+                #header-auth-menu {
+                    max-width: calc(100vw - 24px) !important;
+                }
+
+                @media (max-width: 1023px) {
+                    header.app-header {
+                        padding-left: 12px !important;
+                        padding-right: 12px !important;
+                        gap: 8px !important;
+                        overflow: visible !important;
+                    }
+                    #app-navigation-sidebar.is-expanded {
+                        position: fixed !important;
+                        top: var(--header-height, 56px) !important;
+                        left: 0 !important;
+                        bottom: 0 !important;
+                        height: calc(100vh - var(--header-height, 56px)) !important;
+                        z-index: 4600 !important;
+                        box-shadow: 4px 0 24px rgba(15, 23, 42, 0.35) !important;
+                    }
+
+                    /* Portal de Armador — Layout Tablet (< 1024px) */
+                    #view-owner {
+                        flex-direction: column !important;
+                        height: 100% !important;
+                        max-height: 100% !important;
+                        overflow-y: auto !important;
+                        -webkit-overflow-scrolling: touch !important;
+                    }
+                    #view-owner.hidden {
+                        display: none !important;
+                    }
+
+                    #view-owner #owner-portal-root,
+                    #view-owner .owner-control-tower-wrapper,
+                    #view-owner .owner-control-tower-layout {
+                        display: flex !important;
+                        flex-direction: column !important;
+                        height: auto !important;
+                        min-height: 100% !important;
+                        overflow: visible !important;
+                    }
+
+                    #view-owner .owner-globe-stage {
+                        flex: none !important;
+                        width: 100% !important;
+                        height: auto !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        position: relative !important;
+                        border-right: none !important;
+                        border-bottom: 1px solid #e2e8f0 !important;
+                    }
+
+                    #view-owner .owner-radar-pill-bar {
+                        position: relative !important;
+                        top: auto !important;
+                        left: auto !important;
+                        z-index: 10 !important;
+                        margin: 8px 12px !important;
+                        max-width: calc(100% - 24px) !important;
+                        box-sizing: border-box !important;
+                    }
+
+                    #owner-fleet-globe-container {
+                        width: 100% !important;
+                        height: 380px !important;
+                        min-height: 360px !important;
+                        position: relative !important;
+                    }
+
+                    #view-owner .owner-fleet-panel {
+                        width: 100% !important;
+                        max-width: none !important;
+                        position: relative !important;
+                        height: auto !important;
+                        flex: none !important;
+                        overflow: visible !important;
+                        border-left: none !important;
+                    }
+                }
+
+                @media (max-width: 767px) {
+                    body.seacharter-unauth-locked header.app-header {
+                        display: flex !important;
+                        justify-content: space-between !important;
+                        align-items: center !important;
+                        padding: 0 12px !important;
+                        gap: 8px !important;
+                        flex-wrap: nowrap !important;
+                    }
+                    body.seacharter-unauth-locked header.app-header .header-left {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 6px !important;
+                        flex-shrink: 1 !important;
+                        min-width: 0 !important;
+                        margin-right: auto !important;
+                    }
+                    body.seacharter-unauth-locked #header-auth-btn-wrapper {
+                        flex-shrink: 0 !important;
+                        margin-left: auto !important;
+                    }
+                    body.seacharter-unauth-locked #header-auth-btn {
+                        min-height: 36px !important;
+                        flex-shrink: 0 !important;
+                        white-space: nowrap !important;
+                    }
+
+                    header.app-header {
+                        display: flex !important;
+                        justify-content: space-between !important;
+                        align-items: center !important;
+                        padding: 0 12px !important;
+                        gap: 8px !important;
+                        flex-wrap: nowrap !important;
+                        width: 100% !important;
+                        max-width: 100vw !important;
+                        overflow: visible !important;
+                        box-sizing: border-box !important;
+                    }
+                    header.app-header .header-left {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 6px !important;
+                        flex-shrink: 1 !important;
+                        min-width: 0 !important;
+                    }
+                    header.app-header .header-left .header-app-title {
+                        font-size: 13px !important;
+                    }
+                    header.app-header .header-left .pastilla-pro {
+                        font-size: 9px !important;
+                        padding: 1px 5px !important;
+                    }
+
+                    /* Ocultar en móvil los controles secundarios que provocaban scroll horizontal en 375px */
+                    header.app-header #global-view-mode-switch,
+                    header.app-header #global-view-mode-badge,
+                    header.app-header #btn-open-faq-modal,
+                    header.app-header #connection-status-root,
+                    header.app-header #btn-confirm-fixture-master,
+                    header.app-header #header-voyage-ref-container,
+                    header.app-header #header-vessel-search-container,
+                    header.app-header #btn-collapse-header {
+                        display: none !important;
+                    }
+                    #header-auth-btn-wrapper {
+                        flex-shrink: 0 !important;
+                        margin-left: auto !important;
+                    }
+                    #header-auth-btn {
+                        min-height: 36px !important;
+                        flex-shrink: 0 !important;
+                    }
+
+                    /* Ocultar barra blanca estrecha cuando el sidebar está cerrado en móvil */
+                    #app-navigation-sidebar:not(.is-expanded) {
+                        display: none !important;
+                    }
+
+                    /* Drawer flotante cuando el sidebar está abierto en móvil */
+                    #app-navigation-sidebar.is-expanded {
+                        display: flex !important;
+                        position: fixed !important;
+                        top: var(--header-height, 56px) !important;
+                        left: 0 !important;
+                        bottom: 0 !important;
+                        z-index: 4600 !important;
+                        width: min(280px, 85vw) !important;
+                        box-shadow: 8px 0 30px rgba(15, 23, 42, 0.45) !important;
+                    }
+                    #header-auth-btn {
+                        min-height: 36px !important;
+                        flex-shrink: 0 !important;
+                    }
+
+                    /* Modal de Login / Registro en < 768px */
+                    #seacharter-register-modal main {
+                        padding: 12px !important;
+                        align-items: center !important;
+                    }
+                    #seacharter-register-modal main > div {
+                        width: calc(100vw - 24px) !important;
+                        max-width: 420px !important;
+                        max-height: 90dvh !important;
+                        overflow-y: auto !important;
+                        -webkit-overflow-scrolling: touch !important;
+                    }
+                    #seacharter-register-modal input,
+                    #seacharter-register-modal select,
+                    #seacharter-register-modal textarea {
+                        font-size: 16px !important;
+                    }
+                    #seacharter-register-modal #register-submit-btn,
+                    #seacharter-register-modal #login-submit-btn {
+                        min-height: 42px !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+
+                    /* Portal de Armador — Pastillas y Globo en < 768px */
+                    #view-owner .owner-radar-pill-bar {
+                        display: flex !important;
+                        flex-wrap: nowrap !important;
+                        overflow-x: auto !important;
+                        -webkit-overflow-scrolling: touch !important;
+                        gap: 6px !important;
+                        padding: 8px 10px !important;
+                        margin: 4px 8px !important;
+                        max-width: calc(100% - 16px) !important;
+                    }
+
+                    #view-owner .owner-radar-pill-bar > * {
+                        flex-shrink: 0 !important;
+                        white-space: nowrap !important;
+                    }
+
+                    #owner-fleet-globe-container {
+                        height: 300px !important;
+                        min-height: 280px !important;
+                    }
+                }
+
+                @media (max-width: 420px) {
+                    body.seacharter-unauth-locked header.app-header .header-app-title {
+                        font-size: 13px !important;
+                    }
+                    body.seacharter-unauth-locked header.app-header .pastilla-pro {
+                        font-size: 9px !important;
+                        padding: 1px 5px !important;
+                    }
+                }
             </style>
 
-            <!-- Botón / Avatar de Autenticación Directa (Header) -->
-            <div id="header-auth-btn-wrapper" class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2 ml-auto" translate="no" style="margin-left: auto !important;">
+            <!-- Botón / Avatar de Autenticación Directa (Header) + Toggle Menú Móvil/Tablet -->
+            <div id="header-auth-btn-wrapper" class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2 ml-auto" translate="no" style="margin-left: auto !important; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;">
                 <button
                     type="button"
                     id="header-auth-btn"
@@ -12114,6 +12387,24 @@
                     aria-expanded="false"
                 >
                     Acceder
+                </button>
+
+                <!-- Botón apertura/cierre de sidebar en tablet y móvil alineado junto a CC -->
+                <button
+                    type="button"
+                    id="btn-header-sidebar-toggle"
+                    onclick="toggleSidebarExpandCollapse()"
+                    class="inline-flex lg:hidden items-center justify-center w-8 h-8 rounded-lg text-slate-200 hover:text-white transition shrink-0 cursor-pointer focus:outline-none select-none"
+                    style="width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 8px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; color: #f8fafc !important; padding: 0;"
+                    title="Abrir menú lateral"
+                    aria-label="Abrir menú lateral"
+                    data-allow-charterer-60="true"
+                >
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
                 </button>
 
                 <!-- Menú desplegable de la redonda -->
@@ -12307,16 +12598,30 @@
                         }
                         if (hasActiveRealSession()) {
                             const menu = document.getElementById('header-auth-menu');
+                            const btn = document.getElementById('header-auth-btn');
                             if (!menu) return;
                             const isHidden = menu.classList.contains('hidden') || menu.style.display === 'none';
                             if (isHidden) {
+                                if (menu.parentElement !== document.body) {
+                                    document.body.appendChild(menu);
+                                }
+                                const rect = btn ? btn.getBoundingClientRect() : { bottom: 56, right: window.innerWidth - 12 };
+                                menu.style.setProperty('position', 'fixed', 'important');
+                                menu.style.setProperty('z-index', '99999', 'important');
+                                menu.style.setProperty('top', Math.round(rect.bottom + 8) + 'px', 'important');
+                                menu.style.setProperty('right', Math.max(12, Math.round(window.innerWidth - rect.right)) + 'px', 'important');
+                                menu.style.setProperty('left', 'auto', 'important');
+                                menu.style.setProperty('width', 'min(288px, calc(100vw - 24px))', 'important');
+                                menu.style.setProperty('height', 'auto', 'important');
+                                menu.style.setProperty('max-height', 'calc(100dvh - 80px)', 'important');
+                                menu.style.setProperty('overflow-y', 'auto', 'important');
                                 menu.classList.remove('hidden');
                                 menu.style.display = 'block';
-                                document.getElementById('header-auth-btn')?.setAttribute('aria-expanded', 'true');
+                                btn?.setAttribute('aria-expanded', 'true');
                             } else {
                                 menu.classList.add('hidden');
                                 menu.style.display = 'none';
-                                document.getElementById('header-auth-btn')?.setAttribute('aria-expanded', 'false');
+                                btn?.setAttribute('aria-expanded', 'false');
                             }
                         } else {
                             window.openDirectLoginModal();
@@ -12952,7 +13257,7 @@
 
             <!-- Título de marca idéntico al header con pastilla PRO -->
             <div class="flex items-center justify-end" style="line-height: 1.1;">
-                <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-size: 24px; font-weight: 900; letter-spacing: 0.02em; line-height: 1.1; font-family: inherit;">
+                <span class="unauth-gate-title-text" style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-size: 24px; font-weight: 900; letter-spacing: 0.02em; line-height: 1.1; font-family: inherit;">
                     CHARTER CORE
                 </span>
                 <span
@@ -36229,6 +36534,15 @@ function createRouteAnchorElement(type) {
             window.dispatchEvent(new Event('resize'));
         }
         window.toggleSidebarExpandCollapse = toggleSidebarExpandCollapse;
+
+        document.getElementById('app-navigation-sidebar')?.addEventListener('click', function(e) {
+            if (window.innerWidth < 768) {
+                const item = e.target.closest('.sidebar-nav-item, [onclick*="switchTab"], button[data-tab]');
+                if (item) {
+                    toggleSidebarExpandCollapse(false);
+                }
+            }
+        });
 
         function openStowagePlanH18View(event) {
             if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {

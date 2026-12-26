@@ -5270,17 +5270,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           </div>
         </div>
       ) : (
-        <div className={`flex-1 min-h-0 flex ${activeTab === 'control' ? 'min-h-[700px]' : ''}`}>
+        <div className={`owner-control-tower-wrapper flex-1 min-h-0 flex ${activeTab === 'control' ? 'min-h-[700px]' : ''}`}>
         {/* ----------------------------------------------------------------------- */}
         {/* PESTAÑA 1: TORRE DE CONTROL (GLOBO 3D + FLOTA OPEN / EN OPERATIVA)      */}
         {/* ----------------------------------------------------------------------- */}
         {activeTab === 'control' && (
-          <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+          <div className="owner-control-tower-layout flex-1 flex flex-col lg:flex-row overflow-hidden">
             {/* 3D Globe Stage (Left Column) */}
-            <div className="flex-1 h-full relative bg-slate-950 border-r border-slate-200 flex flex-col">
+            <div className="owner-globe-stage flex-1 h-full relative bg-slate-950 border-r border-slate-200 flex flex-col">
               {/* Radar Floating Pill: GIS Armador vs Radar POL */}
               {isInternalAdmin && controlMode === 'RADAR_POL' ? (
-                <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
+                <div className="owner-radar-pill-bar absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
                     {tPortal('Radar POL:', lang)} {selectedPol?.name || 'Algeciras'} ({radarRadius} NM)
@@ -5303,7 +5303,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   </span>
                 </div>
               ) : (
-                <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-1.5 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto max-w-[calc(100%-2rem)]">
+                <div className="owner-radar-pill-bar absolute top-4 left-4 z-20 flex flex-wrap items-center gap-1.5 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto max-w-[calc(100%-2rem)]">
                   <span className="text-xs font-bold text-slate-700 mr-1">{tPortal('Radar GIS Armador:', lang)}</span>
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                     Total: {fleetAisCounts.total}
@@ -5341,7 +5341,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             </div>
 
             {/* Fleet Cards & Management (Right Column) */}
-            <div className="w-full lg:w-[540px] xl:w-[580px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
+            <div className="owner-fleet-panel w-full lg:w-[540px] xl:w-[580px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
               {/* Mode Switcher: Radar POL vs Mi Flota */}
               {isInternalAdmin && (
                 <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
