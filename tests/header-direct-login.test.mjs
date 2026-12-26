@@ -508,3 +508,95 @@ test('11. Cerebro.ia abre en tamaño grande por defecto y reglas responsive para
   assert.doesNotMatch(seaAssistantJs, /const setOpen\s*=\s*[\s\S]*?initializePosition\(\)[\s\S]*?const openFromContext/, 'initializePosition() NO debe ejecutarse dentro de setOpen en la apertura');
   assert.match(seaAssistantJs, /header\.addEventListener\("mousedown"[\s\S]*?!hasCustomPosition[\s\S]*?initializePosition\(\)/, 'initializePosition() debe ejecutarse únicamente al arrastrar con mousedown');
 });
+
+// ---------------------------------------------------------------------------
+// TEST 12: Ocultación segura (sin eliminación) de 6 controles en Módulos 1, 4 y 7
+// ---------------------------------------------------------------------------
+test('12. Los 6 controles en Módulos 1, 4 y 7 están ocultos con .seacharter-hidden-legacy-control y aria-hidden="true" sin ser eliminados del DOM', () => {
+  // 1. Verificación de regla CSS dedicada con display: none !important
+  assert.match(
+    indexHtml,
+    /\.seacharter-hidden-legacy-control[\s\S]*?\{[\s\S]*?display:\s*none\s*!important[\s\S]*?visibility:\s*hidden\s*!important[\s\S]*?pointer-events:\s*none\s*!important/,
+    'Debe existir la regla CSS .seacharter-hidden-legacy-control con display: none !important'
+  );
+  assert.match(
+    indexHtml,
+    /\[data-legacy-hidden="true"\][\s\S]*?\{[\s\S]*?display:\s*none\s*!important/,
+    'Debe existir selector para [data-legacy-hidden="true"] con display: none !important'
+  );
+
+  // 2. Control 1 (Módulo 1): Datalastic activo (#btn-wpi)
+  assert.match(indexHtml, /<div\b[^>]*\bid="btn-wpi"[^>]*>/, '#btn-wpi debe existir en el DOM');
+  const btnWpiMatch = indexHtml.match(/<div\b[^>]*\bid="btn-wpi"[^>]*>/);
+  assert.ok(btnWpiMatch, 'Debe localizar el tag #btn-wpi');
+  assert.match(btnWpiMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, '#btn-wpi debe tener clase seacharter-hidden-legacy-control');
+  assert.match(btnWpiMatch[0], /aria-hidden="true"/, '#btn-wpi debe tener aria-hidden="true"');
+  assert.match(btnWpiMatch[0], /data-legacy-hidden="true"/, '#btn-wpi debe tener data-legacy-hidden="true"');
+
+  // Control preservado en Módulo 1: Localizar Ruta (#btn-locate-route) NO debe estar oculto
+  const btnLocateRouteMatch = indexHtml.match(/<button\b[^>]*\bid="btn-locate-route"[^>]*>/);
+  assert.ok(btnLocateRouteMatch, 'Debe existir #btn-locate-route');
+  assert.doesNotMatch(btnLocateRouteMatch[0], /seacharter-hidden-legacy-control/, '#btn-locate-route NO debe tener clase seacharter-hidden-legacy-control');
+
+  // 3. Control 2 (Módulo 4): Resumen (#risk-view-summary)
+  assert.match(indexHtml, /<button\b[^>]*\bid="risk-view-summary"[^>]*>/, '#risk-view-summary debe existir en el DOM');
+  const riskViewSummaryMatch = indexHtml.match(/<button\b[^>]*\bid="risk-view-summary"[^>]*>/);
+  assert.ok(riskViewSummaryMatch, 'Debe localizar el tag #risk-view-summary');
+  assert.match(riskViewSummaryMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, '#risk-view-summary debe tener clase seacharter-hidden-legacy-control');
+  assert.match(riskViewSummaryMatch[0], /aria-hidden="true"/, '#risk-view-summary debe tener aria-hidden="true"');
+  assert.match(riskViewSummaryMatch[0], /data-legacy-hidden="true"/, '#risk-view-summary debe tener data-legacy-hidden="true"');
+
+  // Control preservado en Módulo 4: SOF real (#risk-view-sof) NO debe estar oculto
+  const riskViewSofMatch = indexHtml.match(/<button\b[^>]*\bid="risk-view-sof"[^>]*>/);
+  assert.ok(riskViewSofMatch, 'Debe existir #risk-view-sof');
+  assert.doesNotMatch(riskViewSofMatch[0], /seacharter-hidden-legacy-control/, '#risk-view-sof NO debe tener clase seacharter-hidden-legacy-control');
+
+  // 4. Control 3 (Módulo 4): Badge DATALASTIC API (#risk-datalastic-credit-counter)
+  assert.match(indexHtml, /<div\b[^>]*\bid="risk-datalastic-credit-counter"[^>]*>/, '#risk-datalastic-credit-counter debe existir en el DOM');
+  const creditCounterMatch = indexHtml.match(/<div\b[^>]*\bid="risk-datalastic-credit-counter"[^>]*>/);
+  assert.ok(creditCounterMatch, 'Debe localizar el tag #risk-datalastic-credit-counter');
+  assert.match(creditCounterMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, 'Badge de créditos de Módulo 4 debe tener clase seacharter-hidden-legacy-control');
+  assert.match(creditCounterMatch[0], /aria-hidden="true"/, 'Badge de créditos de Módulo 4 debe tener aria-hidden="true"');
+  assert.match(creditCounterMatch[0], /data-legacy-hidden="true"/, 'Badge de créditos de Módulo 4 debe tener data-legacy-hidden="true"');
+  assert.match(creditCounterMatch[0], /data-datalastic-credit-counter/, 'Badge de créditos de Módulo 4 debe mantener data-datalastic-credit-counter');
+
+  // Control preservado en Módulo 4: Laycan libre (#laycan-dias-libres) NO debe estar oculto
+  const laycanMatch = indexHtml.match(/<input\b[^>]*\bid="laycan-dias-libres"[^>]*>/);
+  assert.ok(laycanMatch, 'Debe existir #laycan-dias-libres');
+  assert.doesNotMatch(laycanMatch[0], /seacharter-hidden-legacy-control/, '#laycan-dias-libres NO debe tener clase seacharter-hidden-legacy-control');
+
+  // 5. Control 4 (Módulo 4): Consultar Radar En Vivo (#btn-live-radar-risk)
+  assert.match(indexHtml, /<button\b[^>]*\bid="btn-live-radar-risk"[^>]*>/, '#btn-live-radar-risk debe existir en el DOM');
+  const liveRadarMatch = indexHtml.match(/<button\b[^>]*\bid="btn-live-radar-risk"[^>]*>/);
+  assert.ok(liveRadarMatch, 'Debe localizar el tag #btn-live-radar-risk');
+  assert.match(liveRadarMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, '#btn-live-radar-risk debe tener clase seacharter-hidden-legacy-control');
+  assert.match(liveRadarMatch[0], /aria-hidden="true"/, '#btn-live-radar-risk debe tener aria-hidden="true"');
+  assert.match(liveRadarMatch[0], /data-legacy-hidden="true"/, '#btn-live-radar-risk debe tener data-legacy-hidden="true"');
+
+  // Control preservado en Módulo 4: Cargar Histórico (#btn-load-historical-risk) NO debe estar oculto
+  const loadHistoricalMatch = indexHtml.match(/<button\b[^>]*\bid="btn-load-historical-risk"[^>]*>/);
+  assert.ok(loadHistoricalMatch, 'Debe existir #btn-load-historical-risk');
+  assert.doesNotMatch(loadHistoricalMatch[0], /seacharter-hidden-legacy-control/, '#btn-load-historical-risk NO debe tener clase seacharter-hidden-legacy-control');
+
+  // 6. Control 5 (Módulo 4): Finalizar Viaje (#btn-finish-voyage)
+  assert.match(indexHtml, /<button\b[^>]*\bid="btn-finish-voyage"[^>]*>/, '#btn-finish-voyage debe existir en el DOM');
+  const finishVoyageMatch = indexHtml.match(/<button\b[^>]*\bid="btn-finish-voyage"[^>]*>/);
+  assert.ok(finishVoyageMatch, 'Debe localizar el tag #btn-finish-voyage');
+  assert.match(finishVoyageMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, '#btn-finish-voyage debe tener clase seacharter-hidden-legacy-control');
+  assert.match(finishVoyageMatch[0], /aria-hidden="true"/, '#btn-finish-voyage debe tener aria-hidden="true"');
+  assert.match(finishVoyageMatch[0], /data-legacy-hidden="true"/, '#btn-finish-voyage debe tener data-legacy-hidden="true"');
+
+  // 7. Control 6 (Módulo 7): Análisis Riesgo BAF (#btn-baf-analysis)
+  assert.match(indexHtml, /<button\b[^>]*\bid="btn-baf-analysis"[^>]*>/, '#btn-baf-analysis debe existir en el DOM');
+  const bafAnalysisMatch = indexHtml.match(/<button\b[^>]*\bid="btn-baf-analysis"[^>]*>/);
+  assert.ok(bafAnalysisMatch, 'Debe localizar el tag #btn-baf-analysis');
+  assert.match(bafAnalysisMatch[0], /class="[^"]*\bseacharter-hidden-legacy-control\b[^"]*"/, '#btn-baf-analysis debe tener clase seacharter-hidden-legacy-control');
+  assert.match(bafAnalysisMatch[0], /aria-hidden="true"/, '#btn-baf-analysis debe tener aria-hidden="true"');
+  assert.match(bafAnalysisMatch[0], /data-legacy-hidden="true"/, '#btn-baf-analysis debe tener data-legacy-hidden="true"');
+
+  // 8. Integridad de funciones JS asociadas en index.html
+  assert.match(indexHtml, /function consultLiveRadarForVoyageTime\s*\(/, 'Función consultLiveRadarForVoyageTime debe seguir intacta');
+  assert.match(indexHtml, /function finalizeVoyageLearning\s*\(/, 'Función finalizeVoyageLearning debe seguir intacta');
+  assert.match(indexHtml, /function analyzeBAFScenarios\s*\(/, 'Función analyzeBAFScenarios debe seguir intacta');
+  assert.match(indexHtml, /function setHistoricalRiskView\s*\(/, 'Función setHistoricalRiskView debe seguir intacta');
+});
