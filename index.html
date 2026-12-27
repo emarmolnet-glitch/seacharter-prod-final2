@@ -13077,7 +13077,15 @@
                             menu.classList.add('hidden');
                             menu.style.display = 'none';
                         }
-                        document.getElementById('company-settings-open')?.click();
+                        const openBtn = document.getElementById('company-settings-open');
+                        if (openBtn) {
+                            openBtn.click();
+                        } else {
+                            const csModal = document.getElementById('company-settings');
+                            if (csModal && typeof csModal.showModal === 'function') {
+                                csModal.showModal();
+                            }
+                        }
                     };
 
                     window.handleHeaderSwitchAccountClick = function() {
@@ -14159,7 +14167,7 @@
                         </li>
                     </ul>
                     <!-- Trigger oculto para interoperabilidad con src/tenant-settings.js sin duplicar en menú visual -->
-                    <button id="company-settings-open" type="button" class="hidden sr-only" style="display: none !important;" aria-hidden="true" tabindex="-1"></button>
+                    <button id="company-settings-open" type="button" data-allow-charterer-60="true" class="hidden sr-only" style="display: none !important;" aria-hidden="true" tabindex="-1"></button>
                 </div>
 
                 <!-- Selector de Idioma (Sidebar) -->
@@ -39835,12 +39843,12 @@ function createRouteAnchorElement(type) {
 
                 if (daysRemaining > 0) {
                     banner.innerHTML = `
-                        <div class="w-full bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-amber-500/15 border-b border-amber-300/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-800 shadow-2xs">
+                        <div class="w-full bg-gradient-to-r from-slate-900/95 via-blue-950/90 to-slate-900/95 border-b border-amber-400/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white shadow-2xs">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500 text-white font-bold text-xs shrink-0 shadow-xs">⏱️</span>
                                 <div class="leading-tight">
-                                    <span class="font-extrabold text-amber-950">Prueba gratuita: te quedan <span class="underline decoration-amber-500 decoration-2 font-black">${daysRemaining} de 15 días</span> en Modo Cargador 60 €</span>
-                                    <span class="text-[11px] text-slate-600 block sm:inline sm:ml-2">Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO.</span>
+                                    <span class="font-extrabold text-amber-200">Prueba gratuita: te quedan <span class="underline decoration-amber-400 decoration-2 font-black text-amber-300 font-bold">${daysRemaining} de 15 días</span> en Modo Cargador 60 €</span>
+                                    <span class="text-[11px] text-slate-200 block sm:inline sm:ml-2">Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO.</span>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
@@ -39861,12 +39869,12 @@ function createRouteAnchorElement(type) {
                     `;
                 } else {
                     banner.innerHTML = `
-                        <div class="w-full bg-gradient-to-r from-rose-600/20 via-rose-500/15 to-rose-600/20 border-b border-rose-400 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-rose-950 shadow-sm">
+                        <div class="w-full bg-gradient-to-r from-rose-950/95 via-slate-900/90 to-rose-950/95 border-b border-rose-500/50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white shadow-sm">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs shrink-0 shadow-xs">⚠️</span>
                                 <div class="leading-tight">
-                                    <span class="font-extrabold text-rose-900">Periodo de prueba de 15 días finalizado.</span>
-                                    <span class="text-[11px] text-rose-800 block sm:inline sm:ml-2">Tu acceso en prueba ha concluido. Para continuar operando y emitiendo órdenes, contrata <strong>Modo Cargador 60 €</strong> o actualiza a <strong>Modo Cargador PRO</strong>.</span>
+                                    <span class="font-extrabold text-rose-200">Periodo de prueba de 15 días finalizado.</span>
+                                    <span class="text-[11px] text-slate-200 block sm:inline sm:ml-2">Tu acceso en prueba ha concluido. Para continuar operando y emitiendo órdenes, contrata <strong class="text-white">Modo Cargador 60 €</strong> o actualiza a <strong class="text-white">Modo Cargador PRO</strong>.</span>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
@@ -39910,8 +39918,8 @@ function createRouteAnchorElement(type) {
 
                 // CASO A: Plan 60 €
                 if (isMode60) {
-                    // Permitir interacciones dentro del portal cargador, modal de upgrade o elementos marcados
-                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('#databridge-charterer-pro-modal') || e.target.closest('[data-allow-charterer-60]')) {
+                    // Permitir interacciones dentro del portal cargador, modal de upgrade, configuración de empresa o elementos marcados
+                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('#databridge-charterer-pro-modal') || e.target.closest('#company-settings') || e.target.closest('#company-settings-open') || e.target.closest('[data-allow-charterer-60]')) {
                         return;
                     }
 

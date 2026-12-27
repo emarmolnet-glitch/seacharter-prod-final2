@@ -243,7 +243,7 @@ export default function ShipperPortalWorkspace() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedShipperInquiryId]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
   const [isSyncingKyc, setIsSyncingKyc] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -984,6 +984,7 @@ export default function ShipperPortalWorkspace() {
 
     // Si la vista de Cargador no está activa/visible y no es una recarga manual, no realizar peticiones
     if (!isChartererViewActive() && !isManualRefresh) {
+      setIsLoading(false);
       return;
     }
 
@@ -992,12 +993,18 @@ export default function ShipperPortalWorkspace() {
     silentPollingPausedRef.current = false;
 
     if (authBlockedRef.current && !isManualRefresh) {
+      setIsLoading(false);
       return;
     }
 
     setIsLoading(true);
     setErrorMsg('');
+    let safetyTimer = null;
     try {
+      safetyTimer = setTimeout(() => {
+        setIsLoading(false);
+      }, 10000);
+
       // 0. Auth / Session
       try {
         const authData = await fetchJsonSafe(`/api/v1/owner/auth/me?_ts=${Date.now()}`, { cache: 'no-store' });
@@ -1065,6 +1072,7 @@ export default function ShipperPortalWorkspace() {
       console.error('[ShipperPortal] Error cargando datos:', err);
       setErrorMsg(err.message || 'No se pudieron recuperar los datos del portal.');
     } finally {
+      if (safetyTimer) clearTimeout(safetyTimer);
       setIsLoading(false);
     }
   }, [selectedOrgId, isChartererViewActive]);
@@ -1157,6 +1165,8 @@ export default function ShipperPortalWorkspace() {
   useEffect(() => {
     if (isChartererViewActive()) {
       loadPortalData();
+    } else {
+      setIsLoading(false);
     }
   }, [loadPortalData, isChartererViewActive]);
 
@@ -1355,20 +1365,38 @@ export default function ShipperPortalWorkspace() {
   const handleSyncKyc = async () => {
     setIsSyncingKyc(true);
     setSyncNotice('');
+    let safetyTimer = null;
     try {
+      safetyTimer = setTimeout(() => {
+        setIsSyncingKyc(false);
+      }, 10000);
       const orgParam = selectedOrgId ? `&organization_id=${encodeURIComponent(selectedOrgId)}` : '';
       const res = await fetchJsonSafe(`/api/v1/charterer/profile?refreshKyc=1${orgParam}`);
       if (res?.success) {
         setProfile(res);
-        if (res.synced) {
-          setSyncNotice('✅ Expediente KYC sincronizado exitosamente con Bóveda DataBridge.');
-        } else {
-          setSyncNotice('ℹ️ Datos locales conservados. DataBridge aún no tiene una ficha validada para esta entidad.');
+        const noticeMsg = res.synced
+          ? '✅ Expediente KYC sincronizado exitosamente con Bóveda DataBridge.'
+          : 'ℹ️ Datos locales conservados. DataBridge aún no tiene una ficha validada para esta entidad.';
+        setSyncNotice(noticeMsg);
+        if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
+          window.showToast(noticeMsg, false, res.synced ? 'success' : 'info');
+        }
+        await loadPortalData(true);
+      } else {
+        const noticeMsg = 'ℹ️ Estado KYC verificado.';
+        setSyncNotice(noticeMsg);
+        if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
+          window.showToast(noticeMsg, false, 'info');
         }
       }
     } catch (err) {
-      setSyncNotice(`⚠️ Error en sincronización: ${err.message || 'Fallo de conexión'}`);
+      const errorText = `⚠️ Error en sincronización: ${err.message || 'Fallo de conexión'}`;
+      setSyncNotice(errorText);
+      if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
+        window.showToast(errorText, false, 'error');
+      }
     } finally {
+      if (safetyTimer) clearTimeout(safetyTimer);
       setIsSyncingKyc(false);
     }
   };
@@ -2532,11 +2560,12 @@ Departamento de Fletamentos
           {/* Botón de Refresco */}
           <button
             type="button"
-            onClick={() => loadPortalData()}
+            data-allow-charterer-60="true"
+            onClick={() => loadPortalData(true)}
             disabled={isLoading}
             className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-300 bg-white transition cursor-pointer disabled:opacity-50 shadow-2xs"
-            title={tPortal('Recargar datos', lang)}
-            aria-label={tPortal('Recargar datos', lang)}
+            title={tPortal('Actualizar datos', lang) || 'Actualizar Datos'}
+            aria-label={tPortal('Actualizar datos', lang) || 'Actualizar Datos'}
             data-testid="shipper-refresh-btn"
           >
             <svg className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -4431,6 +4460,7 @@ Departamento de Fletamentos
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      data-allow-charterer-60="true"
                       onClick={handleSyncKyc}
                       disabled={isSyncingKyc}
                       className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -4441,6 +4471,7 @@ Departamento de Fletamentos
 
                     <button
                       type="button"
+                      data-allow-charterer-60="true"
                       onClick={() => setIsKycModalOpen(true)}
                       className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                     >
@@ -5706,10 +5737,11 @@ Departamento de Fletamentos
       {isKycModalOpen && (
         <ShipperKycOnboardingModal
           isOpen={isKycModalOpen}
+          initialData={company}
           onClose={() => setIsKycModalOpen(false)}
           onCreated={() => {
             setIsKycModalOpen(false);
-            loadPortalData();
+            loadPortalData(true);
           }}
         />
       )}
