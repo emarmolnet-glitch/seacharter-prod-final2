@@ -5,7 +5,7 @@ import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHe
 const MAX_FILE_SIZE_BYTES = 3 * 1024 * 1024; // 3 MB per file
 const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
-export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }) {
+export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, initialData = null }) {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
   const tPortal = (key, targetLang = lang, params) => commercialTPortal(key, targetLang, params);
@@ -16,15 +16,28 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated }
 
   // Paso 1: Datos Corporativos
   const [corporateData, setCorporateData] = useState({
-    legal_name: '',
-    tax_id_vat: '',
-    country_code: 'ES',
-    fiscal_address: '',
+    legal_name: initialData?.name || initialData?.legal_name || '',
+    tax_id_vat: initialData?.taxIdVat || initialData?.tax_id_vat || '',
+    country_code: initialData?.countryCode || initialData?.country_code || 'ES',
+    fiscal_address: initialData?.fiscalAddress || initialData?.fiscal_address || '',
     incorporation_date: '',
     legal_representative_name: '',
-    domain: '',
-    contact_email: '',
+    domain: initialData?.domain || '',
+    contact_email: initialData?.email || initialData?.contact_email || '',
   });
+
+  useEffect(() => {
+    if (isOpen && initialData) {
+      setCorporateData((prev) => ({
+        ...prev,
+        legal_name: initialData.name || initialData.legal_name || prev.legal_name || '',
+        tax_id_vat: initialData.taxIdVat || initialData.tax_id_vat || prev.tax_id_vat || '',
+        country_code: initialData.countryCode || initialData.country_code || prev.country_code || 'ES',
+        fiscal_address: initialData.fiscalAddress || initialData.fiscal_address || prev.fiscal_address || '',
+        contact_email: initialData.email || initialData.contact_email || prev.contact_email || '',
+      }));
+    }
+  }, [isOpen, initialData]);
 
   // Búsqueda rápida con debounce (lookup)
   const [lookupQuery, setLookupQuery] = useState('');
