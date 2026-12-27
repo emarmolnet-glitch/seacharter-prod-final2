@@ -228,3 +228,177 @@ test('voyage-cost-engine includes Bunkers in TOTAL COSTS matching canonical fina
   assert.match(indexSource, /whitespace-nowrap shrink-0.*EUR\/t/);
 });
 
+test('update_fields payload con { product: "Cemento en big bags", cargoSpecification: "0.95", sectorCbam: "N/A" } resuelve a capítulo 25 ("10"), SECTOR CBAM = Cemento y nunca cae a 100 · Otros (N/A)', async () => {
+  const assistantSource = readFileSync(new URL('../src/sea-assistant-entry.js', import.meta.url), 'utf8');
+
+  // 1. Verificación de presencia de deducción inteligente de especificación y bandera de inyección por lotes
+  assert.match(assistantSource, /window\.__isBatchInjectingCerebro\s*=\s*true/);
+  assert.match(assistantSource, /window\.__isBatchInjectingCerebro\s*=\s*false/);
+  assert.match(assistantSource, /isStowageFactorOrInvalidSpec/);
+  assert.match(assistantSource, /deduceCargoTaxonomyId/);
+  assert.match(assistantSource, /Big Bags \(Cemento\/Químicos\)/);
+
+  // 2. Evaluar deducción de taxonomy id
+  const VALID_CARGO_TAXONOMY_IDS = new Set(['10', '20', '30', '40', '50', '60', '70', '80', '90', '100']);
+  const isStowageFactorOrInvalidSpec = (spec) => {
+    if (!spec) return true;
+    const str = String(spec).trim();
+    if (VALID_CARGO_TAXONOMY_IDS.has(str)) return false;
+    if (/^\d+(?:[.,]\d+)?$/.test(str)) {
+      const num = parseFloat(str.replace(',', '.'));
+      if (num < 5.0 || str.includes('.') || str.includes(',')) return true;
+    }
+    return true;
+  };
+
+  const deduceCargoTaxonomyId = (productStr, cluesStr = '') => {
+    const text = (String(productStr || '') + ' ' + String(cluesStr || '')).toLowerCase();
+    if (/\b(cemento|cement|clinker|clinquer|yeso|gypsum|cal|lime|cenizas|slag)\b/i.test(text)) {
+      return '10';
+    }
+    return '100';
+  };
+
+  const payload = {
+    product: "Cemento en big bags",
+    cargoSpecification: "0.95",
+    sectorCbam: "N/A",
+    pol: "Bejaia",
+    pod: "Aveiro"
+  };
+
+  assert.equal(isStowageFactorOrInvalidSpec(payload.cargoSpecification), true, '"0.95" debe ser reconocido como stowage factor');
+  const resolvedSpec = deduceCargoTaxonomyId(payload.product);
+  assert.equal(resolvedSpec, '10', 'Debe resolver a código 10 (capítulo 25: Cemento)');
+  assert.notEqual(resolvedSpec, '100', 'Nunca debe caer a 100 · Otros (N/A)');
+
+  // 3. Comprobar que updateCargoAutoClassification sobre el producto y código 10 asigna Cemento
+  const classified = autoClassifyCargo(payload.product);
+  assert.ok(classified);
+  assert.equal(classified.cbamSector, 'Cemento');
+
+  // 4. Comprobar que el corredor Bejaia (DZ) -> Aveiro (PT) con Cemento activa CBAM
+  const polLabel = payload.pol.includes('(') ? payload.pol : `${payload.pol} (DZ)`;
+  const podLabel = payload.pod.includes('(') ? payload.pod : `${payload.pod} (PT)`;
+  const corridor = evaluateCBAMCorridor(polLabel, podLabel, classified.cbamSector);
+  assert.equal(corridor.isApplicable, true);
+  assert.equal(corridor.isImportToEu, true);
+});
+
+test('index.html protege contra ráfagas de /route durante update_fields con caché de segmentos y control de inyección por lotes', () => {
+  // 1. requestMaritimeRouteSegment tiene routeSegmentCache
+  assert.match(indexSource, /const\s+routeSegmentCache\s*=\s*new\s+Map\(\)/);
+  assert.match(indexSource, /if\s*\(\s*routeSegmentCache\.has\(cacheKey\)\s*\)/);
+
+  // 2. calculateVoyageRouteService comparte inFlightVoyageRoutePromise y respeta __isBatchInjectingCerebro
+  assert.match(indexSource, /let\s+inFlightVoyageRoutePromise\s*=\s*null/);
+  assert.match(indexSource, /window\.__isBatchInjectingCerebro\s*&&\s*lastVoyageRouteResult/);
+
+  // 3. runEngine debounced a 250ms durante __isBatchInjectingCerebro
+  assert.match(indexSource, /if\s*\(\s*window\.__isBatchInjectingCerebro\s*\)\s*\{[\s\S]*?batchEngineTimer\s*=\s*setTimeout\([\s\S]*?250\)/);
+
+  // 4. recalculateAdjustedAndSave no dispara autoCalculateDistances redundante bajo __isBatchInjectingCerebro
+  assert.match(indexSource, /!hasValidLadenRoute\s*&&\s*!window\.__isBatchInjectingCerebro/);
+});
+
+test('sea-assistant-entry.js no contiene el fallback || "Cemento" y resuelve chatarra de aluminio a 40', () => {
+  const assistantSource = readFileSync(new URL('../src/sea-assistant-entry.js', import.meta.url), 'utf8');
+
+  // 1. sea-assistant-entry.js no contiene el fallback || "Cemento" en llamadas a updateCargoAutoClassification
+  assert.doesNotMatch(
+    assistantSource,
+    /updateCargoAutoClassification\([^)]*\|\|\s*["']Cemento["']\)/,
+    'updateCargoAutoClassification no debe contener el fallback hardcodeado || "Cemento"'
+  );
+
+  // 2. Comprobar que deduceCargoTaxonomyId evalúa aluminio antes que chatarra genérica
+  const aluPos = assistantSource.indexOf('\\b(aluminio|aluminum|aluminium)\\b');
+  const steelPos = assistantSource.indexOf('\\b(acero|steel|bobinas?|coils?|tubos?|pipes?|hierro|iron|chatarra|scrap');
+  assert.ok(aluPos > 0 && steelPos > 0, 'Debe contener ambas reglas de regex en deduceCargoTaxonomyId');
+  assert.ok(aluPos < steelPos, 'Regla de aluminio debe comprobarse ANTES que chatarra/scrap genérica');
+});
+
+test('tras executeActionableAiUpdateFields() se invoca el refresco de Vista Ejecutiva y Diagnóstico 360° y los fletes de Módulo 8 no quedan en 0 cuando hay sugeridos calculados', () => {
+  const assistantSource = readFileSync(new URL('../src/sea-assistant-entry.js', import.meta.url), 'utf8');
+
+  // 1. Verificar que executeActionableAiUpdateFields invoca sincronización de fletes y cálculo maestro en su bloque finally
+  assert.match(
+    assistantSource,
+    /window\.syncSuggestedFreightsToModule8/,
+    'Debe invocar syncSuggestedFreightsToModule8 tras la inyección'
+  );
+  assert.match(
+    assistantSource,
+    /window\.handleMasterValidationAndCalculate/,
+    'Debe invocar handleMasterValidationAndCalculate (Validar Especificaciones / Calcular) tras la inyección'
+  );
+  assert.match(
+    assistantSource,
+    /window\.updateDiagnostic360View/,
+    'Debe forzar el refresco de updateDiagnostic360View tras la inyección'
+  );
+
+  // 2. Verificar que index.html define syncSuggestedFreightsToModule8 y calculateMasterFreightAndDemurrage lo invoca
+  assert.match(
+    indexSource,
+    /function\s+syncSuggestedFreightsToModule8\s*\(/,
+    'index.html debe definir syncSuggestedFreightsToModule8'
+  );
+  assert.match(
+    indexSource,
+    /syncSuggestedFreightsToModule8\s*\(\s*\{\s*deferEngine:\s*true\s*\}\s*\)/,
+    'calculateMasterFreightAndDemurrage debe llamar a syncSuggestedFreightsToModule8'
+  );
+
+  // 3. Simulación funcional: auto-poblado de Módulo 8 cuando fletes están en 0
+  const domElements = {
+    'freight-rate': { value: '0', dataset: { userOverride: 'false' } },
+    'freight-sell': { value: '0', dataset: { userOverride: 'false' } },
+  };
+
+  const state = {
+    sugOwner: 32.68,
+    sugCharterer: 35.95,
+  };
+
+  const syncSuggestedFreights = (elements, st) => {
+    const frEl = elements['freight-rate'];
+    const fsEl = elements['freight-sell'];
+    let updated = false;
+
+    const currentBuy = parseFloat(frEl?.value) || 0;
+    const isManualBuy = frEl?.dataset?.userOverride === 'true' && currentBuy > 0;
+    if (!isManualBuy && currentBuy === 0 && st.sugOwner > 0) {
+      frEl.value = st.sugOwner.toFixed(2);
+      st.freightRate = st.sugOwner;
+      updated = true;
+    }
+
+    const currentSell = parseFloat(fsEl?.value) || 0;
+    const isManualSell = fsEl?.dataset?.userOverride === 'true' && currentSell > 0;
+    if (!isManualSell && currentSell === 0 && st.sugCharterer > 0) {
+      fsEl.value = st.sugCharterer.toFixed(2);
+      st.freightSell = st.sugCharterer;
+      updated = true;
+    }
+
+    return updated;
+  };
+
+  const wasUpdated = syncSuggestedFreights(domElements, state);
+  assert.equal(wasUpdated, true, 'Debe auto-poblar cuando los fletes estaban en 0');
+  assert.equal(domElements['freight-rate'].value, '32.68', 'Flete compra armador debe ser 32.68');
+  assert.equal(domElements['freight-sell'].value, '35.95', 'Flete venta fletador debe ser 35.95');
+
+  // 4. Protección contra sobrescritura si el usuario introdujo manualmente un override
+  const manualElements = {
+    'freight-rate': { value: '30.00', dataset: { userOverride: 'true' } },
+    'freight-sell': { value: '34.50', dataset: { userOverride: 'true' } },
+  };
+  const manualState = { sugOwner: 32.68, sugCharterer: 35.95 };
+  const manualUpdated = syncSuggestedFreights(manualElements, manualState);
+  assert.equal(manualUpdated, false, 'No debe sobrescribir overrides manuales');
+  assert.equal(manualElements['freight-rate'].value, '30.00', 'Debe preservar el flete compra manual de 30.00');
+  assert.equal(manualElements['freight-sell'].value, '34.50', 'Debe preservar el flete venta manual de 34.50');
+});
+

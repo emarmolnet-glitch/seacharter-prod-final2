@@ -504,3 +504,40 @@ test('17. Endurecimiento evaluateInquiryVerification, semáforo de 4 estados y g
     'BrokerDeskWorkspace debe enviar privateOrderId: c?.isPrivateOrder ? c.id : undefined en handleSendLinkedBlindOffer'
   );
 });
+
+test('18. El globo del Portal de Armador monta con restoreRouteState: false y no dibuja ruta ni vectores sin consulta explícita', () => {
+  // 1. OwnerPortalWorkspace monta el globo con restoreRouteState: false
+  assert.match(
+    workspaceSource,
+    /restoreRouteState:\s*false/,
+    'OwnerPortalWorkspace debe montar el globo con restoreRouteState: false'
+  );
+
+  // 2. Por defecto controlMode es MY_FLEET y limpia rutas
+  assert.match(
+    workspaceSource,
+    /const\s*\[controlMode,\s*setControlMode\]\s*=\s*useState\(['"]MY_FLEET['"]\)/,
+    'controlMode debe inicializarse en MY_FLEET'
+  );
+
+  // 3. Limpieza de ruta cuando no hay consulta seleccionada
+  assert.match(
+    workspaceSource,
+    /window\.GlobalFleetGlobe(?:\.|\?\.)setRouteSegments(?:\?\.|\()(?:null,\s*OWNER_GLOBE_KEY)/,
+    'Debe limpiar segmentos de ruta cuando no hay consulta activa'
+  );
+
+  // 4. Solo dibuja ruta y aproximación cuando hay consulta explícitamente seleccionada (hasExplicitInquiryPol)
+  assert.match(
+    workspaceSource,
+    /hasExplicitInquiryPol/,
+    'Debe comprobar hasExplicitInquiryPol antes de dibujar ruta en el globo'
+  );
+
+  // 5. Escucha de seacharter:session-reset para vaciar flota y naviera
+  assert.match(
+    workspaceSource,
+    /seacharter:session-reset/,
+    'OwnerPortalWorkspace debe suscribirse a seacharter:session-reset'
+  );
+});

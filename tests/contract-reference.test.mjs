@@ -7,6 +7,7 @@ const utilitySource = await readFile(new URL('../contract-reference.js', import.
 const indexSource = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const trackingSource = await readFile(new URL('../tracking-live.js', import.meta.url), 'utf8');
 const viteSource = await readFile(new URL('../vite.config.js', import.meta.url), 'utf8');
+const fixtureClientSource = await readFile(new URL('../public/fixture-reference-client.js', import.meta.url), 'utf8');
 
 function loadUtility({ href = 'https://example.test/', sessionReference = '', localStore = new Map(), parent = undefined } = {}) {
   const session = new Map(sessionReference ? [['active_contract_ref', sessionReference]] : []);
@@ -21,11 +22,17 @@ function loadUtility({ href = 'https://example.test/', sessionReference = '', lo
   class MockBroadcastChannel {
     constructor(channelName) {
       this.name = channelName;
+      this.closed = false;
     }
     postMessage(data) {
+      if (this.closed) {
+        throw new Error(`InvalidStateError: Channel '${this.name}' is closed.`);
+      }
       broadcastMessages.push({ channel: this.name, data });
     }
-    close() {}
+    close() {
+      this.closed = true;
+    }
   }
 
   let referenceSequence = 1000;
@@ -326,6 +333,278 @@ test('persistence hierarchy respects window.currentFixtureRef and sessionStorage
   api.setActiveContractRef('RDM/2026-5555');
   assert.equal(api.getActiveContractRef(), 'RDM/2026-5555');
   assert.equal(createCallCount, 0);
+});
+
+test('anti-loop circuit breaker: contract-reference:changed, contract-reference:cleared, and persistSessionToDatabase do not trigger infinite loop', async () => {
+  let fixtureRefFetchCalls = 0;
+  let appStatePostCalls = 0;
+  let broadcastChannelInstances = 0;
+
+  const session = new Map();
+  const local = new Map();
+  const location = new URL('https://example.test/app');
+  const dispatchedEvents = [];
+
+  const channelInstances = new Map();
+  const channelObjects = new Map();
+
+  class MonitoredBroadcastChannel {
+    constructor(channelName) {
+      this.name = channelName;
+      this.closed = false;
+      channelInstances.set(channelName, (channelInstances.get(channelName) || 0) + 1);
+      channelObjects.set(channelName, this);
+    }
+    postMessage() {
+      if (this.closed) {
+        throw new Error(`InvalidStateError: Channel '${this.name}' is closed.`);
+      }
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+
+  const window = {
+    BroadcastChannel: MonitoredBroadcastChannel,
+    CustomEvent: class CustomEvent {
+      constructor(type, options) {
+        this.type = type;
+        this.detail = options?.detail;
+      }
+    },
+    crypto: {
+      randomUUID: () => 'uuid-test-1234',
+    },
+    dispatchEvent(event) {
+      dispatchedEvents.push(event);
+    },
+    history: {
+      state: null,
+      replaceState(_state, _title, nextUrl) {
+        const updated = new URL(nextUrl, location.href);
+        location.href = updated.href;
+      },
+    },
+    location,
+    sessionStorage: {
+      getItem: (key) => (session.has(key) ? session.get(key) : null),
+      setItem: (key, value) => session.set(key, value),
+      removeItem: (key) => session.delete(key),
+    },
+    localStorage: {
+      getItem: (key) => (local.has(key) ? local.get(key) : null),
+      setItem: (key, value) => local.set(key, value),
+      removeItem: (key) => local.delete(key),
+    },
+    fetch: async (url, options) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/api/fixture-reference')) {
+        fixtureRefFetchCalls++;
+        return {
+          ok: true,
+          json: async () => ({ reference: 'RDM/2026-3800' }),
+        };
+      }
+      if (urlStr.includes('/api/app-state') && options?.method === 'POST') {
+        appStatePostCalls++;
+        return {
+          ok: true,
+          json: async () => ({ success: true, reference: 'RDM/2026-3800' }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    },
+    document: {
+      body: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelectorAll: () => [],
+    },
+  };
+
+  vm.runInNewContext(utilitySource, {
+    window,
+    globalObject: window,
+    console,
+    URL,
+    URLSearchParams,
+    Uint32Array,
+    Date,
+    Math,
+    CustomEvent: window.CustomEvent,
+  });
+
+  const api = window.ContractReference || window.ContractRefManager;
+  assert.ok(api, 'ContractReference manager must be instantiated');
+
+  // Initial reference generation (max 1 call when no ref exists)
+  const initialRef = api.setActiveContractRef('RDM/2026-3800');
+  assert.equal(initialRef, 'RDM/2026-3800');
+
+  // Triggering persistSessionToDatabase multiple times for same reference
+  for (let i = 0; i < 5; i++) {
+    await api.persistSessionToDatabase('RDM/2026-3800', { user_id: 'u1', organization_id: 'org1', role: 'owner', view: 'OWN' }, true);
+  }
+
+  // Simulating events: contract-reference:changed, contract-reference:cleared
+  window.dispatchEvent(new window.CustomEvent('contract-reference:changed', { detail: { reference: 'RDM/2026-3800' } }));
+  api.clearActiveSession();
+  window.dispatchEvent(new window.CustomEvent('contract-reference:cleared', { detail: { reference: '' } }));
+
+  // Assertions:
+  assert.equal(fixtureRefFetchCalls, 0, 'No loop of /api/fixture-reference calls');
+  assert.equal(appStatePostCalls, 1, '/api/app-state must be called exactly once for RDM/2026-3800');
+  assert.equal(channelInstances.get('seacharter_sync_channel'), 1, 'seacharter_sync_channel must have exactly 1 singleton instance');
+  assert.equal(channelInstances.get('core_bridge_sync'), 1, 'core_bridge_sync must have exactly 1 singleton instance');
+
+  // Verify singleton channels remain open after publishing and clearing session
+  const bridgeChannel = channelObjects.get('core_bridge_sync');
+  assert.ok(bridgeChannel, 'core_bridge_sync channel must exist');
+  assert.equal(bridgeChannel.closed, false, 'core_bridge_sync channel must remain open after session publish and clear');
+  assert.doesNotThrow(() => {
+    bridgeChannel.postMessage({ type: 'active_core_pro_session', reference: 'RDM/2026-3800' });
+  }, 'Posting message on core_bridge_sync after clearActiveSession must not throw InvalidStateError');
+
+  const syncChannel = channelObjects.get('seacharter_sync_channel');
+  assert.ok(syncChannel, 'seacharter_sync_channel must exist');
+  assert.equal(syncChannel.closed, false, 'seacharter_sync_channel must remain open');
+});
+
+test('17. Modo OWNER bloquea autogeneración de /api/fixture-reference tras logout y cooldown impide bucles en escalera', async () => {
+  let fixtureRefFetchCalls = 0;
+  const session = new Map();
+  const local = new Map();
+  const location = new URL('https://example.test/app');
+  const dispatchedEvents = [];
+
+  class MockBroadcastChannel {
+    constructor(channelName) {
+      this.name = channelName;
+      this.closed = false;
+    }
+    postMessage() {}
+    close() { this.closed = true; }
+  }
+
+  const window = {
+    BroadcastChannel: MockBroadcastChannel,
+    CustomEvent: class CustomEvent {
+      constructor(type, options) {
+        this.type = type;
+        this.detail = options?.detail;
+      }
+    },
+    crypto: {
+      randomUUID: () => 'uuid-test-5678',
+    },
+    dispatchEvent(event) {
+      dispatchedEvents.push(event);
+    },
+    history: {
+      state: null,
+      replaceState(_state, _title, nextUrl) {
+        const updated = new URL(nextUrl, location.href);
+        location.href = updated.href;
+      },
+    },
+    location,
+    sessionStorage: {
+      getItem: (key) => (session.has(key) ? session.get(key) : null),
+      setItem: (key, value) => session.set(key, value),
+      removeItem: (key) => session.delete(key),
+    },
+    localStorage: {
+      getItem: (key) => (local.has(key) ? local.get(key) : null),
+      setItem: (key, value) => local.set(key, value),
+      removeItem: (key) => local.delete(key),
+    },
+    fetch: async (url, options) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/api/fixture-reference')) {
+        fixtureRefFetchCalls++;
+        return {
+          ok: true,
+          json: async () => ({ reference: 'RDM/2026-9999' }),
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    },
+    document: {
+      body: { classList: { contains: () => false } },
+      getElementById: () => null,
+      querySelectorAll: () => [],
+    },
+    currentFixtureRef: '',
+    activeProjectRef: '',
+    State: { activeReference: '', activeProjectRef: '' },
+  };
+
+  // Run fixture-reference-client first
+  vm.runInNewContext(fixtureClientSource, {
+    globalThis: window,
+    root: window,
+    console,
+    Date,
+    Math,
+    CustomEvent: window.CustomEvent,
+  });
+
+  // Run contract-reference.js
+  vm.runInNewContext(utilitySource, {
+    window,
+    globalObject: window,
+    console,
+    URL,
+    URLSearchParams,
+    Uint32Array,
+    Date,
+    Math,
+    CustomEvent: window.CustomEvent,
+  });
+
+  const api = window.ContractReference || window.ContractRefManager;
+  assert.ok(api, 'ContractReference manager must be instantiated');
+
+  // Wait for initial mount promise to settle, then clear session
+  await new Promise((r) => setTimeout(r, 30));
+  api.clearActiveSession();
+  fixtureRefFetchCalls = 0; // Reset counter post-logout
+  const currentRefAfterClear = typeof api.getCurrentReference === 'function' ? api.getCurrentReference() : (window.getCurrentReference ? window.getCurrentReference() : '');
+  assert.equal(currentRefAfterClear, '', 'Expediente debe estar vacío tras logout');
+
+  // b) Login simulado con rol OWNER
+  session.set('seacharter_user_role', 'OWNER');
+  session.set('seacharter_account_role', 'owner');
+  window.currentView = 'OWNER';
+
+  // c) Invocaciones repetidas de getActiveContractRef y eventos contract-reference:changed
+  for (let i = 0; i < 10; i++) {
+    const ref = api.getActiveContractRef();
+    assert.equal(ref, '', 'En modo OWNER getActiveContractRef debe retornar vacío sin generar');
+    window.dispatchEvent(new window.CustomEvent('contract-reference:changed', { detail: { reference: '' } }));
+  }
+
+  // d) Verificar que /api/fixture-reference se llamó EXACTAMENTE 0 veces en modo OWNER
+  assert.equal(fixtureRefFetchCalls, 0, '/api/fixture-reference no debe llamarse jamás en modo OWNER');
+
+  // e) Ahora cambiar a modo BROKER con expediente vacío:
+  session.set('seacharter_user_role', 'BROKER');
+  session.set('seacharter_account_role', 'broker');
+  window.currentView = 'BROKER';
+
+  // Invocación automática en modo BROKER
+  api.getActiveContractRef();
+  // Ráfagas inmediatas repetidas dentro de la ventana de cooldown de 5000ms
+  for (let i = 0; i < 10; i++) {
+    api.getActiveContractRef();
+    window.FixtureReferenceService.create();
+  }
+
+  // Esperar resolución de promesas pendientes
+  await new Promise((r) => setTimeout(r, 50));
+
+  // Verificar que el circuit breaker / cooldown impide más de 1 llamada automática
+  assert.equal(fixtureRefFetchCalls, 1, 'El circuit breaker/cooldown debe limitar a máximo 1 llamada automática en ráfaga');
 });
 
 

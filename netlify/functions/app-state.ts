@@ -203,6 +203,9 @@ export default async (req: Request) => {
       await ensureAppStateTable();
       const pool = getPool();
       const requestedKey = (url.searchParams.get("key") || url.searchParams.get("id") || "").trim();
+      const requestedUserId = (url.searchParams.get("user_id") || url.searchParams.get("userId") || req.headers.get("x-user-id") || "").trim();
+      const requestedOrgId = (url.searchParams.get("organization_id") || url.searchParams.get("orgId") || req.headers.get("x-organization-id") || "").trim();
+      const requestedRole = (url.searchParams.get("role") || req.headers.get("x-role") || "").trim().toUpperCase();
       const isCustomKey = Boolean(requestedKey && requestedKey !== DEFAULT_STATE_KEY && requestedKey !== "current_session" && requestedKey !== "core_pro_active_session");
 
       if (isCustomKey) {
@@ -275,6 +278,98 @@ export default async (req: Request) => {
           reference: "",
           session_ref: "",
           currentSessionRef: "",
+          updated_at: null,
+          updatedAt: null,
+        }, { headers });
+      }
+
+      // Scoped session isolation for authenticated user / organization
+      const isActiveSessionKey = !requestedKey || requestedKey === DEFAULT_STATE_KEY || requestedKey === "current_session" || requestedKey === "core_pro_active_session";
+
+      // Cuando requestedKey sea la sesión activa y NO lleguen user_id ni organization_id (petición sin tenant), devolver value: "" y reference: ""
+      if (isActiveSessionKey && !requestedUserId && !requestedOrgId) {
+        return Response.json({
+          success: true,
+          key: requestedKey || DEFAULT_STATE_KEY,
+          id: requestedKey || DEFAULT_STATE_KEY,
+          value: "",
+          session_ref: "",
+          currentSessionRef: "",
+          reference: "",
+          updated_at: null,
+          updatedAt: null,
+        }, { headers });
+      }
+
+      if (requestedUserId) {
+        const userScopedRes = await pool.query(
+          `SELECT key, value, session_ref, current_session_ref, updated_at
+           FROM app_state
+           WHERE key = $1
+           LIMIT 1`,
+          [`core_pro_active_session_${requestedUserId}`]
+        );
+        const userRow = userScopedRes.rows[0];
+        if (userRow) {
+          let parsedVal = userRow.value;
+          if (isRecord(parsedVal)) {
+            parsedVal = extractReference(parsedVal) || userRow.value;
+          }
+          const resolvedRef = normalizeReference(parsedVal || userRow.session_ref || userRow.current_session_ref);
+          return Response.json({
+            success: true,
+            key: userRow.key,
+            id: userRow.key,
+            value: resolvedRef,
+            session_ref: resolvedRef,
+            currentSessionRef: resolvedRef,
+            reference: resolvedRef,
+            updated_at: userRow.updated_at ? new Date(userRow.updated_at).toISOString() : null,
+            updatedAt: userRow.updated_at ? new Date(userRow.updated_at).toISOString() : null,
+          }, { headers });
+        }
+      }
+
+      if (requestedOrgId) {
+        const orgScopedRes = await pool.query(
+          `SELECT key, value, session_ref, current_session_ref, updated_at
+           FROM app_state
+           WHERE key = $1
+           LIMIT 1`,
+          [`core_pro_active_session_${requestedOrgId}`]
+        );
+        const orgRow = orgScopedRes.rows[0];
+        if (orgRow) {
+          let parsedVal = orgRow.value;
+          if (isRecord(parsedVal)) {
+            parsedVal = extractReference(parsedVal) || orgRow.value;
+          }
+          const resolvedRef = normalizeReference(parsedVal || orgRow.session_ref || orgRow.current_session_ref);
+          return Response.json({
+            success: true,
+            key: orgRow.key,
+            id: orgRow.key,
+            value: resolvedRef,
+            session_ref: resolvedRef,
+            currentSessionRef: resolvedRef,
+            reference: resolvedRef,
+            updated_at: orgRow.updated_at ? new Date(orgRow.updated_at).toISOString() : null,
+            updatedAt: orgRow.updated_at ? new Date(orgRow.updated_at).toISOString() : null,
+          }, { headers });
+        }
+      }
+
+      // If a non-admin role (OWNER, CHARTERER, BROKER) or a scoped user/org was specified and no session exists, return empty
+      const isScopedOrNonAdmin = Boolean(requestedUserId || requestedOrgId || (requestedRole && requestedRole !== "SUPER_ADMIN" && requestedRole !== "ADMIN"));
+      if (isScopedOrNonAdmin) {
+        return Response.json({
+          success: true,
+          key: requestedKey || DEFAULT_STATE_KEY,
+          id: requestedKey || DEFAULT_STATE_KEY,
+          value: "",
+          session_ref: "",
+          currentSessionRef: "",
+          reference: "",
           updated_at: null,
           updatedAt: null,
         }, { headers });

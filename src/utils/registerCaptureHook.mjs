@@ -993,6 +993,11 @@ export async function handleRegisterFormSubmit(e) {
     const trialEndsAt = data.organization?.trialEndsAt || data.organization?.trial_ends_at || data.session?.trialEndsAt || '';
     const isOwnerTrial = userRole === 'OWNER';
 
+    // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta registrada
+    if (typeof window !== 'undefined' && typeof window.resetActiveVoyageAndMapState === 'function') {
+      window.resetActiveVoyageAndMapState({ clearUrl: true });
+    }
+
     const storageMap = {
       seacharter_user_id: userId,
       seacharter_organization_id: orgId,
@@ -1182,6 +1187,11 @@ export async function handleLoginFormSubmit(e) {
     const effectiveOrgName = String(userEmail).toLowerCase() === 'chartering@chartercorepro.com' ? 'Charter Core PRO' : orgName;
     const effectiveSubStatus = isSuperAdmin ? 'ACTIVE' : subStatus;
 
+    // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta
+    if (typeof window !== 'undefined' && typeof window.resetActiveVoyageAndMapState === 'function') {
+      window.resetActiveVoyageAndMapState({ clearUrl: true });
+    }
+
     if (isSuperAdmin) {
       if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
         window.setCharterer60Mode(false);
@@ -1194,6 +1204,11 @@ export async function handleLoginFormSubmit(e) {
         }
         document.body?.classList?.remove('mode-charterer-60');
       } catch (_) {}
+    }
+
+    // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta registrada
+    if (typeof window !== 'undefined' && typeof window.resetActiveVoyageAndMapState === 'function') {
+      window.resetActiveVoyageAndMapState({ clearUrl: true });
     }
 
     const storageMap = {
@@ -1260,6 +1275,11 @@ export async function handleLoginFormSubmit(e) {
     }
 
     // 1. Aterrizar y activar Modo Cargador 60€ / candados antes de desactivar el muro
+    // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta
+    if (typeof window !== 'undefined' && typeof window.resetActiveVoyageAndMapState === 'function') {
+      window.resetActiveVoyageAndMapState({ clearUrl: true });
+    }
+
     if (isSuperAdmin) {
       if (typeof window !== 'undefined') {
         if (typeof window.setGlobalViewMode === 'function') {

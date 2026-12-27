@@ -1371,6 +1371,7 @@ async function executeActionableAiUpdateFields(actionObj) {
     console.log("Objeto de acción recibido:", actionObj);
     const originalPrompt = typeof window !== 'undefined' ? window.prompt : null;
     if (typeof window !== 'undefined') {
+        window.__isBatchInjectingCerebro = true;
         window.__AI_INJECTION_IN_PROGRESS__ = true;
         window.updateFieldsActionInProgress = true;
         window.__IS_PROGRAMMATIC_UPDATE__ = true;
@@ -1577,6 +1578,51 @@ async function executeActionableAiUpdateFields(actionObj) {
         const isPallet = /\b(palet|palets|pallet|pallets|paletizad[ao]|paletizado|paletizada)\b/i.test(combinedClues);
         const isBigBag = /\b(big\s*bags?|bigbags?|jumbo\s*bags?|jumbo|sacos?|ensacado|bagged|slings?|envasad[ao])\b/i.test(combinedClues);
         const isBreakbulk = !isBigBag && !isPallet && /\b(coche|coches|automovil|automoviles|vehiculo|vehiculos|cars?|vehicles?|camion|camiones|trucks?|maquinaria|machinery|equipos?|equipment|piezas?\s*(sueltas?|especiales?|de\s*proyecto)?|spare\s*parts?|eolico|eolicos|aerogenerador|aerogeneradores|wind\s*turbines?|palas?\s*(eolicas?)?|blades?|transformador|transformadores|yate|yates|yacht|yachts?|breakbulk|heavy\s*lift|carga\s*de\s*proyecto)\b/.test(combinedClues);
+        const VALID_CARGO_TAXONOMY_IDS = new Set(['10', '20', '30', '40', '50', '60', '70', '80', '90', '100']);
+
+        const isStowageFactorOrInvalidSpec = (spec) => {
+            if (!spec) return true;
+            const str = String(spec).trim();
+            if (VALID_CARGO_TAXONOMY_IDS.has(str)) return false;
+            if (/^\d+(?:[.,]\d+)?$/.test(str)) {
+                const num = parseFloat(str.replace(',', '.'));
+                if (num < 5.0 || str.includes('.') || str.includes(',')) return true;
+            }
+            return true;
+        };
+
+        const deduceCargoTaxonomyId = (productStr, cluesStr = '') => {
+            const text = (String(productStr || '') + ' ' + String(cluesStr || '')).toLowerCase();
+            if (/\b(cemento|cement|clinker|clinquer|yeso|gypsum|cal|lime|cenizas|slag)\b/i.test(text)) {
+                return '10'; // Cemento, yeso, cal y clínker (capítulo 25)
+            }
+            if (/\b(aluminio|aluminum|aluminium)\b/i.test(text)) {
+                return '40'; // Aluminio y sus manufacturas (capítulo 76)
+            }
+            if (/\b(acero|steel|bobinas?|coils?|tubos?|pipes?|hierro|iron|chatarra|scrap|varillas?|rebar|perfiles|siderurgic[ao]s?)\b/i.test(text)) {
+                return '20'; // Hierro, acero y sus manufacturas (capítulo 72/73)
+            }
+            if (/\b(fertilizante|fertilizantes|fertilizer|fertilizers|urea|npk|fosfato|nitrato|potasa|abono|abonos)\b/i.test(text)) {
+                return '30'; // Fertilizantes y abonos (capítulo 31)
+            }
+            if (/\b(madera|maderas|wood|timber|lumber|tableros|pasta\s*de\s*madera)\b/i.test(text)) {
+                return '50'; // Madera, carbón vegetal y pasta de madera (capítulo 44/47)
+            }
+            if (/\b(trigo|wheat|maiz|corn|cebada|soja|soybeans|grano|granos|grain|cereal|cereales|agricola)\b/i.test(text)) {
+                return '60'; // Cereales, granos y soja (capítulo 10/12)
+            }
+            if (/\b(carbon|coal|coque|coke|combustibles?|petroleo|fuel)\b/i.test(text)) {
+                return '70'; // Combustibles, carbón mineral y aceites (capítulo 27)
+            }
+            if (/\b(quimic[ao]s?|chemical|plastic[ao]s?|plastic)\b/i.test(text)) {
+                return '80'; // Productos químicos y plásticos (capítulo 28/29/39)
+            }
+            if (/\b(maquinaria|machinery|vehiculo|vehiculos|vehicles?|heavy\s*lift|proyecto|breakbulk|piezas?\s*especiales?)\b/i.test(text)) {
+                return '90'; // Maquinaria, vehículos y equipos pesados (capítulo 84/85/87)
+            }
+            return '100'; // Otros
+        };
+
         const isSteel = !isBigBag && !isPallet && /\b(acero|steel|bobinas?|coils?|tubos?|pipes?|tuberia|chatarra|scrap|hierro|iron|varillas?|rebar|billets?|palanquilla|perfiles|aluminio|aluminum|aluminium|siderurgic[ao]s?)\b/.test(combinedClues);
         const isBiomass = !isBigBag && !isPallet && /\b(biomasa|biomass|astillas?|wood\s*chips?|pellets?|grignon|orujo|carbon(\s*mineral)?|coal|coque|coke)\b/.test(combinedClues);
         const isCementOrMineral = /\b(cemento|cement|clinker|clinquer|yeso|gypsum|cal|lime|cenizas|slag)\b/.test(combinedClues);
@@ -1598,12 +1644,24 @@ async function executeActionableAiUpdateFields(actionObj) {
 
         const hasUnitizedPackagingClue = isBigBag || isPallet || /\b(big\s*bags?|bigbags?|jumbo\s*bags?|jumbo|sacos?|ensacado|bagged|slings?|palet|palets|pallet|pallets)\b/i.test(combinedClues + " " + extractedProductName + " " + explicitCategory + " " + explicitProduct + " " + explicitPackaging);
 
-        if (hasUnitizedPackagingClue) {
+        if (isCementOrMineral && (isBigBag || hasUnitizedPackagingClue || /big\s*bag/i.test(rawPackagingText) || /big\s*bag/i.test(explicitPackingType))) {
+            resolvedCategory = "Carga Unitizada / Envasada";
+            resolvedPackaging = "Big Bags";
+            resolvedPackingType = "Big Bags";
+            resolvedSpecification = "10";
+            resolvedProduct = "Big Bags (Cemento/Químicos)";
+            resolvedIsBulk = false;
+            resolvedIsBigBags = true;
+            resolvedMethodPOL = "big_bags_barco";
+            resolvedMethodPOD = "big_bags_barco";
+            resolvedLoadingMethod = "Big Bags - Grúa Barco";
+            resolvedDischargeMethod = "Big Bags - Grúa Barco";
+        } else if (hasUnitizedPackagingClue) {
             resolvedCategory = "Carga Unitizada / Envasada";
             resolvedPackaging = isPallet ? "Palets" : "Big Bags";
             resolvedPackingType = isPallet ? "Paletizado" : "Big Bags";
-            resolvedSpecification = "100";
-            resolvedProduct = isPallet ? "Carga Paletizada" : "Big Bags (Minerales/Cemento)";
+            resolvedSpecification = isCementOrMineral ? "10" : deduceCargoTaxonomyId(explicitProduct || extractedProductName, combinedClues);
+            resolvedProduct = isPallet ? "Carga Paletizada" : (isCementOrMineral ? "Big Bags (Cemento/Químicos)" : "Big Bags (Minerales/Cemento)");
             resolvedIsBulk = false;
             resolvedIsBigBags = !isPallet;
             resolvedMethodPOL = isPallet ? "paletizado_barco" : "big_bags_barco";
@@ -1629,7 +1687,7 @@ async function executeActionableAiUpdateFields(actionObj) {
                 resolvedLoadingMethod = "Paletizado - Grúa Barco";
                 resolvedDischargeMethod = "Paletizado - Grúa Barco";
             } else if (/big\s*bags?|jumbo|saco/i.test(explicitProduct) || /big\s*bags?|jumbo|saco/i.test(explicitPackingType) || /big\s*bags?|jumbo|saco/i.test(explicitPackaging)) {
-                resolvedProduct = "Big Bags (Minerales/Cemento)";
+                resolvedProduct = isCementOrMineral ? "Big Bags (Cemento/Químicos)" : "Big Bags (Minerales/Cemento)";
                 resolvedPackaging = "Big Bags";
                 resolvedPackingType = "Big Bags";
                 resolvedCategory = "Carga Unitizada / Envasada";
@@ -1639,6 +1697,7 @@ async function executeActionableAiUpdateFields(actionObj) {
                 resolvedMethodPOD = "big_bags_barco";
                 resolvedLoadingMethod = "Big Bags - Grúa Barco";
                 resolvedDischargeMethod = "Big Bags - Grúa Barco";
+                resolvedSpecification = isCementOrMineral ? "10" : (explicitSpecification || "10");
             } else if (/breakbulk|proyecto/i.test(explicitCategory) || /maquinaria|piezas? especial/i.test(explicitProduct)) {
                 resolvedCategory = "Carga de Proyecto (Breakbulk)";
                 resolvedPackaging = "Breakbulk";
@@ -1726,13 +1785,13 @@ async function executeActionableAiUpdateFields(actionObj) {
             }
         } else if (isCementOrMineral && hasEnvase) {
             p.category = "Carga Unitizada / Envasada";
-            p.product = isPallet ? "Carga Paletizada" : "Big Bags (Minerales/Cemento)";
+            p.product = isPallet ? "Carga Paletizada" : "Big Bags (Cemento/Químicos)";
             p.cargoSpecification = "10";
             resolvedCategory = "Carga Unitizada / Envasada";
             resolvedSpecification = "10";
             resolvedPackaging = isPallet ? "Palets" : "Big Bags";
             resolvedPackingType = isPallet ? "Paletizado" : "Big Bags";
-            resolvedProduct = isPallet ? "Carga Paletizada" : "Big Bags (Minerales/Cemento)";
+            resolvedProduct = isPallet ? "Carga Paletizada" : "Big Bags (Cemento/Químicos)";
             resolvedIsBulk = false;
             resolvedIsBigBags = resolvedPackaging === "Big Bags";
             resolvedMethodPOL = isPallet ? "paletizado_barco" : "big_bags_barco";
@@ -1783,6 +1842,33 @@ async function executeActionableAiUpdateFields(actionObj) {
             resolvedProduct = extractedProductName;
             resolvedIsBulk = isGranel;
             resolvedIsBigBags = resolvedPackaging === "Big Bags";
+        }
+
+        // Validación inteligente de cargoSpecification (si es stowage factor ej. 0.95, deducir de producto)
+        if (isStowageFactorOrInvalidSpec(explicitSpecification)) {
+            if (/^\d+(?:[.,]\d+)?$/.test(explicitSpecification)) {
+                updateInputs(["cargo-sf"], explicitSpecification);
+                p.cargo_sf = explicitSpecification;
+                p.stowageFactor = explicitSpecification;
+            }
+            resolvedSpecification = deduceCargoTaxonomyId(explicitProduct || extractedProductName, combinedClues);
+        } else if (explicitSpecification) {
+            resolvedSpecification = explicitSpecification;
+        }
+
+        if (resolvedSpecification === "100") {
+            const deduced = deduceCargoTaxonomyId(p.product || explicitProduct || extractedProductName, combinedClues);
+            if (deduced !== "100") resolvedSpecification = deduced;
+        }
+
+        if (/cemento|cement|clinker|clinquer/i.test(String(p.product || resolvedProduct || '')) && (resolvedIsBigBags || /big\s*bag/i.test(String(p.packingType || resolvedPackaging || '')))) {
+            resolvedCategory = "Carga Unitizada / Envasada";
+            resolvedProduct = "Big Bags (Cemento/Químicos)";
+            resolvedSpecification = "10";
+            resolvedPackaging = "Big Bags";
+            resolvedPackingType = "Big Bags";
+            resolvedIsBulk = false;
+            resolvedIsBigBags = true;
         }
 
         p.category = resolvedCategory;
@@ -1931,11 +2017,12 @@ async function executeActionableAiUpdateFields(actionObj) {
         // Blindaje estricto de Big Bags y Palets
         if (/big\s*bags?|jumbo|sacos?|ensacado/i.test(combinedClues || resolvedProduct || resolvedPackaging || "")) {
             resolvedCategory = "Carga Unitizada / Envasada";
-            resolvedProduct = "Big Bags (Minerales/Cemento)";
+            resolvedProduct = isCementOrMineral ? "Big Bags (Cemento/Químicos)" : "Big Bags (Minerales/Cemento)";
             resolvedPackaging = "Big Bags";
             resolvedPackingType = "Big Bags";
             resolvedIsBigBags = true;
             resolvedIsBulk = false;
+            if (isCementOrMineral) resolvedSpecification = "10";
         } else if (/palet|pallet/i.test(combinedClues || resolvedProduct || resolvedPackaging || "")) {
             resolvedCategory = "Carga Unitizada / Envasada";
             resolvedProduct = "Carga Paletizada";
@@ -1955,13 +2042,17 @@ async function executeActionableAiUpdateFields(actionObj) {
         const selects = document.querySelectorAll('select');
         selects.forEach(sel => {
             if (sel.id === 'cargo-type' || sel.id === 'cargo-product') return;
+            if (sel.id === 'product-sector' || sel.id === 'cbam-sector') return;
             const options = Array.from(sel.options);
             
             let targetOption = options.find(opt => {
                 const optText = opt.text.toLowerCase();
                 const optValue = String(opt.value).toLowerCase();
                 
-                if (sel.id === 'cargo-type-manual' && resolvedSpecification && (optValue === String(resolvedSpecification) || optText.startsWith(String(resolvedSpecification)))) return true;
+                if (sel.id === 'cargo-type-manual') {
+                    const targetSpec = String(resolvedSpecification || '100');
+                    return optValue === targetSpec || optText.startsWith(targetSpec + ' ') || optText.startsWith(targetSpec + '·') || optText.startsWith(targetSpec + ' .');
+                }
 
                 if (p.cargoSpecification && (optValue === String(p.cargoSpecification) || optText.startsWith(String(p.cargoSpecification)))) return true;
                 return false;
@@ -1980,6 +2071,30 @@ async function executeActionableAiUpdateFields(actionObj) {
                 console.log(`✅ [Core PRO] Desplegable ajustado dinámicamente a: ${targetOption.text}`);
             }
         });
+
+        // Asegurar persistencia explícita en CargoTypeSelector para sincronizar matching y cálculos
+        if (typeof window.CargoTypeSelector?.persistSelection === 'function' && resolvedSpecification) {
+            window.CargoTypeSelector.persistSelection(resolvedSpecification);
+        }
+
+        // Manejo inteligente de Sector CBAM: si no viene o viene "N/A", deducir automáticamente sin pisar a vacío
+        const rawSectorCbam = String(p.sectorCbam || p.sector_cbam || p.cbamSector || "").trim();
+        const isCbamEmptyOrNA = !rawSectorCbam || /^n\/?a$/i.test(rawSectorCbam) || rawSectorCbam === "— N/A —";
+
+        if (!isCbamEmptyOrNA) {
+            updateInputs(["product-sector", "cbam-sector"], rawSectorCbam);
+        }
+
+        const candidateForCbam = p.product || resolvedProduct || extractedProductName || "";
+        if (candidateForCbam && typeof window.updateCargoAutoClassification === 'function') {
+            window.updateCargoAutoClassification(candidateForCbam);
+        }
+        if (typeof window.updateCBAMResult === 'function') {
+            window.updateCBAMResult();
+        }
+        if (typeof window.syncCBAMModuleFromCalculator === 'function') {
+            window.syncCBAMModuleFromCalculator();
+        }
 
         // Actualizar embalaje en formulario de flete si existe
         const gcAddPackingEl = document.getElementById('gc-add-packing');
@@ -2209,6 +2324,18 @@ async function executeActionableAiUpdateFields(actionObj) {
         if (!isMapView) {
             if (p.ritmo_carga || p.ritmo_descarga || p.loadingRate || p.dischargeRate) window.recalcularDiasPuerto?.();
         }
+
+        // Invocación final de auto-clasificación CBAM para asegurar cálculo automático de corredor y emisiones
+        const finalCbamCandidate = p.product || resolvedProduct || extractedProductName || "";
+        if (finalCbamCandidate && typeof window.updateCargoAutoClassification === 'function') {
+            window.updateCargoAutoClassification(finalCbamCandidate);
+        }
+        if (typeof window.updateCBAMResult === 'function') {
+            window.updateCBAMResult();
+        }
+        if (typeof window.syncCBAMModuleFromCalculator === 'function') {
+            window.syncCBAMModuleFromCalculator();
+        }
         
         console.log("✅ [Cerebro.ia/update_fields] Inyección completada", p);
 
@@ -2225,11 +2352,30 @@ async function executeActionableAiUpdateFields(actionObj) {
         throw error;
     } finally {
         if (typeof window !== 'undefined') {
+            window.__isBatchInjectingCerebro = false;
             window.__AI_INJECTION_IN_PROGRESS__ = false;
             window.updateFieldsActionInProgress = false;
             window.__IS_PROGRAMMATIC_UPDATE__ = false;
             if (originalPrompt) {
                 window.prompt = originalPrompt;
+            }
+            if (typeof window.runEngine === 'function') {
+                window.runEngine();
+            }
+            if (typeof window.syncSuggestedFreightsToModule8 === 'function') {
+                window.syncSuggestedFreightsToModule8({ deferEngine: true });
+            }
+            if (typeof window.handleMasterValidationAndCalculate === 'function') {
+                try {
+                    await window.handleMasterValidationAndCalculate();
+                } catch (calcErr) {
+                    console.warn("Aviso en handleMasterValidationAndCalculate tras Cerebro.ia:", calcErr);
+                }
+            } else if (typeof window.runEngine === 'function') {
+                window.runEngine();
+            }
+            if (typeof window.updateDiagnostic360View === 'function') {
+                window.updateDiagnostic360View();
             }
         }
         console.groupEnd();
