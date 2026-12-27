@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const [indexHtml, contractRefJs, appStateTs] = await Promise.all([
+const [indexHtml, contractRefJs, appStateTs, databridgeHtml] = await Promise.all([
   readFile(new URL('../index.html', import.meta.url), 'utf8'),
   readFile(new URL('../contract-reference.js', import.meta.url), 'utf8'),
   readFile(new URL('../netlify/functions/app-state.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../public/databridge.html', import.meta.url), 'utf8'),
 ]);
 
 test('1. index.html contains Data Bridge real-time session synchronization functions', () => {
@@ -152,4 +153,106 @@ test('5. app-state backend persists (user_id, organization_id, role, ref) into u
   assert.match(appStateTs, /core_pro_active_session_\$\{userId\}/);
   assert.match(appStateTs, /core_pro_active_session_\$\{orgId\}/);
   assert.doesNotMatch(appStateTs, /'active_user_session'/);
+});
+
+test('6. public/databridge.html blocks fetchRemoteActiveSessionState for OWNER role and seacharter-unauth-locked', async () => {
+  // Static checks
+  assert.match(databridgeHtml, /function isOwnerRoleActive\(\)/);
+  assert.match(databridgeHtml, /function isUnauthLocked\(\)/);
+  assert.match(databridgeHtml, /function isDataBridgeVisible\(\)/);
+  assert.match(databridgeHtml, /if \(isOwnerRoleActive\(\)\) return null;/);
+  assert.match(databridgeHtml, /if \(isUnauthLocked\(\)\) return null;/);
+
+  // Behavioral check in VM sandbox
+  const sandbox = {
+    window: {},
+    document: {
+      hidden: false,
+      body: { classList: { contains: (cls) => cls === 'dummy' } }
+    },
+    sessionStorage: {
+      getItem(key) {
+        if (key === 'seacharter_account_role') return 'owner';
+        return null;
+      }
+    },
+    localStorage: {
+      getItem() { return null; }
+    },
+    URL: globalThis.URL,
+    URLSearchParams: globalThis.URLSearchParams,
+    createCoreProApiUrl: (path) => path,
+    extractReferenceFromValue: (val) => val?.reference || val || '',
+    updateActiveCoreProSession: () => {},
+    fetchCalls: [],
+    fetch: async (...args) => {
+      sandbox.fetchCalls.push(args);
+      return { ok: true, json: async () => ({ reference: '' }) };
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.window.parent = sandbox.window;
+
+  const codeMatch = databridgeHtml.match(/function isOwnerRoleActive\(\)[\s\S]*?async function fetchRemoteActiveSessionState\(\)[\s\S]*?return null;\s*\}/);
+  assert.ok(codeMatch, 'Must locate isOwnerRoleActive and fetchRemoteActiveSessionState definitions');
+
+  vm.createContext(sandbox);
+  vm.runInContext(`${codeMatch[0]}; this.fetchRemoteActiveSessionState = fetchRemoteActiveSessionState; this.isOwnerRoleActive = isOwnerRoleActive; this.isUnauthLocked = isUnauthLocked;`, sandbox);
+
+  // 1. Role is owner -> must return null and NOT call fetch
+  const resOwner = await sandbox.fetchRemoteActiveSessionState();
+  assert.equal(resOwner, null, 'fetchRemoteActiveSessionState must return null when role is OWNER');
+  assert.equal(sandbox.fetchCalls.length, 0, 'No fetch call must be made when role is OWNER');
+
+  // 2. Role is broker, but parent is seacharter-unauth-locked
+  sandbox.sessionStorage.getItem = (key) => key === 'seacharter_account_role' ? 'broker' : null;
+  sandbox.window.parent = {
+    document: {
+      body: { classList: { contains: (cls) => cls === 'seacharter-unauth-locked' } }
+    }
+  };
+  const resLocked = await sandbox.fetchRemoteActiveSessionState();
+  assert.equal(resLocked, null, 'fetchRemoteActiveSessionState must return null when parent has seacharter-unauth-locked');
+  assert.equal(sandbox.fetchCalls.length, 0, 'No fetch call must be made when parent has seacharter-unauth-locked');
+
+  // 3. Document itself is seacharter-unauth-locked
+  sandbox.window.parent = sandbox.window;
+  sandbox.document.body.classList.contains = (cls) => cls === 'seacharter-unauth-locked';
+  const resDocLocked = await sandbox.fetchRemoteActiveSessionState();
+  assert.equal(resDocLocked, null, 'fetchRemoteActiveSessionState must return null when document is seacharter-unauth-locked');
+  assert.equal(sandbox.fetchCalls.length, 0, 'No fetch call must be made when document has seacharter-unauth-locked');
+
+  // 4. Tab is hidden
+  sandbox.document.body.classList.contains = () => false;
+  sandbox.document.hidden = true;
+  const resHidden = await sandbox.fetchRemoteActiveSessionState();
+  assert.equal(resHidden, null, 'fetchRemoteActiveSessionState must return null when document.hidden is true');
+  assert.equal(sandbox.fetchCalls.length, 0, 'No fetch call must be made when tab is hidden');
+});
+
+test('7. public/databridge.html does not contain aggressive polling (< 60000ms) calling fetchRemoteActiveSessionState', () => {
+  // Ensure refreshActiveSessionState does not trigger fetchRemoteActiveSessionState
+  const refreshMatch = databridgeHtml.match(/function refreshActiveSessionState\(\)[\s\S]*?\n\s*\}/);
+  assert.ok(refreshMatch, 'refreshActiveSessionState must exist');
+  assert.doesNotMatch(refreshMatch[0], /fetchRemoteActiveSessionState/, 'refreshActiveSessionState must not invoke fetchRemoteActiveSessionState on missing reference');
+
+  // Ensure there are no setIntervals with delay < 60000ms that call fetchRemoteActiveSessionState or refreshActiveSessionState
+  assert.doesNotMatch(databridgeHtml, /setInterval\s*\(\s*refreshActiveSessionState\s*,\s*1000\s*\)/, 'Must not have 1s heartbeat timer calling refreshActiveSessionState');
+
+  // Find all setInterval occurrences in databridgeHtml that touch session synchronization
+  const setIntervalRegex = /setInterval\s*\(\s*([\s\S]*?),\s*(\d+)\s*\)/g;
+  let match;
+  let sessionSyncIntervalCount = 0;
+  while ((match = setIntervalRegex.exec(databridgeHtml)) !== null) {
+    const fnBody = match[1];
+    const delay = parseInt(match[2], 10);
+    if (/fetchRemoteActiveSessionState|refreshActiveSessionState/.test(fnBody)) {
+      sessionSyncIntervalCount++;
+      assert.ok(
+        delay >= 60000,
+        `setInterval calling session sync must have a delay of at least 60000ms (found ${delay}ms)`
+      );
+    }
+  }
+  assert.ok(sessionSyncIntervalCount >= 1, 'Debe existir el intervalo de resync de respaldo de 60000ms');
 });

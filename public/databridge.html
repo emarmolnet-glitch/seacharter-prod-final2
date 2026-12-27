@@ -1837,12 +1837,183 @@
             }
         }
 
+        function isOwnerRoleActive() {
+            try {
+                const checkRoleValue = (val) => {
+                    if (!val || typeof val !== 'string') return false;
+                    const normalized = val.trim().toLowerCase();
+                    return normalized === 'owner' || normalized === 'own' || normalized.startsWith('owner') || normalized.startsWith('armador');
+                };
+
+                // 1. getRealtimeSessionParams si está definida
+                if (typeof getRealtimeSessionParams === 'function') {
+                    try {
+                        const p = getRealtimeSessionParams();
+                        if (checkRoleValue(p?.role) || checkRoleValue(p?.view)) return true;
+                    } catch (_) {}
+                }
+
+                // 2. Parámetros URL (query y hash)
+                try {
+                    const sp = new URLSearchParams(window.location.search || '');
+                    if (checkRoleValue(sp.get('role')) || checkRoleValue(sp.get('view'))) return true;
+                    const hp = new URLSearchParams((window.location.hash || '').replace(/^#\/?/, ''));
+                    if (checkRoleValue(hp.get('role')) || checkRoleValue(hp.get('view'))) return true;
+                } catch (_) {}
+
+                // 3. sessionStorage y localStorage locales
+                const roleKeys = [
+                    'databridge_active_role', 'databridge_active_view',
+                    'seacharter_account_role', 'seacharter_user_role',
+                    'active_role', 'user_role', 'role', 'view'
+                ];
+                for (const k of roleKeys) {
+                    try {
+                        if (checkRoleValue(sessionStorage.getItem(k))) return true;
+                        if (checkRoleValue(localStorage.getItem(k))) return true;
+                    } catch (_) {}
+                }
+
+                // 4. window.parent y window.opener con try/catch defensivo
+                try {
+                    const parentWin = window.parent !== window ? window.parent : (window.opener && !window.opener.closed ? window.opener : null);
+                    if (parentWin) {
+                        if (typeof parentWin.getRealtimeDataBridgeSessionParams === 'function') {
+                            const pp = parentWin.getRealtimeDataBridgeSessionParams();
+                            if (checkRoleValue(pp?.role) || checkRoleValue(pp?.view)) return true;
+                        }
+                        for (const k of roleKeys) {
+                            try {
+                                if (checkRoleValue(parentWin.sessionStorage?.getItem(k))) return true;
+                                if (checkRoleValue(parentWin.localStorage?.getItem(k))) return true;
+                            } catch (_) {}
+                        }
+                        if (checkRoleValue(parentWin.activeRole) || checkRoleValue(parentWin.currentUserRole) || checkRoleValue(parentWin.currentRole)) {
+                            return true;
+                        }
+                        const parentBody = parentWin.document?.body;
+                        if (parentBody) {
+                            if (parentBody.classList.contains('role-owner') || parentBody.classList.contains('mode-owner') || parentBody.dataset?.role === 'owner') {
+                                return true;
+                            }
+                            const ownerView = parentWin.document?.getElementById('view-owner');
+                            if (ownerView && !ownerView.classList.contains('hidden') && ownerView.style.display !== 'none') {
+                                return true;
+                            }
+                        }
+                    }
+                } catch (_) {}
+            } catch (_) {}
+            return false;
+        }
+
+        function isUnauthLocked() {
+            try {
+                if (typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked')) {
+                    return true;
+                }
+                const parentWin = typeof window !== 'undefined' && window.parent !== window ? window.parent : (window.opener && !window.opener.closed ? window.opener : null);
+                if (parentWin) {
+                    try {
+                        if (parentWin.document?.body?.classList?.contains('seacharter-unauth-locked')) {
+                            return true;
+                        }
+                    } catch (_) {}
+                }
+            } catch (_) {}
+            return false;
+        }
+
+        function isDataBridgeVisible() {
+            try {
+                if (typeof document !== 'undefined' && document.hidden) {
+                    return false;
+                }
+                if (typeof window !== 'undefined' && window.frameElement) {
+                    const fe = window.frameElement;
+                    if (fe.offsetParent === null) return false;
+                    if (fe.offsetWidth === 0 && fe.offsetHeight === 0) return false;
+                    const style = window.getComputedStyle ? window.getComputedStyle(fe) : fe.style;
+                    if (style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')) {
+                        return false;
+                    }
+                }
+                const parentWin = typeof window !== 'undefined' && window.parent !== window ? window.parent : null;
+                if (parentWin) {
+                    try {
+                        const parentDoc = parentWin.document;
+                        if (parentDoc) {
+                            const container = parentDoc.getElementById('web-databridge-container') ||
+                                              parentDoc.getElementById('databridge-container') ||
+                                              parentDoc.getElementById('databridge-modal');
+                            if (container) {
+                                if (container.classList?.contains('hidden') || container.style?.display === 'none' || container.offsetParent === null) {
+                                    return false;
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                }
+            } catch (_) {}
+            return true;
+        }
+
+        function getRealtimeSessionParams() {
+            try {
+                const parentWin = typeof window !== 'undefined' && window.parent !== window ? window.parent : null;
+                if (parentWin && typeof parentWin.getRealtimeDataBridgeSessionParams === 'function') {
+                    return parentWin.getRealtimeDataBridgeSessionParams() || {};
+                }
+            } catch (_) {}
+
+            const searchParams = new URLSearchParams(window.location.search || '');
+            const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#\/?/, ''));
+            let role = searchParams.get('role') || hashParams.get('role') || '';
+            let view = searchParams.get('view') || hashParams.get('view') || '';
+            let uid = searchParams.get('uid') || hashParams.get('uid') || '';
+            let org = searchParams.get('org') || hashParams.get('org') || '';
+            let ref = searchParams.get('ref') || hashParams.get('ref') || '';
+
+            if (!role) {
+                try {
+                    role = sessionStorage.getItem('databridge_active_role') ||
+                           sessionStorage.getItem('seacharter_account_role') ||
+                           sessionStorage.getItem('seacharter_user_role') ||
+                           localStorage.getItem('seacharter_account_role') ||
+                           localStorage.getItem('seacharter_user_role') || '';
+                } catch (_) {}
+            }
+            if (!view) {
+                try {
+                    view = sessionStorage.getItem('databridge_active_view') || '';
+                } catch (_) {}
+            }
+            if (!uid) {
+                try {
+                    uid = sessionStorage.getItem('databridge_active_uid') ||
+                          sessionStorage.getItem('seacharter_user_id') ||
+                          localStorage.getItem('seacharter_user_id') || '';
+                } catch (_) {}
+            }
+            if (!org) {
+                try {
+                    org = sessionStorage.getItem('databridge_active_org') ||
+                          sessionStorage.getItem('seacharter_organization_id') ||
+                          localStorage.getItem('seacharter_organization_id') || '';
+                } catch (_) {}
+            }
+            return { ref, role, view, uid, org };
+        }
+
         let isFetchingRemoteSession = false;
+        let hasInitialRemoteSessionFetched = false;
+
         async function fetchRemoteActiveSessionState() {
             if (isFetchingRemoteSession) return null;
-            if (typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked')) {
-                return null;
-            }
+            if (isOwnerRoleActive()) return null;
+            if (isUnauthLocked()) return null;
+            if (!isDataBridgeVisible()) return null;
+
             isFetchingRemoteSession = true;
             try {
                 const params = typeof getRealtimeSessionParams === 'function' ? getRealtimeSessionParams() : {};
@@ -1860,7 +2031,7 @@
                 if (response.ok) {
                     const data = await response.json();
                     const remoteRef = extractReferenceFromValue(data?.currentSessionRef || data?.reference || data);
-                    if (remoteRef && !document.body?.classList?.contains('seacharter-unauth-locked')) {
+                    if (remoteRef && !isUnauthLocked()) {
                         updateActiveCoreProSession({ reference: remoteRef, timestamp: Date.now(), ...data });
                         return remoteRef;
                     }
@@ -1868,6 +2039,7 @@
             } catch (_) {
             } finally {
                 isFetchingRemoteSession = false;
+                hasInitialRemoteSessionFetched = true;
             }
             return null;
         }
@@ -1889,13 +2061,15 @@
                     }
                 } catch (_) {}
             } else {
-                fetchRemoteActiveSessionState();
+                updateSessionBadge('');
             }
         }
 
-        // Initial session discovery
+        // Initial session discovery (una única vez al montar en vista visible y rol no-OWNER)
         refreshActiveSessionState();
-        fetchRemoteActiveSessionState();
+        if (!isOwnerRoleActive() && !isUnauthLocked() && isDataBridgeVisible()) {
+            fetchRemoteActiveSessionState();
+        }
 
         // BroadcastChannel for instant cross-tab/frame synchronization (legacy core_bridge_sync + proactive seacharter_sync_channel)
         if (typeof BroadcastChannel === 'function') {
@@ -2029,7 +2203,12 @@
         // Tab focus, visibility, and navigation hooks for immediate header sync
         window.addEventListener('focus', refreshActiveSessionState);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) refreshActiveSessionState();
+            if (!document.hidden) {
+                refreshActiveSessionState();
+                if (!hasInitialRemoteSessionFetched && !isOwnerRoleActive() && !isUnauthLocked() && isDataBridgeVisible()) {
+                    fetchRemoteActiveSessionState();
+                }
+            }
         });
         window.addEventListener('popstate', refreshActiveSessionState);
         window.addEventListener('hashchange', refreshActiveSessionState);
@@ -2060,8 +2239,14 @@
             }
         });
 
-        // Heartbeat timer (1s) to guarantee header refresh even during silent background transitions
-        setInterval(refreshActiveSessionState, 1000);
+        // Resync de respaldo de baja frecuencia (60s) únicamente si DataBridge está abierto, visible en primer plano y en rol no-OWNER
+        setInterval(() => {
+            if (isOwnerRoleActive() || isUnauthLocked() || !isDataBridgeVisible()) return;
+            refreshActiveSessionState();
+            if (!detectActiveSessionReference() && !activeCoreProSession) {
+                fetchRemoteActiveSessionState();
+            }
+        }, 60000);
 
         // ==========================================
         // ACTION: CARGAR DATOS (PAYLOAD INJECTION)
@@ -2069,7 +2254,7 @@
         async function loadDataBridgeSessionPayload() {
             refreshActiveSessionState();
             let activeRef = detectActiveSessionReference() || extractReferenceFromValue(activeCoreProSession);
-            if (!activeRef) {
+            if (!activeRef && !isOwnerRoleActive() && !isUnauthLocked() && isDataBridgeVisible()) {
                 activeRef = await fetchRemoteActiveSessionState();
             }
             if (!activeRef) {
@@ -2209,6 +2394,10 @@
         window.loadDataBridgeSessionPayload = loadDataBridgeSessionPayload;
         window.detectActiveSessionReference = detectActiveSessionReference;
         window.refreshActiveSessionState = refreshActiveSessionState;
+        window.fetchRemoteActiveSessionState = fetchRemoteActiveSessionState;
+        window.isOwnerRoleActive = isOwnerRoleActive;
+        window.isUnauthLocked = isUnauthLocked;
+        window.isDataBridgeVisible = isDataBridgeVisible;
 
         function loadPendingFrozenReport() {
             if (!pending_frozen_report || !Array.isArray(pending_frozen_report.vessels) || pending_frozen_report.vessels.length === 0) {
