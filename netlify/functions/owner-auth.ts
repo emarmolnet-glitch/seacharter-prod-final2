@@ -6,7 +6,16 @@ import {
   ensureSeedData,
 } from './_shared/owner-auth-helper.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
-import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites } from './_shared/owner-fleet-sync.js';
+import {
+  syncVerifiedOwnerFleet,
+  ensureFleetSyncColumns,
+  resolveVerifiedCompanyFromInvites,
+  normalizeCompanyName,
+  PUBLIC_EMAIL_DOMAINS,
+  PLATFORM_EMAIL_DOMAINS,
+  buildMcSelectCols,
+  buildMcNameWhereClause,
+} from './_shared/owner-fleet-sync.js';
 import { ensureCircularOffersTable } from './_shared/circular-offers-db.js';
 
 function computeTrialEndsAt(trialEndsAt: any, createdAt?: any): string | null {
@@ -244,22 +253,257 @@ export default async (request: Request, _context: Context) => {
         // Garantizar que la restricción CHECK admita AGENT / PORT_AGENT antes del INSERT
         await ensureAgentConstraint(pool);
 
+        // --------------------------------------------------------------------
+        // BARRERA ANTI-SUPLANTACIÓN ANTES DE INSERTAR EN organizations / users
+        // --------------------------------------------------------------------
+        const normCompany = normalizeCompanyName(companyName);
+        const emailDomain = email.split('@')[1]?.toLowerCase().trim() || '';
+        const isPublicDomain = PUBLIC_EMAIL_DOMAINS.has(emailDomain);
+        const isPlatformDomain = PLATFORM_EMAIL_DOMAINS.has(emailDomain);
+
+        if (normCompany && normCompany.length >= 2) {
+          const compTokens = normCompany.split(/\s+/).filter((t: string) => t.length >= 3);
+          const compToken = compTokens[0] || normCompany;
+
+          // a) Comprobar si existe una empresa coincidente en organizations
+          let matchingOrg: any = null;
+          try {
+            const orgCheckRes = await pool.query(
+              `SELECT id, name, contact_email FROM organizations WHERE name ILIKE $1 LIMIT 100;`,
+              [`%${compToken}%`]
+            );
+            matchingOrg = (orgCheckRes.rows || []).find((o: any) =>
+              normalizeCompanyName(o.name) === normCompany
+            ) || null;
+          } catch (oErr) {
+            console.warn('[owner-auth] Note querying organizations for anti-impersonation:', oErr);
+          }
+
+          // b) Comprobar si existe una empresa coincidente en maritime_companies
+          let matchingMcCompanies: any[] = [];
+          let hasMaritimeCompanies = false;
+          let mcCols = new Set<string>();
+          try {
+            const mcCheck = await pool.query(
+              `SELECT column_name FROM information_schema.columns WHERE LOWER(table_name) = 'maritime_companies';`
+            );
+            if (mcCheck.rows && mcCheck.rows.length > 0) {
+              hasMaritimeCompanies = true;
+              mcCols = new Set<string>(mcCheck.rows.map((r: any) => String(r.column_name).toLowerCase()));
+            }
+          } catch (_) {}
+
+          if (hasMaritimeCompanies) {
+            try {
+              const selectSql = buildMcSelectCols(mcCols);
+              const nameWhere = buildMcNameWhereClause(mcCols, 1);
+              const mcTokenRes = await pool.query(
+                `SELECT ${selectSql} FROM maritime_companies mc WHERE ${nameWhere} LIMIT 200;`,
+                [`%${compToken}%`]
+              );
+              matchingMcCompanies = (mcTokenRes.rows || []).filter((c: any) =>
+                normalizeCompanyName(c.company_name) === normCompany ||
+                normalizeCompanyName(c.normalized_name) === normCompany
+              );
+            } catch (mcErr) {
+              console.warn('[owner-auth] Note querying maritime_companies for anti-impersonation:', mcErr);
+            }
+          }
+
+          const companyMatchesInSystem = Boolean(matchingOrg) || matchingMcCompanies.length > 0;
+
+          // Si existe coincidencia en organizations o maritime_companies Y el usuario NO es isPlatformDomain:
+          if (companyMatchesInSystem && !isPlatformDomain) {
+            // Comprobar si el usuario tiene invitación válida para esa empresa
+            let hasValidInvite = false;
+            try {
+              const circCheck = await pool.query(
+                `SELECT id, circular_ref, shipowner_company_id, shipowner_name, shipowner_email
+                 FROM circular_offers
+                 WHERE LOWER(shipowner_email) = LOWER($1);`,
+                [email]
+              );
+              if (circCheck.rows && circCheck.rows.length > 0) {
+                for (const r of circCheck.rows) {
+                  if (requestedRef && String(r.circular_ref || '').trim().toUpperCase() === requestedRef.toUpperCase()) {
+                    hasValidInvite = true;
+                    break;
+                  }
+                  if (r.shipowner_name && normalizeCompanyName(r.shipowner_name) === normCompany) {
+                    hasValidInvite = true;
+                    break;
+                  }
+                  if (r.shipowner_company_id && matchingMcCompanies.length > 0) {
+                    const rawCompId = String(r.shipowner_company_id).replace(/^#/, '');
+                    if (matchingMcCompanies.some((mc: any) => String(mc.id) === rawCompId)) {
+                      hasValidInvite = true;
+                      break;
+                    }
+                  }
+                }
+              }
+            } catch (_) {}
+
+            if (!hasValidInvite) {
+              try {
+                const giCheck = await pool.query(
+                  `SELECT id, expediente_id FROM guest_invites WHERE LOWER(invited_email) = LOWER($1) LIMIT 1;`,
+                  [email]
+                );
+                if (giCheck.rows && giCheck.rows.length > 0) {
+                  hasValidInvite = true;
+                }
+              } catch (_) {}
+            }
+
+            if (!hasValidInvite) {
+              try {
+                const bfCheck = await pool.query(
+                  `SELECT id FROM broker_fixtures
+                   WHERE LOWER(client_email) = LOWER($1)
+                      OR LOWER(final_recap_email) = LOWER($1)
+                      OR LOWER(recap_owner_email) = LOWER($1)
+                      OR LOWER(counterparty_email) = LOWER($1)
+                   LIMIT 1;`,
+                  [email]
+                );
+                if (bfCheck.rows && bfCheck.rows.length > 0) {
+                  hasValidInvite = true;
+                }
+              } catch (_) {}
+            }
+
+            if (!hasValidInvite) {
+              // Helper para limpiar dominios
+              const cleanHost = (val: unknown): string => {
+                if (!val) return '';
+                let s = String(val).toLowerCase().trim();
+                s = s.replace(/^https?:\/\//, '').replace(/^www\./, '');
+                return s.split('/')[0].split('?')[0].split('#')[0].trim();
+              };
+
+              let domainMatchesMc = false;
+              if (matchingMcCompanies.length > 0) {
+                for (const mc of matchingMcCompanies) {
+                  const candHosts = [
+                    cleanHost(mc.domain),
+                    cleanHost(mc.website),
+                    cleanHost(mc.website_url),
+                  ].filter(Boolean);
+
+                  for (const ch of candHosts) {
+                    if (ch === emailDomain || ch.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${ch}`)) {
+                      domainMatchesMc = true;
+                      break;
+                    }
+                  }
+                  if (domainMatchesMc) break;
+
+                  if (mc.desk_email) {
+                    const dHost = cleanHost(String(mc.desk_email).split('@')[1] || '');
+                    if (dHost && (dHost === emailDomain || dHost.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${dHost}`))) {
+                      domainMatchesMc = true;
+                      break;
+                    }
+                  }
+                  if (mc.fallback_email) {
+                    const fbHost = cleanHost(String(mc.fallback_email).split('@')[1] || '');
+                    if (fbHost && (fbHost === emailDomain || fbHost.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${fbHost}`))) {
+                      domainMatchesMc = true;
+                      break;
+                    }
+                  }
+                }
+              }
+
+              let domainMatchesOrg = false;
+              if (matchingOrg) {
+                if (matchingOrg.contact_email) {
+                  const oHost = cleanHost(String(matchingOrg.contact_email).split('@')[1] || '');
+                  if (oHost && (oHost === emailDomain || oHost.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${oHost}`))) {
+                    domainMatchesOrg = true;
+                  }
+                }
+                if (!domainMatchesOrg) {
+                  try {
+                    const orgUsers = await pool.query(
+                      `SELECT email FROM users WHERE organization_id = $1 LIMIT 10;`,
+                      [matchingOrg.id]
+                    );
+                    for (const ou of orgUsers.rows || []) {
+                      const ouHost = cleanHost(String(ou.email).split('@')[1] || '');
+                      if (ouHost && (ouHost === emailDomain || ouHost.endsWith(`.${emailDomain}`) || emailDomain.endsWith(`.${ouHost}`))) {
+                        domainMatchesOrg = true;
+                        break;
+                      }
+                    }
+                  } catch (_) {}
+                }
+              }
+
+              const domainMatches = (matchingMcCompanies.length > 0 ? domainMatchesMc : false) ||
+                                    (matchingOrg ? domainMatchesOrg : false);
+
+              // Si emailDomain es público O no corresponde con el dominio/web/desk_email de la empresa:
+              if (isPublicDomain || !domainMatches) {
+                return Response.json({
+                  success: false,
+                  code: 'IMPERSONATION_BLOCKED',
+                  error: 'Acceso denegado: Estás intentando entrar en una suite profesional protegida intentando suplantar a una empresa registrada. El alta requiere correo corporativo verificado o invitación oficial (Magic Link).'
+                }, { status: 403 });
+              }
+            }
+          }
+        }
+
         const trialDays = Number(body.trial_days || body.trialDays) || 15;
 
-        const orgRes = await pool.query(`
-          INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at, trial_days)
-          VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days', $3)
-          RETURNING id, name, org_type, subscription_status, trial_ends_at, trial_days, vetting_status;
-        `, [companyName, orgType, trialDays]);
-        const org = orgRes.rows[0];
+        let org: any;
+        try {
+          const orgRes = await pool.query(`
+            INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at, trial_days)
+            VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days', $3)
+            RETURNING id, name, org_type, subscription_status, trial_ends_at, trial_days, vetting_status;
+          `, [companyName, orgType, trialDays]);
+          org = orgRes.rows[0];
+        } catch (orgErr: any) {
+          const errMsg = String(orgErr?.message || '');
+          const errCode = String(orgErr?.code || '');
+          if (
+            errCode === '23505' ||
+            errMsg.includes('organizations_name_key') ||
+            errMsg.includes('organizations_name') ||
+            errMsg.includes('unique constraint') ||
+            errMsg.includes('duplicate key')
+          ) {
+            return Response.json({
+              success: false,
+              error: 'Esta empresa ya está registrada en SeaCharter Core PRO. Inicia sesión con tu cuenta corporativa o solicita acceso al administrador de tu organización.'
+            }, { status: 409 });
+          }
+          throw orgErr;
+        }
 
         const fullName = rawFullName || (email.split('@')[0] ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Usuario');
 
-        const newUserRes = await pool.query(`
-          INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
-          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
-          RETURNING id as user_id, organization_id, email, full_name, role;
-        `, [org.id, email, passwordHash, fullName, targetRole]);
+        let newUserRes: any;
+        try {
+          newUserRes = await pool.query(`
+            INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
+            RETURNING id as user_id, organization_id, email, full_name, role;
+          `, [org.id, email, passwordHash, fullName, targetRole]);
+        } catch (uErr: any) {
+          const errMsg = String(uErr?.message || '');
+          const errCode = String(uErr?.code || '');
+          if (errCode === '23505' || errMsg.includes('users_email') || errMsg.includes('duplicate key')) {
+            return Response.json({
+              success: false,
+              error: 'Ya existe una cuenta registrada con este correo electrónico. Por favor, inicia sesión.'
+            }, { status: 409 });
+          }
+          throw uErr;
+        }
 
         const user = {
           ...newUserRes.rows[0],

@@ -348,7 +348,7 @@ test('2. Anti-suplantación: un usuario NO invitado en circular_offers que se re
   const fakePos1 = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [fakeOrgId1]);
   assert.equal(fakePos1.rows[0].total, 0, 'El impostor debe tener 0 buques en la BD');
 
-  // Intento 2.2: Usuario con gmail.com escribiendo nombre de naviera legítima
+  // Intento 2.2: Usuario con gmail.com intentando suplantar la empresa ya registrada en organizations -> HTTP 403 IMPERSONATION_BLOCKED
   const fakeReq2 = new Request('http://localhost/api/v1/owner/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -363,12 +363,11 @@ test('2. Anti-suplantación: un usuario NO invitado en circular_offers que se re
   const fakeRes2 = await authHandler(fakeReq2, {});
   const fakeData2 = await fakeRes2.json();
 
-  assert.equal(fakeRes2.status, 200);
-  assert.equal(fakeData2.synced_vessels_count, 0, 'Dominio público sin invitación en circular_offers debe obtener 0 buques');
+  assert.equal(fakeRes2.status, 403, 'Dominio público intentando suplantar empresa registrada en organizations debe recibir HTTP 403');
+  assert.equal(fakeData2.code, 'IMPERSONATION_BLOCKED');
 
-  const fakeOrgId2 = fakeData2.organization.id;
-  const fakePos2 = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [fakeOrgId2]);
-  assert.equal(fakePos2.rows[0].total, 0);
+  const fakePos2 = await db.query('SELECT COUNT(*)::integer AS total FROM users WHERE email = $1;', ['random.person@gmail.com']);
+  assert.equal(fakePos2.rows[0].total, 0, 'No debe crearse usuario para el intento de suplantación');
 
   // Comprobar que en Torre de Control ven exactamente 0 buques y flujo limpio
   const fakeFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
@@ -1291,7 +1290,7 @@ test('14. Anti-suplantación estricta por razón social: intruso@gmail.com obtie
     `, [v.imo, v.name, v.dwt, v.type]);
   }
 
-  // 3. Intruso con correo público se registra indicando company_name: 'CNAN MED SPA'
+  // 3. Intruso con correo público intenta registrarse indicando company_name: 'CNAN MED SPA' -> HTTP 403 IMPERSONATION_BLOCKED
   const intrusoReq = new Request('http://localhost/api/v1/owner/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1306,35 +1305,16 @@ test('14. Anti-suplantación estricta por razón social: intruso@gmail.com obtie
   const intrusoRes = await authHandler(intrusoReq, {});
   const intrusoData = await intrusoRes.json();
 
-  assert.equal(intrusoRes.status, 200);
-  assert.equal(intrusoData.success, true);
-  assert.equal(intrusoData.synced_vessels_count, 0, 'Intruso con correo público no debe vincular buques');
-  assert.equal(intrusoData.organization.linked_company_id, null, 'linked_company_id debe ser null para correo público');
+  assert.equal(intrusoRes.status, 403, 'Intruso con correo público debe recibir HTTP 403 Forbidden');
+  assert.equal(intrusoData.success, false);
+  assert.equal(intrusoData.code, 'IMPERSONATION_BLOCKED');
+  assert.ok(intrusoData.error.includes('suplantar a una empresa registrada'));
 
-  const intrusoOrgId = intrusoData.organization.id;
-  const intrusoUserId = intrusoData.user.id;
-
-  // Comprobar que en la base de datos la organización del intruso no tiene linked_company_id
-  const orgCheckIntruso = await db.query('SELECT linked_company_id FROM organizations WHERE id = $1;', [intrusoOrgId]);
-  assert.equal(orgCheckIntruso.rows[0].linked_company_id, null);
-
-  // Intruso consulta GET /api/v1/owner/fleet
-  const intrusoFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
-    method: 'GET',
-    headers: {
-      'Authorization': `Bearer ${intrusoUserId}`,
-      'x-user-id': intrusoUserId,
-    },
-  });
-
-  const intrusoFleetRes = await fleetHandler(intrusoFleetReq, {});
-  const intrusoFleetData = await intrusoFleetRes.json();
-
-  assert.equal(intrusoFleetRes.status, 200);
-  assert.equal(intrusoFleetData.fleet.length, 0, 'Torre de Control debe devolver 0 buques para el intruso');
-
-  const intrusoPositions = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [intrusoOrgId]);
-  assert.equal(intrusoPositions.rows[0].total, 0, 'El intruso no debe tener posiciones insertadas en la base de datos');
+  // Comprobar que en la base de datos no se creó ni usuario ni organización para el intruso
+  const uCountIntruso = await db.query('SELECT COUNT(*)::integer AS total FROM users WHERE email = $1;', ['intruso@gmail.com']);
+  assert.equal(uCountIntruso.rows[0].total, 0, 'No debe crearse ningún usuario para el intruso');
+  const oCountIntruso = await db.query('SELECT COUNT(*)::integer AS total FROM organizations WHERE name = $1;', ['CNAN MED SPA']);
+  assert.equal(oCountIntruso.rows[0].total, 0, 'No debe crearse ninguna organización para el intruso');
 
   // 4. Usuario autorizado en dominio de plataforma (@chartercorepro.com) se registra indicando company_name: 'CNAN MED SPA'
   const legitimateReq = new Request('http://localhost/api/v1/owner/auth/register', {
@@ -1466,4 +1446,199 @@ test('15. Esquema mínimo en maritime_companies sin normalized_name ni domain: C
   // Comprobar que en la base de datos se persistieron exactamente las 5 posiciones
   const posCheck = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [orgId]);
   assert.equal(posCheck.rows[0].total, 5);
+});
+
+// ---------------------------------------------------------------------------
+// TEST 16: Blindaje Anti-suplantación: test.intruso.cnan99@gmail.com como CNAN MED SPA o CNAN-MED -> HTTP 403 IMPERSONATION_BLOCKED
+// ---------------------------------------------------------------------------
+test('16. Blindaje Anti-suplantación: test.intruso.cnan99@gmail.com intentando registrarse como CNAN MED SPA o CNAN-MED recibe HTTP 403 IMPERSONATION_BLOCKED y no crea registros en users ni organizations', async () => {
+  const db = await setupTestDb();
+
+  // Ficha en maritime_companies para CNAN MED SPA
+  await db.query(`
+    INSERT INTO maritime_companies (id, company_name, normalized_name, domain, fleet_count, desk_email)
+    VALUES (1173, 'CNAN MED SPA', 'CNAN MED SPA', 'cnanmed.dz', 5, 'commercial@cnanmed.dz');
+  `);
+
+  // Intento A: test.intruso.cnan99@gmail.com con company_name: 'CNAN MED SPA'
+  const reqA = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'test.intruso.cnan99@gmail.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN MED SPA',
+    }),
+  });
+
+  const resA = await authHandler(reqA, {});
+  const dataA = await resA.json();
+
+  assert.equal(resA.status, 403, 'Debe devolver HTTP 403 Forbidden');
+  assert.equal(dataA.success, false);
+  assert.equal(dataA.code, 'IMPERSONATION_BLOCKED');
+  assert.equal(
+    dataA.error,
+    'Acceso denegado: Estás intentando entrar en una suite profesional protegida intentando suplantar a una empresa registrada. El alta requiere correo corporativo verificado o invitación oficial (Magic Link).'
+  );
+
+  // Verificar que NO se creó ningún registro en users ni organizations
+  const usersA = await db.query('SELECT COUNT(*)::integer AS total FROM users WHERE email = $1;', ['test.intruso.cnan99@gmail.com']);
+  assert.equal(usersA.rows[0].total, 0, 'No debe crearse ningún registro en users');
+  const orgsA = await db.query('SELECT COUNT(*)::integer AS total FROM organizations WHERE name ILIKE $1;', ['%CNAN%']);
+  assert.equal(orgsA.rows[0].total, 0, 'No debe crearse ningún registro en organizations');
+
+  // Intento B: test.intruso.cnan99@gmail.com con variante normalizada company_name: 'CNAN-MED'
+  const reqB = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'test.intruso.cnan99@gmail.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN-MED',
+    }),
+  });
+
+  const resB = await authHandler(reqB, {});
+  const dataB = await resB.json();
+
+  assert.equal(resB.status, 403, 'Debe devolver HTTP 403 Forbidden para la variante CNAN-MED');
+  assert.equal(dataB.success, false);
+  assert.equal(dataB.code, 'IMPERSONATION_BLOCKED');
+  assert.equal(
+    dataB.error,
+    'Acceso denegado: Estás intentando entrar en una suite profesional protegida intentando suplantar a una empresa registrada. El alta requiere correo corporativo verificado o invitación oficial (Magic Link).'
+  );
+
+  const usersB = await db.query('SELECT COUNT(*)::integer AS total FROM users WHERE email = $1;', ['test.intruso.cnan99@gmail.com']);
+  assert.equal(usersB.rows[0].total, 0);
+  const orgsB = await db.query('SELECT COUNT(*)::integer AS total FROM organizations WHERE name ILIKE $1;', ['%CNAN%']);
+  assert.equal(orgsB.rows[0].total, 0);
+
+  // Intento C: Otros dominios públicos no autorizados (@hotmail.com, @protonmail.com)
+  for (const fakeEmail of ['imposter@hotmail.com', 'stealth@protonmail.com', 'intruder@yahoo.com']) {
+    const reqPub = new Request('http://localhost/api/v1/owner/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: fakeEmail,
+        password: 'password123',
+        role: 'OWNER',
+        company_name: 'CNAN MED SPA',
+      }),
+    });
+    const resPub = await authHandler(reqPub, {});
+    const dataPub = await resPub.json();
+    assert.equal(resPub.status, 403);
+    assert.equal(dataPub.code, 'IMPERSONATION_BLOCKED');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// TEST 17: Manejo limpio de organizations_name_key (23505 -> HTTP 409) sin exponer Postgres raw
+// ---------------------------------------------------------------------------
+test('17. Manejo limpio de organizations_name_key: duplicar organizations.name desde origen no bloqueado devuelve HTTP 409 sin exponer unique constraint ni organizations_name_key', async () => {
+  const db = await setupTestDb();
+
+  // Añadir restricción UNIQUE organizations_name_key
+  await db.query('ALTER TABLE organizations ADD CONSTRAINT organizations_name_key UNIQUE (name);');
+
+  // Primer registro legítimo
+  const regReq1 = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'founder@transmed-iberica.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'Transmediterranea Iberica SL',
+    }),
+  });
+
+  const regRes1 = await authHandler(regReq1, {});
+  const regData1 = await regRes1.json();
+  assert.equal(regRes1.status, 200);
+  assert.equal(regData1.success, true);
+
+  // Segundo registro con MISMO company_name desde otro usuario legítimo (mismo dominio corporativo)
+  const regReq2 = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'operations@transmed-iberica.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'Transmediterranea Iberica SL',
+    }),
+  });
+
+  const regRes2 = await authHandler(regReq2, {});
+  const regData2 = await regRes2.json();
+
+  assert.equal(regRes2.status, 409, 'Debe devolver HTTP 409 Conflict');
+  assert.equal(regData2.success, false);
+  assert.equal(
+    regData2.error,
+    'Esta empresa ya está registrada en SeaCharter Core PRO. Inicia sesión con tu cuenta corporativa o solicita acceso al administrador de tu organización.'
+  );
+
+  // NUNCA exponer mensajes crudos de PostgreSQL
+  const rawBody = JSON.stringify(regData2);
+  assert.equal(rawBody.includes('unique constraint'), false, 'No debe exponer "unique constraint"');
+  assert.equal(rawBody.includes('organizations_name_key'), false, 'No debe exponer "organizations_name_key"');
+  assert.equal(rawBody.includes('duplicate key value'), false, 'No debe exponer "duplicate key value"');
+  assert.equal(rawBody.includes('23505'), false, 'No debe exponer código 23505');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 18: Registro legítimo de empresa nueva y cuenta @chartercorepro.com devuelve 200
+// ---------------------------------------------------------------------------
+test('18. Registro legítimo: empresa nueva y cuenta @chartercorepro.com devuelven 200 OK', async () => {
+  const db = await setupTestDb();
+
+  // Ficha en maritime_companies para CNAN MED SPA
+  await db.query(`
+    INSERT INTO maritime_companies (id, company_name, normalized_name, domain, fleet_count, desk_email)
+    VALUES (1173, 'CNAN MED SPA', 'CNAN MED SPA', 'cnanmed.dz', 5, 'commercial@cnanmed.dz');
+  `);
+
+  // Caso A: Registro con cuenta @chartercorepro.com para CNAN MED SPA
+  const reqPlatform = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'chartering.test@chartercorepro.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN MED SPA',
+    }),
+  });
+
+  const resPlatform = await authHandler(reqPlatform, {});
+  const dataPlatform = await resPlatform.json();
+
+  assert.equal(resPlatform.status, 200, 'Cuenta @chartercorepro.com debe registrarse con 200 OK');
+  assert.equal(dataPlatform.success, true);
+  assert.equal(dataPlatform.organization.linked_company_id, '1173');
+
+  // Caso B: Registro de una empresa completamente nueva
+  const reqNew = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'contacto@navieranuevaescandinavia.no',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'Naviera Nueva Escandinavia AS',
+    }),
+  });
+
+  const resNew = await authHandler(reqNew, {});
+  const dataNew = await resNew.json();
+
+  assert.equal(resNew.status, 200, 'Empresa nueva debe registrarse con 200 OK');
+  assert.equal(dataNew.success, true);
+  assert.equal(dataNew.organization.name, 'Naviera Nueva Escandinavia AS');
 });

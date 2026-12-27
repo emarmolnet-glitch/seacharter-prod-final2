@@ -14,16 +14,18 @@ export interface ResolvedInviteData {
   offeredImos: string[];
 }
 
-const PUBLIC_EMAIL_DOMAINS = new Set([
+export const PUBLIC_EMAIL_DOMAINS = new Set([
   'gmail.com',
   'hotmail.com',
   'outlook.com',
   'yahoo.com',
   'icloud.com',
   'live.com',
+  'protonmail.com',
+  'proton.me',
 ]);
 
-const PLATFORM_EMAIL_DOMAINS = new Set([
+export const PLATFORM_EMAIL_DOMAINS = new Set([
   'chartercorepro.com',
   'seacharter.com',
   'rodahmar.com',
@@ -94,7 +96,7 @@ function cleanString(val: unknown): string {
 /**
  * Builds a dynamic, resilient SELECT column list for maritime_companies based on available columns in information_schema.
  */
-function buildMcSelectCols(mcCols: Set<string>): string {
+export function buildMcSelectCols(mcCols: Set<string>): string {
   const nameCol = mcCols.has('company_name')
     ? 'mc.company_name'
     : (mcCols.has('name') ? 'mc.name AS company_name' : "'' AS company_name");
@@ -123,7 +125,7 @@ function buildMcSelectCols(mcCols: Set<string>): string {
 /**
  * Builds a resilient WHERE condition on company name without assuming normalized_name exists.
  */
-function buildMcNameWhereClause(mcCols: Set<string>, paramIndex: number): string {
+export function buildMcNameWhereClause(mcCols: Set<string>, paramIndex: number): string {
   const conditions: string[] = [];
   if (mcCols.has('company_name')) conditions.push(`mc.company_name ILIKE $${paramIndex}`);
   else if (mcCols.has('name')) conditions.push(`mc.name ILIKE $${paramIndex}`);
