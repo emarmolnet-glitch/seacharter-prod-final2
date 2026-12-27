@@ -13,6 +13,9 @@ export const EU_COUNTRIES = [
     'SI', 'ES', 'SE'
 ];
 
+// Países EFTA exentos de CBAM (Islandia, Liechtenstein, Noruega, Suiza).
+export const EFTA_COUNTRIES = ['IS', 'LI', 'NO', 'CH'];
+
 const COUNTRY_NAME_TO_CODE = {
     'alemania': 'DE',
     'germany': 'DE',
@@ -79,6 +82,9 @@ const COUNTRY_NAME_TO_CODE = {
     'marruecos': 'MA',
     'morocco': 'MA',
     'mexico': 'MX',
+    'islandia': 'IS',
+    'iceland': 'IS',
+    'liechtenstein': 'LI',
     'noruega': 'NO',
     'norway': 'NO',
     'reino unido': 'GB',
@@ -105,14 +111,19 @@ export const CBAM_FACTORS = {
     'cemento': { alto: 0.85, medio: 0.72, bajo: 0.58 },
     'acero': { alto: 1.80, medio: 1.45, bajo: 0.65 },
     'aluminio': { alto: 6.50, medio: 4.50, bajo: 3.00 },
-    'fertilizantes': { alto: 1.50, medio: 1.25, bajo: 0.95 }
+    'fertilizantes': { alto: 1.50, medio: 1.25, bajo: 0.95 },
+    'hidrogeno': { alto: 9.00, medio: 6.00, bajo: 3.00 },
+    'electricidad': { alto: 0.45, medio: 0.35, bajo: 0.20 }
 };
 
 export const DEFAULT_EMISSION_FACTORS = {
     'Cemento': CBAM_FACTORS.cemento.alto,
     'Hierro/Acero': CBAM_FACTORS.acero.alto,
+    'Acero': CBAM_FACTORS.acero.alto,
     'Aluminio': CBAM_FACTORS.aluminio.alto,
-    'Fertilizantes': CBAM_FACTORS.fertilizantes.alto
+    'Fertilizantes': CBAM_FACTORS.fertilizantes.alto,
+    'Hidrógeno': CBAM_FACTORS.hidrogeno.alto,
+    'Electricidad': CBAM_FACTORS.electricidad.alto
 };
 
 // Factores de emisión (tCO₂e por tonelada de producto) por sector regulado.
@@ -120,7 +131,9 @@ export const CBAM_DATA = {
     'Minerals and Rocks':       { product: 'Cemento', emissionFactor: DEFAULT_EMISSION_FACTORS.Cemento },
     'Metals & Steel Products':  { product: 'Hierro/Acero', emissionFactor: DEFAULT_EMISSION_FACTORS['Hierro/Acero'] },
     'Aluminum':                 { product: 'Aluminio', emissionFactor: DEFAULT_EMISSION_FACTORS.Aluminio },
-    'Fertilizers':              { product: 'Fertilizantes', emissionFactor: DEFAULT_EMISSION_FACTORS.Fertilizantes }
+    'Fertilizers':              { product: 'Fertilizantes', emissionFactor: DEFAULT_EMISSION_FACTORS.Fertilizantes },
+    'Hydrogen':                 { product: 'Hidrógeno', emissionFactor: DEFAULT_EMISSION_FACTORS['Hidrógeno'] },
+    'Electricity':              { product: 'Electricidad', emissionFactor: DEFAULT_EMISSION_FACTORS['Electricidad'] }
 };
 
 // Clasificación automática desde términos comerciales comunes hacia sectores Shipnext/CBAM.
@@ -128,8 +141,20 @@ export const KEYWORD_MAP = {
     'cemento': 'Minerals and Rocks',
     'cement': 'Minerals and Rocks',
     'clinker': 'Minerals and Rocks',
+    'clínker': 'Minerals and Rocks',
     'cemento portland': 'Minerals and Rocks',
     'portland cement': 'Minerals and Rocks',
+    'cemento, yeso, cal y clinker': 'Minerals and Rocks',
+    'cemento, yeso, cal y clínker': 'Minerals and Rocks',
+    'cemento, yeso, cal y clinker (25)': 'Minerals and Rocks',
+    'cemento, yeso, cal y clínker (25)': 'Minerals and Rocks',
+    'cemento a granel': 'Minerals and Rocks',
+    'cement clinker': 'Minerals and Rocks',
+    'big bags (cemento': 'Minerals and Rocks',
+    'big bags (cemento/quimicos)': 'Minerals and Rocks',
+    'big bags (minerales/cemento)': 'Minerals and Rocks',
+    'capitulo 25': 'Minerals and Rocks',
+    'capítulo 25': 'Minerals and Rocks',
     'acero': 'Metals & Steel Products',
     'steel': 'Metals & Steel Products',
     'bobinas': 'Metals & Steel Products',
@@ -139,20 +164,47 @@ export const KEYWORD_MAP = {
     'tuberias': 'Metals & Steel Products',
     'tuberías': 'Metals & Steel Products',
     'pipes': 'Metals & Steel Products',
+    'chatarra': 'Metals & Steel Products',
+    'scrap': 'Metals & Steel Products',
+    'alambron': 'Metals & Steel Products',
+    'alambrón': 'Metals & Steel Products',
+    'hierro, acero y sus manufacturas': 'Metals & Steel Products',
+    'capitulo 72': 'Metals & Steel Products',
+    'capítulo 72': 'Metals & Steel Products',
+    'capitulo 73': 'Metals & Steel Products',
+    'capítulo 73': 'Metals & Steel Products',
     'aluminio': 'Aluminum',
     'aluminium': 'Aluminum',
     'aluminum': 'Aluminum',
+    'bauxita': 'Aluminum',
+    'alumina': 'Aluminum',
+    'aluminio y sus manufacturas': 'Aluminum',
+    'capitulo 76': 'Aluminum',
+    'capítulo 76': 'Aluminum',
     'urea': 'Fertilizers',
     'nitrato': 'Fertilizers',
     'nitrate': 'Fertilizers',
     'fertilizante': 'Fertilizers',
     'fertilizantes': 'Fertilizers',
     'fertilizer': 'Fertilizers',
-    'fertilizers': 'Fertilizers'
+    'fertilizers': 'Fertilizers',
+    'abono': 'Fertilizers',
+    'abonos': 'Fertilizers',
+    'amoniaco': 'Fertilizers',
+    'ammonia': 'Fertilizers',
+    'fertilizantes y abonos': 'Fertilizers',
+    'capitulo 31': 'Fertilizers',
+    'capítulo 31': 'Fertilizers',
+    'hidrogeno': 'Hydrogen',
+    'hidrógeno': 'Hydrogen',
+    'hydrogen': 'Hydrogen',
+    'electricidad': 'Electricity',
+    'electricity': 'Electricity'
 };
 
 // Precio de referencia CBAM 2026 (EUR por tCO₂e).
-export const PRICE_2026 = 75.36;
+export const PRICE_2026 = 85.00;
+export const DEFAULT_CARBON_PRICE = 85.00;
 export const EU_CARBON_PRICE = PRICE_2026;
 
 // Objeto de estado global del módulo para garantizar la sincronización.
@@ -187,7 +239,12 @@ const SECTOR_ALIASES = {
     'fertilizers': 'Fertilizers',
     'fertilizantes': 'Fertilizers',
     'fertilizante': 'Fertilizers',
-    'fertilizer': 'Fertilizers'
+    'fertilizer': 'Fertilizers',
+    'hidrogeno': 'Hydrogen',
+    'hidrógeno': 'Hydrogen',
+    'hydrogen': 'Hydrogen',
+    'electricidad': 'Electricity',
+    'electricity': 'Electricity'
 };
 
 // Normaliza texto: minúsculas, sin acentos y sin espacios sobrantes.
@@ -202,20 +259,84 @@ function normalizeText(value) {
 }
 
 const EU_COUNTRY_CODES = new Set(EU_COUNTRIES);
+const EFTA_COUNTRY_CODES = new Set(EFTA_COUNTRIES);
 
 export function extractCountryCode(value) {
-    const match = String(value || '').match(/\(([A-Za-z]{2})\)/);
-    return match ? match[1].toUpperCase() : '';
+    const str = String(value || '').trim();
+    const match = str.match(/\(([A-Za-z]{2})\)/);
+    if (match) return match[1].toUpperCase();
+    const commaMatch = str.match(/,\s*([A-Za-z]{2})\b/);
+    if (commaMatch) return commaMatch[1].toUpperCase();
+    return '';
 }
 
-function normalizeCountryCode(value) {
+export function normalizeCountryCode(value) {
     const codeFromParentheses = extractCountryCode(value);
     if (codeFromParentheses) return codeFromParentheses;
 
     const normalized = normalizeText(value);
     if (!normalized) return '';
     if (/^[a-z]{2}$/.test(normalized)) return normalized.toUpperCase();
-    return COUNTRY_NAME_TO_CODE[normalized] || '';
+    if (COUNTRY_NAME_TO_CODE[normalized]) return COUNTRY_NAME_TO_CODE[normalized];
+
+    const parts = normalized.split(/[,/()-]+/).map(p => p.trim()).filter(Boolean);
+    for (const part of parts) {
+        if (/^[a-z]{2}$/.test(part)) return part.toUpperCase();
+        if (COUNTRY_NAME_TO_CODE[part]) return COUNTRY_NAME_TO_CODE[part];
+    }
+    for (const [countryName, code] of Object.entries(COUNTRY_NAME_TO_CODE)) {
+        if (normalized.includes(countryName)) return code;
+    }
+    return '';
+}
+
+export function isEuCountry(code) {
+    const normalized = normalizeCountryCode(code);
+    return EU_COUNTRY_CODES.has(normalized);
+}
+
+export function isEftaCountry(code) {
+    const normalized = normalizeCountryCode(code);
+    return EFTA_COUNTRY_CODES.has(normalized);
+}
+
+export function evaluateCBAMCorridor(origin, destination, sector) {
+    const originCode = extractCountryCode(origin) || normalizeCountryCode(origin);
+    const destinationCode = extractCountryCode(destination) || normalizeCountryCode(destination);
+    const isOriginRecognized = Boolean(originCode);
+    const isDestinationRecognized = Boolean(destinationCode);
+    const isOriginInEuOrEfta = EU_COUNTRY_CODES.has(originCode) || EFTA_COUNTRY_CODES.has(originCode);
+    const isDestinationInEu = EU_COUNTRY_CODES.has(destinationCode);
+    const hasActiveSector = Boolean(sector && normalizeText(sector) !== 'n/a' && normalizeText(sector) !== '');
+
+    const isImportToEu = Boolean(originCode && destinationCode && !isOriginInEuOrEfta && isDestinationInEu);
+    const isApplicable = Boolean(isImportToEu && hasActiveSector);
+
+    let statusReason = '';
+    if (!isOriginRecognized || !isDestinationRecognized) {
+        statusReason = 'Datos de ruta insuficientes para evaluar CBAM';
+    } else if (isOriginInEuOrEfta && isDestinationInEu) {
+        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Intra-UE)';
+    } else if (isOriginInEuOrEfta && !isDestinationInEu) {
+        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Exportación UE)';
+    } else if (!isOriginInEuOrEfta && !isDestinationInEu) {
+        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Extracomunitaria)';
+    } else if (!hasActiveSector) {
+        statusReason = 'No aplica CBAM (sector no regulado)';
+    } else {
+        statusReason = `CBAM ACTIVO (Importación Extra-UE [${originCode}] → UE [${destinationCode}])`;
+    }
+
+    return {
+        originCode,
+        destinationCode,
+        isOriginInEuOrEfta,
+        isDestinationInEu,
+        isImportToEu,
+        hasActiveSector,
+        isApplicable,
+        statusReason
+    };
 }
 
 function getCountryStatus(value) {
@@ -228,14 +349,19 @@ const SHIPNEXT_TO_CBAM_SECTOR = {
     'minerals and rocks': 'Cemento',
     'metals & steel products': 'Hierro/Acero',
     'aluminum': 'Aluminio',
-    'fertilizers': 'Fertilizantes'
+    'fertilizers': 'Fertilizantes',
+    'hydrogen': 'Hidrógeno',
+    'electricity': 'Electricidad'
 };
 
 const SECTOR_TO_FACTOR_KEY = {
     'Cemento': 'cemento',
     'Hierro/Acero': 'acero',
+    'Acero': 'acero',
     'Aluminio': 'aluminio',
-    'Fertilizantes': 'fertilizantes'
+    'Fertilizantes': 'fertilizantes',
+    'Hidrógeno': 'hidrogeno',
+    'Electricidad': 'electricidad'
 };
 
 function getSectorData(productType) {
@@ -346,7 +472,7 @@ export function updateCBAMState(values = null) {
     const destino = getDisplayCountry(fieldValues.destino);
     const originCode = extractCountryCode(origen) || normalizeCountryCode(origen);
     const destinationCode = extractCountryCode(destino) || normalizeCountryCode(destino);
-    const originInEU = EU_COUNTRY_CODES.has(originCode);
+    const originInEU = EU_COUNTRY_CODES.has(originCode) || EFTA_COUNTRY_CODES.has(originCode);
     const destinationInEU = EU_COUNTRY_CODES.has(destinationCode);
     const geographyIsValid = Boolean(originCode && destinationCode && !originInEU && destinationInEU);
     const cbamIsApplicable = Boolean(factorKey && geographyIsValid);
@@ -410,6 +536,7 @@ function getManualFactorStatus(value, factorSet) {
 export function buildCBAMCommercialAnalysis(values = {}) {
     const productType = values.productType || values.sector || '';
     const quantity = getPositiveNumber(values.quantity || values.tonnage);
+    const carbonPrice = getPositiveNumber(values.carbonPrice) || PRICE_2026 || DEFAULT_CARBON_PRICE;
     const factorSet = getCBAMFactorSet(productType);
     const sector = getSectorData(productType);
     const certifiedStatus = factorSet ? getManualFactorStatus(values.certifiedFactor, factorSet) : null;
@@ -417,15 +544,15 @@ export function buildCBAMCommercialAnalysis(values = {}) {
     const defaultFactor = factorSet?.alto || sector?.emissionFactor || 0;
     const certifiedFactor = certifiedStatus?.factor || defaultFactor;
     const competitorFactor = competitorFactorInput || defaultFactor;
-    const defaultCost = quantity * defaultFactor * PRICE_2026;
-    const certifiedCost = quantity * certifiedFactor * PRICE_2026;
-    const competitorCost = quantity * competitorFactor * PRICE_2026;
+    const defaultCost = quantity * defaultFactor * carbonPrice;
+    const certifiedCost = quantity * certifiedFactor * carbonPrice;
+    const competitorCost = quantity * competitorFactor * carbonPrice;
 
     return {
         status: quantity > 0 && defaultFactor > 0 ? 'ready' : 'insufficient_data',
         product: sector?.label || String(productType || '').trim(),
         quantity,
-        carbonPrice: PRICE_2026,
+        carbonPrice,
         defaultFactor,
         certifiedFactor,
         competitorFactor,
@@ -648,11 +775,11 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
                 carbonTaxAtOrigin,
                 calculationMode,
                 calculationMessage,
-                message: 'No sujeto a CBAM'
+                message: 'No aplica CBAM (ruta no es importación a la UE)'
             };
         }
 
-        if (originStatus.inEU) {
+        if (originStatus.inEU || EFTA_COUNTRY_CODES.has(originStatus.code)) {
             return {
                 status: 'not_applicable',
                 origin,
@@ -668,7 +795,7 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
                 carbonTaxAtOrigin,
                 calculationMode,
                 calculationMessage,
-                message: 'No sujeto a CBAM'
+                message: 'No aplica CBAM (ruta no es importación a la UE)'
             };
         }
 
@@ -718,10 +845,40 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
  * @param {string} inputString Texto libre introducido por el usuario.
  * @returns {{ category: string, cbamSector: string, keyword: string } | null}
  */
-export function autoClassifyCargo(inputString) {
+export function autoClassifyCargo(...inputs) {
     try {
-        const normalizedInput = normalizeText(inputString);
+        const combined = inputs
+            .filter(v => v !== null && v !== undefined)
+            .map(v => typeof v === 'object' ? Object.values(v).join(' ') : String(v))
+            .join(' ');
+        const normalizedInput = normalizeText(combined);
         if (!normalizedInput) return null;
+
+        // Regla prioritaria explícita para Cemento / Capítulo 25
+        if (
+            normalizedInput.includes('25') &&
+            (normalizedInput.includes('cemento') || normalizedInput.includes('cement') || normalizedInput.includes('clinker') || normalizedInput.includes('clínker') || normalizedInput.includes('yeso') || normalizedInput.includes('cal'))
+        ) {
+            return {
+                category: 'Minerals and Rocks',
+                cbamSector: 'Cemento',
+                keyword: 'cemento'
+            };
+        }
+        if (
+            normalizedInput.includes('cemento') ||
+            normalizedInput.includes('cement') ||
+            normalizedInput.includes('clinker') ||
+            normalizedInput.includes('clínker') ||
+            normalizedInput.includes('big bags (cemento') ||
+            normalizedInput.includes('big bags (minerales/cemento')
+        ) {
+            return {
+                category: 'Minerals and Rocks',
+                cbamSector: 'Cemento',
+                keyword: 'cemento'
+            };
+        }
 
         const matches = Object.entries(KEYWORD_MAP)
             .map(([keyword, category]) => ({ keyword, normalizedKeyword: normalizeText(keyword), category }))
@@ -920,7 +1077,7 @@ export function generateCBAMReportPDF() {
         doc.setTextColor(51, 65, 85);
         drawWrappedText(
             doc,
-            'Nota: Esta estimación es informativa basada en el precio de referencia oficial de 2026 (75,36 €/t). No constituye asesoramiento fiscal. La liquidación efectiva de certificados se realizará formalmente a partir de febrero de 2027.',
+            `Nota: Esta estimación es informativa basada en el precio de referencia oficial de 2026 (${formatPDFNumber(PRICE_2026, 2)} €/t). No constituye asesoramiento fiscal. La liquidación efectiva de certificados se realizará formalmente a partir de febrero de 2027.`,
             18,
             y + 50,
             174,
@@ -934,3 +1091,5 @@ export function generateCBAMReportPDF() {
         return false;
     }
 }
+
+

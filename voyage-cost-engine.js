@@ -1314,7 +1314,9 @@
     }
 
     function calculateTotals(state, extrasCanal, tugCost) {
-        const costeBunkers = calculateBunkers(state);
+        const domBunkers = toNumber(root.document?.getElementById('res-cost-bunker')?.textContent?.replace(/[^0-9.-]/g, '')) || toNumber(root.State?.totalBunkers) || 0;
+        const calculatedBunkers = calculateBunkers(state);
+        const costeBunkers = Math.max(calculatedBunkers, domBunkers);
         const costeOpexTotal = calculateOpex(state);
         const cargoKind = normalizeCargoType(state.tipo_carga);
         const costeTrincaje = (cargoKind === 'acero' || cargoKind === 'proyecto') ? toNumber(state.coste_trincaje) : 0;
@@ -2530,8 +2532,23 @@
         renderTotals(result) {
             const totalEl = this.el('res-cost-total');
             const breakEvenEl = this.el('res-breakeven');
-            if (totalEl) totalEl.textContent = moneyFormatter.format(result.coste_total_viaje);
-            if (breakEvenEl) breakEvenEl.textContent = moneyFormatter.format(result.break_even);
+            const canonicalCost = Number(root.State?.voyageFinancials?.totalVoyageCost || root.State?.costTotal || root.State?.totalCosts || 0);
+            const canonicalBreakEven = Number(root.State?.voyageFinancials?.breakEvenFreight || root.State?.breakEvenArmador || root.State?.breakEven || 0);
+
+            if (totalEl) {
+                if (canonicalCost > 0) {
+                    totalEl.textContent = moneyFormatter.format(canonicalCost);
+                } else if (result && result.coste_total_viaje > 0) {
+                    totalEl.textContent = moneyFormatter.format(result.coste_total_viaje);
+                }
+            }
+            if (breakEvenEl) {
+                if (canonicalBreakEven > 0) {
+                    breakEvenEl.textContent = `$${canonicalBreakEven.toFixed(2)}`;
+                } else if (result && result.break_even > 0) {
+                    breakEvenEl.textContent = moneyFormatter.format(result.break_even);
+                }
+            }
         }
 
         recalculate(options = {}) {
