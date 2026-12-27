@@ -4,6 +4,34 @@
     let retryCount = 0;
     const maxRetries = 3;
     let circuitBroken = false;
+    let lastFixtureRefRequestAt = 0;
+    let autoAttemptCount = 0;
+    const AUTO_COOLDOWN_MS = 5000;
+
+    function isOwnerModeActive(targetRoot) {
+        try {
+            const role = String(
+                targetRoot.sessionStorage?.getItem('seacharter_user_role')
+                || targetRoot.sessionStorage?.getItem('seacharter_account_role')
+                || targetRoot.localStorage?.getItem('seacharter_user_role')
+                || targetRoot.localStorage?.getItem('seacharter_account_role')
+                || targetRoot.State?.role
+                || targetRoot.State?.userRole
+                || ''
+            ).trim().toUpperCase();
+
+            if (role === 'OWNER' || role === 'OWN') return true;
+
+            const view = String(targetRoot.currentView || targetRoot.globalViewMode || '').trim().toUpperCase();
+            if (view === 'OWNER' || view === 'OWN' || view === 'PORTAL-ARMADOR') return true;
+
+            const ownerSection = targetRoot.document?.getElementById('view-owner');
+            if (ownerSection && !ownerSection.classList.contains('hidden') && ownerSection.style.display !== 'none') {
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
 
     async function ensure(identity) {
         if (circuitBroken || retryCount >= maxRetries) {
@@ -45,6 +73,12 @@
     }
 
     function create(force = false) {
+        const options = typeof force === 'object' && force !== null
+            ? force
+            : { force: Boolean(force), userInitiated: false };
+        const isUserInitiated = Boolean(options.userInitiated);
+        const isForce = Boolean(options.force);
+
         if (circuitBroken || retryCount >= maxRetries) {
             return '';
         }
@@ -56,12 +90,48 @@
             || (typeof root.sessionStorage !== 'undefined' ? (root.sessionStorage.getItem('active_contract_ref') || root.sessionStorage.getItem('active_project_ref') || root.sessionStorage.getItem('current_fixture_ref')) : '')
             || '';
 
-        if (!force && existingRef && String(existingRef).trim() && String(existingRef).trim() !== '—' && String(existingRef).trim() !== '-') {
+        const hasValidExistingRef = Boolean(
+            existingRef &&
+            String(existingRef).trim() &&
+            String(existingRef).trim() !== '—' &&
+            String(existingRef).trim() !== '-'
+        );
+
+        // Si ya existe una referencia válida en memoria/URL/storage y no es userInitiated, devolverla sin llamar a red
+        if (!isUserInitiated && hasValidExistingRef) {
             return String(existingRef).trim().toUpperCase();
         }
 
+        // 1. BLOQUEAR AUTOGENERACIÓN DE EXPEDIENTES EN MODO ARMADOR (OWNER / OWN)
+        if (!isUserInitiated && isOwnerModeActive(root)) {
+            return '';
+        }
+
+        if (root.document?.body?.classList?.contains('seacharter-unauth-locked')) {
+            return '';
+        }
+
+        // 2. CORTAFUEGOS FÍSICO (COOLDOWN + TOPE ANTI-ESCALERA)
+        const now = Date.now();
+        if (!isUserInitiated) {
+            if (now - lastFixtureRefRequestAt < AUTO_COOLDOWN_MS) {
+                return hasValidExistingRef ? String(existingRef).trim().toUpperCase() : '';
+            }
+            if (autoAttemptCount >= 1) {
+                return hasValidExistingRef ? String(existingRef).trim().toUpperCase() : '';
+            }
+        }
+
+        if (root.__inFlightFixtureRefPromise || pending) {
+            return hasValidExistingRef ? String(existingRef).trim().toUpperCase() : '';
+        }
+
         if (!pending) {
-            const initialReference = (!force && existingRef) ? existingRef : (root.State?.activeReference || root.activeProjectRef || '');
+            if (!isUserInitiated) {
+                lastFixtureRefRequestAt = now;
+                autoAttemptCount++;
+            }
+            const initialReference = (!isForce && existingRef) ? existingRef : (root.State?.activeReference || root.activeProjectRef || '');
             // UUID is only an internal idempotency key, never a commercial reference.
             const uuid = (root.crypto && typeof root.crypto.randomUUID === 'function')
                 ? root.crypto.randomUUID()
@@ -93,7 +163,10 @@
                 return '';
             }).finally(() => {
                 pending = null;
+                root.__inFlightFixtureRefPromise = null;
             });
+
+            root.__inFlightFixtureRefPromise = pending;
         }
         // Synchronous callers wait for the reference-changed event; no fabricated reference is displayed.
         return '';
@@ -108,6 +181,8 @@
         resetCircuitBreaker: () => {
             retryCount = 0;
             circuitBroken = false;
+            autoAttemptCount = 0;
+            lastFixtureRefRequestAt = 0;
         }
     };
 })(globalThis);

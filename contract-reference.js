@@ -1,11 +1,19 @@
 (function initializeContractReference(globalObject) {
     'use strict';
 
-    if (globalObject && globalObject.__seacharterContractRefInitialized) {
+    if (globalObject && (globalObject.__CORE_PRO_CONTRACT_REF_INITIALIZED__ || globalObject.__seacharterContractRefInitialized)) {
         return;
     }
     if (globalObject) {
+        globalObject.__CORE_PRO_CONTRACT_REF_INITIALIZED__ = true;
         globalObject.__seacharterContractRefInitialized = true;
+    }
+
+    const CORE_PRO_INSTANCE_ID = (globalObject?.crypto && typeof globalObject.crypto.randomUUID === 'function')
+        ? globalObject.crypto.randomUUID()
+        : 'inst-' + Math.random().toString(36).slice(2) + '-' + Date.now();
+    if (globalObject) {
+        globalObject.__CORE_PRO_INSTANCE_ID__ = CORE_PRO_INSTANCE_ID;
     }
 
     const SESSION_KEY = 'active_contract_ref';
@@ -20,16 +28,39 @@
     let persistDebounceTimer = null;
     let isInitializedOnMount = false;
     let syncBroadcastChannel = null;
+    let coreBridgeBroadcastChannel = null;
 
     function normalizeReference(value) {
         return String(value || '').trim().toUpperCase();
     }
 
+    function getOrCreateCoreBridgeChannel() {
+        if (globalObject && globalObject.__CORE_PRO_BRIDGE_CHANNEL__) {
+            coreBridgeBroadcastChannel = globalObject.__CORE_PRO_BRIDGE_CHANNEL__;
+            return coreBridgeBroadcastChannel;
+        }
+        if (coreBridgeBroadcastChannel) return coreBridgeBroadcastChannel;
+        if (typeof globalObject.BroadcastChannel === 'function') {
+            try {
+                coreBridgeBroadcastChannel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                if (globalObject) globalObject.__CORE_PRO_BRIDGE_CHANNEL__ = coreBridgeBroadcastChannel;
+            } catch (_) {
+                coreBridgeBroadcastChannel = null;
+            }
+        }
+        return coreBridgeBroadcastChannel;
+    }
+
     function getOrCreateSyncChannel() {
+        if (globalObject && globalObject.__CORE_PRO_SYNC_CHANNEL__) {
+            syncBroadcastChannel = globalObject.__CORE_PRO_SYNC_CHANNEL__;
+            return syncBroadcastChannel;
+        }
         if (syncBroadcastChannel) return syncBroadcastChannel;
         if (typeof globalObject.BroadcastChannel === 'function') {
             try {
                 syncBroadcastChannel = new globalObject.BroadcastChannel(SYNC_BROADCAST_CHANNEL_NAME);
+                if (globalObject) globalObject.__CORE_PRO_SYNC_CHANNEL__ = syncBroadcastChannel;
                 console.log('[Core PRO] Canal de sincronización abierto');
                 if (typeof syncBroadcastChannel.addEventListener === 'function') {
                     syncBroadcastChannel.addEventListener('message', handleSyncChannelMessage);
@@ -45,15 +76,21 @@
 
     function handleSyncChannelMessage(event) {
         const data = event?.data;
+        if (!data) return;
+
+        // Ignore messages sent by this same instance
+        if (data.instanceId && data.instanceId === CORE_PRO_INSTANCE_ID) {
+            return;
+        }
+
         const isPing = data === 'PING_SESSION' || data?.type === 'PING_SESSION';
         if (isPing) {
-            const currentRef = getCurrentReference() || getActiveContractRef();
-            console.log('[Core PRO] PING recibido, respondiendo con:', currentRef);
+            const currentRef = getCurrentReference();
             if (currentRef) {
-                // Post active session to channel directly without triggering redundant parallel DB saves
                 const payload = {
                     type: 'CORE_SESSION_ACTIVE',
                     reference: currentRef,
+                    instanceId: CORE_PRO_INSTANCE_ID,
                     timestamp: Date.now()
                 };
                 try {
@@ -62,6 +99,18 @@
                         channel.postMessage(payload);
                     }
                 } catch (_) {}
+            }
+            return;
+        }
+
+        if (data.type === 'CORE_SESSION_ACTIVE' && data.reference) {
+            const incomingRef = normalizeReference(data.reference);
+            const currentRef = getCurrentReference();
+            if (incomingRef && incomingRef === currentRef) {
+                return;
+            }
+            if (incomingRef) {
+                setActiveContractRef(incomingRef);
             }
         }
     }
@@ -146,12 +195,17 @@
         }
     }
 
+    let lastPersistedPayloadSignature = '';
+    let inFlightAppStatePromise = null;
+
     function persistSessionToDatabase(reference, extraPayload, immediate = false) {
         const normalized = normalizeReference(reference) || getCurrentReference();
         if (!normalized) return Promise.resolve(null);
 
+        const payloadSignature = `${normalized}|${extraPayload?.user_id || ''}|${extraPayload?.organization_id || ''}|${extraPayload?.role || ''}|${extraPayload?.view || ''}`;
+
         // Guard against redundant duplicate saves
-        if (normalized === lastPersistedReference && !extraPayload) {
+        if (normalized === lastPersistedReference && payloadSignature === lastPersistedPayloadSignature) {
             return Promise.resolve(null);
         }
 
@@ -164,10 +218,12 @@
         }
 
         const executeSave = function() {
-            if (isSaving) return Promise.resolve(null);
+            if (isSaving && inFlightAppStatePromise) return inFlightAppStatePromise;
             if (typeof globalObject.fetch !== 'function') return Promise.resolve(null);
 
             isSaving = true;
+            lastPersistedReference = normalized;
+            lastPersistedPayloadSignature = payloadSignature;
             const geoState = extractCurrentPortGeographicState();
             const payload = {
                 id: 'current_session',
@@ -274,17 +330,20 @@
                 return null;
             }).finally(function() {
                 isSaving = false;
+                inFlightAppStatePromise = null;
             });
         };
 
         if (immediate || typeof timerApi !== 'function') {
-            return executeSave();
+            inFlightAppStatePromise = executeSave();
+            return inFlightAppStatePromise;
         }
 
         return new Promise(function(resolve) {
             persistDebounceTimer = timerApi(function() {
                 persistDebounceTimer = null;
-                resolve(executeSave());
+                inFlightAppStatePromise = executeSave();
+                resolve(inFlightAppStatePromise);
             }, 500);
         });
     }
@@ -296,6 +355,7 @@
         const payload = {
             type: 'CORE_SESSION_ACTIVE',
             reference: normalized,
+            instanceId: CORE_PRO_INSTANCE_ID,
             timestamp: Date.now()
         };
 
@@ -309,8 +369,6 @@
                 tempChannel.close?.();
             }
         } catch (_error) {}
-
-        persistSessionToDatabase(normalized);
 
         return payload;
     }
@@ -371,11 +429,8 @@
                     globalObject.localStorage?.setItem(SHARED_STORAGE_KEY, JSON.stringify(payload));
                 } catch (_error) {}
                 try {
-                    if (typeof globalObject.BroadcastChannel === 'function') {
-                        const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                        channel.postMessage({ type: 'active_core_pro_session', ...payload });
-                        channel.close?.();
-                    }
+                    const channel = getOrCreateCoreBridgeChannel();
+                    channel?.postMessage({ type: 'active_core_pro_session', ...payload });
                 } catch (_error) {}
                 broadcastCoreSessionActive(normalized);
             } finally {
@@ -390,11 +445,8 @@
             globalObject.localStorage?.removeItem(SHARED_STORAGE_KEY);
         } catch (_error) {}
         try {
-            if (typeof globalObject.BroadcastChannel === 'function') {
-                const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                channel.postMessage({ type: 'active_core_pro_session_cleared', reference: null, timestamp: Date.now() });
-                channel.close?.();
-            }
+            const channel = getOrCreateCoreBridgeChannel();
+            channel?.postMessage({ type: 'active_core_pro_session_cleared', reference: null, timestamp: Date.now() });
         } catch (_error) {}
     }
 
@@ -440,6 +492,24 @@
 
     let isUpdatingUrl = false;
 
+    function purgeUrlReference() {
+        if (!globalObject.location || !globalObject.history?.replaceState) return;
+        try {
+            const url = new URL(globalObject.location.href);
+            let changed = false;
+            for (const key of URL_KEYS) {
+                if (url.searchParams.has(key)) {
+                    url.searchParams.delete(key);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+                globalObject.history.replaceState(globalObject.history.state, '', nextUrl);
+            }
+        } catch (_) {}
+    }
+
     function writeUrlReference(reference) {
         if (!globalObject.location || !globalObject.history?.replaceState) return;
         if (isUpdatingUrl) return;
@@ -473,8 +543,40 @@
         }
     }
 
+    function isOwnerModeActive(root) {
+        try {
+            const target = root || globalObject;
+            const role = String(
+                target.sessionStorage?.getItem('seacharter_user_role')
+                || target.sessionStorage?.getItem('seacharter_account_role')
+                || target.localStorage?.getItem('seacharter_user_role')
+                || target.localStorage?.getItem('seacharter_account_role')
+                || target.State?.role
+                || target.State?.userRole
+                || ''
+            ).trim().toUpperCase();
+
+            if (role === 'OWNER' || role === 'OWN') return true;
+
+            const view = String(target.currentView || target.globalViewMode || '').trim().toUpperCase();
+            if (view === 'OWNER' || view === 'OWN' || view === 'PORTAL-ARMADOR') return true;
+
+            const ownerSection = target.document?.getElementById('view-owner');
+            if (ownerSection && !ownerSection.classList.contains('hidden') && ownerSection.style.display !== 'none') {
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
     function generateVoyageRef(force = false) {
-        return globalObject.FixtureReferenceService?.create(force) || '';
+        const options = typeof force === 'object' && force !== null
+            ? force
+            : { force: Boolean(force), userInitiated: false };
+        if (!options.userInitiated && isOwnerModeActive(globalObject)) {
+            return '';
+        }
+        return globalObject.FixtureReferenceService?.create(options) || '';
     }
 
     const generateReference = generateVoyageRef;
@@ -484,6 +586,9 @@
     }
 
     function getCurrentReference() {
+        if (typeof globalObject.document !== 'undefined' && globalObject.document.body?.classList?.contains('seacharter-unauth-locked')) {
+            return '';
+        }
         if (activeCachedReference) return activeCachedReference;
         const fromUrl = readUrlReference();
         if (fromUrl) return fromUrl;
@@ -557,7 +662,11 @@
     let fallbackGenerationAttempts = 0;
     const MAX_FALLBACK_ATTEMPTS = 3;
 
-    function getActiveContractRef() {
+    function getActiveContractRef(options = {}) {
+        const isUserInitiated = Boolean(typeof options === 'object' && options?.userInitiated);
+        if (typeof globalObject.document !== 'undefined' && globalObject.document.body?.classList?.contains('seacharter-unauth-locked')) {
+            return '';
+        }
         const current = getCurrentReference();
         if (current) {
             activeCachedReference = current;
@@ -568,11 +677,15 @@
             return current;
         }
 
-        if (fallbackGenerationAttempts >= MAX_FALLBACK_ATTEMPTS) {
+        if (!isUserInitiated && isOwnerModeActive(globalObject)) {
+            return '';
+        }
+
+        if (!isUserInitiated && fallbackGenerationAttempts >= 1) {
             return '';
         }
         fallbackGenerationAttempts++;
-        const generated = generateVoyageRef(true);
+        const generated = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
         if (generated) {
             activeCachedReference = generated;
             return persistReference(generated, false);
@@ -595,13 +708,58 @@
     }
 
     function clearActiveSession() {
+        fallbackGenerationAttempts = 0;
+        globalObject.FixtureReferenceService?.resetCircuitBreaker?.();
         const previousRef = activeCachedReference || readSessionReference();
         activeCachedReference = '';
+        purgeUrlReference();
         try {
-            globalObject.sessionStorage?.removeItem(SESSION_KEY);
+            const keysToRemove = [
+                SESSION_KEY,
+                'active_contract_ref',
+                'active_project_ref',
+                'current_fixture_ref',
+                'seacharter_active_contract_ref',
+                'seacharter_active_project_ref',
+                'core_pro_active_session',
+                'last_known_expediente',
+                'seacharter_current_ref',
+                'contract_reference'
+            ];
+            for (const k of keysToRemove) {
+                globalObject.sessionStorage?.removeItem(k);
+                globalObject.localStorage?.removeItem(k);
+            }
         } catch (_error) {}
         clearSharedActiveSession();
-        if (previousRef && typeof globalObject.dispatchEvent === 'function' && typeof globalObject.CustomEvent === 'function') {
+        if (globalObject) {
+            globalObject.currentFixtureRef = '';
+            globalObject.activeProjectRef = '';
+            if (globalObject.State) {
+                globalObject.State.activeReference = '';
+                globalObject.State.activeProjectRef = '';
+            }
+        }
+        if (globalObject.document) {
+            try {
+                const quickRefInput = globalObject.document.getElementById('quick-ref');
+                if (quickRefInput) {
+                    quickRefInput.value = '';
+                    delete quickRefInput.dataset.projectRef;
+                }
+                const badge = globalObject.document.getElementById('header-active-project-badge');
+                if (badge) {
+                    badge.textContent = '';
+                    delete badge.dataset.projectRef;
+                }
+                const container = globalObject.document.getElementById('header-voyage-ref-container');
+                if (container) {
+                    delete container.dataset.projectRef;
+                    container.title = 'Expediente Activo (project_ref)';
+                }
+            } catch (_) {}
+        }
+        if (typeof globalObject.dispatchEvent === 'function' && typeof globalObject.CustomEvent === 'function') {
             globalObject.dispatchEvent(new globalObject.CustomEvent('contract-reference:cleared', { detail: { reference: '' } }));
         }
     }
@@ -629,7 +787,7 @@
         if (isInjectionLocked && !force) {
             return getActiveContractRef();
         }
-        return persistReference(generateVoyageRef(true), true);
+        return persistReference(generateVoyageRef({ force: true, userInitiated: true }), true);
     }
 
     function extractCurrentVoyageReference() {
@@ -728,6 +886,7 @@
         generateReference,
         generateNextVoyageRef,
         generateVoyageRef,
+        getCurrentReference,
         getActiveContractRef,
         isInjectionLocked: isLocked,
         normalizeReference,
@@ -770,7 +929,9 @@
         if (isInitializedOnMount) return;
         isInitializedOnMount = true;
         getOrCreateSyncChannel();
-        getActiveContractRef();
+        if (!isOwnerModeActive(globalObject)) {
+            getActiveContractRef();
+        }
         updateEcosystemMenuLinks();
     }
 

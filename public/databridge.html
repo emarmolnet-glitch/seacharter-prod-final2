@@ -1840,16 +1840,27 @@
         let isFetchingRemoteSession = false;
         async function fetchRemoteActiveSessionState() {
             if (isFetchingRemoteSession) return null;
+            if (typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked')) {
+                return null;
+            }
             isFetchingRemoteSession = true;
             try {
-                const response = await fetch(createCoreProApiUrl('/api/app-state'), {
+                const params = typeof getRealtimeSessionParams === 'function' ? getRealtimeSessionParams() : {};
+                const url = new URL(createCoreProApiUrl('/api/app-state'));
+                const uid = params.uid || sessionStorage.getItem('seacharter_user_id') || localStorage.getItem('seacharter_user_id') || '';
+                const org = params.org || sessionStorage.getItem('seacharter_organization_id') || localStorage.getItem('seacharter_organization_id') || '';
+                const role = params.role || sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '';
+                if (uid) url.searchParams.set('user_id', uid);
+                if (org) url.searchParams.set('organization_id', org);
+                if (role) url.searchParams.set('role', role);
+                const response = await fetch(url.toString(), {
                     headers: { 'Accept': 'application/json' },
                     cache: 'no-store'
                 });
                 if (response.ok) {
                     const data = await response.json();
                     const remoteRef = extractReferenceFromValue(data?.currentSessionRef || data?.reference || data);
-                    if (remoteRef) {
+                    if (remoteRef && !document.body?.classList?.contains('seacharter-unauth-locked')) {
                         updateActiveCoreProSession({ reference: remoteRef, timestamp: Date.now(), ...data });
                         return remoteRef;
                     }

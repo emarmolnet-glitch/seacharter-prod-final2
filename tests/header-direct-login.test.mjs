@@ -600,3 +600,82 @@ test('12. Los 6 controles en Módulos 1, 4 y 7 están ocultos con .seacharter-hi
   assert.match(indexHtml, /function analyzeBAFScenarios\s*\(/, 'Función analyzeBAFScenarios debe seguir intacta');
   assert.match(indexHtml, /function setHistoricalRiskView\s*\(/, 'Función setHistoricalRiskView debe seguir intacta');
 });
+
+// ---------------------------------------------------------------------------
+// TEST 13: Reset total de mapa, ruta, expediente y almacenamiento en logout y login
+// ---------------------------------------------------------------------------
+test('13. performDirectLogout invoca resetActiveVoyageAndMapState y aísla expediente, ruta y mapa entre sesiones', () => {
+  // 1. Existencia y exposición de window.resetActiveVoyageAndMapState en index.html
+  assert.match(indexHtml, /window\.resetActiveVoyageAndMapState\s*=\s*function/, 'Debe exponer window.resetActiveVoyageAndMapState');
+
+  // 2. performDirectLogout invoca resetActiveVoyageAndMapState({ clearUrl: true })
+  assert.match(indexHtml, /performDirectLogout[\s\S]*?resetActiveVoyageAndMapState\s*\(\s*\{\s*clearUrl:\s*true\s*\}\s*\)/, 'performDirectLogout debe invocar resetActiveVoyageAndMapState({ clearUrl: true })');
+
+  // 3. handleHeaderSwitchAccountClick y performDirectLogin invocan resetActiveVoyageAndMapState
+  assert.match(indexHtml, /handleHeaderSwitchAccountClick[\s\S]*?resetActiveVoyageAndMapState/, 'handleHeaderSwitchAccountClick debe invocar resetActiveVoyageAndMapState');
+  assert.match(indexHtml, /performDirectLogin[\s\S]*?resetActiveVoyageAndMapState/, 'performDirectLogin debe invocar resetActiveVoyageAndMapState');
+
+  // 4. Limpieza de URL ?ref=... mediante replaceState
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?history\.replaceState/, 'resetActiveVoyageAndMapState debe limpiar URL con history.replaceState');
+
+  // 5. Limpieza de capas de mapa y globo
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?GlobalFleetGlobe[\s\S]*?clearRoute/, 'resetActiveVoyageAndMapState debe invocar clearRoute de GlobalFleetGlobe');
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?clearGeographicData/, 'resetActiveVoyageAndMapState debe invocar clearGeographicData');
+
+  // 6. Limpieza de expediente activo en ContractRefManager y campos DOM
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?ContractRefManager[\s\S]*?clearActiveSession/, 'resetActiveVoyageAndMapState debe limpiar ContractRefManager');
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?quick-ref/, 'resetActiveVoyageAndMapState debe limpiar quick-ref');
+
+  // 7. Disparo de evento seacharter:session-reset
+  assert.match(indexHtml, /resetActiveVoyageAndMapState[\s\S]*?seacharter:session-reset/, 'resetActiveVoyageAndMapState debe disparar seacharter:session-reset');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 14: GET /api/app-state sin tenant devuelve referencia vacía y resetActiveVoyageAndMapState purga ?ref=, core_pro_active_session y last_known_expediente
+// ---------------------------------------------------------------------------
+test('14. GET /api/app-state sin tenant devuelve referencia vacía y resetActiveVoyageAndMapState purga ?ref=, core_pro_active_session y last_known_expediente', async () => {
+  const appStateSource = readFileSync(new URL('../netlify/functions/app-state.ts', import.meta.url), 'utf8');
+
+  // 1. app-state.ts devuelve referencia vacía cuando la petición es para la sesión activa sin user_id ni organization_id
+  assert.match(appStateSource, /isActiveSessionKey\s*&&\s*!requestedUserId\s*&&\s*!requestedOrgId/);
+  assert.match(appStateSource, /value:\s*"",\s*session_ref:\s*"",\s*currentSessionRef:\s*"",\s*reference:\s*""/);
+
+  // 2. resetActiveVoyageAndMapState purga ?ref= al inicio y al final
+  assert.match(indexHtml, /purgeUrlRefParams\(\);[\s\S]*?purgeUrlRefParams\(\);/);
+
+  // 3. voyageStorageKeys incluye core_pro_active_session y last_known_expediente
+  assert.match(indexHtml, /'core_pro_active_session'/);
+  assert.match(indexHtml, /'last_known_expediente'/);
+  assert.match(indexHtml, /'seacharter_current_ref'/);
+  assert.match(indexHtml, /'contract_reference'/);
+
+  // 4. contract-reference.js purga URL_KEYS en clearActiveSession
+  const contractRefSource = readFileSync(new URL('../contract-reference.js', import.meta.url), 'utf8');
+  assert.match(contractRefSource, /function purgeUrlReference\(\)/);
+  assert.match(contractRefSource, /purgeUrlReference\(\);/);
+  assert.match(contractRefSource, /'core_pro_active_session'/);
+  assert.match(contractRefSource, /'last_known_expediente'/);
+
+  // 5. contract-reference.js y index.html no restauran expediente bajo seacharter-unauth-locked
+  assert.match(contractRefSource, /classList\?\.contains\(['"]seacharter-unauth-locked['"]\)/);
+  assert.match(indexHtml, /classList\?\.contains\(['"]seacharter-unauth-locked['"]\)/);
+});
+
+// ---------------------------------------------------------------------------
+// TEST 15: runEngine() declara options y module8AutoPopulated fuera de try { ... }
+// y OwnerPortalWorkspace sondea inquiries a 45s con guardia de autenticación
+// ---------------------------------------------------------------------------
+test('15. runEngine() declara options y module8AutoPopulated antes de try para evitar ReferenceError en finally, y polling de inquiries a 45s con standby guard', () => {
+  // 1. Verificar que en index.html, dentro de runEngine(), options y module8AutoPopulated se declaran antes de try {
+  const runEngineMatch = indexHtml.match(/function\s+runEngine\s*\(\)\s*\{([\s\S]*?)try\s*\{/);
+  assert.ok(runEngineMatch, 'runEngine() debe tener un bloque try');
+  const preTryCode = runEngineMatch[1];
+
+  assert.match(preTryCode, /const\s+options\s*=\s*arguments\[0\]\s*\|\|\s*\{\};/, 'options debe declararse antes de try');
+  assert.match(preTryCode, /let\s+module8AutoPopulated\s*=\s*false;/, 'module8AutoPopulated debe declararse antes de try');
+
+  // 2. Verificar que OwnerPortalWorkspace tiene el intervalo de sondeo a 45000 ms con guardias
+  const ownerWorkspace = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
+  assert.match(ownerWorkspace, /45000\s*\);/, 'El sondeo silencioso de consultas debe ser a 45000 ms (45 segundos)');
+  assert.match(ownerWorkspace, /seacharter-unauth-locked/, 'Debe verificar la clase seacharter-unauth-locked para evitar sondeo desautenticado');
+});

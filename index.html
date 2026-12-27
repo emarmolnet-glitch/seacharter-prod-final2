@@ -509,7 +509,14 @@
     </script>
     <script>
         (function installContractReferenceSafetyNet(globalObject) {
+            if (globalObject.__CORE_PRO_CONTRACT_REF_INITIALIZED__) return;
             if (globalObject.ContractRefManager) return;
+            globalObject.__CORE_PRO_CONTRACT_REF_INITIALIZED__ = true;
+
+            const CORE_PRO_INSTANCE_ID = (globalObject?.crypto && typeof globalObject.crypto.randomUUID === 'function')
+                ? globalObject.crypto.randomUUID()
+                : 'inst-' + Math.random().toString(36).slice(2) + '-' + Date.now();
+            globalObject.__CORE_PRO_INSTANCE_ID__ = CORE_PRO_INSTANCE_ID;
 
             const SESSION_KEY = 'active_contract_ref';
             const SHARED_STORAGE_KEY = 'active_core_pro_session';
@@ -521,14 +528,37 @@
             let isSaving = false;
             let persistDebounceTimer = null;
             let syncBroadcastChannel = null;
+            let coreBridgeBroadcastChannel = null;
 
             const normalizeReference = (value) => String(value || '').trim().toUpperCase();
 
+            function getOrCreateCoreBridgeChannel() {
+                if (globalObject && globalObject.__CORE_PRO_BRIDGE_CHANNEL__) {
+                    coreBridgeBroadcastChannel = globalObject.__CORE_PRO_BRIDGE_CHANNEL__;
+                    return coreBridgeBroadcastChannel;
+                }
+                if (coreBridgeBroadcastChannel) return coreBridgeBroadcastChannel;
+                if (typeof globalObject.BroadcastChannel === 'function') {
+                    try {
+                        coreBridgeBroadcastChannel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                        if (globalObject) globalObject.__CORE_PRO_BRIDGE_CHANNEL__ = coreBridgeBroadcastChannel;
+                    } catch (_) {
+                        coreBridgeBroadcastChannel = null;
+                    }
+                }
+                return coreBridgeBroadcastChannel;
+            }
+
             function getOrCreateSyncChannel() {
+                if (globalObject.__CORE_PRO_SYNC_CHANNEL__) {
+                    syncBroadcastChannel = globalObject.__CORE_PRO_SYNC_CHANNEL__;
+                    return syncBroadcastChannel;
+                }
                 if (syncBroadcastChannel) return syncBroadcastChannel;
                 if (typeof globalObject.BroadcastChannel === 'function') {
                     try {
                         syncBroadcastChannel = new globalObject.BroadcastChannel(SYNC_BROADCAST_CHANNEL_NAME);
+                        globalObject.__CORE_PRO_SYNC_CHANNEL__ = syncBroadcastChannel;
                         console.log('[Core PRO] Canal de sincronización abierto');
                         if (typeof syncBroadcastChannel.addEventListener === 'function') {
                             syncBroadcastChannel.addEventListener('message', handleSyncChannelMessage);
@@ -544,14 +574,18 @@
 
             function handleSyncChannelMessage(event) {
                 const data = event?.data;
+                if (!data) return;
+                if (data.instanceId && data.instanceId === CORE_PRO_INSTANCE_ID) {
+                    return;
+                }
                 const isPing = data === 'PING_SESSION' || data?.type === 'PING_SESSION';
                 if (isPing) {
-                    const currentRef = getCurrentReference() || getActiveContractRef();
-                    console.log('[Core PRO] PING recibido, respondiendo con:', currentRef);
+                    const currentRef = getCurrentReference();
                     if (currentRef) {
                         const payload = {
                             type: 'CORE_SESSION_ACTIVE',
                             reference: currentRef,
+                            instanceId: CORE_PRO_INSTANCE_ID,
                             timestamp: Date.now()
                         };
                         try {
@@ -560,6 +594,17 @@
                                 channel.postMessage(payload);
                             }
                         } catch (_) {}
+                    }
+                    return;
+                }
+                if (data.type === 'CORE_SESSION_ACTIVE' && data.reference) {
+                    const incomingRef = normalizeReference(data.reference);
+                    const currentRef = getCurrentReference();
+                    if (incomingRef && incomingRef === currentRef) {
+                        return;
+                    }
+                    if (incomingRef) {
+                        setActiveContractRef(incomingRef);
                     }
                 }
             }
@@ -793,6 +838,7 @@
                 const payload = {
                     type: 'CORE_SESSION_ACTIVE',
                     reference: normalized,
+                    instanceId: CORE_PRO_INSTANCE_ID,
                     timestamp: Date.now()
                 };
 
@@ -806,8 +852,6 @@
                         tempChannel.close?.();
                     }
                 } catch (_error) {}
-
-                persistSessionToDatabase(normalized);
 
                 return payload;
             }
@@ -898,11 +942,8 @@
                         globalObject.localStorage?.setItem(SHARED_STORAGE_KEY, JSON.stringify(payload));
                     } catch (_error) {}
                     try {
-                        if (typeof globalObject.BroadcastChannel === 'function') {
-                            const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                            channel.postMessage({ type: 'active_core_pro_session', ...payload });
-                            channel.close?.();
-                        }
+                        const channel = getOrCreateCoreBridgeChannel();
+                        channel?.postMessage({ type: 'active_core_pro_session', ...payload });
                     } catch (_error) {}
                 }
 
@@ -915,21 +956,53 @@
                     globalObject.localStorage?.removeItem(SHARED_STORAGE_KEY);
                 } catch (_error) {}
                 try {
-                    if (typeof globalObject.BroadcastChannel === 'function') {
-                        const channel = new globalObject.BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                        channel.postMessage({ type: 'active_core_pro_session_cleared', reference: null, timestamp: Date.now() });
-                        channel.close?.();
-                    }
+                    const channel = getOrCreateCoreBridgeChannel();
+                    channel?.postMessage({ type: 'active_core_pro_session_cleared', reference: null, timestamp: Date.now() });
                 } catch (_error) {}
             };
 
+            function isOwnerModeActive(root) {
+                try {
+                    const target = root || globalObject;
+                    const role = String(
+                        target.sessionStorage?.getItem('seacharter_user_role')
+                        || target.sessionStorage?.getItem('seacharter_account_role')
+                        || target.localStorage?.getItem('seacharter_user_role')
+                        || target.localStorage?.getItem('seacharter_account_role')
+                        || target.State?.role
+                        || target.State?.userRole
+                        || ''
+                    ).trim().toUpperCase();
+
+                    if (role === 'OWNER' || role === 'OWN') return true;
+
+                    const view = String(target.currentView || target.globalViewMode || '').trim().toUpperCase();
+                    if (view === 'OWNER' || view === 'OWN' || view === 'PORTAL-ARMADOR') return true;
+
+                    const ownerSection = target.document?.getElementById('view-owner');
+                    if (ownerSection && !ownerSection.classList.contains('hidden') && ownerSection.style.display !== 'none') {
+                        return true;
+                    }
+                } catch (_) {}
+                return false;
+            }
+
             const generateVoyageRef = function(force = false) {
-                return globalObject.FixtureReferenceService?.create(force) || '';
+                const options = typeof force === 'object' && force !== null
+                    ? force
+                    : { force: Boolean(force), userInitiated: false };
+                if (!options.userInitiated && isOwnerModeActive(globalObject)) {
+                    return '';
+                }
+                return globalObject.FixtureReferenceService?.create(options) || '';
             };
             const generateNextVoyageRef = function() {
                 return generateVoyageRef(true);
             };
             const getCurrentReference = function() {
+                if (typeof globalObject.document !== 'undefined' && globalObject.document.body?.classList?.contains('seacharter-unauth-locked')) {
+                    return '';
+                }
                 if (activeCachedReference) return activeCachedReference;
                 const fromUrl = readUrlReference();
                 if (fromUrl) return fromUrl;
@@ -959,7 +1032,11 @@
             };
             let fallbackGenerationAttempts = 0;
             const MAX_FALLBACK_ATTEMPTS = 3;
-            const getActiveContractRef = function() {
+            const getActiveContractRef = function(options = {}) {
+                const isUserInitiated = Boolean(typeof options === 'object' && options?.userInitiated);
+                if (typeof globalObject.document !== 'undefined' && globalObject.document.body?.classList?.contains('seacharter-unauth-locked')) {
+                    return '';
+                }
                 const current = getCurrentReference();
                 if (current) {
                     activeCachedReference = current;
@@ -969,11 +1046,14 @@
                     writeSharedActiveSession(current);
                     return current;
                 }
-                if (fallbackGenerationAttempts >= MAX_FALLBACK_ATTEMPTS) {
+                if (!isUserInitiated && isOwnerModeActive(globalObject)) {
+                    return '';
+                }
+                if (!isUserInitiated && fallbackGenerationAttempts >= 1) {
                     return '';
                 }
                 fallbackGenerationAttempts++;
-                const newRef = generateVoyageRef(true);
+                const newRef = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
                 if (newRef) {
                     activeCachedReference = newRef;
                     globalObject.currentFixtureRef = newRef;
@@ -1004,11 +1084,72 @@
                 return normalized;
             };
             const clearActiveSession = function() {
+                fallbackGenerationAttempts = 0;
+                globalObject.FixtureReferenceService?.resetCircuitBreaker?.();
                 activeCachedReference = '';
                 try {
-                    globalObject.sessionStorage?.removeItem(SESSION_KEY);
+                    if (globalObject.location && globalObject.history?.replaceState) {
+                        const url = new URL(globalObject.location.href);
+                        let changed = false;
+                        const urlRefParams = ['ref', 'contract_ref', 'project_ref', 'reference', 'target_session_id', 'targetSessionId', 'sessionId', 'session_id'];
+                        for (const p of urlRefParams) {
+                            if (url.searchParams.has(p)) {
+                                url.searchParams.delete(p);
+                                changed = true;
+                            }
+                        }
+                        if (changed) {
+                            const cleanUrl = url.pathname + (url.search ? url.search : '') + url.hash;
+                            globalObject.history.replaceState(globalObject.history.state, '', cleanUrl);
+                        }
+                    }
+                } catch (_) {}
+                try {
+                    const keysToRemove = [
+                        SESSION_KEY,
+                        'active_contract_ref',
+                        'active_project_ref',
+                        'current_fixture_ref',
+                        'seacharter_active_contract_ref',
+                        'seacharter_active_project_ref',
+                        'core_pro_active_session',
+                        'last_known_expediente',
+                        'seacharter_current_ref',
+                        'contract_reference'
+                    ];
+                    for (const k of keysToRemove) {
+                        globalObject.sessionStorage?.removeItem(k);
+                        globalObject.localStorage?.removeItem(k);
+                    }
                 } catch (_error) {}
                 clearSharedActiveSession();
+                if (globalObject) {
+                    globalObject.currentFixtureRef = '';
+                    globalObject.activeProjectRef = '';
+                    if (globalObject.State) {
+                        globalObject.State.activeReference = '';
+                        globalObject.State.activeProjectRef = '';
+                    }
+                }
+                if (globalObject.document) {
+                    try {
+                        const quickRefInput = globalObject.document.getElementById('quick-ref');
+                        if (quickRefInput) {
+                            quickRefInput.value = '';
+                            delete quickRefInput.dataset.projectRef;
+                        }
+                        const badge = globalObject.document.getElementById('header-active-project-badge');
+                        if (badge) {
+                            badge.textContent = '';
+                            delete badge.dataset.projectRef;
+                        }
+                        const container = globalObject.document.getElementById('header-voyage-ref-container');
+                        if (container) {
+                            delete container.dataset.projectRef;
+                            container.title = 'Expediente Activo (project_ref)';
+                        }
+                    } catch (_) {}
+                }
             };
             let isInjectionLocked = false;
             const fallbackManager = {
@@ -1031,15 +1172,17 @@
                     const reference = getActiveContractRef();
                     return reference ? setActiveContractRef(reference) : '';
                 },
+                getCurrentReference,
                 getActiveContractRef,
                 generateReference: generateVoyageRef,
                 generateNextVoyageRef,
                 generateVoyageRef,
                 createNewReference: function(force = false) {
+                    fallbackGenerationAttempts = 0;
                     if (isInjectionLocked && !force) {
                         return getActiveContractRef();
                     }
-                    return setActiveContractRef(generateVoyageRef());
+                    return setActiveContractRef(generateVoyageRef({ force: true, userInitiated: true }));
                 },
                 persistSessionToDatabase,
                 saveSessionState: persistSessionToDatabase,
@@ -12943,6 +13086,9 @@
                             menu.classList.add('hidden');
                             menu.style.display = 'none';
                         }
+                        if (typeof window.resetActiveVoyageAndMapState === 'function') {
+                            window.resetActiveVoyageAndMapState({ clearUrl: true });
+                        }
                         window.openDirectLoginModal();
                     };
 
@@ -13017,6 +13163,179 @@
                         }
                     };
 
+                    window.resetActiveVoyageAndMapState = function(options) {
+                        const opts = options || {};
+                        const shouldClearUrl = opts.clearUrl !== false;
+
+                        // 0. Purgar parámetros de referencia de la URL de inmediato AL INICIO
+                        const purgeUrlRefParams = function() {
+                            if (shouldClearUrl && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+                                try {
+                                    const url = new URL(window.location.href);
+                                    let changed = false;
+                                    const urlRefParams = ['ref', 'contract_ref', 'project_ref', 'reference', 'target_session_id', 'targetSessionId', 'sessionId', 'session_id'];
+                                    for (const p of urlRefParams) {
+                                        if (url.searchParams.has(p)) {
+                                            url.searchParams.delete(p);
+                                            changed = true;
+                                        }
+                                    }
+                                    if (changed) {
+                                        const cleanUrl = url.pathname + (url.search ? url.search : '') + url.hash;
+                                        window.history.replaceState(window.history.state, '', cleanUrl);
+                                    }
+                                } catch (_) {}
+                            }
+                        };
+                        purgeUrlRefParams();
+
+                        // 1. Limpiar Mapa / Globo principal y vistas secundarias
+                        try {
+                            if (window.GlobalFleetGlobe) {
+                                if (typeof window.GlobalFleetGlobe.clearRoute === 'function') {
+                                    window.GlobalFleetGlobe.clearRoute('all');
+                                }
+                                ['main', 'owner', 'density', 'tracking'].forEach((k) => {
+                                    try {
+                                        window.GlobalFleetGlobe.setRouteSegments?.(null, k, { persist: false });
+                                    } catch (_) {}
+                                });
+                                if (typeof window.GlobalFleetGlobe.updateVessels === 'function') {
+                                    window.GlobalFleetGlobe.updateVessels([], 'main');
+                                    window.GlobalFleetGlobe.updateVessels([], 'owner');
+                                    window.GlobalFleetGlobe.updateVessels([], 'density');
+                                }
+                            }
+                        } catch (_) {}
+
+                        try {
+                            if (typeof window.clearRouteFromMap === 'function') window.clearRouteFromMap();
+                            if (typeof window.clearMapRoute === 'function') window.clearMapRoute();
+                            if (window.MapController?.clearRoute) window.MapController.clearRoute();
+                        } catch (_) {}
+
+                        // Ocultar popups y tooltips de buques y puertos
+                        try {
+                            document.querySelectorAll('.is-focused-vessel').forEach((el) => el.classList.remove('is-focused-vessel'));
+                            document.querySelectorAll('.globe-radar-tooltip').forEach((el) => {
+                                el.style.opacity = '0';
+                                el.style.pointerEvents = 'none';
+                            });
+                        } catch (_) {}
+
+                        // 2. Limpiar variables globales y almacenes en memoria
+                        try {
+                            if (window.GlobalStore) {
+                                delete window.GlobalStore.globeRouteState;
+                                delete window.GlobalStore.polCoordinates;
+                                delete window.GlobalStore.pol_coordinates;
+                                delete window.GlobalStore.matchingRequest;
+                                delete window.GlobalStore.activeVessel;
+                                delete window.GlobalStore.calculatorVessel;
+                                window.GlobalStore.renderedAisVessels = [];
+                                window.GlobalStore.filteredVessels = [];
+                                window.GlobalStore.nearbyVessels = [];
+                            }
+                            window.CalculatedState = null;
+                            window.activeMaritimeRoute = null;
+                            window.lastVoyageData = null;
+                            window.currentRoute = null;
+                            window.coreProMatchingRouteContext = null;
+                            window.localizedBrokerVessel = null;
+                            window.lastLocatedVessel = null;
+                            if (typeof State !== 'undefined') {
+                                State.routeGeometry = null;
+                                State.polCoordinates = null;
+                                State.podCoordinates = null;
+                                State.portBallastCoordinates = null;
+                                State.activeReference = '';
+                                State.activeProjectRef = '';
+                            }
+                        } catch (_) {}
+
+                        // 3. Formulario y estado en memoria: vaciar campos geográficos y cálculo
+                        try {
+                            if (typeof clearGeographicData === 'function') {
+                                clearGeographicData();
+                            }
+                            if (typeof resetGlobalState === 'function') {
+                                resetGlobalState({ silent: true, reference: '' });
+                            }
+                        } catch (_) {}
+
+                        // 4. Limpiar expediente activo (ContractRefManager, badge EXPEDIENTE:, quick-ref, cabecera)
+                        window.activeProjectRef = '';
+                        window.currentFixtureRef = '';
+                        try {
+                            window.ContractRefManager?.clearActiveSession?.();
+                            window.ContractRefManager?.clearSharedActiveSession?.();
+                            window.ContractReference?.clearActiveSession?.();
+                        } catch (_) {}
+
+                        try {
+                            ['quick-ref', 'gc-ref', 'asb-ref', 'tracking-live-contract-ref'].forEach((id) => {
+                                const el = document.getElementById(id);
+                                if (el) el.value = '';
+                            });
+                            const badge = document.getElementById('header-active-project-badge');
+                            if (badge) {
+                                badge.textContent = '';
+                                delete badge.dataset.projectRef;
+                            }
+                            const headerContainer = document.getElementById('header-voyage-ref-container');
+                            if (headerContainer) {
+                                delete headerContainer.dataset.projectRef;
+                                headerContainer.title = 'Expediente Activo (project_ref)';
+                            }
+                            const semLabel = document.getElementById('fixture-semaphore-label');
+                            if (semLabel) semLabel.textContent = 'Draft / Pending';
+                        } catch (_) {}
+
+                        // 5. Storage: borrar claves de estimación, ruta, POL/POD, expediente y caché de flota/naviera
+                        const voyageStorageKeys = [
+                            'active_contract_ref',
+                            'active_project_ref',
+                            'current_fixture_ref',
+                            'active_core_pro_session',
+                            'core_pro_active_session',
+                            'last_known_expediente',
+                            'seacharter_current_ref',
+                            'contract_reference',
+                            'seacharter_active_contract_ref',
+                            'seacharter_active_project_ref',
+                            'seacharter_session_draft',
+                            'seacharter_calculator_state',
+                            'seacharter_saved_route',
+                            'seacharter_route_geometry',
+                            'seacharter_pol',
+                            'seacharter_pod',
+                            'seacharter_lastre',
+                            'seacharter_ballast',
+                            'seacharter_owner_fleet_cache',
+                            'seacharter_owner_naviera_cache',
+                            'seacharter_owner_session_cache',
+                            'core_pro_pending_imo',
+                            'selected_imo',
+                            'pending_imo',
+                            'seacharter_pending_imo',
+                            'seacharter_dossier_snapshot',
+                            'seacharter_last_route_result'
+                        ];
+                        for (const k of voyageStorageKeys) {
+                            try { sessionStorage.removeItem(k); } catch (_) {}
+                            try { localStorage.removeItem(k); } catch (_) {}
+                        }
+
+                        // 6. Repetir la purga de URL AL FINAL por si algún listener reescribió el query string
+                        purgeUrlRefParams();
+
+                        // 7. Disparar evento para resetear el Portal de Armador y el resto de módulos
+                        try {
+                            window.dispatchEvent(new CustomEvent('seacharter:session-reset'));
+                            window.dispatchEvent(new CustomEvent('contract-reference:cleared', { detail: { reference: '' } }));
+                        } catch (_) {}
+                    };
+
                     window.performDirectLogout = async function() {
                         try {
                             await fetch('/api/v1/owner/auth/logout', {
@@ -13024,6 +13343,11 @@
                                 credentials: 'include'
                             });
                         } catch (_) {}
+
+                        // 0. Resetear mapa, ruta, expediente y almacenamiento
+                        if (typeof window.resetActiveVoyageAndMapState === 'function') {
+                            window.resetActiveVoyageAndMapState({ clearUrl: true });
+                        }
 
                         // 1. Cerrar cualquier modal abierto
                         try {
@@ -13136,6 +13460,11 @@
                         const data = await res.json().catch(() => ({}));
                         if (!res.ok || !data.success) {
                             throw new Error(data.error || 'Credenciales no válidas.');
+                        }
+
+                        // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta
+                        if (typeof window.resetActiveVoyageAndMapState === 'function') {
+                            window.resetActiveVoyageAndMapState({ clearUrl: true });
                         }
 
                         const userId = data.user?.id || data.session?.userId || data.session?.token || '';
@@ -16208,7 +16537,7 @@
                             <div>
                                 <label id="label-buying-freight" class="mb-1 block text-[10px] font-bold uppercase text-indigo-700">Flete Compra Armador ($)</label>
                                 <div class="flex">
-                                    <input type="number" id="freight-rate" class="input-gc h-9 rounded-r-none border-slate-300 bg-white text-lg font-bold text-slate-900" value="0" step="any" oninput="runEngine()">
+                                    <input type="number" id="freight-rate" class="input-gc h-9 rounded-r-none border-slate-300 bg-white text-lg font-bold text-slate-900" value="0" step="any" oninput="this.dataset.userOverride = (parseFloat(this.value) > 0 ? 'true' : 'false'); runEngine()">
                                     <button type="button" id="btn-calc-owner-freight" onclick="handleFreightMasterTrigger('owner', event)" class="border-y border-indigo-700 bg-indigo-700 px-2 text-white transition hover:bg-indigo-800" title="Calcular e iniciar Auto-Flow"><i class="fa-solid fa-calculator"></i></button>
                                     <button id="btn-spot-owner-freight" onclick="predictSpotMarketLocal()" class="rounded-r-md border border-blue-700 bg-blue-700 px-2 text-white transition hover:bg-blue-800" title="Estimación Algorítmica Spot Real (PMT)"><i class="fa-solid fa-chart-line"></i></button>
                                 </div>
@@ -16265,7 +16594,7 @@
                             <div class="sm:col-span-2">
                                 <label id="label-selling-freight" class="mb-1 block text-[10px] font-bold uppercase text-emerald-700">Flete Venta Fletador ($)</label>
                                 <div class="flex">
-                                    <input type="number" id="freight-sell" class="input-gc h-9 rounded-r-none border-slate-300 bg-white text-lg font-bold text-slate-900" value="0" step="any" oninput="runEngine()">
+                                    <input type="number" id="freight-sell" class="input-gc h-9 rounded-r-none border-slate-300 bg-white text-lg font-bold text-slate-900" value="0" step="any" oninput="this.dataset.userOverride = (parseFloat(this.value) > 0 ? 'true' : 'false'); runEngine()">
                                     <button type="button" id="btn-calc-charter-freight" onclick="handleFreightMasterTrigger('charterer', event)" class="border-y border-emerald-700 bg-emerald-700 px-2 text-white transition hover:bg-emerald-800" title="Calcular e iniciar Auto-Flow"><i class="fa-solid fa-calculator"></i></button>
                                     <button id="btn-spot-charter-freight" onclick="predictSpotMarketLocal()" class="rounded-r-md border border-teal-700 bg-teal-700 px-2 text-white transition hover:bg-teal-800" title="Estimación Algorítmica Spot Real (PMT)"><i class="fa-solid fa-chart-line"></i></button>
                                 </div>
@@ -26138,7 +26467,7 @@ async function runOnDemandMapRouteWorkflow(button) {
 
         // Persistir sesión activa y datos de viaje (POL/POD) con UPSERT estructural en Neon DB
         try {
-            const activeRef = window.ContractRefManager?.getActiveContractRef?.() || window.getActiveContractRef?.() || State.activeReference;
+            const activeRef = window.ContractRefManager?.getCurrentReference?.() || window.getCurrentReference?.() || State.activeReference || '';
             const geoPayload = {
                 reference: activeRef,
                 session_ref: activeRef,
@@ -35103,7 +35432,7 @@ function createRouteAnchorElement(type) {
 
             const referenceManager = window.ContractReference || window.ContractRefManager;
             const currentActiveRef = (
-                (referenceManager && typeof referenceManager.getActiveContractRef === 'function' ? referenceManager.getActiveContractRef() : '') ||
+                (referenceManager && typeof referenceManager.getCurrentReference === 'function' ? referenceManager.getCurrentReference() : '') ||
                 (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('active_contract_ref') : '') ||
                 ''
             ).trim().toUpperCase();
@@ -41027,7 +41356,18 @@ function createRouteAnchorElement(type) {
             return normalizePointsForLeaflet(coordinates, coordinateOrder);
         }
 
+        const routeSegmentCache = new Map();
         async function requestMaritimeRouteSegment(origin, destination) {
+            const originLat = Number(origin?.lat ?? origin?.latitude ?? 0).toFixed(4);
+            const originLon = Number(origin?.lon ?? origin?.longitude ?? 0).toFixed(4);
+            const destLat = Number(destination?.lat ?? destination?.latitude ?? 0).toFixed(4);
+            const destLon = Number(destination?.lon ?? destination?.longitude ?? 0).toFixed(4);
+            const cacheKey = `${originLat},${originLon}->${destLat},${destLon}`;
+
+            if (routeSegmentCache.has(cacheKey)) {
+                return routeSegmentCache.get(cacheKey);
+            }
+
             const payload = { origin, destination };
             const routeRequest = {
                 method: 'POST',
@@ -41066,7 +41406,7 @@ function createRouteAnchorElement(type) {
                 lastPoint: coordinates[coordinates.length - 1]
             });
 
-            return {
+            const segmentResult = {
                 distance,
                 coordinates: pinRouteEndpoints(coordinates, origin, destination),
                 nodes: Array.isArray(data.nodes) ? data.nodes : [origin, destination],
@@ -41074,6 +41414,8 @@ function createRouteAnchorElement(type) {
                 source: 'maritime-routing-api',
                 success: true
             };
+            routeSegmentCache.set(cacheKey, segmentResult);
+            return segmentResult;
         }
 
         function buildGeodesicFallbackRouteSegment(origin, destination, reason) {
@@ -41235,7 +41577,28 @@ function createRouteAnchorElement(type) {
                 success: segmentCalculatedCount > 0 && !usedGeodesicFallback
             };
         }
+        let inFlightVoyageRoutePromise = null;
+        let lastVoyageRouteKey = '';
+        let lastVoyageRouteResult = null;
+
         async function calculateVoyageRouteService(params = {}) {
+            const pBallast = (params.portBallast ?? document.getElementById('port-ballast')?.value ?? '').trim();
+            const pPol = (params.pol ?? document.getElementById('port-pol')?.value ?? '').trim();
+            const pPod = (params.pod ?? document.getElementById('port-pod')?.value ?? '').trim();
+            const shouldGeocode = Boolean(params.geocode);
+            const routeKey = `${pBallast}|${pPol}|${pPod}|${shouldGeocode}`;
+
+            if (window.__isBatchInjectingCerebro && lastVoyageRouteResult && lastVoyageRouteKey === routeKey) {
+                return lastVoyageRouteResult;
+            }
+
+            if (inFlightVoyageRoutePromise && lastVoyageRouteKey === routeKey) {
+                return inFlightVoyageRoutePromise;
+            }
+
+            lastVoyageRouteKey = routeKey;
+            inFlightVoyageRoutePromise = (async () => {
+                try {
             const pBallast = (params.portBallast ?? document.getElementById('port-ballast')?.value ?? '').trim();
             const pPol = (params.pol ?? document.getElementById('port-pol')?.value ?? '').trim();
             const pPod = (params.pod ?? document.getElementById('port-pod')?.value ?? '').trim();
@@ -41301,7 +41664,7 @@ function createRouteAnchorElement(type) {
                 effectiveDistBallast = currentDistBallastVal;
             }
 
-            return {
+            const voyageResult = {
                 portBallast: effectiveBalPortName,
                 pol: pPol,
                 pod: pPod,
@@ -41312,6 +41675,13 @@ function createRouteAnchorElement(type) {
                 totalMiles: effectiveDistBallast + (ladenRoute ? Math.round(ladenRoute.distance) : 0),
                 errors: errores
             };
+            lastVoyageRouteResult = voyageResult;
+            return voyageResult;
+            } finally {
+                inFlightVoyageRoutePromise = null;
+            }
+            })();
+            return inFlightVoyageRoutePromise;
         }
         window.calculateVoyageRouteService = calculateVoyageRouteService;
         window.calculateRouteWithChokepoints = calculateRouteWithChokepoints;
@@ -42829,8 +43199,10 @@ function createRouteAnchorElement(type) {
             const products = (cargoDictionary[categoryEl.value] || []).map((product) => ({ ...product }));
             let selectedProduct = preferredProduct || productEl.value;
             if (categoryEl.value === 'Carga Unitizada / Envasada') {
-                if (/big\s*bags?|jumbo|saco/i.test(selectedProduct)) {
-                    selectedProduct = 'Big Bags (Minerales/Cemento)';
+                if (/cemento|cement|quimic|químic/i.test(selectedProduct)) {
+                    selectedProduct = 'Big Bags (Cemento/Químicos)';
+                } else if (/big\s*bags?|jumbo|saco/i.test(selectedProduct)) {
+                    selectedProduct = 'Big Bags (Cemento/Químicos)';
                 } else if (/palet|pallet/i.test(selectedProduct)) {
                     selectedProduct = 'Carga Paletizada';
                 }
@@ -43900,10 +44272,59 @@ function createRouteAnchorElement(type) {
             return branch;
         }
 
+        function syncSuggestedFreightsToModule8(options = {}) {
+            const freightRateEl = document.getElementById('freight-rate');
+            const freightSellEl = document.getElementById('freight-sell');
+            let updated = false;
+
+            const sugOwner = Number(State.sugOwner ?? State.precioObjetivoArmador) || 0;
+            const currentBuy = parseFloat(freightRateEl?.value) || 0;
+            const isManualBuy = freightRateEl?.dataset?.userOverride === 'true' && currentBuy > 0;
+
+            if (!isManualBuy && (currentBuy === 0 || !freightRateEl?.value?.trim()) && sugOwner > 0) {
+                if (freightRateEl) {
+                    const roundedOwner = Math.round(sugOwner * 100) / 100;
+                    freightRateEl.value = roundedOwner.toFixed(2);
+                    freightRateEl.dataset.userOverride = 'false';
+                    State.freightRate = roundedOwner;
+                    updated = true;
+                }
+            }
+
+            const sugCharterer = Number(State.sugCharterer ?? State.precioObjetivoFletador ?? State.ventaSugerida) || 0;
+            const currentSell = parseFloat(freightSellEl?.value) || 0;
+            const isManualSell = freightSellEl?.dataset?.userOverride === 'true' && currentSell > 0;
+
+            if (!isManualSell && (currentSell === 0 || !freightSellEl?.value?.trim()) && sugCharterer > 0) {
+                if (freightSellEl) {
+                    const roundedChart = Math.round(sugCharterer * 100) / 100;
+                    freightSellEl.value = roundedChart.toFixed(2);
+                    freightSellEl.dataset.userOverride = 'false';
+                    State.freightSell = roundedChart;
+                    updated = true;
+                }
+            }
+
+            if (updated && !options.deferEngine && typeof runEngine === 'function') {
+                runEngine();
+            }
+
+            return updated;
+        }
+        window.syncSuggestedFreightsToModule8 = syncSuggestedFreightsToModule8;
+
         function calculateMasterFreightAndDemurrage() {
-            if (typeof useAlgorithmicFreight === 'function') {
-                useAlgorithmicFreight('owner', { deferEngine: true });
-                useAlgorithmicFreight('charterer', { deferEngine: true });
+            if (typeof syncSuggestedFreightsToModule8 === 'function') {
+                syncSuggestedFreightsToModule8({ deferEngine: true });
+            } else if (typeof useAlgorithmicFreight === 'function') {
+                const frEl = document.getElementById('freight-rate');
+                const fsEl = document.getElementById('freight-sell');
+                if (!(frEl?.dataset?.userOverride === 'true' && parseFloat(frEl?.value) > 0)) {
+                    useAlgorithmicFreight('owner', { deferEngine: true });
+                }
+                if (!(fsEl?.dataset?.userOverride === 'true' && parseFloat(fsEl?.value) > 0)) {
+                    useAlgorithmicFreight('charterer', { deferEngine: true });
+                }
             }
             if (typeof sugerirDemoraAutomatica === 'function') {
                 sugerirDemoraAutomatica(false, { deferEngine: true });
@@ -43986,6 +44407,9 @@ function createRouteAnchorElement(type) {
                             window.agregarMensajeAsistente('Modo Broker aplicado con éxito. Delta de margen actualizado.', { aiType: 'local' });
                         }
                     }
+                }
+                if (typeof updateDiagnostic360View === 'function') {
+                    updateDiagnostic360View();
                 }
                 return calculationResult;
             } catch (error) {
@@ -49031,16 +49455,30 @@ function createRouteAnchorElement(type) {
 
         function useAlgorithmicFreight(role, options = {}) {
             if (role === 'owner') {
+                const freightRateEl = document.getElementById('freight-rate');
+                const currentVal = parseFloat(freightRateEl?.value) || 0;
+                if (options.respectUserOverride && freightRateEl?.dataset?.userOverride === 'true' && currentVal > 0) {
+                    return;
+                }
                 const finalVal = State.sugOwner || 0;
                 const roundedValue = Math.round(finalVal * 4) / 4;
-                const freightRateEl = document.getElementById('freight-rate');
-                if (freightRateEl) freightRateEl.value = roundedValue.toFixed(2);
+                if (freightRateEl) {
+                    freightRateEl.value = roundedValue.toFixed(2);
+                    freightRateEl.dataset.userOverride = 'false';
+                }
                 State.freightRate = roundedValue;
             } else {
+                const freightSellEl = document.getElementById('freight-sell');
+                const currentVal = parseFloat(freightSellEl?.value) || 0;
+                if (options.respectUserOverride && freightSellEl?.dataset?.userOverride === 'true' && currentVal > 0) {
+                    return;
+                }
                 const finalVal = State.sugCharterer || 0;
                 const roundedValue = Math.round(finalVal * 4) / 4;
-                const freightSellEl = document.getElementById('freight-sell');
-                if (freightSellEl) freightSellEl.value = roundedValue.toFixed(2);
+                if (freightSellEl) {
+                    freightSellEl.value = roundedValue.toFixed(2);
+                    freightSellEl.dataset.userOverride = 'false';
+                }
                 State.freightSell = roundedValue;
             }
             if (!options.deferEngine && typeof runEngine === 'function') runEngine();
@@ -50754,12 +51192,24 @@ function scheduleReactiveEngine() {
 
         // --- MOTOR PRINCIPAL ---
         let isRunningEngine = false;
+        let batchEngineTimer = null;
 
         function runEngine() {
+            const options = arguments[0] || {};
+            let module8AutoPopulated = false;
             if (isRestoringAuditSession || isRunningEngine) return;
+            if (window.__isBatchInjectingCerebro) {
+                clearTimeout(batchEngineTimer);
+                batchEngineTimer = setTimeout(() => {
+                    batchEngineTimer = null;
+                    if (!window.__isBatchInjectingCerebro) {
+                        runEngine(options);
+                    }
+                }, 250);
+                return;
+            }
             isRunningEngine = true;
             try {
-            const options = arguments[0] || {};
             const deferStoreCommit = options.deferStoreCommit === true;
             if (typeof isInputInteraction === 'function' && isInputInteraction()) {
                 scheduleDebouncedCalculation(300);
@@ -51786,6 +52236,34 @@ function scheduleReactiveEngine() {
                 freightSellInput.value = precioObjetivoFletador.toFixed(2);
                 freightSellInput.dataset.marginSynced = 'true';
             }
+
+            // Auto-poblado de fletes sugeridos en Módulo 8 cuando están en 0 o vacíos (sin override manual)
+            const freightRateInput = document.getElementById('freight-rate');
+            module8AutoPopulated = false;
+
+            const currentBuyVal = parseFloat(freightRateInput?.value) || 0;
+            const isManualBuy = freightRateInput?.dataset?.userOverride === 'true' && currentBuyVal > 0;
+            if (!isManualBuy && (currentBuyVal === 0 || !freightRateInput?.value?.trim()) && sugOwner > 0) {
+                if (freightRateInput) {
+                    const roundedOwner = Math.round(sugOwner * 100) / 100;
+                    freightRateInput.value = roundedOwner.toFixed(2);
+                    freightRateInput.dataset.userOverride = 'false';
+                    State.freightRate = roundedOwner;
+                    module8AutoPopulated = true;
+                }
+            }
+
+            const currentSellVal = parseFloat(freightSellInput?.value) || 0;
+            const isManualSell = freightSellInput?.dataset?.userOverride === 'true' && currentSellVal > 0;
+            if (!isManualSell && (currentSellVal === 0 || !freightSellInput?.value?.trim()) && sugChart > 0) {
+                if (freightSellInput) {
+                    const roundedChart = Math.round(sugChart * 100) / 100;
+                    freightSellInput.value = roundedChart.toFixed(2);
+                    freightSellInput.dataset.userOverride = 'false';
+                    State.freightSell = roundedChart;
+                    module8AutoPopulated = true;
+                }
+            }
             const ventaSugerida = precioObjetivoFletador;
             const precioVentaContrato = freightSell > 0 ? freightSell : precioObjetivoFletador;
             const margenTotalContrato = operacionModo === 'COA' && coaTotalTmContrato > 0
@@ -52635,6 +53113,9 @@ function scheduleReactiveEngine() {
             notifyPendingDraftRecalculation();
             } finally {
                 isRunningEngine = false;
+                if (module8AutoPopulated && !options?.noRecursion) {
+                    runEngine({ ...(options || {}), noRecursion: true });
+                }
             }
         }
         if (typeof window !== 'undefined') {
@@ -83441,12 +83922,16 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
         };
 
         function getRealtimeDataBridgeSessionParams() {
-            // 1. ref: referencia activa real (del gestor de contrato/URL/header EXPEDIENTE:)
+            // 1. ref: referencia activa real únicamente de lectura pasiva (sin autogenerar nuevos expedientes)
             let ref = '';
             try {
-                ref = window.ContractRefManager?.getActiveContractRef?.() ||
-                      window.ContractReference?.getActiveContractRef?.() ||
-                      (typeof window.getActiveContractRef === 'function' ? window.getActiveContractRef() : null) ||
+                ref = window.ContractRefManager?.getCurrentReference?.() ||
+                      window.ContractReference?.getCurrentReference?.() ||
+                      (typeof window.getCurrentReference === 'function' ? window.getCurrentReference() : null) ||
+                      window.currentFixtureRef ||
+                      window.activeProjectRef ||
+                      window.State?.activeReference ||
+                      window.State?.activeProjectRef ||
                       (typeof window.extractCurrentVoyageReference === 'function' ? window.extractCurrentVoyageReference() : null);
             } catch (_) {}
 
@@ -83709,6 +84194,32 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
         window.persistActiveSessionToNeon = persistActiveSessionToNeon;
 
         function syncDataBridgeAndNeonOnStateChange(sourceTrigger) {
+            if (sourceTrigger === 'contract-reference:cleared') {
+                lastPersistedNeonSessionKey = '';
+                return;
+            }
+            if (sourceTrigger === 'contract-reference:changed') {
+                if (typeof updateEcosystemMenuLinks === 'function') {
+                    updateEcosystemMenuLinks();
+                }
+                const realtimeParams = getRealtimeDataBridgeSessionParams();
+                let databridgeWin = window.__databridge_window || null;
+                if (databridgeWin && !databridgeWin.closed) {
+                    const syncPayload = {
+                        type: 'COREPRO_SYNC_SESSION',
+                        ref: realtimeParams.ref,
+                        role: realtimeParams.role,
+                        view: realtimeParams.view,
+                        uid: realtimeParams.uid,
+                        org: realtimeParams.org,
+                        source: 'seacharter',
+                        trigger: sourceTrigger
+                    };
+                    try { databridgeWin.postMessage(syncPayload, '*'); } catch (_) {}
+                }
+                return;
+            }
+
             const realtimeParams = getRealtimeDataBridgeSessionParams();
             const { ref, role, view, uid, org } = realtimeParams;
 
@@ -84471,13 +84982,16 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 }
 
                 if (typeof autoCalculateDistances === 'function') {
-                    const routeResult = await autoCalculateDistances();
-                    if (sessionEpoch !== window.calculatorSessionEpoch) return false;
-                    if (!routeResult || !routeResult.routes?.laden) {
-                        const error = new Error('No se pudo calcular la distancia marítima entre POL y POD. Revisa ambos puertos.');
-                        if (managedByMaster) throw error;
-                        setSmartAdjustmentAlert(error.message, 'error');
-                        return false;
+                    const hasValidLadenRoute = Boolean(State.distLaden > 0 && window.activeMaritimeRoute);
+                    if (!hasValidLadenRoute && !window.__isBatchInjectingCerebro) {
+                        const routeResult = await autoCalculateDistances();
+                        if (sessionEpoch !== window.calculatorSessionEpoch) return false;
+                        if (!routeResult || !routeResult.routes?.laden) {
+                            const error = new Error('No se pudo calcular la distancia marítima entre POL y POD. Revisa ambos puertos.');
+                            if (managedByMaster) throw error;
+                            setSmartAdjustmentAlert(error.message, 'error');
+                            return false;
+                        }
                     }
                 }
 

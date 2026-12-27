@@ -1107,19 +1107,12 @@ export function OwnerPortalWorkspace() {
   }, [selectedInquiryId, inquiries, fetchWorkflowForOwnerInquiry]);
 
   // Radar Real de Proximidad al POL state
-  const [controlMode, setControlMode] = useState('RADAR_POL'); // 'RADAR_POL' | 'MY_FLEET'
+  const [controlMode, setControlMode] = useState('MY_FLEET'); // 'RADAR_POL' | 'MY_FLEET'
   const [hasSetInitialMode, setHasSetInitialMode] = useState(false);
   const [polQuery, setPolQuery] = useState('');
   const [polSuggestions, setPolSuggestions] = useState([]);
   const [isSearchingPorts, setIsSearchingPorts] = useState(false);
-  const [selectedPol, setSelectedPol] = useState({
-    name: 'Algeciras',
-    unlocode: 'ESALG',
-    lat: 36.13,
-    lon: -5.44,
-    country_code: 'ES',
-    berth_draft_m: 14.5
-  });
+  const [selectedPol, setSelectedPol] = useState(null);
   const [radarRadius, setRadarRadius] = useState(350); // 150 | 350 | 600 | 1000 NM
   const [radarMinDwt, setRadarMinDwt] = useState('');
   const [radarMaxDwt, setRadarMaxDwt] = useState('');
@@ -2148,6 +2141,12 @@ export function OwnerPortalWorkspace() {
 
   // Fetch session & initial / manual refresh data
   const loadPortalData = useCallback(async (isManualRefresh = false) => {
+    if (typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked')) {
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
+
     // 0. Si el circuit breaker de autenticación está activo y no es una recarga forzada, salir de inmediato
     if (authBlockedRef.current && !isManualRefresh) {
       return;
@@ -2260,6 +2259,14 @@ export function OwnerPortalWorkspace() {
     if (authBlockedRef.current || authRequired) {
       return;
     }
+    if (typeof document !== 'undefined') {
+      if (document.hidden || document.visibilityState !== 'visible') return;
+      if (document.body?.classList?.contains('seacharter-unauth-locked')) return;
+      const ownerSection = document.getElementById('view-owner');
+      if (ownerSection && (ownerSection.classList.contains('hidden') || ownerSection.style.display === 'none')) {
+        return;
+      }
+    }
     try {
       const ts = Date.now();
       const inqData = await fetchJsonSafe(`/api/v1/owner/inquiries?_ts=${ts}`, { cache: 'no-store' });
@@ -2304,13 +2311,18 @@ export function OwnerPortalWorkspace() {
     }
   }, [isChartererBlocked, authRequired]);
 
-  // Sondeo silencioso ligero cada 25 segundos solo con pestaña visible
+  // Sondeo silencioso ligero cada 45 segundos solo con pestaña visible, autenticado y en portal armador
   useEffect(() => {
     const pollInterval = setInterval(() => {
-      if (!authBlockedRef.current && !authRequired && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      const isUnauthLocked = typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked');
+      const isHidden = typeof document !== 'undefined' && (document.hidden || document.visibilityState !== 'visible');
+      const ownerSection = typeof document !== 'undefined' ? document.getElementById('view-owner') : null;
+      const isOwnerViewActive = ownerSection ? (!ownerSection.classList.contains('hidden') && ownerSection.style.display !== 'none') : false;
+
+      if (!isUnauthLocked && !isHidden && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
         reloadInquiriesSilently();
       }
-    }, 25000);
+    }, 45000);
 
     return () => {
       clearInterval(pollInterval);
@@ -2387,7 +2399,55 @@ export function OwnerPortalWorkspace() {
       document.addEventListener('visibilitychange', handleVisibilityChange);
     }
 
+    // Escucha de reset de sesión global para limpiar flota, naviera y capas de inmediato
+    const handleSessionReset = () => {
+      setFleet([]);
+      setVoyages([]);
+      setSession(null);
+      sessionRef.current = null;
+      setInquiries([]);
+      setSelectedInquiryId(null);
+      setSelectedVettingInquiry(null);
+      setOwnerRecapsList([]);
+      setControlMode('MY_FLEET');
+      setHasSetInitialMode(false);
+      setRadarVessels([]);
+      setRadarSummary(null);
+      setFocusedImo(null);
+      focusedImoRef.current = null;
+      if (typeof window !== 'undefined' && window.GlobalFleetGlobe) {
+        try {
+          if (typeof window.GlobalFleetGlobe.clearRoute === 'function') {
+            window.GlobalFleetGlobe.clearRoute(OWNER_GLOBE_KEY);
+          }
+          if (typeof window.GlobalFleetGlobe.setRouteSegments === 'function') {
+            window.GlobalFleetGlobe.setRouteSegments(null, OWNER_GLOBE_KEY, { persist: false });
+          }
+          if (typeof window.GlobalFleetGlobe.updateVessels === 'function') {
+            window.GlobalFleetGlobe.updateVessels([], OWNER_GLOBE_KEY);
+          }
+        } catch (_) {}
+      }
+    };
+    window.addEventListener('seacharter:session-reset', handleSessionReset);
+
+    const handleAuthChanged = (e) => {
+      const newUser = e?.detail?.user;
+      if (!newUser) {
+        handleSessionReset();
+      } else {
+        const currentUserId = sessionRef.current?.user?.id || sessionRef.current?.userId || '';
+        const newUserId = newUser.id || newUser.userId || '';
+        if (currentUserId && newUserId && currentUserId !== newUserId) {
+          handleSessionReset();
+        }
+      }
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+
     return () => {
+      window.removeEventListener('seacharter:session-reset', handleSessionReset);
+      window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
       window.removeEventListener('seacharter:inquiries-updated', handleInquiriesUpdated);
       window.removeEventListener('navigation:view-change', handleNavViewChange);
       window.removeEventListener('globalviewmodechange', handleModeChange);
@@ -2455,13 +2515,20 @@ export function OwnerPortalWorkspace() {
           const container = document.getElementById('owner-fleet-globe-container');
           if (!container) return;
 
-          // Mount Globe instance under 'owner' key
+          // Mount Globe instance under 'owner' key without restoring calculator's active route
           if (!globeApi.getInstance?.(OWNER_GLOBE_KEY)) {
             globeApi.mount?.({
               containerId: 'owner-fleet-globe-container',
               key: OWNER_GLOBE_KEY,
               focusActiveVesselOnMount: false,
+              restoreRouteState: false,
             });
+          }
+
+          // Initial route clearance to prevent inherited calculator route paths
+          globeApi.setRouteSegments?.(null, OWNER_GLOBE_KEY, { persist: false });
+          if (typeof globeApi.clearRoute === 'function') {
+            globeApi.clearRoute(OWNER_GLOBE_KEY);
           }
 
           // Update with radar vessels or shipowner fleet depending on control mode
@@ -2536,7 +2603,7 @@ export function OwnerPortalWorkspace() {
     };
   }, [activeTab, fleet, isLoading, authRequired]);
 
-  // Dynamic Globe Synchronization between Radar POL and My Fleet
+  // Dynamic Globe Synchronization between Radar POL, Selected Inquiry and My Fleet
   useEffect(() => {
     if (activeTab !== 'control' || authRequired || typeof window === 'undefined' || !window.GlobalFleetGlobe?.updateVessels) return;
 
@@ -2548,14 +2615,45 @@ export function OwnerPortalWorkspace() {
     prevPolRef.current = polKey;
     prevControlModeRef.current = controlMode;
 
+    const activeInq = selectedInquiry || selectedVettingInquiry;
+    const hasExplicitInquiryPol = Boolean(
+      activeInq && (
+        activeInq.pol_coordinates ||
+        (activeInq.pol_latitude && activeInq.pol_longitude) ||
+        (activeInq.load_port_lat && activeInq.load_port_lon)
+      )
+    );
+
     if (controlMode === 'RADAR_POL') {
       window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
       if (selectedPol?.lat && selectedPol?.lon && (polChanged || (isFirstRun && !focusedImoRef.current))) {
         window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
       }
+    } else if (hasExplicitInquiryPol) {
+      // Dibujar ruta POL -> POD y líneas de aproximación ÚNICAMENTE cuando hay consulta explícita
+      const inqPol = activeInq.pol_coordinates || {
+        lat: Number(activeInq.pol_latitude || activeInq.load_port_lat),
+        lng: Number(activeInq.pol_longitude || activeInq.load_port_lon),
+        name: activeInq.polName || activeInq.pol_name || activeInq.load_port || 'POL'
+      };
+      const inqPod = activeInq.pod_coordinates || (activeInq.pod_latitude ? {
+        lat: Number(activeInq.pod_latitude || activeInq.discharge_port_lat),
+        lng: Number(activeInq.pod_longitude || activeInq.discharge_port_lon),
+        name: activeInq.podName || activeInq.pod_name || activeInq.discharge_port || 'POD'
+      } : null);
+
+      if (window.GlobalFleetGlobe?.setRouteSegments) {
+        window.GlobalFleetGlobe.setRouteSegments({ pol: inqPol, pod: inqPod }, OWNER_GLOBE_KEY, { persist: false });
+      }
+      const globeFleet = mapVesselsForGlobe(displayedFleet);
+      window.GlobalFleetGlobe.updateVessels(globeFleet, OWNER_GLOBE_KEY);
     } else {
+      // Modo Mi Flota sin consulta seleccionada: 100% virgen de rutas o vectores hacia puertos ajenos
       if (window.GlobalFleetGlobe?.setRouteSegments) {
         window.GlobalFleetGlobe.setRouteSegments(null, OWNER_GLOBE_KEY, { persist: false });
+      }
+      if (typeof window.GlobalFleetGlobe?.clearRoute === 'function') {
+        window.GlobalFleetGlobe.clearRoute(OWNER_GLOBE_KEY);
       }
       const globeFleet = mapVesselsForGlobe(displayedFleet);
       window.GlobalFleetGlobe.updateVessels(globeFleet, OWNER_GLOBE_KEY);
@@ -2566,7 +2664,7 @@ export function OwnerPortalWorkspace() {
         }
       }
     }
-  }, [controlMode, radarVessels, displayedFleet, activeTab, selectedPol]);
+  }, [controlMode, radarVessels, displayedFleet, activeTab, selectedPol, selectedInquiry, selectedVettingInquiry]);
 
   // Focus a specific vessel camera on globe down to berth level
   const handleFocusVessel = (v) => {
@@ -5351,13 +5449,20 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       onClick={() => {
                         setControlMode('RADAR_POL');
                         setFocusedImo(null);
+                        const targetPol = selectedPol || {
+                          name: 'Algeciras',
+                          unlocode: 'ESALG',
+                          lat: 36.13,
+                          lon: -5.44,
+                          country_code: 'ES',
+                          berth_draft_m: 14.5
+                        };
+                        if (!selectedPol) setSelectedPol(targetPol);
                         if (radarVessels.length > 0 && window.GlobalFleetGlobe?.updateVessels) {
                           window.GlobalFleetGlobe.updateVessels(radarVessels, OWNER_GLOBE_KEY);
-                          if (selectedPol?.lat && selectedPol?.lon) {
-                            window.GlobalFleetGlobe.focusCoordinates?.(Number(selectedPol.lat), Number(selectedPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
-                          }
+                          window.GlobalFleetGlobe.focusCoordinates?.(Number(targetPol.lat), Number(targetPol.lon), OWNER_GLOBE_KEY, 1.6, 1200);
                         } else {
-                          loadPolRadar();
+                          loadPolRadar(targetPol);
                         }
                       }}
                       className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${

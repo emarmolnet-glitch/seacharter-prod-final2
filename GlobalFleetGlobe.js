@@ -782,6 +782,15 @@
     }
 
     function resolvePolCoordinates(view) {
+        if (view?.key === 'owner') {
+            const portLabel = Array.isArray(view?.portLabels)
+                ? view.portLabels.find(label => label?.role === 'POL')
+                : null;
+            if (portLabel) return normalizeRoutePoint(portLabel);
+            if (view?.explicitPolCoordinates) return normalizeRoutePoint(view.explicitPolCoordinates);
+            return null;
+        }
+
         const portLabel = Array.isArray(view?.portLabels)
             ? view.portLabels.find(label => label?.role === 'POL')
             : null;
@@ -1510,9 +1519,43 @@
         } catch (_) {}
     }
 
+    function clearRoute(key = null) {
+        const targetViews = key && key !== 'all' ? [getView(key)].filter(Boolean) : Array.from(views.values());
+        targetViews.forEach((view) => {
+            view.routePaths = [];
+            view.portLabels = [];
+            view.selectedVessel = null;
+            view.hoveredVessel = null;
+            if (view.globe) {
+                try { view.globe.pathsData([]); } catch (_) {}
+                try { view.globe.labelsData([]); } catch (_) {}
+                try { view.globe.arcsData([]); } catch (_) {}
+            }
+        });
+        if (!key || key === DEFAULT_KEY || key === 'all') {
+            if (window.GlobalStore) {
+                delete window.GlobalStore.globeRouteState;
+                delete window.GlobalStore.polCoordinates;
+                delete window.GlobalStore.pol_coordinates;
+                delete window.GlobalStore.matchingRequest;
+            }
+        }
+    }
+
     function setRouteSegments(ports, key = DEFAULT_KEY, options = {}, routes = {}) {
         const view = getView(key);
         if (!view) return [];
+
+        if (!ports || (!ports.pol && !ports.pod && !ports.ballast && (!routes || (!routes.laden && !routes.ballast)))) {
+            view.routePaths = [];
+            view.portLabels = [];
+            if (options?.persist !== false && window.GlobalStore && (!key || key === DEFAULT_KEY)) {
+                delete window.GlobalStore.globeRouteState;
+            }
+            applyRoutes(view);
+            return [];
+        }
+
         let ballast = normalizeRoutePoint(ports?.ballast);
         let pol = normalizeRoutePoint(ports?.pol);
         let pod = normalizeRoutePoint(ports?.pod);
@@ -2161,7 +2204,7 @@
             if (container.parentElement) view.resizeObserver.observe(container.parentElement);
         }
         updateVessels(options.vesselsData ?? null, key);
-        if (options.restoreRouteState !== false) restoreGlobalRouteState(view);
+        if (options.restoreRouteState !== false && key !== 'owner') restoreGlobalRouteState(view);
         if (key === DEFAULT_KEY) window.map = view.adapter;
         if (key === 'density') window.mapaAIS = view.adapter;
         const activeVessel = window.GlobalStore?.activeVessel || window.activeVessel;
@@ -2232,6 +2275,7 @@
         setRoute,
         setRouteSegments,
         setRouteResult,
+        clearRoute,
         selectVessel,
         focusVessel,
         focusActiveVessel,
