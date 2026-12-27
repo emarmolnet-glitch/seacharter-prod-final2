@@ -15001,12 +15001,15 @@
                             </div>
                             <div class="input-group">
                                 <label id="label-product-sector" class="text-teal-400 flex items-center min-h-[24px]" title="Sector regulado por el Mecanismo de Ajuste en Frontera por Carbono (CBAM) de la UE">Sector CBAM</label>
-                                <select id="product-sector" class="input-gc font-bold text-teal-300" disabled aria-disabled="true" onchange="updateSection2LocalState('product-sector', this.value)">
+                                <select id="product-sector" class="input-gc font-bold text-teal-300" onchange="updateSection2LocalState('product-sector', this.value); if (typeof handleCbamSectorUserChange === 'function') handleCbamSectorUserChange(this.value)">
                                     <option value="">— N/A —</option>
                                     <option value="Cemento">Cemento</option>
+                                    <option value="Hierro/Acero">Hierro/Acero</option>
                                     <option value="Acero">Acero</option>
                                     <option value="Aluminio">Aluminio</option>
                                     <option value="Fertilizantes">Fertilizantes</option>
+                                    <option value="Hidrógeno">Hidrógeno</option>
+                                    <option value="Electricidad">Electricidad</option>
                                 </select>
                             </div>
                             <div class="input-group">
@@ -15567,6 +15570,7 @@
                                 <p id="res-cost-stevedoring-note" class="mt-0.5 text-[10px] leading-snug text-slate-500">FIOS: coste $0 para el armador; la estiba corresponde al fletador.</p>
                             </div>
                             <div class="flex justify-between"><span id="label-ets-cost-basis" class="font-bold">ETS Estimado:</span> <span id="res-cost-ets" class="font-bold text-[#1E3A8A]">$0</span></div>
+                            <div class="flex justify-between items-center text-xs" id="summary-cbam-row"><span id="label-cbam-cost-basis" class="font-bold flex items-center gap-1">CBAM Estimado (Importador):</span> <span id="res-cost-cbam" class="font-bold text-teal-800 font-mono" style="color: #115e59 !important;">0 € ($0)</span></div>
                             <div id="row-cost-canal" class="flex justify-between items-center"><span id="label-canal-cost-basis" class="font-bold flex items-center gap-1">Canal / Peaje:</span> <span id="res-cost-canal" class="font-bold text-[#1E3A8A]">$0 (0.0 d · Ninguno)</span></div>
 
                             <div class="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 shadow-sm" id="base-cost-break-even-card" aria-live="polite">
@@ -16081,16 +16085,40 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 text-xs">
                                     <div>
-                                        <label id="label-co2-price" class="text-[10px] text-slate-400 font-bold uppercase block mb-1">Precio Carbono UE</label>
-                                        <div class="flex items-center bg-slate-950 border border-slate-700 rounded px-1.5">
-                                            <input type="number" id="eu-carbon-price" class="w-full bg-transparent text-white text-xs outline-none py-1 text-right font-mono" value="80.00" step="any" min="0" data-manual-override="false" oninput="handleCarbonPriceInput(this.value)">
-                                            <span class="text-slate-500 text-[10px] ml-1">USD/t</span>
+                                        <label id="label-co2-price" class="text-[10px] text-slate-600 font-bold uppercase block mb-1">Precio Carbono UE (€/t)</label>
+                                        <div class="flex items-center bg-white border border-slate-300 rounded px-1.5 shadow-sm min-w-[120px]">
+                                            <input type="number" id="eu-carbon-price" class="w-full bg-transparent text-slate-900 font-bold text-xs outline-none py-1 text-right font-mono" style="color: #0f172a !important; -webkit-text-fill-color: #0f172a !important;" value="85.00" step="any" min="0" data-manual-override="false" oninput="handleCarbonPriceInput(this.value)">
+                                            <span class="text-slate-600 font-semibold text-[10px] ml-1.5 whitespace-nowrap shrink-0">EUR/t</span>
                                         </div>
                                     </div>
                                 </div>
-                                <div class="text-[10px] text-slate-400 flex justify-between items-center mt-1 pt-1 border-t border-slate-800/40">
-                                    <span id="label-co2-surcharge-total">Costo Total ETS Estimado:</span>
-                                    <span id="res-ets-total-cost" class="font-bold text-white font-mono">$0.00</span>
+                                <div class="text-[10px] text-slate-600 flex justify-between items-center mt-1 pt-1 border-t border-slate-200">
+                                    <span id="label-co2-surcharge-total" class="font-medium">Costo Total ETS Estimado:</span>
+                                    <span id="res-ets-total-cost" class="font-bold text-slate-900 font-mono" style="color: #0f172a !important;">$0.00</span>
+                                </div>
+
+                                <!-- Sub-bloque Mecanismo de Ajuste en Frontera (CBAM) -->
+                                <div id="cbam-calculator-block" class="mt-2 pt-2 border-t border-slate-200 space-y-1.5">
+                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                                        <span id="cbam-corridor-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300">
+                                            <i class="fa-solid fa-shield-halved text-teal-700 text-[11px]"></i>
+                                            <span id="cbam-corridor-status">No aplica CBAM (sector no regulado)</span>
+                                        </span>
+                                        <span class="text-[10px] text-slate-700 font-mono font-bold" id="cbam-emissions-total">0.00 tCO₂e</span>
+                                    </div>
+                                    <div class="grid grid-cols-2 gap-2 text-[10px]">
+                                        <div>
+                                            <span class="text-slate-600 font-medium">Coste Unitario CBAM:</span>
+                                            <span id="cbam-unit-cost" class="block font-bold text-teal-800 font-mono text-xs" style="color: #115e59 !important;">0.00 €/TM ($0.00/TM)</span>
+                                        </div>
+                                        <div class="text-right">
+                                            <span class="text-slate-600 font-bold">Total CBAM (Importador):</span>
+                                            <span id="res-cbam-total-cost" class="block font-black text-emerald-800 font-mono text-xs" style="color: #065f46 !important;">0.00 € ($0.00)</span>
+                                        </div>
+                                    </div>
+                                    <p class="text-[9px] text-slate-600 italic leading-tight">
+                                        Coste aduanero soportado por el importador/cargador en la UE. No modifica el flete break-even del armador.
+                                    </p>
                                 </div>
                             </div>
 
@@ -16951,9 +16979,12 @@
                             <select id="cbam-sector" class="input-gc font-bold text-teal-300" onchange="updateCBAMModuleView();">
                                 <option value="">— N/A —</option>
                                 <option value="Cemento">Cemento</option>
-                                <option value="Acero">Hierro/Acero</option>
+                                <option value="Hierro/Acero">Hierro / Acero</option>
+                                <option value="Acero">Acero</option>
                                 <option value="Aluminio">Aluminio</option>
                                 <option value="Fertilizantes">Fertilizantes</option>
+                                <option value="Hidrógeno">Hidrógeno</option>
+                                <option value="Electricidad">Electricidad</option>
                             </select>
                         </div>
                         <div class="input-group">
@@ -24108,7 +24139,7 @@
         // --- ESTADO Y VARIABLES GLOBALES ---
         const DEFAULT_OWNER_MARGIN = 0.15;
         const DEFAULT_CHARTERER_MARGIN = 0.10;
-        const DEFAULT_EU_CARBON_PRICE = 80;
+        const DEFAULT_EU_CARBON_PRICE = 85;
         const DEFAULT_OWNER_MARGIN_PERCENT = DEFAULT_OWNER_MARGIN * 100;
         const DEFAULT_CHARTERER_MARGIN_PERCENT = DEFAULT_CHARTERER_MARGIN * 100;
         window.DEFAULT_OWNER_MARGIN = DEFAULT_OWNER_MARGIN;
@@ -42718,6 +42749,7 @@ function createRouteAnchorElement(type) {
             ],
             "Carga Unitizada / Envasada": [
                 { nombre: "Big Bags (Minerales/Cemento)", sf: 0.95, requiresPieceWeight: false },
+                { nombre: "Big Bags (Cemento/Químicos)", sf: 0.95, requiresPieceWeight: false },
                 { nombre: "Carga Paletizada", sf: 1.40, requiresPieceWeight: false }
             ],
             "Carga de Proyecto (Breakbulk)": [
@@ -42983,6 +43015,9 @@ function createRouteAnchorElement(type) {
                 applyMethodAndProductConditions();
             } else {
                 recalcularDiasPuerto();
+            }
+            if (typeof updateCargoAutoClassification === 'function') {
+                updateCargoAutoClassification();
             }
         }
 
@@ -50406,7 +50441,7 @@ function scheduleReactiveEngine() {
 
         function normalizeEuCarbonPrice(value) {
             const parsedPrice = Number.parseFloat(value);
-            return Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null;
+            return Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null;
         }
 
         function resolveEuCarbonPrice(...candidates) {
@@ -50418,11 +50453,29 @@ function scheduleReactiveEngine() {
         }
 
         function readEuCarbonPrice() {
-            return resolveEuCarbonPrice(
-                document.getElementById('eu-carbon-price')?.value,
+            const input = document.getElementById('eu-carbon-price');
+            const isManualOverride = input?.dataset?.manualOverride === 'true';
+            const parsed = Number.parseFloat(input?.value);
+
+            if (!isManualOverride && (!Number.isFinite(parsed) || parsed <= 0)) {
+                if (input) {
+                    input.value = DEFAULT_EU_CARBON_PRICE.toFixed(2);
+                }
+                State.euCarbonPrice = DEFAULT_EU_CARBON_PRICE;
+                return DEFAULT_EU_CARBON_PRICE;
+            }
+
+            const resolved = resolveEuCarbonPrice(
+                input?.value,
                 State.euCarbonPrice,
                 DEFAULT_EU_CARBON_PRICE
             );
+
+            if (!isManualOverride && input && (!Number.isFinite(Number.parseFloat(input.value)) || Number.parseFloat(input.value) <= 0)) {
+                input.value = resolved.toFixed(2);
+            }
+
+            return resolved;
         }
 
         let carbonPriceHydrationStarted = false;
@@ -51230,11 +51283,14 @@ function scheduleReactiveEngine() {
 
             // ETS COST CALCULATION:
             // Formula: ETS_Cost = Emissions_tCO₂ * Current_EU_Price
-            const parsedEuPrice = Number.parseFloat(document.getElementById('eu-carbon-price')?.value);
-            const stateEuPrice = Number(State.euCarbonPrice);
-            const euPrice = Number.isFinite(parsedEuPrice) && parsedEuPrice >= 0
-                ? parsedEuPrice
-                : (Number.isFinite(stateEuPrice) && stateEuPrice >= 0 ? stateEuPrice : 80);
+            const carbonPriceInput = document.getElementById('eu-carbon-price');
+            if (carbonPriceInput && carbonPriceInput.dataset.manualOverride !== 'true') {
+                const curVal = Number.parseFloat(carbonPriceInput.value);
+                if (!Number.isFinite(curVal) || curVal <= 0) {
+                    carbonPriceInput.value = DEFAULT_EU_CARBON_PRICE.toFixed(2);
+                }
+            }
+            const euPrice = typeof readEuCarbonPrice === 'function' ? readEuCarbonPrice() : DEFAULT_EU_CARBON_PRICE;
             const etsRouteFactor = getEtsRouteFactor();
             const etsGrossCost = isZeroCalculation ? 0 : (emissionsCO2 * euPrice);
             const etsCost = isZeroCalculation ? 0 : (etsGrossCost * etsRouteFactor);
@@ -52791,9 +52847,11 @@ function scheduleReactiveEngine() {
             bindShadowEstimator();
         }
 
-        // Deriva el país a partir de un campo de puerto con formato "Puerto, País".
+        // Deriva el país a partir de un campo de puerto con formato "Puerto, País" o "Puerto (ISO)".
         function getCountryFromPortField(portValue) {
             if (!portValue) return '';
+            const matchIso = String(portValue).match(/\(([A-Za-z]{2})\)/);
+            if (matchIso) return matchIso[1].toUpperCase();
             const parts = String(portValue).split(',');
             return parts[parts.length - 1].trim();
         }
@@ -52877,39 +52935,298 @@ function scheduleReactiveEngine() {
                 </p>`;
         }
 
-        // CBAM se presenta únicamente en su espacio comercial, fuera de TOTAL COSTS.
-        function updateCBAMResult() {
-            return null;
+        function evaluateCBAMCorridorLocal(origin, destination, sector) {
+            const EU_CODES = new Set(['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE']);
+            const EFTA_CODES = new Set(['IS', 'LI', 'NO', 'CH']);
+
+            const extractCode = (str) => {
+                if (!str) return '';
+                const m = String(str).match(/\(([A-Za-z]{2})\)/);
+                if (m) return m[1].toUpperCase();
+                const mComma = String(str).match(/,\s*([A-Za-z]{2})\b/);
+                if (mComma) return mComma[1].toUpperCase();
+                const clean = String(str).trim().toUpperCase();
+                if (/^[A-Z]{2}$/.test(clean)) return clean;
+                if (/PORTUGAL|PT\b/i.test(str)) return 'PT';
+                if (/ARGELIA|ALGERIA|DZ\b/i.test(str)) return 'DZ';
+                if (/ESPANA|ESPAÑA|SPAIN|ES\b/i.test(str)) return 'ES';
+                if (/FRANCIA|FRANCE|FR\b/i.test(str)) return 'FR';
+                if (/ITALIA|ITALY|IT\b/i.test(str)) return 'IT';
+                if (/MARRUECOS|MOROCCO|MA\b/i.test(str)) return 'MA';
+                if (/TURQUIA|TURQUÍA|TURKEY|TR\b/i.test(str)) return 'TR';
+                return '';
+            };
+
+            const originCode = extractCode(origin);
+            const destinationCode = extractCode(destination);
+            const isOriginInEuOrEfta = EU_CODES.has(originCode) || EFTA_CODES.has(originCode);
+            const isDestinationInEu = EU_CODES.has(destinationCode);
+            const hasActiveSector = Boolean(sector && String(sector).toLowerCase() !== 'n/a' && String(sector).trim() !== '');
+
+            const isImportToEu = Boolean(originCode && destinationCode && !isOriginInEuOrEfta && isDestinationInEu);
+            const isApplicable = Boolean(isImportToEu && hasActiveSector);
+
+            let statusReason = '';
+            if (!originCode || !destinationCode) {
+                statusReason = 'No aplica CBAM (ruta incompleta)';
+            } else if (isOriginInEuOrEfta && isDestinationInEu) {
+                statusReason = 'No aplica CBAM (ruta no es importación a la UE)';
+            } else if (isOriginInEuOrEfta && !isDestinationInEu) {
+                statusReason = 'No aplica CBAM (ruta no es importación a la UE)';
+            } else if (!isOriginInEuOrEfta && !isDestinationInEu) {
+                statusReason = 'No aplica CBAM (ruta no es importación a la UE)';
+            } else if (!hasActiveSector) {
+                statusReason = 'No aplica CBAM (sector no regulado)';
+            } else {
+                statusReason = `CBAM ACTIVO (Importación Extra-UE [${originCode}] → UE [${destinationCode}])`;
+            }
+
+            return {
+                originCode,
+                destinationCode,
+                isOriginInEuOrEfta,
+                isDestinationInEu,
+                isImportToEu,
+                hasActiveSector,
+                isApplicable,
+                statusReason
+            };
         }
+
+        // CBAM: Detección y cálculo de impacto económico en frontera UE (Módulos 7, 6 y 5).
+        function updateCBAMResult() {
+            try {
+                const polInput = document.getElementById('port-pol')?.value || window.State?.pol || '';
+                const podInput = document.getElementById('port-pod')?.value || window.State?.pod || '';
+                const cargoQty = Math.max(0, parseFloat(document.getElementById('cargo-qty')?.value) || Number(window.State?.cargoQty) || Number(window.State?.cargo) || 0);
+                const sector = document.getElementById('product-sector')?.value || document.getElementById('cbam-sector')?.value || '';
+
+                const carbonPriceRaw = typeof readEuCarbonPrice === 'function' ? readEuCarbonPrice() : parseFloat(document.getElementById('eu-carbon-price')?.value);
+                const safeCarbonPrice = (Number.isFinite(carbonPriceRaw) && carbonPriceRaw > 0) ? carbonPriceRaw : 85.00;
+
+                const corridorEvaluator = (typeof window !== 'undefined' && window.evaluateCBAMCorridor) ? window.evaluateCBAMCorridor : null;
+                const corridor = typeof corridorEvaluator === 'function'
+                    ? corridorEvaluator(polInput, podInput, sector)
+                    : evaluateCBAMCorridorLocal(polInput, podInput, sector);
+
+                const corridorBadgeEl = document.getElementById('cbam-corridor-status');
+                const corridorBadgeContainer = document.getElementById('cbam-corridor-badge');
+                const emissionsEl = document.getElementById('cbam-emissions-total');
+                const unitCostEl = document.getElementById('cbam-unit-cost');
+                const totalCostEl = document.getElementById('res-cbam-total-cost');
+                const summaryCbamEl = document.getElementById('res-cost-cbam');
+
+                if (!corridor.isApplicable || cargoQty <= 0) {
+                    if (corridorBadgeEl) corridorBadgeEl.textContent = corridor.statusReason || 'No aplica CBAM';
+                    if (corridorBadgeContainer) {
+                        corridorBadgeContainer.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300';
+                    }
+                    if (emissionsEl) emissionsEl.textContent = '0.00 tCO₂e';
+                    if (unitCostEl) unitCostEl.textContent = '0.00 €/TM ($0.00/TM)';
+                    if (totalCostEl) totalCostEl.textContent = '0 € ($0)';
+                    if (summaryCbamEl) summaryCbamEl.textContent = '0 € ($0)';
+
+                    if (window.State) {
+                        window.State.cbam = {
+                            applicable: false,
+                            statusReason: corridor.statusReason,
+                            corridor: `${corridor.originCode || 'N/A'} → ${corridor.destinationCode || 'N/A'}`,
+                            sector: sector || 'N/A',
+                            embeddedEmissions: 0,
+                            unitCostEur: 0,
+                            unitCostUsd: 0,
+                            totalCostEur: 0,
+                            totalCostUsd: 0,
+                            carbonPrice: safeCarbonPrice
+                        };
+                    }
+                    return window.State?.cbam || null;
+                }
+
+                // Sector regulado e importación Extra-UE -> UE (normalización de acentos y sinónimos)
+                const normalizedSector = String(sector || '')
+                    .toLowerCase()
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .trim();
+                const factorKey = normalizedSector.includes('acero')
+                    ? 'acero'
+                    : normalizedSector.includes('hidrogeno')
+                        ? 'hidrogeno'
+                        : normalizedSector.includes('electricidad')
+                            ? 'electricidad'
+                            : normalizedSector;
+                const factorSet = (typeof window !== 'undefined' && window.CBAM_FACTORS)
+                    ? (window.CBAM_FACTORS[factorKey] || window.CBAM_FACTORS.cemento)
+                    : { alto: 0.85, medio: 0.72, bajo: 0.58 };
+                const emissionFactor = factorSet?.alto || 0.85;
+                const embeddedEmissions = cargoQty * emissionFactor;
+                const totalCostEur = embeddedEmissions * safeCarbonPrice;
+                const unitCostEur = emissionFactor * safeCarbonPrice;
+
+                // Tasa de cambio EUR/USD
+                const rateUsdPerEur = (typeof usdToEurRate === 'function' && usdToEurRate() > 0)
+                    ? (1 / usdToEurRate())
+                    : 1.08;
+                const totalCostUsd = totalCostEur * rateUsdPerEur;
+                const unitCostUsd = unitCostEur * rateUsdPerEur;
+
+                const statusText = `Importación UE detectada: ${corridor.originCode} → ${corridor.destinationCode} · Sector: ${sector}`;
+                if (corridorBadgeEl) corridorBadgeEl.textContent = statusText;
+                if (corridorBadgeContainer) {
+                    corridorBadgeContainer.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-black uppercase bg-teal-700 text-white border border-teal-800 shadow-sm';
+                }
+                if (emissionsEl) {
+                    emissionsEl.textContent = `${embeddedEmissions.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tCO₂e`;
+                }
+                if (unitCostEl) {
+                    unitCostEl.textContent = `${unitCostEur.toFixed(2)} €/TM ($${unitCostUsd.toFixed(2)}/TM)`;
+                }
+                const formattedEur = formatCBAMEuro(totalCostEur, 0);
+                const formattedUsd = `$${Math.round(totalCostUsd).toLocaleString('en-US')}`;
+                if (totalCostEl) {
+                    totalCostEl.textContent = `${formattedEur} (${formattedUsd})`;
+                }
+                if (summaryCbamEl) {
+                    summaryCbamEl.textContent = `${formattedEur} (${formattedUsd})`;
+                }
+
+                if (window.State) {
+                    window.State.cbam = {
+                        applicable: true,
+                        statusReason: corridor.statusReason,
+                        corridor: `${corridor.originCode} → ${corridor.destinationCode}`,
+                        sector,
+                        emissionFactor,
+                        embeddedEmissions,
+                        unitCostEur,
+                        unitCostUsd,
+                        totalCostEur,
+                        totalCostUsd,
+                        carbonPrice: safeCarbonPrice
+                    };
+                }
+
+                return window.State?.cbam || null;
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function handleCbamSectorUserChange(val) {
+            const sectorEl = document.getElementById('product-sector');
+            const cbamSectorEl = document.getElementById('cbam-sector');
+            const messageEl = document.getElementById('cargo-auto-classification');
+            if (sectorEl) {
+                sectorEl.dataset.userModified = 'true';
+                sectorEl.disabled = false;
+                sectorEl.setAttribute('aria-disabled', 'false');
+            }
+            if (cbamSectorEl) {
+                cbamSectorEl.value = val;
+            }
+            if (messageEl) {
+                messageEl.textContent = val
+                    ? `Mercancía regulada por CBAM · Sector: ${val}`
+                    : 'Carga no regulada por CBAM · Sector: N/A';
+            }
+            if (typeof updateCBAMResult === 'function') updateCBAMResult();
+            if (typeof syncCBAMModuleFromCalculator === 'function') syncCBAMModuleFromCalculator();
+            if (typeof updateCBAMModuleView === 'function') updateCBAMModuleView();
+            if (typeof runEngine === 'function') runEngine();
+        }
+        window.handleCbamSectorUserChange = handleCbamSectorUserChange;
 
         function updateCargoAutoClassification(inputString) {
             try {
                 const messageEl = document.getElementById('cargo-auto-classification');
                 const cargoCategoryEl = document.getElementById('cargo-category');
                 const sectorEl = document.getElementById('product-sector');
+                const cbamSectorEl = document.getElementById('cbam-sector');
+                const manualSpecEl = document.getElementById('cargo-type-manual');
+                const cargoProductEl = document.getElementById('cargo-product');
+                const cargoTypeEl = document.getElementById('cargo-type');
+
+                const specLabel = (typeof window !== 'undefined' && window.getCargoTaxonomyLabel)
+                    ? window.getCargoTaxonomyLabel(manualSpecEl?.value)
+                    : (manualSpecEl?.options?.[manualSpecEl?.selectedIndex]?.text || manualSpecEl?.value || '');
+                const specCode = String(manualSpecEl?.value || '').trim();
+                const prodLabel = cargoProductEl?.value || '';
+                const catLabel = cargoTypeEl?.value || '';
+                const stateCommodity = (typeof window !== 'undefined' && window.State)
+                    ? (window.State.commodity || window.State.cargoProduct || window.State.cargo || '')
+                    : '';
+
+                const candidateString = [inputString, specLabel, prodLabel, catLabel, stateCommodity].filter(Boolean).join(' ');
+
                 const classifier = (typeof window !== 'undefined') ? window.autoClassifyCargo : null;
-                const result = typeof classifier === 'function' ? classifier(inputString) : null;
+                let result = typeof classifier === 'function' ? classifier(candidateString) : null;
+
+                // Regla explícita para capítulo 25 / cemento / clinker / big bags
+                const normCandidate = String(candidateString).toLowerCase();
+                const isCementExplicit = specCode === '10'
+                    || (normCandidate.includes('25') && (normCandidate.includes('cemento') || normCandidate.includes('clinker') || normCandidate.includes('clínker') || normCandidate.includes('yeso') || normCandidate.includes('cal')))
+                    || normCandidate.includes('cemento')
+                    || normCandidate.includes('cement')
+                    || normCandidate.includes('clinker')
+                    || normCandidate.includes('clínker');
+
+                if (!result && isCementExplicit) {
+                    result = {
+                        category: 'Minerals and Rocks',
+                        cbamSector: 'Cemento',
+                        keyword: 'cemento'
+                    };
+                } else if (result && isCementExplicit && result.cbamSector !== 'Cemento') {
+                    result.cbamSector = 'Cemento';
+                }
+
                 const regulatedSector = result?.cbamSector || '';
 
                 if (!messageEl && !cargoCategoryEl && !sectorEl) return result;
 
-                if (result && result.category) {
-                    if (cargoCategoryEl) cargoCategoryEl.value = result.category;
-                    if (messageEl) messageEl.textContent = `Clasificado automáticamente como: ${result.category} · CBAM: ${regulatedSector || 'N/A'}`;
-                    if (typeof updateCBAMResult === 'function') updateCBAMResult();
+                if (result && (result.category || regulatedSector)) {
+                    if (cargoCategoryEl && result.category) cargoCategoryEl.value = result.category;
+                    if (messageEl) {
+                        messageEl.textContent = regulatedSector
+                            ? `Mercancía regulada por CBAM · Sector: ${regulatedSector}`
+                            : `Clasificado automáticamente como: ${result.category || 'Mercancía'} · CBAM: N/A`;
+                    }
                 } else {
                     if (cargoCategoryEl) cargoCategoryEl.value = '';
                     if (messageEl) {
-                        messageEl.textContent = String(inputString || '').trim()
+                        messageEl.textContent = String(inputString || candidateString).trim()
                             ? 'Carga no regulada por CBAM · Sector: N/A'
                             : 'Campo obligatorio: especifica la carga para evaluar CBAM.';
                     }
                 }
+
                 if (sectorEl) {
-                    sectorEl.value = regulatedSector;
-                    sectorEl.disabled = !regulatedSector;
-                    sectorEl.setAttribute('aria-disabled', String(!regulatedSector));
+                    if (regulatedSector) {
+                        sectorEl.value = regulatedSector;
+                        sectorEl.disabled = false;
+                        sectorEl.setAttribute('aria-disabled', 'false');
+                    } else {
+                        if (sectorEl.dataset.userModified !== 'true') {
+                            sectorEl.value = '';
+                            sectorEl.disabled = true;
+                            sectorEl.setAttribute('aria-disabled', 'true');
+                        }
+                    }
                 }
+
+                if (cbamSectorEl && regulatedSector) {
+                    if (Array.from(cbamSectorEl.options).some(o => o.value === regulatedSector)) {
+                        cbamSectorEl.value = regulatedSector;
+                    } else if (regulatedSector === 'Acero' && Array.from(cbamSectorEl.options).some(o => o.value === 'Hierro/Acero')) {
+                        cbamSectorEl.value = 'Hierro/Acero';
+                    }
+                }
+
+                if (typeof updateCBAMResult === 'function') updateCBAMResult();
+                if (typeof syncCBAMModuleFromCalculator === 'function') syncCBAMModuleFromCalculator();
+                if (typeof updateCBAMModuleView === 'function') updateCBAMModuleView();
+
                 return result;
             } catch (error) {
                 return null;
@@ -66333,7 +66650,7 @@ function scheduleReactiveEngine() {
                     setVal('asb-delay-hours-main', State.delayHours !== undefined ? State.delayHours : 0);
                     setVal('apply-ets-surcharge', State.applyEtsSurcharge !== undefined ? State.applyEtsSurcharge : 'NO');
                     setVal('ets-route-type', State.etsRouteFactor !== undefined ? State.etsRouteFactor : 1);
-                    setVal('eu-carbon-price', resolveEuCarbonPrice(State.euCarbonPrice));
+                    setVal('eu-carbon-price', resolveEuCarbonPrice(State.euCarbonPrice).toFixed(2));
                     setVal('market-calibration-factor', State.marketCalibrationFactor !== undefined ? State.marketCalibrationFactor : 1);
 
                     // Actualizar el distintivo de clase de buque si existe el elemento
@@ -68370,7 +68687,7 @@ ADDITIONAL NOTES:
             setVal('asb-delay-hours-main', State.delayHours !== undefined ? State.delayHours : 0);
             setVal('apply-ets-surcharge', State.applyEtsSurcharge !== undefined ? State.applyEtsSurcharge : 'NO');
             setVal('ets-route-type', State.etsRouteFactor !== undefined ? State.etsRouteFactor : 1);
-            setVal('eu-carbon-price', resolveEuCarbonPrice(State.euCarbonPrice));
+            setVal('eu-carbon-price', resolveEuCarbonPrice(State.euCarbonPrice).toFixed(2));
             setVal('market-calibration-factor', State.marketCalibrationFactor !== undefined ? State.marketCalibrationFactor : 1);
 
             // Legacy dossiers may omit class; derive it from their DWT, never a previous badge.
@@ -79677,6 +79994,7 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
 
         function handleCargoCategoryChange() {
             onCargoCategoryChange();
+            if (typeof updateCargoAutoClassification === 'function') updateCargoAutoClassification();
         }
         const RITMOS_BASE_PUERTO = Object.freeze(Object.fromEntries(
             Object.entries(METHOD_LABEL_BY_VALUE).map(([methodValue, methodLabel]) => [
@@ -86665,16 +86983,21 @@ window.actualizarGrabCapacityVisibility = function() {
             autoClassifyCargo,
             calculateCBAMImpact as calculateCBAMImpactFromModule,
             evaluateCBAMOperation,
+            evaluateCBAMCorridor,
             updateCBAMState,
             generateCBAMRequirementsPDF,
             generateCBAMReportPDF,
             buildCBAMCommercialAnalysis,
             generateCBAMCommercialProformaPDF,
-            CBAM_FACTORS
+            CBAM_FACTORS,
+            EU_COUNTRIES,
+            EFTA_COUNTRIES
         } from './cbam-module.js';
         window.CBAM_FACTORS = CBAM_FACTORS;
+        window.EU_COUNTRIES = EU_COUNTRIES;
+        window.EFTA_COUNTRIES = EFTA_COUNTRIES;
         window.autoClassifyCargo = autoClassifyCargo;
-        window.evaluateCBAMOperation = evaluateCBAMOperation;
+        window.evaluateCBAMCorridor = evaluateCBAMCorridor;
         window.updateCBAMState = updateCBAMState;
         window.generateCBAMRequirementsPDF = generateCBAMRequirementsPDF;
         window.generateCBAMReportPDF = generateCBAMReportPDF;
