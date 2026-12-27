@@ -46,7 +46,7 @@ const fleetHandler = loadTs('./netlify/functions/owner-fleet.ts').default;
 const circularDbModule = loadTs('./netlify/functions/_shared/circular-offers-db.ts');
 const { resetTableEnsuredCache } = circularDbModule;
 const syncModule = loadTs('./netlify/functions/_shared/owner-fleet-sync.ts');
-const { resolveVerifiedCompanyFromInvites, syncVerifiedOwnerFleet } = syncModule;
+const { resolveVerifiedCompanyFromInvites, syncVerifiedOwnerFleet, normalizeCompanyName } = syncModule;
 
 async function setupTestDb() {
   const pglite = new PGlite();
@@ -1095,4 +1095,375 @@ test('11. Modo Demo 1-Clic: x-role SUPER_ADMIN, OWNER y CHARTERER responden 200 
   } finally {
     delete process.env.DISABLE_DEMO_FALLBACK;
   }
+});
+
+// ---------------------------------------------------------------------------
+// TEST 12: Normalización de razones sociales internacionales y no-colisión
+// ---------------------------------------------------------------------------
+test('12. Normalización de razón social internacional (CNAN MED SPA -> CNAN MED con variantes) sin colisionar con CNAN EL DJAZAIR', () => {
+  // Variantes de CNAN MED
+  assert.equal(normalizeCompanyName('CNAN MED SPA'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('CNAN-MED'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('CNAN MED S.P.A.'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('CNAN MED S.P.A'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('CNAN-MED SPA'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('cnan med spa'), 'CNAN MED');
+  assert.equal(normalizeCompanyName('CNAN_MED_S.P.A.'), 'CNAN MED');
+
+  // Razón social hermana independiente
+  assert.equal(normalizeCompanyName('CNAN EL DJAZAIR'), 'CNAN EL DJAZAIR');
+
+  // Verificación estricta de NO colisión
+  assert.notEqual(
+    normalizeCompanyName('CNAN MED SPA'),
+    normalizeCompanyName('CNAN EL DJAZAIR'),
+    'CNAN MED SPA jamás debe colisionar con la empresa hermana CNAN EL DJAZAIR'
+  );
+
+  // Verificación de sufijos legales internacionales adicionales
+  assert.equal(normalizeCompanyName('TOTAL ENERGIES SARL'), 'TOTAL ENERGIES');
+  assert.equal(normalizeCompanyName('CMA CGM SAS'), 'CMA CGM');
+  assert.equal(normalizeCompanyName('MEDITERRANEAN SHIPPING COMPANY SRL'), 'MEDITERRANEAN SHIPPING');
+  assert.equal(normalizeCompanyName('NAVIERA ATLANTICO SUR SL'), 'NAVIERA ATLANTICO SUR');
+  assert.equal(normalizeCompanyName('NAVIERA DEL NORTE S.L.'), 'NAVIERA DEL NORTE');
+  assert.equal(normalizeCompanyName('ARKLOW SHIPPING ULC'), 'ARKLOW SHIPPING');
+  assert.equal(normalizeCompanyName('NORDEN AS'), 'NORDEN');
+  assert.equal(normalizeCompanyName('MAERSK LINE A/S'), 'MAERSK LINE');
+  assert.equal(normalizeCompanyName('OLDENDORFF CARRIERS GMBH'), 'OLDENDORFF CARRIERS');
+  assert.equal(normalizeCompanyName('VOPAK B.V.'), 'VOPAK');
+  assert.equal(normalizeCompanyName('GLENCORE PLC'), 'GLENCORE');
+  assert.equal(normalizeCompanyName('HAPAG-LLOYD AG'), 'HAPAG LLOYD');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 13: Disparo idempotente de autolink bajo demanda en /fleet (0 buques)
+// ---------------------------------------------------------------------------
+test('13. Disparo idempotente de autolink bajo demanda en GET /api/v1/owner/fleet para CNAN MED SPA con 0 buques iniciales', async () => {
+  const db = await setupTestDb();
+
+  // 1. Insertar las 5 unidades reales de CNAN MED SPA en vessels_master (owner_company_id = 1173)
+  const cnanVessels = [
+    { imo: 9760615, name: 'TAMANRASSET', type: 'CONTAINER SHIP', dwt: 23354 },
+    { imo: 9845051, name: 'CIRTA', type: 'CONTAINER SHIP', dwt: 22970 },
+    { imo: 9845063, name: 'DJANET', type: 'Container Ship', dwt: 22700 },
+    { imo: 9685085, name: 'TITTERI', type: 'GENERAL CARGO', dwt: 11815 },
+    { imo: 9393230, name: 'GOURAYA', type: 'GENERAL CARGO', dwt: 9822 },
+  ];
+
+  for (const v of cnanVessels) {
+    await db.query(`
+      INSERT INTO vessels_master (
+        imo_number, vessel_name, dwt, vessel_type, draft_meters, flag, year_built,
+        owner_company_id, owner_manager
+      ) VALUES (
+        $1, $2, $3, $4, 8.5, 'DZ', 2017, 1173, 'CNAN MED SPA'
+      );
+    `, [v.imo, v.name, v.dwt, v.type]);
+  }
+
+  // 2. Insertar buques de la empresa hermana CNAN EL DJAZAIR (owner_company_id = 3183)
+  for (let i = 1; i <= 3; i++) {
+    await db.query(`
+      INSERT INTO vessels_master (
+        imo_number, vessel_name, dwt, vessel_type, draft_meters, flag, year_built,
+        owner_company_id, owner_manager
+      ) VALUES (
+        $1, $2, 12000, 'Bulk Carrier', 7.5, 'DZ', 2015, 3183, 'CNAN EL DJAZAIR'
+      );
+    `, [9500000 + i, `CNAN EL DJAZAIR ${i}`]);
+  }
+
+  // 3. Fichas en maritime_companies
+  await db.query(`
+    INSERT INTO maritime_companies (id, company_name, normalized_name, domain, fleet_count)
+    VALUES
+      (1173, 'CNAN MED SPA', 'CNAN MED SPA', 'cnanmed.dz', 5),
+      (3183, 'CNAN EL DJAZAIR', 'CNAN EL DJAZAIR', 'cnaneldjazair.dz', 3);
+  `);
+
+  // 4. Crear organización y usuario CNAN MED SPA con 0 buques y linked_company_id = null
+  const cnanOrgId = 'ba243bc0-aca2-4a25-a82a-7d0dacbe9968';
+  const cnanUserId = '66539101-0324-4241-85d9-a7705149cba8';
+
+  await db.query(`
+    INSERT INTO organizations (id, name, org_type, linked_company_id, subscription_status, vetting_status)
+    VALUES ($1, 'CNAN MED SPA', 'OWNER', NULL, 'TRIAL', 'PENDING');
+  `, [cnanOrgId]);
+
+  const saltCnan = nodeCrypto.randomBytes(16).toString('hex');
+  const keyCnan = nodeCrypto.scryptSync('password123', saltCnan, 64).toString('hex');
+  const hashCnan = `scrypt:${saltCnan}:${keyCnan}`;
+
+  await db.query(`
+    INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
+    VALUES ($1, $2, 'prueba.cnanmed1@chartercorepro.com', $3, 'CNAN MED SPA Operaciones', 'OWNER', true);
+  `, [cnanUserId, cnanOrgId, hashCnan]);
+
+  // Verificar estado inicial: 0 buques en owner_vessel_positions
+  const initPositions = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [cnanOrgId]);
+  assert.equal(initPositions.rows[0].total, 0, 'Inicialmente la organización tiene 0 buques');
+
+  // 5. PRIMERA LLAMADA: GET /api/v1/owner/fleet dispara el autolink bajo demanda
+  const fleetReq1 = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${cnanUserId}`,
+      'x-user-id': cnanUserId,
+    },
+  });
+
+  const fleetRes1 = await fleetHandler(fleetReq1, {});
+  const fleetData1 = await fleetRes1.json();
+
+  assert.equal(fleetRes1.status, 200);
+  assert.equal(fleetData1.success, true);
+  assert.equal(fleetData1.fleet.length, 5, 'Debe devolver los 5 buques de CNAN MED SPA sin excluir por tipo de buque');
+
+  const returnedNames = fleetData1.fleet.map((v) => v.vesselName).sort();
+  assert.deepEqual(
+    returnedNames,
+    ['CIRTA', 'DJANET', 'GOURAYA', 'TAMANRASSET', 'TITTERI'].sort(),
+    'Deben coincidir exactamente los 5 buques de CNAN MED SPA'
+  );
+
+  // Verificar que NO absorbió ningún buque de la empresa hermana CNAN EL DJAZAIR
+  assert.ok(
+    !fleetData1.fleet.some((v) => v.vesselName.includes('EL DJAZAIR')),
+    'No debe absorber buques de la empresa hermana CNAN EL DJAZAIR'
+  );
+
+  // Verificar persistencia de linked_company_id = '1173'
+  const orgAfter = await db.query('SELECT linked_company_id FROM organizations WHERE id = $1;', [cnanOrgId]);
+  assert.equal(orgAfter.rows[0].linked_company_id, '1173', 'Debe persistir linked_company_id 1173');
+
+  // Verificar que owner_vessel_positions contiene exactamente 5 registros
+  const posAfter1 = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [cnanOrgId]);
+  assert.equal(posAfter1.rows[0].total, 5, 'owner_vessel_positions debe tener 5 buques');
+
+  // 6. SEGUNDA LLAMADA: Idempotencia estricta sin duplicar buques
+  const fleetReq2 = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${cnanUserId}`,
+      'x-user-id': cnanUserId,
+    },
+  });
+
+  const fleetRes2 = await fleetHandler(fleetReq2, {});
+  const fleetData2 = await fleetRes2.json();
+
+  assert.equal(fleetRes2.status, 200);
+  assert.equal(fleetData2.fleet.length, 5, 'La segunda llamada debe devolver exactamente los mismos 5 buques');
+
+  const posAfter2 = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [cnanOrgId]);
+  assert.equal(posAfter2.rows[0].total, 5, 'La segunda llamada no debe duplicar buques en la base de datos');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 14: Anti-suplantación estricta: intruso@gmail.com (0 buques) vs prueba.cnanmed1@chartercorepro.com (5 buques)
+// ---------------------------------------------------------------------------
+test('14. Anti-suplantación estricta por razón social: intruso@gmail.com obtiene 0 buques y linked_company_id = null; prueba.cnanmed1@chartercorepro.com obtiene 5 buques', async () => {
+  const db = await setupTestDb();
+
+  // 1. Ficha en maritime_companies para CNAN MED SPA
+  await db.query(`
+    INSERT INTO maritime_companies (id, company_name, normalized_name, domain, fleet_count, desk_email)
+    VALUES (1173, 'CNAN MED SPA', 'CNAN MED SPA', 'cnanmed.dz', 5, 'commercial@cnanmed.dz');
+  `);
+
+  // 2. 5 buques en vessels_master vinculados a company_id = 1173
+  const cnanVessels = [
+    { imo: 9760615, name: 'TAMANRASSET', type: 'CONTAINER SHIP', dwt: 23354 },
+    { imo: 9845051, name: 'CIRTA', type: 'CONTAINER SHIP', dwt: 22970 },
+    { imo: 9845063, name: 'DJANET', type: 'Container Ship', dwt: 22700 },
+    { imo: 9685085, name: 'TITTERI', type: 'GENERAL CARGO', dwt: 11815 },
+    { imo: 9393230, name: 'GOURAYA', type: 'GENERAL CARGO', dwt: 9822 },
+  ];
+
+  for (const v of cnanVessels) {
+    await db.query(`
+      INSERT INTO vessels_master (
+        imo_number, vessel_name, dwt, vessel_type, draft_meters, flag, year_built,
+        owner_company_id, owner_manager
+      ) VALUES (
+        $1, $2, $3, $4, 8.5, 'DZ', 2017, 1173, 'CNAN MED SPA'
+      );
+    `, [v.imo, v.name, v.dwt, v.type]);
+  }
+
+  // 3. Intruso con correo público se registra indicando company_name: 'CNAN MED SPA'
+  const intrusoReq = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'intruso@gmail.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN MED SPA',
+    }),
+  });
+
+  const intrusoRes = await authHandler(intrusoReq, {});
+  const intrusoData = await intrusoRes.json();
+
+  assert.equal(intrusoRes.status, 200);
+  assert.equal(intrusoData.success, true);
+  assert.equal(intrusoData.synced_vessels_count, 0, 'Intruso con correo público no debe vincular buques');
+  assert.equal(intrusoData.organization.linked_company_id, null, 'linked_company_id debe ser null para correo público');
+
+  const intrusoOrgId = intrusoData.organization.id;
+  const intrusoUserId = intrusoData.user.id;
+
+  // Comprobar que en la base de datos la organización del intruso no tiene linked_company_id
+  const orgCheckIntruso = await db.query('SELECT linked_company_id FROM organizations WHERE id = $1;', [intrusoOrgId]);
+  assert.equal(orgCheckIntruso.rows[0].linked_company_id, null);
+
+  // Intruso consulta GET /api/v1/owner/fleet
+  const intrusoFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${intrusoUserId}`,
+      'x-user-id': intrusoUserId,
+    },
+  });
+
+  const intrusoFleetRes = await fleetHandler(intrusoFleetReq, {});
+  const intrusoFleetData = await intrusoFleetRes.json();
+
+  assert.equal(intrusoFleetRes.status, 200);
+  assert.equal(intrusoFleetData.fleet.length, 0, 'Torre de Control debe devolver 0 buques para el intruso');
+
+  const intrusoPositions = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [intrusoOrgId]);
+  assert.equal(intrusoPositions.rows[0].total, 0, 'El intruso no debe tener posiciones insertadas en la base de datos');
+
+  // 4. Usuario autorizado en dominio de plataforma (@chartercorepro.com) se registra indicando company_name: 'CNAN MED SPA'
+  const legitimateReq = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'prueba.cnanmed1@chartercorepro.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN MED SPA',
+    }),
+  });
+
+  const legitimateRes = await authHandler(legitimateReq, {});
+  const legitimateData = await legitimateRes.json();
+
+  assert.equal(legitimateRes.status, 200);
+  assert.equal(legitimateData.success, true);
+  assert.equal(legitimateData.synced_vessels_count, 5, 'Cuenta autorizada en plataforma debe sincronizar los 5 buques');
+  assert.equal(legitimateData.organization.linked_company_id, '1173', 'linked_company_id debe ser 1173');
+
+  const legitOrgId = legitimateData.organization.id;
+  const legitUserId = legitimateData.user.id;
+
+  // Consulta a Torre de Control
+  const legitFleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${legitUserId}`,
+      'x-user-id': legitUserId,
+    },
+  });
+
+  const legitFleetRes = await fleetHandler(legitFleetReq, {});
+  const legitFleetData = await legitFleetRes.json();
+
+  assert.equal(legitFleetRes.status, 200);
+  assert.equal(legitFleetData.fleet.length, 5, 'Torre de Control debe mostrar los 5 buques para la cuenta autorizada');
+
+  const legitPositions = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [legitOrgId]);
+  assert.equal(legitPositions.rows[0].total, 5, 'Deben existir exactamente 5 posiciones en la base de datos para la cuenta autorizada');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 15: Esquema mínimo en maritime_companies sin normalized_name ni domain
+// ---------------------------------------------------------------------------
+test('15. Esquema mínimo en maritime_companies sin normalized_name ni domain: CNAN MED SPA resuelve id = 1173 y sincroniza 5 buques sin undefined_column', async () => {
+  const db = await setupTestDb();
+
+  // Recrear maritime_companies estrictamente con esquema mínimo (sin normalized_name, domain ni fleet_count)
+  await db.query(`DROP TABLE IF EXISTS maritime_companies CASCADE;`);
+  await db.query(`
+    CREATE TABLE maritime_companies (
+      id integer PRIMARY KEY,
+      company_name text NOT NULL,
+      desk_email text,
+      website text
+    );
+  `);
+
+  // Insertar fila para CNAN MED SPA usando website en lugar de domain
+  await db.query(`
+    INSERT INTO maritime_companies (id, company_name, desk_email, website)
+    VALUES (1173, 'CNAN MED SPA', 'commercial@cnanmed.dz', 'https://cnanmed.dz');
+  `);
+
+  // 5 buques en vessels_master vinculados a company_id = 1173
+  const cnanVessels = [
+    { imo: 9760615, name: 'TAMANRASSET', type: 'CONTAINER SHIP', dwt: 23354 },
+    { imo: 9845051, name: 'CIRTA', type: 'CONTAINER SHIP', dwt: 22970 },
+    { imo: 9845063, name: 'DJANET', type: 'Container Ship', dwt: 22700 },
+    { imo: 9685085, name: 'TITTERI', type: 'GENERAL CARGO', dwt: 11815 },
+    { imo: 9393230, name: 'GOURAYA', type: 'GENERAL CARGO', dwt: 9822 },
+  ];
+
+  for (const v of cnanVessels) {
+    await db.query(`
+      INSERT INTO vessels_master (
+        imo_number, vessel_name, dwt, vessel_type, draft_meters, flag, year_built,
+        owner_company_id, owner_manager
+      ) VALUES (
+        $1, $2, $3, $4, 8.5, 'DZ', 2017, 1173, 'CNAN MED SPA'
+      );
+    `, [v.imo, v.name, v.dwt, v.type]);
+  }
+
+  // Registro con correo de plataforma y empresa CNAN MED SPA
+  const regReq = new Request('http://localhost/api/v1/owner/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'prueba.cnanmed1@chartercorepro.com',
+      password: 'password123',
+      role: 'OWNER',
+      company_name: 'CNAN MED SPA',
+    }),
+  });
+
+  const regRes = await authHandler(regReq, {});
+  const regData = await regRes.json();
+
+  assert.equal(regRes.status, 200);
+  assert.equal(regData.success, true);
+  assert.equal(regData.synced_vessels_count, 5, 'Debe sincronizar 5 buques con esquema mínimo');
+  assert.equal(regData.organization.linked_company_id, '1173');
+
+  const orgId = regData.organization.id;
+  const userId = regData.user.id;
+
+  // Consulta a Torre de Control y verificación de sync_diagnostics
+  const fleetReq = new Request('http://localhost/api/v1/owner/fleet', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${userId}`,
+      'x-user-id': userId,
+    },
+  });
+
+  const fleetRes = await fleetHandler(fleetReq, {});
+  const fleetData = await fleetRes.json();
+
+  assert.equal(fleetRes.status, 200);
+  assert.equal(fleetData.success, true);
+  assert.equal(fleetData.fleet.length, 5, 'Torre de Control debe devolver los 5 buques');
+  assert.ok(fleetData.sync_diagnostics, 'Debe incluir sync_diagnostics');
+  assert.equal(fleetData.sync_diagnostics.linked_company_id, '1173');
+  assert.equal(fleetData.sync_diagnostics.last_error, null, 'No debe haber errores SQL');
+
+  // Comprobar que en la base de datos se persistieron exactamente las 5 posiciones
+  const posCheck = await db.query('SELECT COUNT(*)::integer AS total FROM owner_vessel_positions WHERE organization_id = $1;', [orgId]);
+  assert.equal(posCheck.rows[0].total, 5);
 });

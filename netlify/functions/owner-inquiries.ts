@@ -1317,39 +1317,44 @@ export default async (request: Request, context: Context) => {
       const combinedInquiries = [...inquiries, ...guestInquiries];
       combinedInquiries.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-      // Sincronización de Historial de Recaps para Armador (Zero-Leak)
+      // Sincronización de Historial de Recaps para Armador (Multi-Tenant & Zero-Leak)
       let portalRecaps: any[] = [];
       try {
-        const apiOrigin = process.env.DATABRIDGE_API_URL || process.env.DATABRIDGE_ORIGIN || 'https://calm-shortbread-55bcfc.netlify.app';
-        const apiKey = process.env.DATABRIDGE_API_KEY || '';
-        const bridgeHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (apiKey) bridgeHeaders['x-api-key'] = apiKey;
+        if (effectiveOrgId) {
+          // 1. Fixture recaps vinculados a consultas pertenecientes a esta organización armadora
+          const frRes = await pool.query(`
+            SELECT fr.*, ci.pol_name, ci.pod_name, ci.cargo_product, ci.cargo_qty_mt, ci.freight_terms
+            FROM fixture_recaps fr
+            JOIN cargo_inquiries ci ON fr.inquiry_id = ci.id
+            WHERE ci.owner_org_id = $1
+            ORDER BY fr.updated_at DESC, fr.id DESC
+            LIMIT 50;
+          `, [effectiveOrgId]);
 
-        const upstreamRecapsUrl = `${apiOrigin}/api/broker-fixtures?viewer=owner`;
-        let recapsRes = await fetch(upstreamRecapsUrl, {
-          method: 'GET',
-          headers: bridgeHeaders,
-          signal: AbortSignal.timeout(2500),
-        }).catch(() => null);
+          // 2. Broker fixtures vinculados a consultas de esta organización con circuito de recap
+          const bfRes = await pool.query(`
+            SELECT bf.*
+            FROM broker_fixtures bf
+            JOIN cargo_inquiries ci ON (bf.charterer_cargo_id = ci.id::text OR bf.id::text = ci.broker_fixture_id::text)
+            WHERE ci.owner_org_id = $1
+              AND (bf.owner_recap_status IS NOT NULL OR bf.final_recap_sent_at IS NOT NULL)
+            ORDER BY bf.updated_at DESC
+            LIMIT 50;
+          `, [effectiveOrgId]);
 
-        // Fallback silencioso a /recaps si broker-fixtures no respondió ok
-        if (!recapsRes || !recapsRes.ok) {
-          recapsRes = await fetch(`${apiOrigin}/api/broker-fixtures/recaps?viewer=owner`, {
-            method: 'GET',
-            headers: bridgeHeaders,
-            signal: AbortSignal.timeout(2000),
-          }).catch(() => null);
-        }
-
-        if (recapsRes && recapsRes.ok) {
-          const recapsData = await recapsRes.json().catch(() => ({}));
-          const rawList = Array.isArray(recapsData.recaps)
-            ? recapsData.recaps
-            : (Array.isArray(recapsData.recap_history) ? recapsData.recap_history : (Array.isArray(recapsData.fixtures) ? recapsData.fixtures.flatMap((f: any) => f.recaps || f.recap_history || []).filter(Boolean) : []));
-          portalRecaps = rawList.map((r: any) => sanitizeRecapForPortal(r, 'owner')).filter(Boolean);
+          const combinedRaw = [...(frRes.rows || []), ...(bfRes.rows || [])];
+          const seenIds = new Set<string>();
+          for (const raw of combinedRaw) {
+            const sanitized = sanitizeRecapForPortal(raw, 'owner');
+            if (sanitized && sanitized.id && !seenIds.has(String(sanitized.id))) {
+              seenIds.add(String(sanitized.id));
+              portalRecaps.push(sanitized);
+            }
+          }
         }
       } catch (err) {
-        console.warn('[owner-inquiries] Fallback seguro a [] para recaps:', err);
+        console.warn('[owner-inquiries] Note querying owner-scoped recaps:', err);
+        portalRecaps = [];
       }
 
       return Response.json({

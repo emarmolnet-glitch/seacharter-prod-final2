@@ -356,7 +356,7 @@ export default async (request: Request, _context: Context) => {
 
         if (targetRole === 'OWNER') {
           try {
-            const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, requestedRef);
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, requestedRef, companyName);
             verifiedCompanyId = resolved.verifiedCompanyId;
             offeredImos = resolved.offeredImos;
 
@@ -373,7 +373,7 @@ export default async (request: Request, _context: Context) => {
             }
 
             if (verifiedCompanyId || offeredImos.length > 0) {
-              const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, verifiedCompanyId, offeredImos);
+              const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, verifiedCompanyId, offeredImos, companyName);
               synced_vessels_count = syncRes.synced_vessels_count;
             }
           } catch (circErr) {
@@ -584,9 +584,9 @@ export default async (request: Request, _context: Context) => {
             }
           } catch (_) {}
 
-          // 2. Resolver empresa verificada desde invitaciones (orden estricto anti-suplantación)
+          // 2. Resolver empresa verificada desde invitaciones o razón social (orden estricto anti-suplantación)
           const loginClaimedRef = String(body.ref || url.searchParams.get('ref') || '').trim();
-          const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, loginClaimedRef);
+          const resolved = await resolveVerifiedCompanyFromInvites(pool, user.email, loginClaimedRef, user.org_name);
           const verifiedCompanyId = resolved.verifiedCompanyId;
           const offeredImos = resolved.offeredImos;
 
@@ -647,7 +647,7 @@ export default async (request: Request, _context: Context) => {
 
           // 3. Sincronizar flota verificada si existe company_id o buques ofertados
           if (effectiveLinkedCompanyId || offeredImos.length > 0) {
-            const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, effectiveLinkedCompanyId, offeredImos);
+            const syncRes = await syncVerifiedOwnerFleet(pool, user.organization_id, effectiveLinkedCompanyId, offeredImos, user.org_name);
             synced_vessels_count = syncRes.synced_vessels_count;
           }
         } catch (syncErr: any) {

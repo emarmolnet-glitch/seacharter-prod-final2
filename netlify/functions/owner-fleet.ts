@@ -1,7 +1,7 @@
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { authenticateOwnerRequest, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
-import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites } from './_shared/owner-fleet-sync.js';
+import { syncVerifiedOwnerFleet, ensureFleetSyncColumns, resolveVerifiedCompanyFromInvites, normalizeCompanyName } from './_shared/owner-fleet-sync.js';
 import { classifyVesselAisIntelligence, computeFleetAisSummary, buildVesselOpenSuggestion } from './_shared/ais-draft-intelligence.js';
 
 export default async (request: Request, context: Context) => {
@@ -52,24 +52,35 @@ export default async (request: Request, context: Context) => {
 
     let positions = positionsRes.rows;
 
-    // Si aún no tiene buques registrados pero tiene invitación o linked_company_id verificado, sincronizar su flota automáticamente
+    let autolinkAttempted = false;
+    let autolinkSyncedCount = positions.length;
+    let autolinkLastError: string | null = null;
+    let currentLinkedCompanyId: string | null = null;
+    const orgNameNormalized = normalizeCompanyName(session.orgName || '');
+
+    // Si aún no tiene buques registrados pero tiene invitación, linked_company_id o razón social verificada, sincronizar su flota automáticamente
     if (positions.length === 0) {
+      autolinkAttempted = true;
       try {
         await ensureFleetSyncColumns(pool);
 
         const orgRes = await pool.query(
-          `SELECT linked_company_id FROM organizations WHERE id = $1;`,
+          `SELECT name, linked_company_id FROM organizations WHERE id = $1;`,
           [effectiveOrgId]
         );
-        let targetCompanyId = orgRes.rows[0]?.linked_company_id || null;
+        const orgRow = orgRes.rows[0];
+        let targetCompanyId = orgRow?.linked_company_id || null;
+        currentLinkedCompanyId = targetCompanyId;
+        const orgName = orgRow?.name || session.orgName || '';
         let offeredImos: string[] = [];
 
         // Si linked_company_id es NULL o no tiene buques en vessels_master, auto-resolver o autocurar
-        if (session.email) {
+        if (session.email || orgName) {
           if (!targetCompanyId) {
-            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email || '', null, orgName);
             if (resolved.verifiedCompanyId) {
               targetCompanyId = resolved.verifiedCompanyId;
+              currentLinkedCompanyId = targetCompanyId;
               try {
                 await pool.query(
                   `UPDATE organizations SET linked_company_id = $1 WHERE id = $2 AND linked_company_id IS NULL;`,
@@ -92,7 +103,7 @@ export default async (request: Request, context: Context) => {
             } catch (_) {}
 
             if (!currentHasVessels) {
-              const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+              const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email || '', null, orgName);
               if (resolved.verifiedCompanyId && resolved.verifiedCompanyId !== targetCompanyId) {
                 try {
                   await pool.query(
@@ -100,6 +111,7 @@ export default async (request: Request, context: Context) => {
                     [resolved.verifiedCompanyId, effectiveOrgId]
                   );
                   targetCompanyId = resolved.verifiedCompanyId;
+                  currentLinkedCompanyId = targetCompanyId;
                   offeredImos = resolved.offeredImos || [];
                 } catch (upErr) {
                   console.warn('[owner-fleet] Note updating healed linked_company_id:', upErr);
@@ -110,13 +122,15 @@ export default async (request: Request, context: Context) => {
         }
 
         if (targetCompanyId || offeredImos.length > 0) {
-          let syncRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, targetCompanyId, offeredImos);
+          let syncRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, targetCompanyId, offeredImos, orgName);
+          autolinkSyncedCount = syncRes.synced_vessels_count;
+          if (syncRes.error) autolinkLastError = syncRes.error;
 
           // Autocuración: si dio 0 buques pero resolveVerifiedCompanyFromInvites resolvió un verifiedCompanyId distinto con buques:
           if (syncRes.synced_vessels_count === 0 && session.email) {
-            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email);
+            const resolved = await resolveVerifiedCompanyFromInvites(pool, session.email, null, orgName);
             if (resolved.verifiedCompanyId && resolved.verifiedCompanyId !== targetCompanyId) {
-              const healRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, resolved.verifiedCompanyId, resolved.offeredImos);
+              const healRes = await syncVerifiedOwnerFleet(pool, effectiveOrgId, resolved.verifiedCompanyId, resolved.offeredImos, orgName);
               if (healRes.synced_vessels_count > 0) {
                 try {
                   await pool.query(
@@ -124,7 +138,9 @@ export default async (request: Request, context: Context) => {
                     [resolved.verifiedCompanyId, effectiveOrgId]
                   );
                   targetCompanyId = resolved.verifiedCompanyId;
+                  currentLinkedCompanyId = targetCompanyId;
                   syncRes = healRes;
+                  autolinkSyncedCount = healRes.synced_vessels_count;
                 } catch (healErr) {
                   console.warn('[owner-fleet] Note updating healed linked_company_id on fleet fetch:', healErr);
                 }
@@ -151,11 +167,21 @@ export default async (request: Request, context: Context) => {
               ORDER BY p.open_date ASC, p.updated_at DESC;
             `, [effectiveOrgId]);
             positions = rePositionsRes.rows;
+            autolinkSyncedCount = positions.length;
           }
         }
       } catch (syncErr: any) {
+        autolinkLastError = syncErr?.message ? String(syncErr.message) : String(syncErr);
         console.warn('[owner-fleet] Note syncing fleet on demand:', syncErr?.message || syncErr);
       }
+    } else {
+      try {
+        const orgRes = await pool.query(
+          `SELECT linked_company_id FROM organizations WHERE id = $1;`,
+          [effectiveOrgId]
+        );
+        currentLinkedCompanyId = orgRes.rows[0]?.linked_company_id || null;
+      } catch (_) {}
     }
 
     // 2. Fetch all voyages for this organization (or matching IMO)
@@ -575,6 +601,13 @@ export default async (request: Request, context: Context) => {
         email: session.email,
         fullName: session.fullName,
         role: session.role,
+      },
+      sync_diagnostics: {
+        linked_company_id: currentLinkedCompanyId,
+        org_name_normalized: orgNameNormalized,
+        autolink_attempted: autolinkAttempted,
+        synced_count: autolinkSyncedCount,
+        last_error: autolinkLastError,
       },
       fleet,
       voyages,
