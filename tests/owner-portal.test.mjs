@@ -34,6 +34,7 @@ const fleetHandler = loadTs('./netlify/functions/owner-fleet.ts').default;
 const positionsHandler = loadTs('./netlify/functions/owner-positions.ts').default;
 const inquiriesHandler = loadTs('./netlify/functions/owner-inquiries.ts').default;
 const authHandler = loadTs('./netlify/functions/owner-auth.ts').default;
+const recapsHandler = loadTs('./netlify/functions/owner-recaps.ts').default;
 
 const workspaceSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
 const trustBadgeSource = readFileSync(new URL('../src/components/OwnerChartererTrustBadge.jsx', import.meta.url), 'utf8');
@@ -540,4 +541,74 @@ test('18. El globo del Portal de Armador monta con restoreRouteState: false y no
     /seacharter:session-reset/,
     'OwnerPortalWorkspace debe suscribirse a seacharter:session-reset'
   );
+});
+
+test('19. owner-recaps exige autenticación y filtra estrictamente por organization_id de sesión (0 recaps para cuenta nueva)', async () => {
+  // 1. Petición sin autenticación es rechazada con HTTP 401
+  process.env.DISABLE_DEMO_FALLBACK = 'true';
+  try {
+    const unauthReq = new Request('http://localhost/api/v1/owner/recaps', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+    });
+    const unauthRes = await recapsHandler(unauthReq, {});
+    assert.equal(unauthRes.status, 401, 'Petición sin autenticación debe retornar 401');
+  } finally {
+    delete process.env.DISABLE_DEMO_FALLBACK;
+  }
+
+  // 2. Armador recién registrado con 0 operaciones obtiene exactamente 0 recaps
+  const newOrgId = 'ba243bc0-aca2-4a25-a82a-7d0dacbe9968';
+  const newUserId = '66539101-0324-4241-85d9-a7705149cba8';
+  const authReq = new Request('http://localhost/api/v1/owner/recaps', {
+    method: 'GET',
+    headers: {
+      'Accept': 'application/json',
+      'x-role': 'OWNER',
+      'x-organization-id': newOrgId,
+      'x-user-id': newUserId,
+    },
+  });
+
+  const authRes = await recapsHandler(authReq, {});
+  assert.equal(authRes.status, 200);
+  const data = await authRes.json();
+  assert.equal(data.success, true);
+  assert.equal(data.organizationId, newOrgId);
+  assert.equal(data.count, 0, 'Organización nueva sin operaciones debe tener exactamente 0 recaps');
+  assert.deepEqual(data.recaps, [], 'Recaps debe ser una lista vacía');
+
+  // 3. Intento de fuga multi-tenant: Armador intenta consultar recaps de otra organización en query param
+  const crossTenantReq = new Request('http://localhost/api/v1/owner/recaps?organization_id=foreign-org-999', {
+    method: 'GET',
+    headers: {
+      'Accept': 'application/json',
+      'x-role': 'OWNER',
+      'x-organization-id': newOrgId,
+      'x-user-id': newUserId,
+    },
+  });
+  const crossRes = await recapsHandler(crossTenantReq, {});
+  assert.equal(crossRes.status, 200);
+  const crossData = await crossRes.json();
+  assert.equal(crossData.organizationId, newOrgId, 'No debe aceptar organization_id ajeno en query para rol OWNER');
+  assert.equal(crossData.count, 0, 'No debe retornar recaps de organizaciones ajenas');
+
+  // 4. owner-inquiries también devuelve recaps = [] para la cuenta nueva si se ejecutan pruebas de DB en vivo
+  if (process.env.ALLOW_LIVE_DB_TESTS === 'true') {
+    const inqReq = new Request('http://localhost/api/v1/owner/inquiries', {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'x-role': 'OWNER',
+        'x-organization-id': newOrgId,
+        'x-user-id': newUserId,
+      },
+    });
+    const inqRes = await inquiriesHandler(inqReq, {});
+    assert.equal(inqRes.status, 200);
+    const inqData = await inqRes.json();
+    assert.equal(inqData.success, true);
+    assert.deepEqual(inqData.recaps, [], 'owner-inquiries debe retornar recaps vacíos para cuenta nueva');
+  }
 });

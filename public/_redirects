@@ -27,6 +27,8 @@
 /api/v1/owner/positions/* /.netlify/functions/owner-positions 200!
 /api/v1/owner/pol-radar /.netlify/functions/owner-pol-radar 200!
 /api/v1/owner/pol-radar/* /.netlify/functions/owner-pol-radar 200!
+/api/v1/owner/recaps /.netlify/functions/owner-recaps 200!
+/api/v1/owner/recaps/* /.netlify/functions/owner-recaps 200!
 /api/v1/charterer/kyc-onboarding /.netlify/functions/charterer-kyc-onboarding 200!
 /api/v1/charterer /.netlify/functions/charterer-portal 200!
 /api/v1/charterer/* /.netlify/functions/charterer-portal 200!

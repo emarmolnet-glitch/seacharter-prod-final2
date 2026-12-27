@@ -2229,10 +2229,12 @@ export function OwnerPortalWorkspace() {
         prevUnreadIdsRef.current = new Set(initialAlerts.map((a) => `${a.inquiryId}:${a.currentSignature}`));
 
         // Sincronización de Recaps desde API o fallback local (Zero-Leak)
-        const apiRecaps = Array.isArray(inqData.recaps) ? inqData.recaps : [];
-        const localRecaps = getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
+        const hasApiRecaps = Array.isArray(inqData.recaps);
+        const sourceRecaps = hasApiRecaps
+          ? inqData.recaps
+          : getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
         const mergedRecapsMap = new Map();
-        [...apiRecaps, ...localRecaps].forEach((r) => {
+        sourceRecaps.forEach((r) => {
           if (r && r.id && !mergedRecapsMap.has(r.id)) {
             mergedRecapsMap.set(r.id, filterRecapForRole(r, 'owner'));
           }
@@ -2291,10 +2293,12 @@ export function OwnerPortalWorkspace() {
         setInquiries(nextInquiries);
 
         // Sincronización de Recaps en recarga silenciosa
-        const apiRecaps = Array.isArray(inqData.recaps) ? inqData.recaps : [];
-        const localRecaps = getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
+        const hasApiRecapsSilently = Array.isArray(inqData.recaps);
+        const sourceRecapsSilently = hasApiRecapsSilently
+          ? inqData.recaps
+          : getLocalBrokerRecaps().map((r) => filterRecapForRole(r, 'owner'));
         const mergedRecapsMap = new Map();
-        [...apiRecaps, ...localRecaps].forEach((r) => {
+        sourceRecapsSilently.forEach((r) => {
           if (r && r.id && !mergedRecapsMap.has(r.id)) {
             mergedRecapsMap.set(r.id, filterRecapForRole(r, 'owner'));
           }
