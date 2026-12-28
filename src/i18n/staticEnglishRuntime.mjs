@@ -1431,7 +1431,61 @@ const SUPPLEMENTAL_DICT = {
   'Sobrescribe calado, eslora o manga con el dato confirmado por el agente local. Guarda el dato exclusivamente en el expediente activo sin alterar la base de datos.': 'Overrides draft, LOA, or beam with data confirmed by the local agent. Saves exclusively in the active dossier without altering the database.',
   'Calado Muelle (m)': 'Berth Draft (m)',
   'Manga Máx (m)': 'Max Beam (m)',
-  'Aplicar anulación': 'Apply override'
+  'Aplicar anulación': 'Apply override',
+
+  // Menú de usuario y barra lateral
+  'Cambiar de cuenta': 'Switch account',
+  'Cerrar sesión': 'Sign out',
+  'MÓDULOS CORE': 'CORE MODULES',
+  'Nueva Estim.': 'New Estim.',
+
+  // Ficha Técnica Portuaria (Hija 16) — Restos
+  'CANAL (BAJAMAR – PLEAMAR)': 'CHANNEL (LOW - HIGH TIDE)',
+  'ANULACIÓN MANUAL DEL BRÓKER (SOLO ESTE EXPEDIENTE)': 'BROKER MANUAL OVERRIDE (THIS DOSSIER ONLY)',
+
+  // 9. RISK MATRIX (Calculadora)
+  'NO VIABLE': 'NOT VIABLE',
+  'ESCENARIO ÓPTIMO · BEST CASE': 'OPTIMAL SCENARIO · BEST CASE',
+  'ESCENARIO BASE · BASE CASE': 'BASE SCENARIO · BASE CASE',
+  'ESCENARIO ESTRÉS · WORST CASE': 'STRESS SCENARIO · WORST CASE',
+  '+10% ritmo carga/descarga · -5% bunker': '+10% load/discharge rate · -5% bunker',
+  'TERMÓMETRO DE NEGOCIACIÓN': 'NEGOTIATION THERMOMETER',
+  'Posición actual frente al coste máximo proyectado': 'Current position vs. maximum projected cost',
+  'HOY': 'TODAY',
+  'BUFFER OPERATIVO AUTOMÁTICO': 'AUTOMATIC OPERATIONAL BUFFER',
+  'Impacto Meteoceánico': 'Metocean Impact',
+  'SIN IMPACTO': 'NO IMPACT',
+  'Sin penalización climática según los umbrales operativos.': 'No weather penalty according to operational thresholds.',
+  'FICHA OFICIAL WPI · H16': 'OFFICIAL WPI SHEET · H16',
+  'Restricciones de Puerto': 'Port Restrictions',
+  'BUFFER ACTIVO': 'ACTIVE BUFFER',
+  'Buffer por puerto afectado (días)': 'Buffer per affected port (days)',
+  'GENERADOR DE CLÁUSULAS · FIXTURE RECAP': 'CLAUSE GENERATOR · FIXTURE RECAP',
+  'El escenario de estrés entra en pérdida. Revise flete, bunker, días de puerto u OPEX antes de guardar la cotización.': 'The stress scenario enters a loss. Review freight, bunker, port days, or OPEX before saving the quote.',
+  'RECOMENDACIONES ACTIVAS': 'ACTIVE RECOMMENDATIONS',
+  'Smart Advisor para escenario de estrés no viable.': 'Smart Advisor for non-viable stress scenario.',
+  'AJUSTE DE FLETE SUGERIDO': 'SUGGESTED FREIGHT ADJUSTMENT',
+  'RECOMENDACIÓN CONTRACTUAL': 'CONTRACTUAL RECOMMENDATION',
+  'El riesgo principal son los retrasos en puerto. Recomendación: Aumentar el ritmo mínimo de carga/descarga o incluir cláusulas WIBON/WIPON y SHINC para proteger el Demurrage.': 'The main risk is port delays. Recommendation: Increase minimum loading/discharging rate or include WIBON/WIPON and SHINC clauses to protect Demurrage.',
+  'MARGEN INSUFICIENTE': 'INSUFFICIENT MARGIN',
+  'Margen insuficiente: el beneficio bajo estrés queda por debajo del 5% del flete bruto.': 'Insufficient margin: profit under stress falls below 5% of gross freight.',
+  'Margen insuficiente': 'Insufficient margin',
+  'Sin restricción': 'No restriction',
+  'Buffer aplicado (base y estrés)': 'Applied buffer (base & stress)',
+  'Impacto en break-even por recorte': 'Cargo cut break-even impact',
+  'NO VIABLE A PLENA CARGA': 'NOT VIABLE AT FULL LOAD',
+  'RESTRICCIÓN DE PUERTO · NO VIABLE A PLENA CARGA': 'PORT RESTRICTION · NOT VIABLE AT FULL LOAD',
+  'Calado buque: no informado': 'Vessel draft: not reported',
+  '(Muelle)': '(Berth)',
+  '(Canal pleamar)': '(High tide channel)',
+  'Buffer de demora': 'Demurrage buffer',
+  'Impacto financiero': 'Financial impact',
+  'Tarifa aplicada': 'Applied rate',
+  'Punto central de negociación': 'Central negotiation point',
+  'Penalización activa': 'Active penalty',
+  'Sin datos meteorológicos POL/POD en el DraftVoyage.': 'No POL/POD weather data in DraftVoyage.',
+  'Valide las especificaciones para generar los escenarios de sensibilidad.': 'Validate specifications to generate sensitivity scenarios.',
+  'Simulador multi-variable de velocidad, clima y bunker sobre el break-even oficial': 'Multi-variable speed, weather, and bunker simulator over official break-even'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -2347,6 +2401,102 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^Pieza de gran concentración de carga\s+(.+?)\s+en Tank Top requiere vigas repartidoras de carga para no superar la resistencia estructural por cuaderna\.?$/i,
     replace: (_m, piece) => `High-load concentration unit ${piece} on Tank Top requires load-spreading beams to stay within frame structural strength.`
+  },
+
+  // Hija 16 (fechas, placeholders y etiquetas con icono):
+  {
+    regex: /^Última actualización:\s*(.+)$/i,
+    replace: (_m, p1) => `Last updated: ${p1}`
+  },
+  {
+    regex: /^Ej:\s*(.+)$/i,
+    replace: (_m, p1) => `e.g. ${p1}`
+  },
+  {
+    regex: /^([^\w\s]*\s*)ANULACIÓN MANUAL DEL BRÓKER\s*\(S[ÓO]LO ESTE EXPEDIENTE\)$/i,
+    replace: (_m, p1) => `${p1}BROKER MANUAL OVERRIDE (THIS DOSSIER ONLY)`
+  },
+
+  // 9. RISK MATRIX (escenarios, termómetro y restricciones):
+  {
+    regex: /^([\d.,]+)\s+DÍAS AHORRADOS\s*·\s*(.+?)\s+MENOS$/i,
+    replace: (_m, p1, p2) => `${p1} DAYS SAVED · ${p2} LESS`
+  },
+  {
+    regex: /^Datos validados actualmente\s*·\s*Break-even oficial\s*·\s*(.+?)\s+días buffer H16$/i,
+    replace: (_m, p1) => `Currently validated data · Official break-even · ${p1} days H16 buffer`
+  },
+  {
+    regex: /^INCLUYE MAREA\s*\/\s*NAVEGACIÓN NOCTURNA\s*\((.+)\)$/i,
+    replace: (_m, p1) => `INCLUDES TIDE / NIGHT NAVIGATION (${p1})`
+  },
+  {
+    regex: /^\+(\d+)\s+días en puerto\s*·\s*(.+?)\s+días buffer H16\s*·\s*(.+?)\s+bunker\s*·\s*alerta de oleaje$/i,
+    replace: (_m, p1, p2, p3) => `+${p1} port days · ${p2} days H16 buffer · ${p3} bunker · swell alert`
+  },
+  {
+    regex: /^(.+?)\s+VS\.\s*BASE$/i,
+    replace: (_m, p1) => `${p1} VS. BASE`
+  },
+  {
+    regex: /^Exposición:\s*(.+)$/i,
+    replace: (_m, p1) => `Exposure: ${p1}`
+  },
+  {
+    regex: /^Óptimo\s+(.+)$/i,
+    replace: (_m, p1) => `Optimal ${p1}`
+  },
+  {
+    regex: /^Estrés\s+(.+)$/i,
+    replace: (_m, p1) => `Stress ${p1}`
+  },
+  {
+    regex: /^Calado efectivo:\s*(.+?)\s*\(Muelle\)$/i,
+    replace: (_m, p1) => `Effective draft: ${p1} (Berth)`
+  },
+  {
+    regex: /^Calado efectivo:\s*(.+?)\s*\(Canal pleamar\)\s*·\s*bajamar\s+(.+)$/i,
+    replace: (_m, p1, p2) => `Effective draft: ${p1} (High tide channel) · low tide ${p2}`
+  },
+  {
+    regex: /^Calado buque:\s*(.+?)\s*\(FWA,\s*densidad\s+(.+?)\)$/i,
+    replace: (_m, p1, p2) => `Vessel draft: ${p1} (FWA, density ${p2})`
+  },
+  {
+    regex: /^Calado buque:\s*(.+)$/i,
+    replace: (_m, p1) => `Vessel draft: ${p1}`
+  },
+  {
+    regex: /^Eslora máx\.?:\s*(.+?)\s*·\s*Manga máx\.?:\s*(.+)$/i,
+    replace: (_m, p1, p2) => `Max LOA: ${p1} · Max Beam: ${p2}`
+  },
+  {
+    regex: /^·\s*bajamar\s+(.+)$/i,
+    replace: (_m, p1) => `· low tide ${p1}`
+  },
+  {
+    regex: /^\(FWA,\s*densidad\s+(.+?)\)$/i,
+    replace: (_m, p1) => `(FWA, density ${p1})`
+  },
+  {
+    regex: /^([^\w\s]*\s*)Buffer operativo:\s*(.+?)\s+días\s*\(Sin navegación nocturna\)$/i,
+    replace: (_m, p1, p2) => `${p1}Operational buffer: ${p2} days (No night navigation)`
+  },
+  {
+    regex: /^([^\w\s]*\s*)Buffer operativo:\s*(.+?)\s+días\s*\(Ventana de marea\)$/i,
+    replace: (_m, p1, p2) => `${p1}Operational buffer: ${p2} days (Tidal window)`
+  },
+  {
+    regex: /^Buffer aplicado \(base y estrés\):\s*(.+?)\s+días$/i,
+    replace: (_m, p1) => `Applied buffer (base & stress): ${p1} days`
+  },
+  {
+    regex: /^Calculado sobre\s+(.+)$/i,
+    replace: (_m, p1) => `Calculated on ${p1}`
+  },
+  {
+    regex: /^Riesgo climático detectado en\s+(.+?),\s*con oleaje previsto de hasta\s+(.+?)\.\s*Sugerencia:\s*añadir cláusula WWD \(Weather Working Days\) estricta, protección WIPON\/WIBON y BAF para absorber la variación del bunker\.?$/i,
+    replace: (_m, p1, p2) => `Weather risk detected at ${p1}, with forecast swell up to ${p2}. Suggestion: add strict WWD (Weather Working Days) clause, WIPON/WIBON protection, and BAF to absorb bunker variation.`
   }
 ];
 
