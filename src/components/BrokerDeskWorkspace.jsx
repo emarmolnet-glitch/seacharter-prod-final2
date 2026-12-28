@@ -70,6 +70,12 @@ import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
 import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
+import {
+  applyStaticEnglishToDom,
+  restoreSpanishDom,
+  startStaticEnglishObserver,
+  stopStaticEnglishObserver,
+} from '../i18n/staticEnglishRuntime.mjs';
 import { resolveMaritimeLegGeometry } from '../services/maritimeRoutingService.mjs';
 import {
   normalizeCargoRef,
@@ -1815,6 +1821,23 @@ function getInitialDecisionRole() {
 
 export default function BrokerDeskWorkspace() {
   const { lang } = useCommercialPortalLang();
+  const workspaceRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const frameId = window.requestAnimationFrame(() => {
+      if (!workspaceRef.current) return;
+      if (lang === 'en') {
+        applyStaticEnglishToDom(workspaceRef.current);
+        startStaticEnglishObserver();
+      } else {
+        restoreSpanishDom(workspaceRef.current);
+        stopStaticEnglishObserver();
+      }
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [lang]);
 
   // State: User ID & Bridge connection
   const [brokerUserId, setBrokerUserId] = useState(() => getActiveBrokerUserId());
@@ -10503,7 +10526,7 @@ export default function BrokerDeskWorkspace() {
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-slate-100 text-slate-800 text-xs overflow-hidden select-text">
+    <div ref={workspaceRef} className="w-full h-full flex flex-col bg-slate-100 text-slate-800 text-xs overflow-hidden select-text">
       {/* =========================================================================
           NOTIFICACIÓN FLASH SUPERIOR
           ========================================================================= */}
