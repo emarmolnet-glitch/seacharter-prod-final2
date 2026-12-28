@@ -43175,6 +43175,14 @@ function createRouteAnchorElement(type) {
                         }
                     }
                     this.update();
+                    if (this.isOpen && typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+                        const activeLang = typeof window.getActiveLanguage === 'function'
+                            ? window.getActiveLanguage()
+                            : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
+                        if (activeLang === 'en') {
+                            window.applyStaticEnglishToDom(this.root);
+                        }
+                    }
                     if (typeof window.GlobalFleetGlobe?.resize === 'function') {
                         window.GlobalFleetGlobe.resize('main');
                     }
@@ -43188,6 +43196,14 @@ function createRouteAnchorElement(type) {
                 this.collapse.setAttribute('aria-hidden', String(!this.isOpen));
                 this.collapse.classList.toggle('is-collapsed', !this.isOpen);
                 this.root.classList.toggle('is-collapsed', !this.isOpen);
+                if (this.isOpen && typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeLang = typeof window.getActiveLanguage === 'function'
+                        ? window.getActiveLanguage()
+                        : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
+                    if (activeLang === 'en') {
+                        window.applyStaticEnglishToDom(this.root);
+                    }
+                }
             }
 
             static mountAll() {
@@ -44893,6 +44909,14 @@ function createRouteAnchorElement(type) {
                     } else {
                         const toggle = sensitivityPanel.querySelector('.collapsible-section__toggle[aria-expanded="false"]');
                         toggle?.click();
+                    }
+                    if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+                        const activeLang = typeof window.getActiveLanguage === 'function'
+                            ? window.getActiveLanguage()
+                            : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
+                        if (activeLang === 'en') {
+                            window.applyStaticEnglishToDom(sensitivityPanel);
+                        }
                     }
                 }
                 calculationSucceeded = true;

@@ -2222,6 +2222,15 @@
                 console.warn('[VoyageCostEngine] No se pudieron refrescar las tarjetas H16 de POL/POD.', error);
             }
         }
+        const sensitivityPanel = documentRef.getElementById('stress-test-panel');
+        if (sensitivityPanel && typeof root !== 'undefined' && typeof root.applyStaticEnglishToDom === 'function') {
+            const activeLang = typeof root.getActiveLanguage === 'function'
+                ? root.getActiveLanguage()
+                : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef.documentElement && documentRef.documentElement.lang) || 'es');
+            if (activeLang === 'en') {
+                root.applyStaticEnglishToDom(sensitivityPanel);
+            }
+        }
         root.SeaCharterSensitivityAnalysis = batch;
         return batch;
     }
