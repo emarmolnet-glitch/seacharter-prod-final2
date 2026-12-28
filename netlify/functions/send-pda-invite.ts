@@ -38,6 +38,12 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
+function appendLangIfEn(url: string, isEn: boolean): string {
+  if (!isEn) return url;
+  if (/[\?&]lang=/i.test(url)) return url;
+  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+}
+
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
   const safeFrom = formatSafeIsoDate(from);
   const safeTo = formatSafeIsoDate(to);
@@ -376,7 +382,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                     <table border="0" cellspacing="0" cellpadding="0" role="presentation">
                       <tr>
                         <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
-                          <a href="${escapeHtml(ctaUrl)}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
+                          <a href="${ctaUrl}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
                             ${lang === 'en' ? 'SUBMIT PORT PDA PROFORMA →' : 'COTIZAR PROFORMA PDA →'}
                           </a>
                         </td>
@@ -388,7 +394,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
 
               <!-- ENLACE CORTO DE RESPALDO (SIN TOKEN VISIBLE) -->
               <p style="font-size: 12px; line-height: 1.5; color: #64748b; margin: 0 0 16px; text-align: center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                <a href="${escapeHtml(ctaUrl)}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
+                <a href="${ctaUrl}" style="color: #0284c7; font-weight: 600; text-decoration: underline;">
                   ${lang === 'en'
                     ? 'Or open the secure PDA desk link here — or reply directly to this email with your itemized proforma.'
                     : 'O acceda mediante este enlace seguro de mesa — o responda directamente a este correo con su proforma desglosada.'}
@@ -746,7 +752,7 @@ export default async (request: Request, _context: Context) => {
     }
     baseUrl = baseUrl.replace(/\/+$/, '');
 
-    const ctaUrl = `${baseUrl}/pda-invite?token=preview`;
+    const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=preview`, lang === 'en');
     const emailSubject = lang === 'en'
       ? `Charter Core PRO — Port PDA Proforma Request · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`
       : `Charter Core PRO — Solicitud de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`;
@@ -1063,7 +1069,7 @@ export default async (request: Request, _context: Context) => {
       );
 
       const inviteId = insertInvRes.rows?.[0]?.id || null;
-      const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+      const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=${rawToken}`, lang === 'en');
 
       const emailHtml = buildPdaEmailHtml({
         lang,
@@ -1197,7 +1203,7 @@ export default async (request: Request, _context: Context) => {
         );
 
         const inviteId = insertInvRes.rows?.[0]?.id || null;
-        const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+        const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=${rawToken}`, lang === 'en');
 
         const emailHtml = buildPdaEmailHtml({
           lang,
@@ -1411,7 +1417,7 @@ export default async (request: Request, _context: Context) => {
     );
 
     const inviteId = insertInvRes.rows?.[0]?.id || null;
-    const ctaUrl = `${baseUrl}/pda-invite?token=${rawToken}`;
+    const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=${rawToken}`, lang === 'en');
 
     // Emit reputation event
     try {

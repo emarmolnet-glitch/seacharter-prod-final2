@@ -40,6 +40,12 @@ function normalizeEmail(raw: any): string {
   return match ? match[0].trim().toLowerCase() : '';
 }
 
+function appendLangIfEn(url: string, isEn: boolean): string {
+  if (!isEn) return url;
+  if (/[\?&]lang=/i.test(url)) return url;
+  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+}
+
 export interface BuildCircularEmailOptions {
   lang: 'en' | 'es';
   logoUrl: string;
@@ -257,7 +263,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                     <table border="0" cellspacing="0" cellpadding="0" role="presentation">
                       <tr>
                         <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
-                          <a href="${escapeHtml(resolvedCtaUrl)}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
+                          <a href="${resolvedCtaUrl}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
                             ${lang === 'en' ? 'SUBMIT VESSEL &amp; BEST FREIGHT RATE &rarr;' : 'ENVIAR BUQUE Y MEJOR FLETE &rarr;'}
                           </a>
                         </td>
@@ -518,7 +524,8 @@ export default async function handler(req: Request, context: Context): Promise<R
     }
     baseUrl = baseUrl.replace(/\/+$/, '');
 
-    const defaultCtaUrl = body.ctaUrl || `${baseUrl}/circular-offer?token=preview`;
+    const rawDefaultCtaUrl = body.ctaUrl || `${baseUrl}/circular-offer?token=preview`;
+    const defaultCtaUrl = appendLangIfEn(rawDefaultCtaUrl, lang === 'en');
 
     // Strict Zero-Leak commercial snapshot (NO breakEven, NO ownerMargin, NO tce)
     const circularSnapshot = {
@@ -648,7 +655,7 @@ export default async function handler(req: Request, context: Context): Promise<R
     for (const recipient of validRecipients) {
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const offerUrl = `${baseUrl}/circular-offer?token=${rawToken}`;
+      const offerUrl = appendLangIfEn(`${baseUrl}/circular-offer?token=${rawToken}`, lang === 'en');
 
       if (pool) {
         try {

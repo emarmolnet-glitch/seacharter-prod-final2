@@ -368,8 +368,16 @@
                 type="file"
                 id="input-pdf-file"
                 accept="application/pdf,image/png,image/jpeg,image/webp"
-                class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                class="hidden"
               />
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  id="btn-select-pda-file"
+                  class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 transition shadow-sm cursor-pointer shrink-0"
+                >Seleccionar archivo</button>
+                <span id="pda-file-name-label" class="text-xs text-slate-600 font-medium truncate max-w-[260px]">Ningún archivo seleccionado</span>
+              </div>
               <span id="pdf-file-status" class="text-[11px] text-slate-500 italic shrink-0">Máx. 4 MB</span>
             </div>
           </div>
@@ -504,6 +512,8 @@
           lblUploadPdaTitle: 'Adjuntar Documento Formal de PDA (PDF o Imagen)',
           lblUploadPdaHint: '(Opcional · Recomendado)',
           lblUploadPdaDesc: 'Adjuntar la proforma oficial en PDF con membrete de la agencia agiliza la validación y nominación contractual ante el bróker y armador.',
+          btnChooseFile: 'Seleccionar archivo',
+          fileNoChosen: 'Ningún archivo seleccionado',
           fileStatusDefault: 'Máx. 4 MB',
           fileStatusTooLarge: 'Archivo demasiado grande (>4MB)',
           lblNotes: 'Observaciones Operativas / Restricciones de Calado / Condiciones Locales',
@@ -588,6 +598,8 @@
           lblUploadPdaTitle: 'Attach Formal PDA Document (PDF or Image)',
           lblUploadPdaHint: '(Optional · Recommended)',
           lblUploadPdaDesc: 'Attaching the official PDA on agency letterhead accelerates broker and owner validation and contractual agency nomination.',
+          btnChooseFile: 'Choose File',
+          fileNoChosen: 'No file chosen',
           fileStatusDefault: 'Max 4 MB',
           fileStatusTooLarge: 'File too large (>4MB)',
           lblNotes: 'Operational Remarks / Draft Restrictions / Local Port Conditions',
@@ -780,6 +792,16 @@
         setTxt('lbl-upload-pda-hint', t.lblUploadPdaHint);
         setTxt('lbl-upload-pda-desc', t.lblUploadPdaDesc);
 
+        var btnSelectFile = document.getElementById('btn-select-pda-file');
+        if (btnSelectFile) {
+          btnSelectFile.textContent = t.btnChooseFile;
+        }
+
+        var pdaFileNameLabel = document.getElementById('pda-file-name-label');
+        if (pdaFileNameLabel) {
+          pdaFileNameLabel.textContent = selectedPdfName || t.fileNoChosen;
+        }
+
         var fileStatus = document.getElementById('pdf-file-status');
         if (fileStatus && !selectedPdfDataUrl) {
           fileStatus.textContent = t.fileStatusDefault;
@@ -824,12 +846,32 @@
 
       function renderScaleData(scale) {
         var t = i18n[currentLang];
+        var op = scale.operation || t.fallbackOp;
+        var laycan = scale.laycan_formatted || t.fallbackTba;
+
+        if (currentLang === 'en') {
+          if (scale.operation) {
+            var normOp = String(scale.operation).trim();
+            if (/^carga$/i.test(normOp)) {
+              op = 'Loading';
+            } else if (/^descarga$/i.test(normOp)) {
+              op = 'Discharge';
+            }
+          }
+          if (scale.laycan_formatted) {
+            var normLaycan = String(scale.laycan_formatted).trim();
+            if (/^a convenir$/i.test(normLaycan)) {
+              laycan = 'To be agreed';
+            }
+          }
+        }
+
         document.getElementById('scale-port').textContent = scale.port || t.fallbackPort;
-        document.getElementById('scale-role-badge').textContent = (scale.port_role || 'POL') + ' · ' + (scale.operation || t.fallbackOp);
-        document.getElementById('scale-operation').textContent = scale.operation || t.fallbackOp;
+        document.getElementById('scale-role-badge').textContent = (scale.port_role || 'POL') + ' · ' + op;
+        document.getElementById('scale-operation').textContent = op;
         document.getElementById('scale-commodity').textContent = scale.commodity || t.fallbackCommodity;
         document.getElementById('scale-tonnage').textContent = scale.quantity_mt ? (Number(scale.quantity_mt).toLocaleString() + ' MT') : t.fallbackTba;
-        document.getElementById('scale-laycan').textContent = scale.laycan_formatted || t.fallbackTba;
+        document.getElementById('scale-laycan').textContent = laycan;
         document.getElementById('scale-ref').textContent = scale.reference || 'OFF-EXP';
       }
 
@@ -869,6 +911,14 @@
       // Manejador de archivo adjunto
       var fileInput = document.getElementById('input-pdf-file');
       var fileStatus = document.getElementById('pdf-file-status');
+      var btnSelectFile = document.getElementById('btn-select-pda-file');
+      var pdaFileNameLabel = document.getElementById('pda-file-name-label');
+
+      if (btnSelectFile && fileInput) {
+        btnSelectFile.addEventListener('click', function() {
+          fileInput.click();
+        });
+      }
 
       if (fileInput) {
         fileInput.addEventListener('change', function(e) {
@@ -878,6 +928,7 @@
             selectedPdfDataUrl = null;
             selectedPdfMime = null;
             selectedPdfName = null;
+            if (pdaFileNameLabel) pdaFileNameLabel.textContent = t.fileNoChosen;
             fileStatus.textContent = t.fileStatusDefault;
             fileStatus.className = 'text-[11px] text-slate-500 italic shrink-0';
             return;
@@ -887,6 +938,8 @@
             alert(t.alertFileTooLarge);
             fileInput.value = '';
             selectedPdfDataUrl = null;
+            selectedPdfName = null;
+            if (pdaFileNameLabel) pdaFileNameLabel.textContent = t.fileNoChosen;
             fileStatus.textContent = t.fileStatusTooLarge;
             fileStatus.className = 'text-[11px] text-red-600 font-bold shrink-0';
             return;
@@ -897,6 +950,7 @@
             selectedPdfDataUrl = evt.target.result;
             selectedPdfMime = file.type || 'application/pdf';
             selectedPdfName = file.name;
+            if (pdaFileNameLabel) pdaFileNameLabel.textContent = file.name;
             fileStatus.textContent = file.name + ' (' + (file.size / (1024 * 1024)).toFixed(2) + ' MB)';
             fileStatus.className = 'text-[11px] text-emerald-700 font-bold shrink-0';
           };
@@ -904,6 +958,8 @@
             alert(i18n[currentLang].alertFileReadError);
             fileInput.value = '';
             selectedPdfDataUrl = null;
+            selectedPdfName = null;
+            if (pdaFileNameLabel) pdaFileNameLabel.textContent = i18n[currentLang].fileNoChosen;
           };
           reader.readAsDataURL(file);
         });

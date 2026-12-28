@@ -38,6 +38,12 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
+function appendLangIfEn(url: string, isEn: boolean): string {
+  if (!isEn) return url;
+  if (/[\?&]lang=/i.test(url)) return url;
+  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+}
+
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
   const safeFrom = formatSafeIsoDate(from);
   const safeTo = formatSafeIsoDate(to);
@@ -91,6 +97,10 @@ export default async (request: Request, _context: Context) => {
     rateUsd,
     rateBasis,
   } = body;
+
+  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
+  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
+  const isEn = lang === 'en';
 
   if (!fixtureId) {
     return Response.json(
@@ -316,7 +326,7 @@ export default async (request: Request, _context: Context) => {
         dealInviteId = insertInvRes.rows[0].id;
       }
 
-      ctaUrl = `${baseUrl}/deal-invite?token=${rawDealToken}`;
+      ctaUrl = appendLangIfEn(`${baseUrl}/deal-invite?token=${rawDealToken}`, isEn);
     }
 
     // 7. Update broker_fixtures
