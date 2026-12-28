@@ -37303,6 +37303,47 @@ function createRouteAnchorElement(type) {
             }
         };
 
+        function isSuperUserActive() {
+            try {
+                if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+                    return false;
+                }
+                const storedRole = (typeof window !== 'undefined' && typeof window.getAccountRoleLock === 'function')
+                    ? window.getAccountRoleLock()
+                    : ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_account_role')) || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_account_role')) || '');
+                const accountRole = String(storedRole || '').toLowerCase();
+
+                // Si el rol/modo activo es explícitamente super_admin (Super User · Ultra)
+                if (accountRole === 'super_admin') {
+                    return true;
+                }
+
+                // Si el rol/modo activo es explícitamente broker (BRK), armador (OWN) o cargador (CHR)
+                if (accountRole === 'broker' || accountRole === 'owner' || accountRole === 'charterer') {
+                    return false;
+                }
+
+                // Respaldo de sesión si no hay rol asignado
+                const isSuper = (typeof sessionStorage !== 'undefined' && (
+                    sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                    (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                    String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com'
+                )) || (typeof localStorage !== 'undefined' && (
+                    localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                    (localStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                    String(localStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com'
+                ));
+
+                return Boolean(isSuper);
+            } catch (_) {
+                return false;
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.isSuperUserActive = isSuperUserActive;
+            window.isSuperUser = isSuperUserActive;
+        }
+
         const ROLE_SIDEBAR_CONFIG = Object.freeze({
             OWN: Object.freeze({
                 roleKey: 'owner',
@@ -37395,6 +37436,15 @@ function createRouteAnchorElement(type) {
             }),
             BRK: Object.freeze({
                 roleKey: 'broker',
+                collapsedByDefault: false,
+                sectionTitle: 'MÓDULOS CORE',
+                hidePortals: false,
+                hideOpciones: true,
+                hideNewEstimation: false,
+                hideVisualCargoCard: false
+            }),
+            SUP: Object.freeze({
+                roleKey: 'super_admin',
                 collapsedByDefault: false,
                 sectionTitle: 'MÓDULOS CORE',
                 hidePortals: false,
@@ -37910,18 +37960,21 @@ function createRouteAnchorElement(type) {
                 : (window?.globalViewMode || 'owner');
             const isOwnerRole = activeRoleMode === 'owner';
             const isChartererRole = activeRoleMode === 'charterer';
-            const activeRoleKey = isOwnerRole ? 'OWN' : (isChartererRole ? 'CHR' : 'BRK');
+            const isSuperUser = typeof window.isSuperUserActive === 'function'
+                ? window.isSuperUserActive()
+                : (typeof isSuperUserActive === 'function' ? isSuperUserActive() : false);
+            const activeRoleKey = isSuperUser ? 'SUP' : (isOwnerRole ? 'OWN' : (isChartererRole ? 'CHR' : 'BRK'));
             const roleConfig = (typeof ROLE_SIDEBAR_CONFIG !== 'undefined' && ROLE_SIDEBAR_CONFIG[activeRoleKey])
                 ? ROLE_SIDEBAR_CONFIG[activeRoleKey]
                 : { sectionTitle: isOwnerRole ? 'MÓDULOS TÉCNICOS' : (isChartererRole ? 'MÓDULOS CORE & MERCADO' : 'Módulos Core') };
 
-            // Control de visibilidad del footer según rol:
+            // Control de visibilidad del footer según rol (Botón Opciones exclusivo de Super User):
             const optionsContainer = document.getElementById('advanced-modules-btn')?.closest('.tools-dropdown-container');
             if (optionsContainer) {
-                optionsContainer.style.display = isOwnerRole ? 'none' : '';
-                if (isChartererRole) {
-                    optionsContainer.style.display = 'none';
-                }
+                optionsContainer.style.display = isSuperUser ? '' : 'none';
+            }
+            if (!isSuperUser && typeof closeAdvancedModulesMenu === 'function') {
+                closeAdvancedModulesMenu();
             }
             const cargoVisualCard = document.getElementById('cargo-visual-sidebar-card');
             if (cargoVisualCard && isOwnerRole) {
@@ -38625,6 +38678,16 @@ function createRouteAnchorElement(type) {
         function renderAdvancedModulesMenu() {
             const menu = document.getElementById('advanced-modules-menu');
             if (!menu) return;
+            const isSuperUser = typeof window.isSuperUserActive === 'function'
+                ? window.isSuperUserActive()
+                : (typeof isSuperUserActive === 'function' ? isSuperUserActive() : false);
+            if (!isSuperUser) {
+                menu.innerHTML = '';
+                if (typeof closeAdvancedModulesMenu === 'function') {
+                    closeAdvancedModulesMenu();
+                }
+                return;
+            }
             menu.innerHTML = '';
 
             OPTIONAL_MODULES.forEach(moduleConfig => {
@@ -38882,6 +38945,15 @@ function createRouteAnchorElement(type) {
 
         function toggleAdvancedModulesMenu(event) {
             if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+            const isSuperUser = typeof window.isSuperUserActive === 'function'
+                ? window.isSuperUserActive()
+                : (typeof isSuperUserActive === 'function' ? isSuperUserActive() : false);
+            if (!isSuperUser) {
+                if (typeof closeAdvancedModulesMenu === 'function') {
+                    closeAdvancedModulesMenu();
+                }
+                return;
+            }
             closeMobileSessionMenu();
             closeNplModuleMenu();
             const menu = document.getElementById('advanced-modules-menu');
@@ -39380,6 +39452,12 @@ function createRouteAnchorElement(type) {
                 }
                 if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
                     window.syncDataBridgeAndNeonOnStateChange('setAccountRoleLock');
+                }
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
+                if (typeof renderAdvancedModulesMenu === 'function') {
+                    renderAdvancedModulesMenu();
                 }
             };
 
