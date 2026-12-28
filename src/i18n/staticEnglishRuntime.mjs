@@ -948,7 +948,304 @@ const SUPPLEMENTAL_DICT = {
   'Copiar WhatsApp': 'Copy WhatsApp',
   'Mostrar Vista Previa HTML': 'Show HTML Preview',
   'Ocultar Vista Previa HTML': 'Hide HTML Preview',
-  'Enviar Circular por Email (Resend)': 'Send Circular by Email (Resend)'
+  'Enviar Circular por Email (Resend)': 'Send Circular by Email (Resend)',
+
+  // Calculadora — Modo Diagnóstico 360°
+  'Diagnóstico 360°': '360° Diagnostics',
+  'DIAGNÓSTICO 360° · OPERACIÓN CONSISTENTE · LISTA PARA OFERTAR': '360° DIAGNOSTICS · CONSISTENT OPERATION · READY TO QUOTE',
+  'Exportar Ficha 360°': 'Export 360° Sheet',
+  'Abrir Simulador DSS': 'Open DSS Simulator',
+  'BUQUE Y CARGA': 'VESSEL & CARGO',
+  'DWT / Calado:': 'DWT / Draft:',
+  'Ritmos C/D:': 'L/D Rates:',
+  'DERROTA Y TIEMPOS': 'VOYAGE & TIMES',
+  'Millas Carga:': 'Laden Miles:',
+  'Millas Lastre:': 'Ballast Miles:',
+  'Días Mar / Pto:': 'Sea / Port Days:',
+  'CONSUMOS Y COSTES': 'CONSUMPTION & COSTS',
+  'Velocidad / Consumo:': 'Speed / Consumption:',
+  'Búnker Total:': 'Total Bunker:',
+  'OPEX Estimado:': 'Estimated OPEX:',
+  'PDAs Portuarios:': 'Port PDAs:',
+  'FLETES, BREAK-EVEN Y RENTABILIDAD': 'FREIGHT, BREAK-EVEN & PROFITABILITY',
+  'Propuesto Armador:': 'Shipowner Proposed:',
+  'Propuesto Fletador:': 'Charterer Proposed:',
+  'TCE Diario:': 'Daily TCE:',
+  'Comisión:': 'Commission:',
+  'RECOMENDACIONES PARA NO PERDER DINERO': 'PROFIT PROTECTION RECOMMENDATIONS',
+  'ÓPTIMO': 'OPTIMAL',
+  'Operación consistente y lista para cotizar': 'Consistent operation and ready to quote',
+  'Los parámetros técnicos, náuticos y financieros son equilibrados. No se detectan déficits de flete, restricciones críticas de calado ni alertas operativas.': 'Technical, nautical, and financial parameters are balanced. No freight deficits, critical draft restrictions, or operational alerts detected.',
+  'Ver Resumen Mód. 6 →': 'View Mod. 6 Summary →',
+  'PROBLEMÁTICA PORTUARIA Y METEO': 'PORT & WEATHER CONDITIONS',
+  'OPERATIVO OK': 'OPERATIONAL OK',
+  'Calado efectivo:': 'Effective draft:',
+  'Open-Meteo Resumen': 'Open-Meteo Summary',
+  'Favorable': 'Favorable',
+  'Condiciones normales de navegación en ruta': 'Normal sailing conditions en route',
+
+  // Modal PDA Request (Port Costs)
+  'Idioma Plantilla:': 'Template Language:',
+  'Moneda Solicitada:': 'Requested Currency:',
+  '1. PARÁMETROS DE LA ESCALA Y OPERACIÓN': '1. PORT CALL & OPERATION PARAMETERS',
+  'Operación': 'Operation',
+  'DISCHARGING (Descarga)': 'DISCHARGING',
+  'Cantidad (MT)': 'Quantity (MT)',
+  'Ritmo Previsto (MT/d)': 'Expected Rate (MT/d)',
+  'Laycan / ETA Estimada': 'Laycan / Estimated ETA',
+  'Email del Agente': 'Agent Email',
+  '2. PARTICULARES DEL BUQUE (OPCIONAL, PARA PDA EXACTA)': '2. VESSEL PARTICULARS (OPTIONAL, FOR EXACT PDA)',
+  'TBN / Introducir a mano': 'TBN / Enter manually',
+  'Nombre / TBN': 'Name / TBN',
+  'Ej: 9453812': 'e.g. 9453812',
+  'Ej: 16.5': 'e.g. 16.5',
+  'CUERPO DEL MENSAJE (100% EDITABLE)': 'MESSAGE BODY (100% EDITABLE)',
+  'Enviar Invitación Portal PDA (Resend)': 'Send PDA Portal Invitation (Resend)',
+
+  // Remate Diagnóstico 360° (cubriendo °, º y nodos partidos)
+  'Introduce costes, consumo (VLSFO/HFO) y tiempos de puerto.': 'Enter costs, consumption (VLSFO/HFO), and port times.',
+  'Diagnóstico 360º': '360° Diagnostics',
+  'DIAGNÓSTICO 360°': '360° DIAGNOSTICS',
+  'DIAGNÓSTICO 360º': '360° DIAGNOSTICS',
+  'OPERACIÓN CONSISTENTE': 'CONSISTENT OPERATION',
+  'LISTA PARA OFERTAR': 'READY TO QUOTE',
+  'OPERACIÓN CONSISTENTE · LISTA PARA OFERTAR': 'CONSISTENT OPERATION · READY TO QUOTE',
+  'DIAGNÓSTICO 360º · OPERACIÓN CONSISTENTE · LISTA PARA OFERTAR': '360° DIAGNOSTICS · CONSISTENT OPERATION · READY TO QUOTE',
+
+  // Mapa — Congestión, Rutas y Climatología
+  'Análisis operacional de demoras y riesgo de demurrage en fondeadero y muelles.': 'Operational analysis of delays and demurrage risk at anchorage and berths.',
+  'Congestionado': 'Congested',
+  'Moderado': 'Moderate',
+  'Demora Significativa': 'Significant Delay',
+  'Operativo': 'Operational',
+  'Demora Total Proyectada:': 'Total Projected Delay:',
+  'MILLAS': 'MILES',
+  'CLIMATOLOGÍA ESTACIONAL': 'SEASONAL CLIMATOLOGY',
+  'Promedios históricos': 'Historical averages',
+  'Promedio operativo': 'Operational average',
+  'Ventana estable': 'Stable window',
+  'Simulación operativa · no sustituye parte meteorológico': 'Operational simulation · does not replace official weather forecast',
+
+  // DSS — Cabecera, Pestañas y Acciones
+  'Sistema de Soporte de Decisiones (DSS)': 'Decision Support System (DSS)',
+  'Situación Actual': 'Current Situation',
+  'Escenario Riesgo': 'Risk Scenario',
+  'Escenario Alerta': 'Alert Scenario',
+  'Posicionamiento Óptimo': 'Optimal Positioning',
+  'Comparativa': 'Comparison',
+  'Estrés:': 'Stress:',
+  'Generar Auditoría (PDF)': 'Generate Audit (PDF)',
+  'Imprimir Oferta (Fixture Recap)': 'Print Offer (Fixture Recap)',
+  'Generar LOI (Word)': 'Generate LOI (Word)',
+  'Aplicar Escenario': 'Apply Scenario',
+  'Fijar Condiciones Definitivas': 'Lock Final Terms',
+
+  // DSS — Tarjetas de Escenarios
+  'LÍNEA BASE CONTRACTUAL': 'CONTRACTUAL BASELINE',
+  'SITUACIÓN ACTUAL (BASE)': 'CURRENT SITUATION (BASE)',
+  'Rentable / Favorable': 'Profitable / Favorable',
+  'SIMULACIÓN REACTIVA DSS': 'DSS REACTIVE SIMULATION',
+  'POSICIONAMIENTO ÓPTIMO': 'OPTIMAL POSITIONING',
+  'ESCENARIO RIESGO': 'RISK SCENARIO',
+  'ESCENARIO ALERTA': 'ALERT SCENARIO',
+  'Margen Ajustado / Tensión Operativa': 'Tight Margin / Operational Tension',
+  'Beneficio Neto': 'Net Profit',
+  'TCE ($/día)': 'TCE ($/day)',
+  'Flete de Venta': 'Selling Freight',
+  'Margen Neto': 'Net Margin',
+  'Tiempo en Puerto': 'Port Time',
+  'Buffer Laycan': 'Laycan Buffer',
+  'Coste Búnker': 'Bunker Cost',
+
+  // DSS — Comparativa y Matriz 4×4
+  'Comparativa de Escenarios: Situación Actual vs': 'Scenario Comparison: Current Situation vs',
+  'Matriz de Escenarios 4×4': '4×4 Scenario Matrix',
+  'FRENTE A FRENTE': 'HEAD TO HEAD',
+  'MATRIZ COMPLETA': 'FULL MATRIX',
+  'Análisis cara a cara de desviaciones operativas, financieras y de plancha.': 'Side-by-side analysis of operational, financial, and laytime deviations.',
+  'MÉTRICA': 'METRIC',
+  'SITUACIÓN ACTUAL': 'CURRENT SITUATION',
+  'LÍNEA BASE': 'BASELINE',
+  'RECOMENDACIÓN DSS': 'DSS RECOMMENDATION',
+  'ESTRÉS MODERADO': 'MODERATE STRESS',
+  'ESTRÉS SEVERO': 'SEVERE STRESS',
+  'Margen de Laycan (días)': 'Laycan Margin (days)',
+  'Buffer neto de seguridad entre llegada estimada (ETA) y fecha de cancelación (Cancelling Date).': 'Net safety buffer between Estimated Time of Arrival (ETA) and Cancelling Date.',
+  'Buffer de Seguridad:': 'Safety Buffer:',
+  'Días Restantes Laycan:': 'Remaining Laycan Days:',
+  'Cancelling Date Sugerida:': 'Suggested Cancelling Date:',
+  'Ritmo de Operaciones (MT/día)': 'Operations Rate (MT/day)',
+  'Velocidades de carga en origen (POL) y descarga en destino (POD) y su impacto en días de puerto.': 'Loading rates at origin (POL) and discharge rates at destination (POD) and their impact on port days.',
+  'Ritmo Descarga (POD):': 'Discharge Rate (POD):',
+  'Ritmo Carga Simulado:': 'Simulated Load Rate:',
+  'Ritmo Descarga Simulado:': 'Simulated Discharge Rate:',
+  'Total Port Days Simulados:': 'Simulated Total Port Days:',
+  'Rentabilidad (Margen Bruto / Beneficio)': 'Profitability (Gross Margin / Profit)',
+  'Margen porcentual sobre flete cotizado, reducción de costes Break-Even y beneficio neto global.': 'Percentage margin on quoted freight, Break-Even cost reduction, and overall net profit.',
+  'Margen Bruto (%):': 'Gross Margin (%):',
+  'Break-Even Unitario:': 'Unit Break-Even:',
+  'Beneficio Estimado:': 'Estimated Profit:',
+  'Break-Even Unitario Simulado:': 'Simulated Unit Break-Even:',
+  'Beneficio Estimado Simulado:': 'Simulated Estimated Profit:',
+  'Rendimiento Diario (TCE & Búnker)': 'Daily Performance (TCE & Bunker)',
+  'Retorno neto diario del buque descontando combustible y gastos de escala.': 'Net daily vessel return after deducting fuel and port call expenses.',
+  'Coste Búnker Total:': 'Total Bunker Cost:',
+  'TCE Diario Simulado:': 'Simulated Daily TCE:',
+  'Coste Búnker Simulado:': 'Simulated Bunker Cost:',
+  'MÉTRICA OPERATIVA / FINANCIERA': 'OPERATIONAL / FINANCIAL METRIC',
+  'Beneficio Neto Estimado': 'Estimated Net Profit',
+  'Break-Even Unitario ($/MT)': 'Unit Break-Even ($/MT)',
+  'Margen Neto Comercial (%)': 'Commercial Net Margin (%)',
+  'Días en Puerto (Port Days)': 'Port Days',
+  'Buffer de Laycan (días)': 'Laycan Buffer (days)',
+  'Flete de Seguridad Requerido': 'Required Safety Freight',
+
+  // DSS — Motor de Recomendaciones y Distribución de Tiempo
+  'Motor de Recomendaciones Comerciales (Algoritmo DSS)': 'Commercial Recommendations Engine (DSS Algorithm)',
+  'Directivas automáticas y cláusulas protectoras recalculadas según el nivel de estrés activo.': 'Automated directives and protective clauses recalculated based on active stress level.',
+  'ALERTA DE DEMURRAGE': 'DEMURRAGE ALERT',
+  'Sin Exposición a Demurrage': 'No Demurrage Exposure',
+  'Tarifa Sugerida:': 'Suggested Rate:',
+  'FLETE DE SEGURIDAD': 'SAFETY FREIGHT',
+  'Flete Mínimo:': 'Minimum Freight:',
+  'CLÁUSULA RECOMENDADA': 'RECOMMENDED CLAUSE',
+  'COMERCIAL': 'COMMERCIAL',
+  'Ventana de Laycan con Margen Moderado': 'Laycan Window with Moderate Margin',
+  'Seguimiento de ETA y Avisos N.O.R.': 'ETA Tracking & N.O.R. Notices',
+  'Riesgo de Demora y Congestión Portuaria': 'Port Delay & Congestion Risk',
+  'Aumentar Ritmo bajo FIOST / SSHINC': 'Increase Rate under FIOST / SSHINC',
+  'Salud Financiera Validada': 'Financial Health Validated',
+  'Firmar CP (Charter Party)': 'Sign CP (Charter Party)',
+  'Distribución de Tiempo Operativo (Puerto vs Navegación)': 'Operational Time Distribution (Port vs Sailing)',
+  'Exposición portuaria (Port Days) frente a días efectivos de navegación (Sea Days).': 'Port exposure (Port Days) vs effective sailing days (Sea Days).',
+
+  // Mapa — Nodos partidos y previsión a corto plazo
+  'Espera estimada:': 'Estimated wait:',
+  'Estado operativo:': 'Operational status:',
+  'Riesgo Demurrage:': 'Demurrage Risk:',
+  'Tráfico en zona:': 'Traffic in area:',
+  'PREVISIÓN A CORTO PLAZO': 'SHORT-TERM FORECAST',
+  'Brisa moderada': 'Moderate breeze',
+  'Inputs & Ruta': 'Inputs & Route',
+
+  // DSS — Nodos partidos
+  'Días en Puerto:': 'Port Days:',
+  'Días Navegando:': 'Sailing Days:',
+  'Atención:': 'Warning:',
+
+  // Diagnóstico 360° — Alertas y Recomendaciones con viaje cargado
+  'RIESGO DE PÉRDIDA': 'LOSS RISK',
+  'CORREGIR ANTES DE OFERTAR': 'FIX BEFORE QUOTING',
+  'CALADO': 'DRAFT',
+  'Calado operativo incompatible con puerto': 'Operational draft incompatible with port',
+  'ZONA DE CIERRE': 'CLOSING ZONE',
+  'Brecha estrecha en zona de cierre directo (≤ $2.00/MT)': 'Narrow gap in direct closing zone (≤ $2.00/MT)',
+  'Distancia en lastre en 0 NM': 'Ballast distance at 0 NM',
+  'El viaje asume entrega directa en puerto de carga (0 NM de lastre). Confirmar la posición real del buque para no infravalorar el coste de reposicionamiento.': 'Voyage assumes direct delivery at load port (0 NM ballast). Confirm actual vessel position to avoid underestimating repositioning cost.',
+  'Restricción operativa portuaria (Espera potencial 12-24h)': 'Port operational restriction (Potential 12-24h wait)',
+  'Sin navegación nocturna': 'No night navigation',
+  'Sin nav. nocturna': 'No night nav.',
+  'CALADO CRÍTICO': 'CRITICAL DRAFT',
+  'Margen:': 'Margin:',
+  '· Margen:': '· Margin:',
+  'Ventana de marea': 'Tidal window',
+
+  // Diagnóstico 360° — Titular y Nodos Partidos
+  'DIAGNÓSTICO 360° · RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': '360° DIAGNOSTICS · LOSS RISK · FIX BEFORE QUOTING',
+  'DIAGNÓSTICO 360º · RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': '360° DIAGNOSTICS · LOSS RISK · FIX BEFORE QUOTING',
+  'RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': 'LOSS RISK · FIX BEFORE QUOTING',
+  'DIAGNÓSTICO 360° ·': '360° DIAGNOSTICS ·',
+  'DIAGNÓSTICO 360º ·': '360° DIAGNOSTICS ·',
+
+  // Compatibility
+  'OPERACIÓN ACTIVA': 'ACTIVE OPERATION',
+  'CRUCE DE COMPATIBILIDAD': 'COMPATIBILITY MATCHING',
+  'POL (ORIGEN)': 'POL (ORIGIN)',
+  'POD (DESTINO)': 'POD (DESTINATION)',
+  'RADAR EN VIVO · DENSIDAD POL': 'LIVE RADAR · POL DENSITY',
+  'Excluidos tajantemente: Pesqueros, Remolcadores (Tugs), Recreo': 'Strictly excluded: Fishing, Tugs, Pleasure craft',
+  '100% IMO Validado': '100% IMO Verified',
+  'Disponibilidad operativa:': 'Operational availability:',
+  'Apertura estimada': 'Estimated open',
+  'ANTES DE LAYDAYS': 'BEFORE LAYDAYS',
+  'POSICIÓN ACTUAL': 'CURRENT POSITION',
+  'VELOCIDAD / RUMBO': 'SPEED / COURSE',
+  'BASE DE DATOS MAESTRA · NEON DB': 'MASTER DATABASE · NEON DB',
+  'Cruce técnico sobre tabla vessels_master': 'Technical matching on vessels_master table',
+  'SINCRONIZADO': 'SYNCHRONIZED',
+  'Validación Técnica: Tipo, DWT, Calado Máx, Factor de Estiba': 'Technical Validation: Type, DWT, Max Draft, Stowage Factor',
+  'FACTOR DE ESTIBA': 'STOWAGE FACTOR',
+  'ESLORA X MANGA / AÑO': 'LOA X BEAM / YEAR',
+  'CANDIDATO ÓPTIMO SELECCIONADO': 'OPTIMAL CANDIDATE SELECTED',
+  'BLOQUEAR FLETAMENTO': 'LOCK CHARTER',
+  'ACTIVAR DUE DILIGENCE (AUDITORÍA)': 'ACTIVATE DUE DILIGENCE (AUDIT)',
+  'DWT & Calado Aprobados': 'DWT & Draft Approved',
+  'Posición & Laycan Garantizado': 'Position & Laycan Guaranteed',
+  'Factor de Estiba & Ritmo': 'Stowage Factor & Rate',
+
+  // Tracking
+  'GIS disponible': 'GIS available',
+  'DraftVoyage activo': 'DraftVoyage active',
+  'Dashboard Ejecutivo & Laytime': 'Executive & Laytime Dashboard',
+  'TRACKING CONTRACTUAL O BÚSQUEDA LIBRE': 'CONTRACTUAL TRACKING OR FREE SEARCH',
+  'Recupera un viaje completo por referencia o localiza directamente un buque mediante telemetría AIS.': 'Retrieve a full voyage by reference or locate a vessel directly via AIS telemetry.',
+  'AUDITORÍA PRE-FIXTURE': 'PRE-FIXTURE AUDIT',
+  'Lastre real: posición viva → POL del DraftVoyage': 'Actual ballast: live position → DraftVoyage POL',
+  'TRACKING LIBRE / RESET': 'FREE TRACKING / RESET',
+  'REFERENCIA CONTRACTUAL PREMIUM': 'PREMIUM CONTRACTUAL REFERENCE',
+  'BUQUE / IMO / MMSI BÁSICO': 'BASIC VESSEL / IMO / MMSI',
+  'Nombre, IMO o MMSI': 'Name, IMO or MMSI',
+  'Puerto previo BALLAST': 'Previous port BALLAST',
+  'Puerto de procedencia': 'Port of departure',
+  'Puerto de carga POL': 'Loading port POL',
+  'Puerto de descarga POD': 'Discharge port POD',
+  'Carga a transportar': 'Cargo to transport',
+  'CALCULAR LASTRE REAL': 'CALCULATE ACTUAL BALLAST',
+  'DraftVoyage cargado. Introduce el IMO para auditar el lastre real.': 'DraftVoyage loaded. Enter the IMO to audit actual ballast.',
+  'RUTA ACTIVA': 'ACTIVE ROUTE',
+  'MOTOR CONTRACTUAL': 'CONTRACTUAL ENGINE',
+  'Alertas en tiempo real': 'Real-time alerts',
+  'Vincula un contrato para activar alertas operativas.': 'Link a contract to activate operational alerts.',
+  'DraftVoyage sin referencia': 'DraftVoyage without reference',
+  'Auditoría de lastre previa al fixture': 'Pre-fixture ballast audit',
+  'MODO OPERATIVO': 'OPERATIONAL MODE',
+  'DISTANCIA ESTIMADA': 'ESTIMATED DISTANCE',
+  'VELOCIDAD AIS': 'AIS SPEED',
+
+  // Density Dashboard
+  'BUQUES DETECTADOS': 'DETECTED VESSELS',
+  'Mercado Tenso (Poca Oferta)': 'Tight Market (Low Supply)',
+  'LISTA BLANCA:': 'WHITELIST:',
+  'Buscar': 'Search',
+  'VELOCIDAD': 'SPEED',
+  'CLASE': 'CLASS',
+  'BANDERA': 'FLAG',
+  'ALERTAS': 'ALERTS',
+  'REQUERIDO': 'REQUIRED',
+  'GT pendiente de auditoría': 'GT pending audit',
+  'AUDITAR': 'AUDIT',
+  'OPORTUNIDADES BACKHAUL (POD 10 NM)': 'BACKHAUL OPPORTUNITIES (POD 10 NM)',
+  'En Puerto / Fondeado': 'In Port / Anchored',
+  '(En puerto)': '(In port)',
+
+  // Editor GENCON 94
+  'Configura cláusulas GENCON 94: define términos de laytime y demurrage.': 'Configure GENCON 94 clauses: define laytime and demurrage terms.',
+  'Activar Todas': 'Enable All',
+  'Desactivar Todas': 'Disable All',
+  'Gatillos / Seguros': 'Triggers / Protections',
+  'WIPON (Whether In Port Or Not): Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.': 'WIPON (Whether In Port Or Not): Whether in port or not. Time counts even if anchored outside legal port limits.',
+  'Estiba': 'Stowage',
+  'Gatillos': 'Triggers',
+  'Pago': 'Payment',
+  'Criterio': 'Criteria',
+  'Reduce exposición a congestión, esperas no controlables y pago anticipado.': 'Reduces exposure to congestion, uncontrollable delays, and advance payment.',
+  'Estrategia justa: Usar FIOS con reglas de laytime coherentes por puerto y proteger expresamente congestion o berth availability.': 'Fair strategy: Use FIOS with consistent laytime rules per port and expressly protect congestion or berth availability.',
+  'Autocompletar con IA': 'Autofill with AI',
+
+  // DSS — Recomendaciones adicionales
+  'PROTECTORA': 'PROTECTIVE',
+  'Operativa Portuaria Agilizada': 'Streamlined Port Operations',
+  'Validar Términos FIOST / SHEX': 'Validate FIOST / SHEX Terms'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -960,6 +1257,327 @@ for (const [k, v] of Object.entries(SUPPLEMENTAL_DICT)) {
 // 1. Dynamic Regex Patterns for variables, rates, numbers, dates
 // ---------------------------------------------------------------------------
 export const DYNAMIC_EN_PATTERNS = [
+  // Compatibility, Tracking, Density Dashboard y Editor:
+  // ^Zona\s+(.+?)\s*\(Filtro Estricto: solo buques mercantes con IMO\)$
+  {
+    regex: /^Zona\s+(.+?)\s*\(Filtro Estricto: solo buques mercantes con IMO\)$/i,
+    replace: (_m, zone) => `Zone ${zone} (Strict Filter: merchant vessels with IMO only)`
+  },
+  // ^(\d+)\s+MERCANTES$
+  {
+    regex: /^(\d+)\s+MERCANTES$/i,
+    replace: (_m, count) => `${count} MERCHANT VESSELS`
+  },
+  // ^(\d+)\s+en lastre$
+  {
+    regex: /^(\d+)\s+en lastre$/i,
+    replace: (_m, count) => `${count} in ballast`
+  },
+  // ^(\d+)\s+con apertura estimada\s*-\s*Laycan\s+(.+)$
+  {
+    regex: /^(\d+)\s+con apertura estimada\s*-\s*Laycan\s+(.+)$/i,
+    replace: (_m, count, laycan) => `${count} with estimated open - Laycan ${laycan}`
+  },
+  // ^CARGADO\s*\((.+)\)$
+  {
+    regex: /^CARGADO\s*\((.+)\)$/i,
+    replace: (_m, detail) => `LADEN (${detail})`
+  },
+  // ^([\d.,]+\s*NM)\s+DE POL$
+  {
+    regex: /^([\d.,]+\s*NM)\s+DE POL$/i,
+    replace: (_m, dist) => `${dist} FROM POL`
+  },
+  // ^Navegando hacia zona\s*\((.+)\)$
+  {
+    regex: /^Navegando hacia zona\s*\((.+)\)$/i,
+    replace: (_m, zone) => `Sailing toward area (${zone})`
+  },
+  // ^Justificación Técnica: ...
+  {
+    regex: /^Justificación Técnica:\s*DWT\s+(.+?)\s+evaluado para lote de\s+(.+?);\s*calado\s+(.+?)\s+admisible;\s*posición a\s+(.+?)\s+de POL\.?$/i,
+    replace: (_m, dwt, parcel, draft, pos) => `Technical Justification: DWT ${dwt} evaluated for ${parcel} parcel; draft ${draft} admissible; position ${pos} from POL.`
+  },
+  // ^DWT ... y calado ... admitido en ... y ...
+  {
+    regex: /^DWT\s+(.+?)\s+y calado\s+(.+?)\s+admitido en\s+(.+?)\s+y\s+(.+?)\.?$/i,
+    replace: (_m, dwt, draft, p1, p2) => `DWT ${dwt} and draft ${draft} admitted at ${p1} and ${p2}.`
+  },
+  // ^En rada/aproximación a ... listo para ventana ...
+  {
+    regex: /^En rada\/aproximación a\s+(.+?)\s+listo para ventana\s+(.+?)\.?$/i,
+    replace: (_m, port, win) => `At anchorage/approaching ${port} ready for ${win} window.`
+  },
+  // ^(.+?)\s+óptimo para\s+(.+?)\s+con ritmo\s+(.+?)\.?$
+  {
+    regex: /^(.+?)\s+óptimo para\s+(.+?)\s+con ritmo\s+(.+?)\.?$/i,
+    replace: (_m, item, purpose, rate) => `${item} optimal for ${purpose} at ${rate} rate.`
+  },
+  // ^(\d+\s*\/\s*\d+)\s+créditos consumidos$
+  {
+    regex: /^(\d+\s*\/\s*\d+)\s+créditos consumidos$/i,
+    replace: (_m, credits) => `${credits} credits used`
+  },
+  // ^(\d+)\s+en radio local\s*\|\s*(\d+)\s+globales en tránsito$
+  {
+    regex: /^(\d+)\s+en radio local\s*\|\s*(\d+)\s+globales en tránsito$/i,
+    replace: (_m, local, global) => `${local} in local radius | ${global} global in transit`
+  },
+  // ^(\d+)\s+Categoría(s)?\s+Seleccionada(s)?$
+  {
+    regex: /^(\d+)\s+Categoría(?:s)?\s+Seleccionada(?:s)?$/i,
+    replace: (_m, count) => `${count} ${Number(count) === 1 ? 'Selected Category' : 'Selected Categories'}`
+  },
+  // ^(\d+)\s+BUQUES$
+  {
+    regex: /^(\d+)\s+BUQUES$/i,
+    replace: (_m, count) => `${count} VESSELS`
+  },
+  // ^(\d+)\s+Buques Detectados\s*\((\d+)\s+en radio local\s*\|\s*(\d+)\s+globales en tránsito\)$
+  {
+    regex: /^(\d+)\s+Buques Detectados\s*\((\d+)\s+en radio local\s*\|\s*(\d+)\s+globales en tránsito\)$/i,
+    replace: (_m, total, local, global) => `${total} Detected Vessels (${local} in local radius | ${global} global in transit)`
+  },
+  // ^Última actualización:\s*(.+)$
+  {
+    regex: /^Última actualización:\s*(.+)$/i,
+    replace: (_m, time) => `Last updated: ${time}`
+  },
+  // ^En Tránsito\s*\((.+)\)$
+  {
+    regex: /^En Tránsito\s*\((.+)\)$/i,
+    replace: (_m, detail) => `In Transit (${detail})`
+  },
+  // ^(\d+)\s+buques?\s*\((.+)\)$
+  {
+    regex: /^(\d+)\s+buques?\s*\((.+)\)$/i,
+    replace: (_m, count, details) => `${count} ${Number(count) === 1 ? 'vessel' : 'vessels'} (${details})`
+  },
+  // ^Protege caja y traslada riesgos operativos del viaje de ... al fletador.
+  {
+    regex: /^Protege caja y traslada riesgos operativos del viaje de\s+(.+?)\s+al fletador\.?$/i,
+    replace: (_m, cargo) => `Protects cash flow and transfers operational risks of the ${cargo} voyage to the charterer.`
+  },
+  // DSS:
+  // ^Ritmos de carga ... y descarga ... optimizados ...
+  {
+    regex: /^Ritmos de carga\s*\((.+?)\)\s*y descarga\s*\((.+?)\)\s*optimizados\.\s*Se sugiere fijar bajo términos\s+(.+?)\s+con plancha\s+(.+?)\.?$/i,
+    replace: (_m, loadRate, dischRate, terms, laytime) => `Optimized loading (${loadRate}) and discharge (${dischRate}) rates. Suggest fixing under ${terms} terms with ${laytime} laytime.`
+  },
+  // ^([^\w\s]*\s*)Validar Términos\s+(.+)$
+  {
+    regex: /^([^\w\s]*\s*)Validar Términos\s+(.+)$/i,
+    replace: (_m, prefix, terms) => `${prefix}Validate ${terms} Terms`
+  },
+  // ^([^\w\s]*\s*)Diagnóstico\s+360[°º]$ ➔ $1360° Diagnostics
+  {
+    regex: /^([^\w\s]*\s*)Diagnóstico\s+360[°º]$/i,
+    replace: (_m, prefix) => `${prefix}360° Diagnostics`
+  },
+  // ^Editar Mód.\s*(\d+)\s*→$ ➔ Edit Mod. $1 →
+  {
+    regex: /^Editar Mód\.\s*(\d+)\s*→$/i,
+    replace: (_m, mod) => `Edit Mod. ${mod} →`
+  },
+  // ^Simular Mód.\s*(\d+)\s*→$ ➔ Simulate Mod. $1 →
+  {
+    regex: /^Simular Mód\.\s*(\d+)\s*→$/i,
+    replace: (_m, mod) => `Simulate Mod. ${mod} →`
+  },
+  // ^Ajustar Mód.\s*(\d+)\s*→$ ➔ Adjust Mod. $1 →
+  {
+    regex: /^Ajustar Mód\.\s*(\d+)\s*→$/i,
+    replace: (_m, mod) => `Adjust Mod. ${mod} →`
+  },
+  // ^El calado del buque ... supera el límite máximo ...
+  {
+    regex: /^El calado del buque\s*\((.+?)\)\s*supera el límite máximo permitido en puerto\s*\((.+?)\)\.\s*Corregir en Módulo (\d+) o recortar carga en Módulo (\d+)\.?$/i,
+    replace: (_m, dVessel, dPort, m1, m2) => `Vessel draft (${dVessel}) exceeds maximum permitted port limit (${dPort}). Fix in Module ${m1} or reduce cargo in Module ${m2}.`
+  },
+  // ^Brecha estrecha en zona de cierre directo\s*\((.+?)\)$
+  {
+    regex: /^Brecha estrecha en zona de cierre directo\s*\((.+?)\)$/i,
+    replace: (_m, detail) => `Narrow gap in direct closing zone (${detail})`
+  },
+  // ^La brecha entre armador ... y fletador ...
+  {
+    regex: /^La brecha entre armador\s*\((.+?)\)\s*y fletador\s*\((.+?)\)\s*es de solo\s+(.+?)\.\s*Se recomienda proponer punto medio \(split\) en\s+(.+?)\s+para firmar el fixture\.?$/i,
+    replace: (_m, own, chr, gap, split) => `The gap between shipowner (${own}) and charterer (${chr}) is only ${gap}. Recommend proposing a midpoint (split) at ${split} to sign the fixture.`
+  },
+  // ^Restricción "..." detectada. ...
+  {
+    regex: /^Restricción "(.+?)" detectada\.\s*Puede provocar retrasos de practicaje o atraque condicionado a marea\.\s*Revisar márgenes de tiempo en Módulo (\d+) y cláusula (.+?) en Módulo (\d+)\.?$/i,
+    replace: (_m, r, modTime, clause, modClause) => `Restriction "${translateCapturedFragment(r)}" detected. May cause pilotage delays or tide-dependent berthing. Review time buffers in Module ${modTime} and ${clause} clause in Module ${modClause}.`
+  },
+  // ^Ventana de marea · Agua dulce/salobre ...
+  {
+    regex: /^Ventana de marea\s*·\s*Agua dulce\/salobre\s*(.+)$/i,
+    replace: (_m, detail) => `Tidal window · Fresh/brackish water ${detail}`
+  },
+  // ^(\d+)\s+buques?$ ➔ $1 vessel(s) (singular/plural)
+  {
+    regex: /^(\d+)\s+buques?$/i,
+    replace: (_m, count) => `${count} ${Number(count) === 1 ? 'vessel' : 'vessels'}`
+  },
+  // ^Laycan en\s+(.+)$ ➔ Laycan in $1
+  {
+    regex: /^Laycan en\s+(.+)$/i,
+    replace: (_m, detail) => `Laycan in ${detail}`
+  },
+  // ^([^\w\s]*\s*)Motor de Recomendaciones Comerciales (Algoritmo DSS)$
+  {
+    regex: /^([^\w\s]*\s*)Motor de Recomendaciones Comerciales \(Algoritmo DSS\)$/i,
+    replace: (_m, prefix) => `${prefix}Commercial Recommendations Engine (DSS Algorithm)`
+  },
+  // ^([^\w\s]*\s*)Distribución de Tiempo Operativo (Puerto vs Navegación)$
+  {
+    regex: /^([^\w\s]*\s*)Distribución de Tiempo Operativo \(Puerto vs Navegación\)$/i,
+    replace: (_m, prefix) => `${prefix}Operational Time Distribution (Port vs Sailing)`
+  },
+  // ^([^\w\s]*\s*)Seguimiento de ETA y Avisos N.O.R.$
+  {
+    regex: /^([^\w\s]*\s*)Seguimiento de ETA y Avisos N\.O\.R\.$/i,
+    replace: (_m, prefix) => `${prefix}ETA Tracking & N.O.R. Notices`
+  },
+  // ^([^\w\s]*\s*)Aumentar Ritmo bajo FIOST / SSHINC$
+  {
+    regex: /^([^\w\s]*\s*)Aumentar Ritmo bajo FIOST \/ SSHINC$/i,
+    replace: (_m, prefix) => `${prefix}Increase Rate under FIOST / SSHINC`
+  },
+  // ^([^\w\s]*\s*)Firmar CP (Charter Party)$
+  {
+    regex: /^([^\w\s]*\s*)Firmar CP \(Charter Party\)$/i,
+    replace: (_m, prefix) => `${prefix}Sign CP (Charter Party)`
+  },
+  // ^([^\w\s]*\s*)Atención:$
+  {
+    regex: /^([^\w\s]*\s*)Atención:$/i,
+    replace: (_m, prefix) => `${prefix}Warning:`
+  },
+  // /^(?:Atención:\s*)?Exposición portuaria elevada\s*\(([\d.,]+%)\)\.\s*El buque pasa más tiempo en puerto que navegando, aumentando cost[eo]s operativos y riesgo de congestión\.?$/i
+  {
+    regex: /^(Atención:\s*)?Exposición portuaria elevada\s*\(([\d.,]+%)\)\.\s*El buque pasa más tiempo en puerto que navegando, aumentando cost[eo]s operativos y riesgo de congestión\.?$/i,
+    replace: (_m, hasAtencion, pct) => hasAtencion
+      ? `Warning: High port exposure (${pct}). Vessel spends more time in port than sailing, increasing operating costs and congestion risk.`
+      : `High port exposure (${pct}). Vessel spends more time in port than sailing, increasing operating costs and congestion risk.`
+  },
+  // ^Espera estimada:\s*(.+)$ ➔ Estimated wait: $1
+  {
+    regex: /^Espera estimada:\s*(.+)$/i,
+    replace: (_m, wait) => `Estimated wait: ${wait}`
+  },
+  // ^Estado operativo:\s*(.+)$ ➔ Operational status: translateCapturedFragment(rest)
+  {
+    regex: /^Estado operativo:\s*(.+)$/i,
+    replace: (_m, rest) => `Operational status: ${translateCapturedFragment(rest)}`
+  },
+  // ^Riesgo Demurrage:\s*(.+)$ ➔ Demurrage Risk: $1
+  {
+    regex: /^Riesgo Demurrage:\s*(.+)$/i,
+    replace: (_m, risk) => `Demurrage Risk: ${risk}`
+  },
+  // ^Tráfico en zona:\s*(\d+)\s+buques?$ ➔ Traffic in area: $1 vessel(s) (singular/plural)
+  {
+    regex: /^Tráfico en zona:\s*(\d+)\s+buques?$/i,
+    replace: (_m, count) => `Traffic in area: ${count} ${Number(count) === 1 ? 'vessel' : 'vessels'}`
+  },
+  // ^Congestión ... | Ritmo ... | Búnker ... ➔ Congestion $1 | Rate $2 | Bunker $3
+  {
+    regex: /^Congestión\s+([+-]?[\d.,]+d)\s*\|\s*Ritmo\s+([+-]?[\d.,]+%)\s*\|\s*Búnker\s+([+-]?[\d.,]+%)$/i,
+    replace: (_m, c, r, b) => `Congestion ${c} | Rate ${r} | Bunker ${b}`
+  },
+  // ^Tiempo de plancha protegido dentro de los ritmos nominales\s*\((.+)\)\.?$ ➔ Laytime protected within nominal rates ($1).
+  {
+    regex: /^Tiempo de plancha protegido dentro de los ritmos nominales\s*\((.+)\)\.?$/i,
+    replace: (_m, detail) => `Laytime protected within nominal rates (${detail}).`
+  },
+  // ^Flete de Seguridad Mínimo:\s*(.+)$ ➔ Minimum Safety Freight: $1
+  {
+    regex: /^Flete de Seguridad Mínimo:\s*(.+)$/i,
+    replace: (_m, freight) => `Minimum Safety Freight: ${freight}`
+  },
+  // ^El flete actual ... cubre con holgura ...
+  {
+    regex: /^El flete actual\s*\((.+?)\)\s+cubre con holgura los costes operativos proyectados de este escenario\.?$/i,
+    replace: (_m, freight) => `Current freight (${freight}) comfortably covers the projected operating costs for this scenario.`
+  },
+  // ^Buffer moderado de ... días. Monitorear progreso ...
+  {
+    regex: /^Buffer moderado de\s+([\d.,]+)\s+días\.\s*Monitorear progreso de navegación y emitir avisos de ETA a puerto de carga\.?$/i,
+    replace: (_m, days) => `Moderate buffer of ${days} days. Monitor voyage progress and issue ETA notices to load port.`
+  },
+  // ^Riesgo de Demora y Congestión Alto: ...
+  {
+    regex: /^Riesgo de Demora y Congestión Alto:\s*Se recomienda negociar carga\/descarga de\s+(.+?)\s+bajo términos\s+(.+?)\s+y tiempo\s+(.+?)\.\s*Añadir cláusula\s+(.+?)\s+para proteger el tendido del N\.O\.R\.?$/i,
+    replace: (_m, cargo, terms, laytime, clause) => `High Delay & Congestion Risk: Recommend negotiating loading/discharge of ${cargo} under ${terms} terms and ${laytime} laytime. Add ${clause} clause to protect N.O.R. tendering.`
+  },
+  // ^Rentabilidad aprobada con margen bruto del ...
+  {
+    regex: /^Rentabilidad aprobada con margen bruto del\s+([\d.,]+%)\s*\((.+?)\s+vs\s+Break-Even\s+(.+?)\)\.\s*Operación aprobada bajo términos\s+(.+?)\s+y plancha\s+(.+?)\s+con protección\s+(.+?)\.?$/i,
+    replace: (_m, margin, val1, val2, terms, laytime, prot) => `Profitability approved with ${margin} gross margin (${val1} vs Break-Even ${val2}). Operation approved under ${terms} terms and ${laytime} laytime with ${prot} protection.`
+  },
+  // ^([^\w\s]*\s*)Días en Puerto:\s*(.+)$ ➔ $1Port Days: $2
+  {
+    regex: /^([^\w\s]*\s*)Días en Puerto:\s*(.+)$/i,
+    replace: (_m, prefix, days) => `${prefix}Port Days: ${days}`
+  },
+  // ^([^\w\s]*\s*)Días Navegando:\s*(.+)$ ➔ $1Sailing Days: $2
+  {
+    regex: /^([^\w\s]*\s*)Días Navegando:\s*(.+)$/i,
+    replace: (_m, prefix, days) => `${prefix}Sailing Days: ${days}`
+  },
+  // ^(\d+)%\s+Puerto$ ➔ $1% Port
+  {
+    regex: /^(\d+)%\s+Puerto$/i,
+    replace: (_m, pct) => `${pct}% Port`
+  },
+  // ^(\d+)%\s+Mar$ ➔ $1% Sea
+  {
+    regex: /^(\d+)%\s+Mar$/i,
+    replace: (_m, pct) => `${pct}% Sea`
+  },
+  // ^(\d+)\s+acci(?:ón|ones)$ ➔ $1 action(s) (singular/plural)
+  {
+    regex: /^(\d+)\s+acci(?:ón|ones)$/i,
+    replace: (_m, count) => `${count} ${Number(count) === 1 ? 'action' : 'actions'}`
+  },
+  // ^(.+?)\s*·\s*Rol:\s*(.+)$ ➔ $1 · Role: $2 (substituting DWT N/D with DWT N/A if present)
+  {
+    regex: /^(.+?)\s*·\s*Rol:\s*(.+)$/i,
+    replace: (_m, prefix, role) => {
+      const p = prefix.replace(/\bDWT\s*N\/D\b/gi, 'DWT N/A');
+      const r = role.replace(/\bDWT\s*N\/D\b/gi, 'DWT N/A');
+      return `${p} · Role: ${r}`;
+    }
+  },
+  // ^([^\w\s]*\s*)DIAGNÓSTICO\s+360[°º](?:\s*([·•])\s*(.*))?$
+  {
+    regex: /^([^\w\s]*\s*)DIAGNÓSTICO\s+360[°º](?:\s*([·•])\s*(.*))?$/i,
+    replace: (_m, prefix = '', sep, rest) => {
+      if (sep && rest && rest.trim()) {
+        return `${prefix}360° DIAGNOSTICS ${sep} ` + rest.split(/\s*[·•]\s*/).map(p => translateCapturedFragment(p)).join(' · ');
+      }
+      if (sep) {
+        return `${prefix}360° DIAGNOSTICS ·`;
+      }
+      return `${prefix}360° DIAGNOSTICS`;
+    }
+  },
+  // ^([·•]\s*)?(RIESGO DE PÉRDIDA|OPERACIÓN CONSISTENTE)\s*[·•]\s*(.+)$
+  {
+    regex: /^([·•]\s*)?(RIESGO DE PÉRDIDA|OPERACIÓN CONSISTENTE)\s*[·•]\s*(.+)$/i,
+    replace: (_m, sep = '', part1, part2) => `${sep || ''}${translateCapturedFragment(part1)} · ${translateCapturedFragment(part2)}`
+  },
+  // ^(.+?)\s*[·•]\s*Sin nav\. nocturna$
+  {
+    regex: /^(.+?)\s*[·•]\s*Sin nav\. nocturna$/i,
+    replace: (_m, p1) => `${translateCapturedFragment(p1)} · No night nav.`
+  },
+  // ^(.+?)\s*[·•]\s*Agua dulce\/salobre\s+([\d.,]+)\s*[·•]\s*Ventana de marea$
+  {
+    regex: /^(.+?)\s*[·•]\s*Agua dulce\/salobre\s+([\d.,]+)\s*[·•]\s*Ventana de marea$/i,
+    replace: (_m, p1, d) => `${translateCapturedFragment(p1)} · Fresh/brackish water ${d} · Tidal window`
+  },
   {
     regex: /^Nueva Cotización PDA \((.+)\)$/i,
     replace: (_m, leg) => `New PDA Quote (${leg.replace(/^Origen\b/i, 'Origin').replace(/^Destino\b/i, 'Destination')})`
