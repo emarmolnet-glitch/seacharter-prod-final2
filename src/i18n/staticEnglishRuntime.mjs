@@ -717,6 +717,7 @@ export function applyStaticEnglishToDom(root) {
         return NodeFilter.FILTER_SKIP;
       }
     }
+
   );
 
   let currentNode;
@@ -783,6 +784,51 @@ export function applyStaticEnglishToDom(root) {
       if (translated !== currentNode.nodeValue) {
         currentNode.nodeValue = translated;
       }
+    }
+  }
+}
+
+export function restoreSpanishDom(root) {
+  if (typeof document === 'undefined') return;
+  const targetRoot = root || document.body || document.documentElement;
+  if (!targetRoot) return;
+
+  const walker = document.createTreeWalker(
+    targetRoot,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    {
+      acceptNode(node) {
+        if (node.nodeType === 1) {
+          const el = node;
+          if (isNonTranslatableElement(el)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        if (node.nodeType === 3) {
+          const parent = node.parentElement;
+          if (!parent || isNonTranslatableElement(parent)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+    }
+  );
+
+  let currentNode;
+  while ((currentNode = walker.nextNode())) {
+    if (currentNode.nodeType === 1) {
+      const el = currentNode;
+      const attributeOrigins = {
+        placeholder: 'data-es-orig-placeholder',
+        title: 'data-es-orig-title',
+        'aria-label': 'data-es-orig-aria-label'
+      };
+      Object.entries(attributeOrigins).forEach(([attribute, dataAttribute]) => {
+        if (el.hasAttribute(attribute) && el.hasAttribute(dataAttribute)) {
+          el.setAttribute(attribute, el.getAttribute(dataAttribute));
+        }
+      });
+    } else if (currentNode.nodeType === 3 && origTextByNode.has(currentNode)) {
+      currentNode.nodeValue = origTextByNode.get(currentNode);
     }
   }
 }
@@ -876,6 +922,7 @@ export function stopStaticEnglishObserver() {
 if (typeof window !== 'undefined') {
   window.tr = tr;
   window.applyStaticEnglishToDom = applyStaticEnglishToDom;
+  window.restoreSpanishDom = restoreSpanishDom;
   window.startStaticEnglishObserver = startStaticEnglishObserver;
   window.stopStaticEnglishObserver = stopStaticEnglishObserver;
 
@@ -909,6 +956,7 @@ if (typeof window !== 'undefined') {
 if (typeof globalThis !== 'undefined') {
   globalThis.tr = tr;
   globalThis.applyStaticEnglishToDom = applyStaticEnglishToDom;
+  globalThis.restoreSpanishDom = restoreSpanishDom;
   globalThis.startStaticEnglishObserver = startStaticEnglishObserver;
   globalThis.stopStaticEnglishObserver = stopStaticEnglishObserver;
 }
@@ -916,6 +964,7 @@ if (typeof globalThis !== 'undefined') {
 export default {
   tr,
   applyStaticEnglishToDom,
+  restoreSpanishDom,
   startStaticEnglishObserver,
   stopStaticEnglishObserver,
   origTextByNode,
