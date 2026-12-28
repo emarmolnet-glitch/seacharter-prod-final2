@@ -32,9 +32,28 @@
         </h1>
       </div>
       <div class="flex items-center gap-2">
+        <!-- Selector de idioma ES | EN -->
+        <div class="inline-flex rounded-lg border border-blue-900/60 bg-blue-950/80 p-0.5 text-xs mr-1" role="group" aria-label="Selector de idioma">
+          <button
+            type="button"
+            id="btn-lang-es"
+            aria-pressed="true"
+            class="px-2 py-0.5 rounded text-[11px] font-bold transition bg-indigo-600 text-white shadow-2xs cursor-pointer"
+          >
+            ES
+          </button>
+          <button
+            type="button"
+            id="btn-lang-en"
+            aria-pressed="false"
+            class="px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white cursor-pointer"
+          >
+            EN
+          </button>
+        </div>
         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shadow-inner">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          Acceso Invitado Seguro · Circuito Doble Ciego
+          <span id="header-portal-label">Acceso Invitado Seguro · Circuito Doble Ciego</span>
         </span>
       </div>
     </div>
@@ -46,8 +65,8 @@
     <!-- ESTADO: CARGANDO (SOBRE FONDO OSCURO) -->
     <div id="state-loading" class="flex flex-col items-center justify-center py-20 text-center">
       <div class="w-12 h-12 border-4 border-indigo-400/20 border-t-cyan-400 rounded-full animate-spin mb-4 shadow-lg shadow-cyan-500/20"></div>
-      <p class="text-slate-100 font-medium">Validando enlace y recuperando cronograma de operación...</p>
-      <p class="text-xs text-slate-400 mt-1 font-mono">Protocolo Zero-Leak · Acceso Deal Room</p>
+      <p id="loading-title" class="text-slate-100 font-medium">Validando enlace y recuperando cronograma de operación...</p>
+      <p id="loading-sub" class="text-xs text-slate-400 mt-1 font-mono">Protocolo Zero-Leak · Acceso Deal Room</p>
     </div>
 
     <!-- ESTADO: ERROR / ENLACE CADUCADO (MODAL TRANSLUCIDO) -->
@@ -60,8 +79,8 @@
         Este enlace de cronograma y oferta es inválido, ha expirado o no se encuentra activo.
       </p>
       <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 text-left">
-        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i>¿Necesita acceder a esta operación?</p>
-        <p>Póngase en contacto con su bróker de SeaCharter para solicitar el reenvío de la oferta comercial o un nuevo enlace verificado.</p>
+        <p class="font-semibold text-slate-800 mb-1"><i class="fa-solid fa-circle-info text-indigo-600 mr-1.5"></i><span id="error-box-title">¿Necesita acceder a esta operación?</span></p>
+        <p id="error-box-desc">Póngase en contacto con su bróker de SeaCharter para solicitar el reenvío de la oferta comercial o un nuevo enlace verificado.</p>
       </div>
     </div>
 
@@ -73,10 +92,10 @@
         <div class="space-y-1">
           <div class="flex items-center gap-2 text-xs text-slate-500 font-semibold uppercase tracking-wider">
             <i class="fa-solid fa-building text-indigo-600"></i>
-            <span>Empresa Invitada:</span>
+            <span id="lbl-inv-company">Empresa Invitada:</span>
             <span id="inv-company" class="font-black text-slate-900 text-sm normal-case">--</span>
           </div>
-          <p class="text-[11px] text-slate-500">
+          <p id="inv-company-sub" class="text-[11px] text-slate-500">
             Acceso Deal Room cifrado para revisión de oferta y trazabilidad operativa.
           </p>
         </div>
@@ -84,7 +103,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center gap-3">
           <div class="bg-white border border-slate-200 rounded-lg p-2.5 px-3 min-w-[210px] shadow-2xs">
             <div class="flex items-center justify-between text-[11px] font-bold text-slate-700 mb-1">
-              <span>Oportunidades de cortesía:</span>
+              <span id="lbl-opp-remaining">Oportunidades de cortesía:</span>
               <span id="inv-remaining-badge" class="text-indigo-700 font-black">9 de 10 restantes</span>
             </div>
             <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200">
@@ -92,9 +111,9 @@
             </div>
           </div>
 
-          <a href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#152e52] text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap">
+          <a id="btn-subscribe-pro" href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-lg bg-[#0B1F3A] hover:bg-[#152e52] text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 whitespace-nowrap">
             <i class="fa-solid fa-crown text-amber-400 text-[11px]"></i>
-            <span>Suscribirse a Charter Core PRO</span>
+            <span id="btn-subscribe-pro-text">Suscribirse a Charter Core PRO</span>
           </a>
         </div>
       </div>
@@ -108,7 +127,7 @@
                 OFF-256
               </span>
               <span class="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <i class="fa-solid fa-shield-halved mr-1"></i> Circuito Doble Ciego · Zero-Leak
+                <i class="fa-solid fa-shield-halved mr-1"></i> <span id="badge-double-blind">Circuito Doble Ciego · Zero-Leak</span>
               </span>
               <span id="counterparty-trust-badge" class="hidden px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
               </span>
@@ -119,7 +138,7 @@
           </div>
 
           <div class="text-right">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Ofertada:</span>
+            <span id="lbl-offered-rate" class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Ofertada:</span>
             <div class="text-2xl font-black text-emerald-700 font-mono" id="card-rate-usd">
               $-- / MT
             </div>
@@ -128,25 +147,25 @@
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Mercancía:</span>
+            <span id="lbl-commodity" class="text-[10px] font-semibold text-slate-500 uppercase block">Mercancía:</span>
             <span class="font-bold text-slate-900 truncate block mt-0.5" id="card-commodity">--</span>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Volumen:</span>
+            <span id="lbl-tonnage" class="text-[10px] font-semibold text-slate-500 uppercase block">Volumen:</span>
             <span class="font-bold text-slate-900 block mt-0.5" id="card-tonnage">--</span>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Laycan:</span>
+            <span id="lbl-laycan" class="text-[10px] font-semibold text-slate-500 uppercase block">Laycan:</span>
             <span class="font-bold text-slate-900 block mt-0.5" id="card-laycan">--</span>
           </div>
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos:</span>
+            <span id="lbl-terms" class="text-[10px] font-semibold text-slate-500 uppercase block">Términos:</span>
             <span class="font-bold text-slate-900 block mt-0.5" id="card-terms">FIOST 1/1</span>
           </div>
         </div>
 
         <div id="card-notes-box" class="p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900 hidden">
-          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i>Notas del Chartering Desk:</span>
+          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i><span id="card-notes-title">Notas del Chartering Desk:</span></span>
           <p id="card-notes-text" class="italic text-slate-700 leading-relaxed">--</p>
         </div>
       </div>
@@ -158,11 +177,11 @@
             <div class="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
               <i class="fa-solid fa-timeline"></i>
             </div>
-            <h3 class="font-black text-sm text-slate-900 uppercase tracking-wide">
+            <h3 id="timeline-title" class="font-black text-sm text-slate-900 uppercase tracking-wide">
               Cronograma de la Operación
             </h3>
           </div>
-          <span class="text-[11px] text-slate-500 font-medium">Trazabilidad en tiempo real</span>
+          <span id="timeline-sub" class="text-[11px] text-slate-500 font-medium">Trazabilidad en tiempo real</span>
         </div>
 
         <div id="timeline-container" class="space-y-4 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
@@ -177,7 +196,7 @@
             <div class="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">
               <i class="fa-solid fa-gavel"></i>
             </div>
-            <h4 class="font-black text-xs text-indigo-950 uppercase tracking-wider">
+            <h4 id="decision-title" class="font-black text-xs text-indigo-950 uppercase tracking-wider">
               Panel de Decisión Comercial
             </h4>
           </div>
@@ -198,7 +217,7 @@
             class="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
           >
             <i class="fa-solid fa-circle-check"></i>
-            <span>Aceptar Oferta (Subject to Recap)</span>
+            <span id="btn-accept-text">Aceptar Oferta (Subject to Recap)</span>
           </button>
 
           <button
@@ -207,7 +226,7 @@
             class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
           >
             <i class="fa-solid fa-rotate text-xs"></i>
-            <span>Enviar Contraoferta</span>
+            <span id="btn-counter-text">Enviar Contraoferta</span>
           </button>
 
           <button
@@ -216,7 +235,7 @@
             class="py-2.5 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <i class="fa-solid fa-xmark"></i>
-            <span>Declinar</span>
+            <span id="btn-decline-text">Declinar</span>
           </button>
         </div>
 
@@ -224,16 +243,16 @@
         <div id="counter-form" class="hidden p-4 bg-white rounded-xl border border-amber-300 shadow-2xs space-y-3">
           <div class="flex items-center justify-between">
             <span class="font-black text-xs text-amber-950 uppercase tracking-wide">
-              <i class="fa-solid fa-scale-balanced mr-1 text-amber-600"></i> Detalle de Contraoferta
+              <i class="fa-solid fa-scale-balanced mr-1 text-amber-600"></i> <span id="counter-form-title">Detalle de Contraoferta</span>
             </span>
             <button type="button" id="btn-cancel-counter" class="text-xs text-slate-400 hover:text-slate-600">
-              <i class="fa-solid fa-xmark"></i> Cancelar
+              <i class="fa-solid fa-xmark"></i> <span id="btn-cancel-counter-text">Cancelar</span>
             </button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-rate">
+              <label id="lbl-counter-rate" class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-rate">
                 Tarifa Objetivo (USD / MT o Lumpsum) *
               </label>
               <div class="relative">
@@ -249,7 +268,7 @@
               </div>
             </div>
             <div>
-              <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-notes">
+              <label id="lbl-counter-notes" class="block text-[11px] font-bold text-slate-700 mb-1" for="input-counter-notes">
                 Comentarios / Justificación comercial (opcional)
               </label>
               <input
@@ -269,7 +288,7 @@
               class="py-2 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <i class="fa-solid fa-paper-plane text-[10px]"></i>
-              <span>Transmitir Contraoferta al Bróker</span>
+              <span id="btn-submit-counter-text">Transmitir Contraoferta al Bróker</span>
             </button>
           </div>
         </div>
@@ -284,8 +303,8 @@
             Su confirmación ha sido recibida y notificada de inmediato al Chartering Desk.
           </p>
           <div class="pt-2 border-t border-emerald-200/80 flex items-center justify-between flex-wrap gap-2 text-[11px]">
-            <span class="text-emerald-700 font-medium">¿Desea operar con cuenta propia y acceder a contratos completos?</span>
-            <a href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-800 underline hover:text-indigo-950">
+            <span id="lbl-pro-cta-sub" class="text-emerald-700 font-medium">¿Desea operar con cuenta propia y acceder a contratos completos?</span>
+            <a id="lbl-pro-cta-link" href="https://chartercorepro.com" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-800 underline hover:text-indigo-950">
               Activar suscripción PRO ➔
             </a>
           </div>
@@ -296,19 +315,19 @@
       <div id="mandate-warning-box" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs shadow-xs space-y-2">
         <div class="flex items-center gap-2 font-black uppercase tracking-wide text-amber-950 text-xs">
           <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
-          <span>Aviso de Mandato</span>
+          <span id="mandate-warning-title">Aviso de Mandato</span>
         </div>
-        <p class="leading-relaxed">
+        <p id="mandate-warning-desc" class="leading-relaxed">
           Sin mandato de carga verificado: continuar con esta cotización o cierre queda bajo su decisión exclusiva como solicitante. Al no existir mandato verificado, el armador podría rechazar la operativa o el acuerdo incluso en el último momento.
         </p>
         <div class="pt-1 flex flex-wrap items-center gap-3">
           <input type="file" id="mandate-file-input" accept=".pdf,.png,.jpg,.jpeg,.webp" class="hidden">
           <button type="button" id="btn-upload-mandate" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition shadow-2xs cursor-pointer">
             <i class="fa-solid fa-file-arrow-up"></i>
-            <span>Adjuntar Mandato Comercial (PDF / Imagen)</span>
+            <span id="btn-upload-mandate-text">Adjuntar Mandato Comercial (PDF / Imagen)</span>
           </button>
           <span id="mandate-upload-spinner" class="hidden text-xs font-semibold text-amber-900">
-            <i class="fa-solid fa-circle-notch fa-spin mr-1"></i> Subiendo y verificando en bóveda...
+            <i class="fa-solid fa-circle-notch fa-spin mr-1"></i> <span id="mandate-upload-spinnerText">Subiendo y verificando en bóveda...</span>
           </span>
           <span id="mandate-upload-error" class="hidden text-xs font-bold text-rose-700"></span>
         </div>
@@ -318,7 +337,7 @@
       <div id="mandate-verified-box" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs shadow-xs space-y-1">
         <div class="flex items-center gap-2 font-black uppercase tracking-wide text-emerald-950 text-xs">
           <i class="fa-solid fa-shield-check text-emerald-600 text-sm"></i>
-          <span>Mandato Comercial Verificado y Custodiado en Bóveda (SHA-256)</span>
+          <span id="mandate-verified-title">Mandato Comercial Verificado y Custodiado en Bóveda (SHA-256)</span>
         </div>
         <p class="leading-relaxed text-emerald-800 text-[11px]" id="mandate-verified-text">
           Mandato comercial de representación verificado y custodiado bajo protocolo de confidencialidad Zero-Leak.
@@ -333,10 +352,10 @@
               <i class="fa-solid fa-anchor"></i>
             </div>
             <div>
-              <h3 class="font-black text-sm text-slate-900 uppercase tracking-wide">
+              <h3 id="recap-card-title" class="font-black text-sm text-slate-900 uppercase tracking-wide">
                 Fixture Recap Definitivo y Buque Nominado
               </h3>
-              <p class="text-[11px] text-slate-500">Términos vinculantes acordados con el armador</p>
+              <p id="recap-card-sub" class="text-[11px] text-slate-500">Términos vinculantes acordados con el armador</p>
             </div>
           </div>
           <span id="recap-status-badge" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -347,14 +366,14 @@
         <!-- Banner Buque Nominado e IMO -->
         <div class="p-3.5 bg-slate-900 text-white rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-inner">
           <div class="space-y-0.5">
-            <span class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest block">Buque Nominado en Firme</span>
+            <span id="recap-vessel-badge-label" class="text-[10px] font-bold text-emerald-400 uppercase tracking-widest block">Buque Nominado en Firme</span>
             <div class="flex items-center gap-2 flex-wrap">
               <span id="recap-vessel-name" class="text-base font-black text-white">--</span>
               <span id="recap-vessel-imo" class="text-xs font-mono text-slate-300 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">--</span>
             </div>
           </div>
           <div class="text-left sm:text-right">
-            <span class="text-[10px] text-slate-400 font-bold uppercase block">ETA POL Previsto</span>
+            <span id="recap-eta-label" class="text-[10px] text-slate-400 font-bold uppercase block">ETA POL Previsto</span>
             <span id="recap-eta-pol" class="text-xs font-mono text-emerald-300 font-bold">--</span>
           </div>
         </div>
@@ -362,33 +381,33 @@
         <!-- Grid de Condiciones Contractuales -->
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ventana Laycan:</span>
+            <span id="lbl-recap-laycan" class="text-[10px] font-semibold text-slate-500 uppercase block">Ventana Laycan:</span>
             <span id="recap-laycan" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Cerrada:</span>
+            <span id="lbl-recap-rate" class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa Cerrada:</span>
             <span id="recap-rate" class="font-black text-emerald-700 font-mono block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos de Flete:</span>
+            <span id="lbl-recap-terms" class="text-[10px] font-semibold text-slate-500 uppercase block">Términos de Flete:</span>
             <span id="recap-terms" class="font-bold text-slate-900 block mt-0.5">FIOST 1/1</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Laytime / Ritmos:</span>
+            <span id="lbl-recap-laytime" class="text-[10px] font-semibold text-slate-500 uppercase block">Laytime / Ritmos:</span>
             <span id="recap-laytime" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
+            <span id="lbl-recap-demurrage" class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
             <span id="recap-demurrage" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Arbitraje:</span>
+            <span id="lbl-recap-law" class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Arbitraje:</span>
             <span id="recap-law" class="font-bold text-slate-900 block mt-0.5">English Law / LMAA</span>
           </div>
         </div>
 
         <div id="recap-broker-notes-box" class="p-3 bg-amber-50/70 border border-amber-200 rounded-lg text-xs text-amber-900 hidden">
-          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i>Notas del Chartering Desk para Cierre:</span>
+          <span class="font-bold block mb-0.5"><i class="fa-solid fa-comment-dots mr-1.5 text-amber-700"></i><span id="recap-broker-notes-title">Notas del Chartering Desk para Cierre:</span></span>
           <p id="recap-broker-notes-text" class="italic text-slate-700 leading-relaxed">--</p>
         </div>
 
@@ -396,13 +415,13 @@
         <div id="recap-confirmed-banner" class="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 space-y-1.5 hidden">
           <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
             <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
-            <span>Fixture Recap Definitivo Aceptado (Clean Fixture / C/P)</span>
+            <span id="recap-confirmed-title">Fixture Recap Definitivo Aceptado (Clean Fixture / C/P)</span>
           </div>
-          <p class="text-xs text-emerald-800">
+          <p id="recap-confirmed-desc" class="text-xs text-emerald-800">
             Usted ha confirmado el Fixture Recap Definitivo y la nominación del buque. La operación ha quedado cerrada en firme. El Chartering Desk procede a la emisión de la Charter Party definitiva.
           </p>
           <div id="recap-confirmed-notes-box" class="text-[11px] text-emerald-700 italic pt-1 hidden">
-            <span>Sus notas: </span><span id="recap-confirmed-notes-text">--</span>
+            <span id="recap-confirmed-notes-label">Sus notas: </span><span id="recap-confirmed-notes-text">--</span>
           </div>
           <div id="recap-post-action-capture" class="pt-2"></div>
         </div>
@@ -411,26 +430,26 @@
         <div id="recap-amendment-banner" class="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 space-y-1.5 hidden">
           <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
             <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base"></i>
-            <span>Enmiendas al Recap Solicitadas</span>
+            <span id="recap-amendment-title">Enmiendas al Recap Solicitadas</span>
           </div>
-          <p class="text-xs text-amber-800">
+          <p id="recap-amendment-desc" class="text-xs text-amber-800">
             Ha solicitado revisiones o enmiendas a los términos del Recap Definitivo. Su bróker está coordinando los ajustes correspondientes con el armador.
           </p>
           <div class="text-[11px] text-amber-800 italic pt-1">
-            <span>Enmiendas requeridas: </span><span id="recap-amendment-notes-text">--</span>
+            <span id="recap-amendment-notes-label">Enmiendas requeridas: </span><span id="recap-amendment-notes-text">--</span>
           </div>
         </div>
 
         <!-- Controles de Acción para el Cargador cuando está PENDING -->
         <div id="recap-action-controls" class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
           <span class="font-bold text-xs text-slate-800 uppercase tracking-wide block">
-            <i class="fa-solid fa-signature text-emerald-600 mr-1.5"></i> Confirmación de Cierre Contractual (Fletador)
+            <i class="fa-solid fa-signature text-emerald-600 mr-1.5"></i> <span id="recap-action-title">Confirmación de Cierre Contractual (Fletador)</span>
           </span>
-          <p class="text-xs text-slate-600 leading-relaxed">
+          <p id="recap-action-desc" class="text-xs text-slate-600 leading-relaxed">
             Por favor revise detenidamente los términos y la nominación del buque. Si está conforme, proceda a confirmar el cierre definitivo para emisión de la C/P. Si requiere ajustes, especifique las cláusulas o enmiendas y pulse "Solicitar Enmiendas".
           </p>
           <div>
-            <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-final-recap-notes">
+            <label id="lbl-recap-action-notes" class="block text-[11px] font-bold text-slate-700 mb-1" for="input-final-recap-notes">
               Notas u Observaciones (Opcional para aceptar / Obligatorio para solicitar enmiendas)
             </label>
             <textarea
@@ -447,7 +466,7 @@
               class="flex-1 min-w-[220px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <i class="fa-solid fa-circle-check"></i>
-              <span>Aceptar Recap Definitivo (Clean Fixture / C/P)</span>
+              <span id="btn-accept-final-recap-text">Aceptar Recap Definitivo (Clean Fixture / C/P)</span>
             </button>
             <button
               type="button"
@@ -455,7 +474,7 @@
               class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <i class="fa-solid fa-pen-to-square"></i>
-              <span>Solicitar Enmiendas al Recap</span>
+              <span id="btn-amend-final-recap-text">Solicitar Enmiendas al Recap</span>
             </button>
           </div>
         </div>
@@ -466,7 +485,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div class="flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 animate-pulse"></span>
-            <span class="text-xs font-black uppercase tracking-wider text-slate-800">
+            <span id="cp-verif-title" class="text-xs font-black uppercase tracking-wider text-slate-800">
               Verificación de Borrador C/P GENCON 94
             </span>
             <span id="cp-verif-contract-ref" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -481,32 +500,32 @@
         <!-- Grid de términos C/P -->
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-xs">
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Buque Nominado:</span>
+            <span id="lbl-cp-vessel" class="text-[10px] font-semibold text-slate-500 uppercase block">Buque Nominado:</span>
             <span id="cp-verif-vessel-name" class="font-bold text-slate-900 block mt-0.5">--</span>
             <span id="cp-verif-vessel-imo" class="text-[10px] text-slate-500 block font-mono">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ruta (POL &rarr; POD):</span>
+            <span id="lbl-cp-route" class="text-[10px] font-semibold text-slate-500 uppercase block">Ruta (POL &rarr; POD):</span>
             <span id="cp-verif-route" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ventana Laycan:</span>
+            <span id="lbl-cp-laycan" class="text-[10px] font-semibold text-slate-500 uppercase block">Ventana Laycan:</span>
             <span id="cp-verif-laycan" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa de Flete:</span>
+            <span id="lbl-cp-rate" class="text-[10px] font-semibold text-slate-500 uppercase block">Tarifa de Flete:</span>
             <span id="cp-verif-rate" class="font-black text-emerald-700 font-mono block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Términos y Laytime:</span>
+            <span id="lbl-cp-terms" class="text-[10px] font-semibold text-slate-500 uppercase block">Términos y Laytime:</span>
             <span id="cp-verif-terms" class="font-bold text-slate-900 block mt-0.5">FIOST / SHINC</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
+            <span id="lbl-cp-demurrage" class="text-[10px] font-semibold text-slate-500 uppercase block">Demurrage / Despatch:</span>
             <span id="cp-verif-demurrage" class="font-bold text-slate-900 block mt-0.5">--</span>
           </div>
           <div class="p-2.5 bg-slate-50 rounded-lg border border-slate-200 sm:col-span-2 md:col-span-3">
-            <span class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Jurisdicción:</span>
+            <span id="lbl-cp-law" class="text-[10px] font-semibold text-slate-500 uppercase block">Ley y Jurisdicción:</span>
             <span id="cp-verif-law" class="font-bold text-slate-900 block mt-0.5">English Law, London Arbitration (LMAA Terms)</span>
           </div>
         </div>
@@ -516,13 +535,13 @@
         <div id="cp-verif-confirmed-banner" class="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-900 space-y-1.5 hidden">
           <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
             <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
-            <span>Borrador C/P GENCON 94 Aprobado</span>
+            <span id="cp-verif-confirmed-title">Borrador C/P GENCON 94 Aprobado</span>
           </div>
-          <p class="text-xs text-emerald-800">
+          <p id="cp-verif-confirmed-desc" class="text-xs text-emerald-800">
             Usted ha verificado y aprobado formalmente el clausulado del borrador de la Charter Party. La Mesa de Brókers procede con la emisión del contrato definitivo.
           </p>
           <div id="cp-verif-confirmed-notes-box" class="text-[11px] text-emerald-700 italic pt-1 hidden">
-            <span>Sus observaciones: </span><span id="cp-verif-confirmed-notes-text">--</span>
+            <span id="cp-verif-confirmed-notes-label">Sus observaciones: </span><span id="cp-verif-confirmed-notes-text">--</span>
           </div>
           <div id="cp-post-action-capture" class="pt-2"></div>
         </div>
@@ -531,13 +550,13 @@
         <div id="cp-verif-remarks-banner" class="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 space-y-1.5 hidden">
           <div class="flex items-center gap-2 font-black text-xs uppercase tracking-wide">
             <i class="fa-solid fa-triangle-exclamation text-amber-600 text-base"></i>
-            <span>Observaciones al Borrador C/P Enviadas</span>
+            <span id="cp-verif-remarks-title">Observaciones al Borrador C/P Enviadas</span>
           </div>
-          <p class="text-xs text-amber-800">
+          <p id="cp-verif-remarks-desc" class="text-xs text-amber-800">
             Ha comunicado observaciones o solicitudes de corrección al borrador C/P. El Chartering Desk está coordinando los ajustes correspondientes.
           </p>
           <div class="text-[11px] text-amber-800 italic pt-1">
-            <span>Observaciones: </span><span id="cp-verif-remarks-notes-text">--</span>
+            <span id="cp-verif-remarks-notes-label">Observaciones: </span><span id="cp-verif-remarks-notes-text">--</span>
           </div>
         </div>
 
@@ -546,7 +565,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-bold text-xs text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
               <i class="fa-solid fa-file-lines text-indigo-600"></i>
-              Documento Completo · Borrador Póliza GENCON 94
+              <span id="cp-doc-title">Documento Completo · Borrador Póliza GENCON 94</span>
             </span>
             <button
               type="button"
@@ -555,7 +574,7 @@
               title="Abrir vista de impresión formal / Guardar como PDF"
             >
               <i class="fa-solid fa-print text-slate-500"></i>
-              <span>Imprimir / Descargar Borrador C/P (PDF)</span>
+              <span id="btn-cp-print-pdf-text">Imprimir / Descargar Borrador C/P (PDF)</span>
             </button>
           </div>
           <div class="relative max-h-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] leading-relaxed text-slate-800 shadow-2xs">
@@ -566,13 +585,13 @@
         <!-- Controles de Acción para el Cargador cuando está PENDING -->
         <div id="cp-verif-action-controls" class="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
           <span class="font-bold text-xs text-slate-800 uppercase tracking-wide block">
-            <i class="fa-solid fa-signature text-indigo-600 mr-1.5"></i> Verificación y Aprobación del Borrador C/P
+            <i class="fa-solid fa-signature text-indigo-600 mr-1.5"></i> <span id="cp-verif-action-title">Verificación y Aprobación del Borrador C/P</span>
           </span>
-          <p class="text-xs text-slate-600 leading-relaxed">
+          <p id="cp-verif-action-desc" class="text-xs text-slate-600 leading-relaxed">
             Revise detenidamente las cláusulas del borrador de la Póliza de Fletamento BIMCO GENCON 1994. Si está conforme con el texto, pulse "Aprobar Borrador C/P". Si requiere ajustes o modificaciones, indíquelas abajo y pulse "Enviar Observaciones".
           </p>
           <div>
-            <label class="block text-[11px] font-bold text-slate-700 mb-1" for="input-cp-verification-notes">
+            <label id="lbl-cp-action-notes" class="block text-[11px] font-bold text-slate-700 mb-1" for="input-cp-verification-notes">
               Observaciones / Ajustes de Cláusulas (Obligatorio para Enviar Observaciones)
             </label>
             <textarea
@@ -589,7 +608,7 @@
               class="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <i class="fa-solid fa-circle-check"></i>
-              <span>Aprobar Borrador C/P</span>
+              <span id="btn-cp-approve-text">Aprobar Borrador C/P</span>
             </button>
             <button
               type="button"
@@ -597,7 +616,7 @@
               class="py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <i class="fa-solid fa-pen-to-square"></i>
-              <span>Enviar Observaciones</span>
+              <span id="btn-cp-remarks-text">Enviar Observaciones</span>
             </button>
           </div>
         </div>
@@ -610,25 +629,25 @@
             <div class="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shadow-2xs">
               <i class="fa-solid fa-user-tie"></i>
             </div>
-            <h4 class="font-black text-xs text-slate-900 uppercase tracking-wider">
+            <h4 id="broker-contact-title" class="font-black text-xs text-slate-900 uppercase tracking-wider">
               Bróker a Cargo de su Operación (Bóveda NDA Abierta)
             </h4>
           </div>
-          <span class="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded uppercase">
+          <span id="broker-contact-badge" class="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded uppercase">
             Identidad Verificada
           </span>
         </div>
-        <p class="text-xs text-slate-600 leading-relaxed">
+        <p id="broker-contact-desc" class="text-xs text-slate-600 leading-relaxed">
           El Chartering Desk ha validado su aceptación y ha iniciado la fase de formalización de Recap y nominación del buque. Puede contactar directamente con su bróker asignado:
         </p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
           <div class="p-3 bg-white/90 rounded-lg border border-emerald-200 space-y-1">
-            <span class="text-[10px] text-slate-500 font-bold uppercase block">Mesa de Fletamentos:</span>
+            <span id="lbl-broker-desk" class="text-[10px] text-slate-500 font-bold uppercase block">Mesa de Fletamentos:</span>
             <span class="font-bold text-slate-900 block text-sm" id="broker-company-name">--</span>
             <span class="text-slate-600 block text-xs" id="broker-contact-name">--</span>
           </div>
           <div class="p-3 bg-white/90 rounded-lg border border-emerald-200 space-y-1">
-            <span class="text-[10px] text-slate-500 font-bold uppercase block">Contacto Directo:</span>
+            <span id="lbl-broker-direct" class="text-[10px] text-slate-500 font-bold uppercase block">Contacto Directo:</span>
             <a href="#" id="broker-email-link" class="font-mono text-indigo-700 font-bold block text-xs hover:underline">--</a>
             <span class="font-mono text-slate-700 block text-xs" id="broker-phone-text">--</span>
           </div>
@@ -644,10 +663,10 @@
     <div class="w-full max-w-none px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span class="text-slate-300 font-medium">SeaCharter Core PRO · Sistema de Fletamento y Gestión Marítima</span>
+        <span id="footer-title" class="text-slate-300 font-medium">SeaCharter Core PRO · Sistema de Fletamento y Gestión Marítima</span>
       </div>
       <div>
-        <span>Protocolo de Doble Ciego y Bóveda NDA Activo</span>
+        <span id="footer-protocol">Protocolo de Doble Ciego y Bóveda NDA Activo</span>
       </div>
     </div>
   </footer>
@@ -657,6 +676,337 @@
     (function() {
       const urlParams = new URLSearchParams(window.location.search);
       const token = urlParams.get('token');
+
+      var langParam = (urlParams.get('lang') || '').toLowerCase();
+      var currentLang = 'es';
+      if (langParam === 'en' || langParam === 'es') {
+        currentLang = langParam;
+      } else {
+        try {
+          var saved = localStorage.getItem('seacharter_lang');
+          if (saved === 'en' || saved === 'es') {
+            currentLang = saved;
+          }
+        } catch (e) {}
+      }
+
+      var cachedData = null;
+      var lastErrorState = null;
+
+      var i18n = {
+        es: {
+          pageTitle: 'SeaCharter Core PRO · Cronograma y Oferta Comercial (Invitado)',
+          headerBadge: 'Acceso Invitado Seguro · Circuito Doble Ciego',
+          loadingTitle: 'Validando enlace y recuperando cronograma de operación...',
+          loadingSub: 'Protocolo Zero-Leak · Acceso Deal Room',
+          errTitleDefault: 'Enlace no disponible',
+          errDescDefault: 'Este enlace de cronograma y oferta es inválido, ha expirado o no se encuentra activo.',
+          errBoxTitle: '¿Necesita acceder a esta operación?',
+          errBoxDesc: 'Póngase en contacto con su bróker de SeaCharter para solicitar el reenvío de la oferta comercial o un nuevo enlace verificado.',
+          errNoTokenTitle: 'Token no proporcionado',
+          errNoTokenDesc: 'El enlace no incluye el token criptográfico de acceso al Deal Room.',
+          err410Title: 'Enlace expirado o agotado',
+          errInvalidTitle: 'Enlace inválido',
+          errConnTitle: 'Error de conexión',
+          errConnDesc: 'No fue posible conectar con el servidor de SeaCharter. Verifique su conexión.',
+          lblInvCompany: 'Empresa Invitada:',
+          invCompanySub: 'Acceso Deal Room cifrado para revisión de oferta y trazabilidad operativa.',
+          lblOppRemaining: 'Oportunidades de cortesía:',
+          oppRemaining: function(rem, max) { return rem + ' de ' + max + ' restantes'; },
+          btnSubscribePro: 'Suscribirse a Charter Core PRO',
+          badgeDoubleBlind: 'Circuito Doble Ciego · Zero-Leak',
+          trustBadgeText: function(rating) { return '★ ' + rating + '/5 · Armador Verificado (DataBridge)'; },
+          loadingRoute: 'Cargando ruta...',
+          lblOfferedRate: 'Tarifa Ofertada:',
+          lblCommodity: 'Mercancía:',
+          lblTonnage: 'Volumen:',
+          lblLaycan: 'Laycan:',
+          lblTerms: 'Términos:',
+          cardNotesTitle: 'Notas del Chartering Desk:',
+          timelineTitle: 'Cronograma de la Operación',
+          timelineSub: 'Trazabilidad en tiempo real',
+          timelineWaiting: 'En espera',
+          decisionTitle: 'Panel de Decisión Comercial',
+          stageBadgeOnSubs: 'Sujeto a Confirmación (On Subs)',
+          stageBadgeNda: 'Bóveda NDA Abierta · En Recap',
+          decisionIntroOnSubs: 'Usted puede aceptar la oferta para avanzar a la fase Bóveda NDA y preparación de Recap definitivo, remitir una contraoferta formal con su tarifa objetivo, o declinar la propuesta.',
+          decisionIntroNda: 'La Bóveda NDA ha sido abierta bilateralmente. Su bróker asignado coordina actualmente la nominación formal del buque y la preparación del Recap definitivo.',
+          btnAccept: 'Aceptar Oferta (Subject to Recap)',
+          btnCounter: 'Enviar Contraoferta',
+          btnDecline: 'Declinar',
+          counterTitle: 'Detalle de Contraoferta',
+          btnCancelCounter: 'Cancelar',
+          lblCounterRate: 'Tarifa Objetivo (USD / MT o Lumpsum) *',
+          placeholderCounterRate: 'ej. 24.50',
+          lblCounterNotes: 'Comentarios / Justificación comercial (opcional)',
+          placeholderCounterNotes: 'ej. Sujeto a mayor ritmo de descarga o laycan estrecho',
+          btnSubmitCounter: 'Transmitir Contraoferta al Bróker',
+          decisionCompletedDefaultTitle: 'Respuesta registrada con éxito',
+          decisionCompletedDefaultDesc: 'Su confirmación ha sido recibida y notificada de inmediato al Chartering Desk.',
+          decisionAcceptedNdaTitle: 'Bóveda NDA Abierta · Operación en Fase de Recap',
+          decisionAcceptedNdaDesc: 'Su aceptación On Subs ha sido validada y la Bóveda NDA está abierta. Puede contactar directamente con su bróker asignado en la ficha inferior mientras se formaliza el Recap.',
+          decisionAcceptedOnSubsTitle: 'Oferta Aceptada en Sujeto (On Subs)',
+          decisionAcceptedOnSubsDesc: 'Usted ha aceptado esta oferta. El Chartering Desk está coordinando la confirmación con el armador y apertura de NDA.',
+          decisionCounterTitle: function(rate) { return 'Contraoferta Transmitida ($' + rate + '/MT)'; },
+          decisionCounterDesc: 'Su contraoferta ha sido transmitida al Chartering Desk para negociación con el armador.',
+          decisionDeclinedTitle: 'Oferta Declinada',
+          decisionDeclinedDesc: 'Ha declinado esta propuesta comercial. La operación queda registrada como declinada.',
+          proCtaSub: '¿Desea operar con cuenta propia y acceder a contratos completos?',
+          proCtaLink: 'Activar suscripción PRO ➔',
+          mandateWarningTitle: 'Aviso de Mandato',
+          mandateWarningDesc: 'Sin mandato de carga verificado: continuar con esta cotización o cierre queda bajo su decisión exclusiva como solicitante. Al no existir mandato verificado, el armador podría rechazar la operativa o el acuerdo incluso en el último momento.',
+          btnUploadMandate: 'Adjuntar Mandato Comercial (PDF / Imagen)',
+          mandateUploadSpinnerText: 'Subiendo y verificando en bóveda...',
+          mandateVerifiedTitle: 'Mandato Comercial Verificado y Custodiado en Bóveda (SHA-256)',
+          mandateVerifiedDesc: 'Mandato comercial de representación verificado y custodiado bajo protocolo de confidencialidad Zero-Leak.',
+          recapCardTitle: 'Fixture Recap Definitivo y Buque Nominado',
+          recapCardSub: 'Términos vinculantes acordados con el armador',
+          recapStatusIssued: 'Recap Emitido',
+          recapStatusConfirmed: 'Clean Fixture Confirmado',
+          recapStatusAmendment: 'Enmiendas Solicitadas',
+          recapVesselBadge: 'Buque Nominado en Firme',
+          recapEtaLabel: 'ETA POL Previsto',
+          lblRecapLaycan: 'Ventana Laycan:',
+          lblRecapRate: 'Tarifa Cerrada:',
+          lblRecapTerms: 'Términos de Flete:',
+          lblRecapLaytime: 'Laytime / Ritmos:',
+          lblRecapDemurrage: 'Demurrage / Despatch:',
+          lblRecapLaw: 'Ley y Arbitraje:',
+          recapBrokerNotesTitle: 'Notas del Chartering Desk para Cierre:',
+          recapConfirmedTitle: 'Fixture Recap Definitivo Aceptado (Clean Fixture / C/P)',
+          recapConfirmedDesc: 'Usted ha confirmado el Fixture Recap Definitivo y la nominación del buque. La operación ha quedado cerrada en firme. El Chartering Desk procede a la emisión de la Charter Party definitiva.',
+          recapConfirmedNotesLabel: 'Sus notas: ',
+          recapAmendmentTitle: 'Enmiendas al Recap Solicitadas',
+          recapAmendmentDesc: 'Ha solicitado revisiones o enmiendas a los términos del Recap Definitivo. Su bróker está coordinando los ajustes correspondientes con el armador.',
+          recapAmendmentNotesLabel: 'Enmiendas requeridas: ',
+          recapActionTitle: 'Confirmación de Cierre Contractual (Fletador)',
+          recapActionDesc: 'Por favor revise detenidamente los términos y la nominación del buque. Si está conforme, proceda a confirmar el cierre definitivo para emisión de la C/P. Si requiere ajustes, especifique las cláusulas o enmiendas y pulse "Solicitar Enmiendas".',
+          lblRecapActionNotes: 'Notas u Observaciones (Opcional para aceptar / Obligatorio para solicitar enmiendas)',
+          placeholderRecapActionNotes: 'ej. Confirmamos términos sin reservas / o bien: Requerimos ajustar laydays a...',
+          btnAcceptFinalRecap: 'Aceptar Recap Definitivo (Clean Fixture / C/P)',
+          btnAmendFinalRecap: 'Solicitar Enmiendas al Recap',
+          cpVerifTitle: 'Verificación de Borrador C/P GENCON 94',
+          cpStatusPending: 'Pendiente',
+          cpStatusPendingVerif: 'Pendiente de Verificación',
+          cpStatusVerified: 'Verificado ✅',
+          cpStatusRemarks: 'Observaciones Enviadas ⚠️',
+          lblCpVessel: 'Buque Nominado:',
+          lblCpRoute: 'Ruta (POL → POD):',
+          lblCpLaycan: 'Ventana Laycan:',
+          lblCpRate: 'Tarifa de Flete:',
+          lblCpTerms: 'Términos y Laytime:',
+          lblCpDemurrage: 'Demurrage / Despatch:',
+          lblCpLaw: 'Ley y Jurisdicción:',
+          cpConfirmedTitle: 'Borrador C/P GENCON 94 Aprobado',
+          cpConfirmedDesc: 'Usted ha verificado y aprobado formalmente el clausulado del borrador de la Charter Party. La Mesa de Brókers procede con la emisión del contrato definitivo.',
+          cpConfirmedNotesLabel: 'Sus observaciones: ',
+          cpRemarksTitle: 'Observaciones al Borrador C/P Enviadas',
+          cpRemarksDesc: 'Ha comunicado observaciones o solicitudes de corrección al borrador C/P. El Chartering Desk está coordinando los ajustes correspondientes.',
+          cpRemarksNotesLabel: 'Observaciones: ',
+          cpDocTitle: 'Documento Completo · Borrador Póliza GENCON 94',
+          btnCpPrintPdf: 'Imprimir / Descargar Borrador C/P (PDF)',
+          btnCpPrintPdfTitle: 'Abrir vista de impresión formal / Guardar como PDF',
+          cpDocLoading: 'Cargando borrador formal...',
+          cpActionTitle: 'Verificación y Aprobación del Borrador C/P',
+          cpActionDesc: 'Revise detenidamente las cláusulas del borrador de la Póliza de Fletamento BIMCO GENCON 1994. Si está conforme con el texto, pulse "Aprobar Borrador C/P". Si requiere ajustes o modificaciones, indíquelas abajo y pulse "Enviar Observaciones".',
+          lblCpActionNotes: 'Observaciones / Ajustes de Cláusulas (Obligatorio para Enviar Observaciones)',
+          placeholderCpActionNotes: 'Indique cláusulas específicas a corregir o pulse Aprobar si está conforme...',
+          btnCpApprove: 'Aprobar Borrador C/P',
+          btnCpRemarks: 'Enviar Observaciones',
+          brokerContactTitle: 'Bróker a Cargo de su Operación (Bóveda NDA Abierta)',
+          brokerContactBadge: 'Identidad Verificada',
+          brokerContactDesc: 'El Chartering Desk ha validado su aceptación y ha iniciado la fase de formalización de Recap y nominación del buque. Puede contactar directamente con su bróker asignado:',
+          lblBrokerDesk: 'Mesa de Fletamentos:',
+          lblBrokerDirect: 'Contacto Directo:',
+          footerTitle: 'SeaCharter Core PRO · Sistema de Fletamento y Gestión Marítima',
+          footerProtocol: 'Protocolo de Doble Ciego y Bóveda NDA Activo',
+          confirmAcceptRecap: '¿Confirmar aceptación formal del Fixture Recap Definitivo y nominación del buque (Clean Fixture / C/P)?',
+          confirmAmendRecap: '¿Transmitir solicitud de enmiendas al Recap al Chartering Desk?',
+          alertAmendRecapReq: 'Por favor especifique las enmiendas u observaciones requeridas al Recap en el campo de texto.',
+          confirmApproveCp: '¿Confirmar aprobación formal del borrador de Charter Party GENCON 94?',
+          confirmRemarksCp: '¿Enviar observaciones de corrección al borrador C/P para revisión del Chartering Desk?',
+          alertRemarksCpReq: 'Debe especificar las observaciones o ajustes solicitados en el borrador C/P.',
+          confirmAcceptOffer: '¿Confirmar aceptación de la oferta sujeta a Fixture Recap (On Subs)?',
+          alertCounterRateReq: 'Por favor introduzca una tarifa de contraoferta válida mayor a 0.',
+          confirmDeclineOffer: '¿Está seguro de declinar esta oferta comercial?',
+          alertMandateMime: 'Formato no permitido. Solo PDF o imágenes PNG, JPEG, WEBP.',
+          alertMandateSize: 'El archivo supera el límite de 4 MB permitido.',
+          alertMandateReader: 'Error al leer el archivo en el navegador.',
+          alertMandateConn: 'Error de conexión al subir mandato.',
+          alertConn: 'Error de conexión.',
+          alertConnServer: 'Error de conexión con el servidor.',
+          alertDecisionError: 'Error al registrar su decisión. Por favor reintente.',
+          alertRecapConfirmError: 'Error al confirmar el Recap Definitivo.',
+          alertRecapAmendError: 'Error al solicitar enmiendas.',
+          alertCpVerifError: 'Error al procesar la verificación C/P.',
+          fallbackTbn: 'TBN (Nominado)',
+          fallbackImo: 'IMO pendiente',
+          fallbackTba: 'A convenir',
+          fallbackAsPerCp: 'Según C/P',
+          fallbackLumpsum: 'Lumpsum',
+          fallbackDay: 'Día',
+          fallbackMt: 'MT',
+          fallbackGeneralCargo: 'Carga General',
+          fallbackSpotOpen: 'Spot / Abierto',
+          fallbackCompany: 'Empresa Cargadora'
+        },
+        en: {
+          pageTitle: 'SeaCharter Core PRO · Commercial Schedule & Offer (Guest)',
+          headerBadge: 'Secure Guest Access · Double-Blind Deal Room',
+          loadingTitle: 'Validating link & loading fixture schedule...',
+          loadingSub: 'Zero-Leak Protocol · Deal Room Gateway',
+          errTitleDefault: 'Link Unavailable',
+          errDescDefault: 'This commercial schedule and offer link is invalid, has expired, or is no longer active.',
+          errBoxTitle: 'Need access to this fixture?',
+          errBoxDesc: 'Please contact your SeaCharter broker to request a refreshed commercial offer or a new verified link.',
+          errNoTokenTitle: 'Token Missing',
+          errNoTokenDesc: 'The link does not include the cryptographic access token for the Deal Room.',
+          err410Title: 'Link Expired or Consumed',
+          errInvalidTitle: 'Invalid Link',
+          errConnTitle: 'Connection Error',
+          errConnDesc: 'Unable to connect to SeaCharter servers. Please verify your connection.',
+          lblInvCompany: 'Invited Company:',
+          invCompanySub: 'Encrypted Deal Room access for commercial review and operational traceability.',
+          lblOppRemaining: 'Complimentary opportunities:',
+          oppRemaining: function(rem, max) { return rem + ' of ' + max + ' remaining'; },
+          btnSubscribePro: 'Subscribe to Charter Core PRO',
+          badgeDoubleBlind: 'Double-Blind Circuit · Zero-Leak',
+          trustBadgeText: function(rating) { return '★ ' + rating + '/5 · Verified Shipowner (DataBridge)'; },
+          loadingRoute: 'Loading route...',
+          lblOfferedRate: 'Offered Rate:',
+          lblCommodity: 'Commodity:',
+          lblTonnage: 'Quantity:',
+          lblLaycan: 'Laycan:',
+          lblTerms: 'Terms:',
+          cardNotesTitle: 'Chartering Desk Notes:',
+          timelineTitle: 'Operation Schedule',
+          timelineSub: 'Real-time traceability',
+          timelineWaiting: 'Pending',
+          decisionTitle: 'Commercial Decision Panel',
+          stageBadgeOnSubs: 'Subject to Confirmation (On Subs)',
+          stageBadgeNda: 'NDA Vault Unlocked · In Recap',
+          decisionIntroOnSubs: 'You may accept the offer to proceed to the NDA Vault phase and final Recap preparation, submit a formal counter-offer with your target rate, or decline the proposal.',
+          decisionIntroNda: 'The NDA Vault has been opened bilaterally. Your assigned broker is currently coordinating the vessel nomination and drafting the final Recap.',
+          btnAccept: 'Accept Offer (Subject to Recap)',
+          btnCounter: 'Submit Counter-Offer',
+          btnDecline: 'Decline',
+          counterTitle: 'Counter-Offer Details',
+          btnCancelCounter: 'Cancel',
+          lblCounterRate: 'Target Rate (USD / MT or Lumpsum) *',
+          placeholderCounterRate: 'e.g. 24.50',
+          lblCounterNotes: 'Comments / Commercial Justification (optional)',
+          placeholderCounterNotes: 'e.g. Subject to higher discharge rate or narrow laycan',
+          btnSubmitCounter: 'Transmit Counter-Offer to Broker',
+          decisionCompletedDefaultTitle: 'Response Registered Successfully',
+          decisionCompletedDefaultDesc: 'Your confirmation has been received and immediately notified to the Chartering Desk.',
+          decisionAcceptedNdaTitle: 'NDA Vault Unlocked · Operation in Recap Phase',
+          decisionAcceptedNdaDesc: 'Your On Subs acceptance has been verified and the NDA Vault is unlocked. You may contact your assigned broker below while the Recap is being finalized.',
+          decisionAcceptedOnSubsTitle: 'Offer Accepted Subject to Recap (On Subs)',
+          decisionAcceptedOnSubsDesc: 'You have accepted this offer. The Chartering Desk is coordinating confirmation with the owner and NDA opening.',
+          decisionCounterTitle: function(rate) { return 'Counter-Offer Transmitted ($' + rate + '/MT)'; },
+          decisionCounterDesc: 'Your counter-offer has been transmitted to the Chartering Desk for negotiation with the shipowner.',
+          decisionDeclinedTitle: 'Offer Declined',
+          decisionDeclinedDesc: 'You have declined this commercial proposal. The file has been archived.',
+          proCtaSub: 'Want to operate with your own account and access full contracts?',
+          proCtaLink: 'Activate PRO subscription ➔',
+          mandateWarningTitle: 'Mandate Notice',
+          mandateWarningDesc: 'No verified cargo mandate: proceeding with this quotation or fixture remains solely at your discretion as requester. Without a verified mandate, the shipowner may reject the operation or agreement even at the final stage.',
+          btnUploadMandate: 'Attach Commercial Mandate (PDF / Image)',
+          mandateUploadSpinnerText: 'Uploading and verifying in vault...',
+          mandateVerifiedTitle: 'Commercial Mandate Verified and Custodied in Vault (SHA-256)',
+          mandateVerifiedDesc: 'Commercial representation mandate verified and safeguarded under the Zero-Leak confidentiality protocol.',
+          recapCardTitle: 'Final Fixture Recap & Nominated Vessel',
+          recapCardSub: 'Binding terms agreed with shipowner',
+          recapStatusIssued: 'Recap Issued',
+          recapStatusConfirmed: 'Clean Fixture Confirmed',
+          recapStatusAmendment: 'Amendments Requested',
+          recapVesselBadge: 'Firm Nominated Vessel',
+          recapEtaLabel: 'Expected POL ETA',
+          lblRecapLaycan: 'Laycan Window:',
+          lblRecapRate: 'Agreed Freight Rate:',
+          lblRecapTerms: 'Freight Terms:',
+          lblRecapLaytime: 'Laytime / Rates:',
+          lblRecapDemurrage: 'Demurrage / Despatch:',
+          lblRecapLaw: 'Law & Arbitration:',
+          recapBrokerNotesTitle: 'Chartering Desk Notes for Closing:',
+          recapConfirmedTitle: 'Final Fixture Recap Accepted (Clean Fixture / C/P)',
+          recapConfirmedDesc: 'You have confirmed the Final Fixture Recap and vessel nomination. The fixture is firmly closed. The Chartering Desk is now proceeding with issuance of the final Charter Party.',
+          recapConfirmedNotesLabel: 'Your notes: ',
+          recapAmendmentTitle: 'Recap Amendments Requested',
+          recapAmendmentDesc: 'You have requested revisions or amendments to the terms of the Final Recap. Your broker is coordinating the adjustments with the shipowner.',
+          recapAmendmentNotesLabel: 'Required amendments: ',
+          recapActionTitle: 'Contractual Fixture Confirmation (Charterer)',
+          recapActionDesc: 'Please carefully review the terms and vessel nomination. If in order, proceed to confirm the final fixture for C/P issuance. If adjustments are required, specify the clauses or amendments and click "Request Amendments".',
+          lblRecapActionNotes: 'Notes or Remarks (Optional for acceptance / Mandatory for amendment requests)',
+          placeholderRecapActionNotes: 'e.g. Terms confirmed without reservations / or: Requesting laydays adjustment to...',
+          btnAcceptFinalRecap: 'Accept Final Recap (Clean Fixture / C/P)',
+          btnAmendFinalRecap: 'Request Recap Amendments',
+          cpVerifTitle: 'BIMCO GENCON 94 Draft C/P Verification',
+          cpStatusPending: 'Pending',
+          cpStatusPendingVerif: 'Pending Verification',
+          cpStatusVerified: 'Verified ✅',
+          cpStatusRemarks: 'Remarks Submitted ⚠️',
+          lblCpVessel: 'Nominated Vessel:',
+          lblCpRoute: 'Route (POL → POD):',
+          lblCpLaycan: 'Laycan Window:',
+          lblCpRate: 'Freight Rate:',
+          lblCpTerms: 'Terms & Laytime:',
+          lblCpDemurrage: 'Demurrage / Despatch:',
+          lblCpLaw: 'Law & Jurisdiction:',
+          cpConfirmedTitle: 'GENCON 94 Draft C/P Approved',
+          cpConfirmedDesc: 'You have formally reviewed and approved the wording of the draft Charter Party. The Broker Desk is now proceeding with the final contract issuance.',
+          cpConfirmedNotesLabel: 'Your remarks: ',
+          cpRemarksTitle: 'Draft C/P Remarks Submitted',
+          cpRemarksDesc: 'You have submitted remarks or correction requests for the draft C/P. The Chartering Desk is coordinating the required adjustments.',
+          cpRemarksNotesLabel: 'Remarks: ',
+          cpDocTitle: 'Full Document · BIMCO GENCON 94 Draft Charter Party',
+          btnCpPrintPdf: 'Print / Download Draft C/P (PDF)',
+          btnCpPrintPdfTitle: 'Open formal print view / Save as PDF',
+          cpDocLoading: 'Loading formal draft...',
+          cpActionTitle: 'Draft C/P Review & Approval',
+          cpActionDesc: 'Carefully review the clauses of the draft BIMCO GENCON 1994 Charter Party. If in agreement with the text, click "Approve Draft C/P". If adjustments or amendments are required, state them below and click "Send Remarks".',
+          lblCpActionNotes: 'Remarks / Clause Adjustments (Mandatory for Sending Remarks)',
+          placeholderCpActionNotes: 'State specific clauses to be amended or click Approve if acceptable...',
+          btnCpApprove: 'Approve Draft C/P',
+          btnCpRemarks: 'Send Remarks',
+          brokerContactTitle: 'Broker in Charge of Fixture (NDA Vault Unlocked)',
+          brokerContactBadge: 'Verified Identity',
+          brokerContactDesc: 'The Chartering Desk has verified your acceptance and initiated the formal Recap and vessel nomination phase. You may contact your assigned broker directly:',
+          lblBrokerDesk: 'Chartering Desk:',
+          lblBrokerDirect: 'Direct Contact:',
+          footerTitle: 'SeaCharter Core PRO · Maritime Chartering & Intelligence System',
+          footerProtocol: 'Double-Blind Protocol & NDA Vault Active',
+          confirmAcceptRecap: 'Confirm formal acceptance of Final Fixture Recap and vessel nomination (Clean Fixture / C/P)?',
+          confirmAmendRecap: 'Transmit recap amendment request to the Chartering Desk?',
+          alertAmendRecapReq: 'Please specify the required recap amendments or remarks in the text field.',
+          confirmApproveCp: 'Confirm formal approval of the BIMCO GENCON 94 draft Charter Party?',
+          confirmRemarksCp: 'Send correction remarks on draft C/P for Chartering Desk review?',
+          alertRemarksCpReq: 'Please specify your remarks or requested adjustments on the draft C/P.',
+          confirmAcceptOffer: 'Confirm offer acceptance subject to Fixture Recap (On Subs)?',
+          alertCounterRateReq: 'Please enter a valid counter-offer rate greater than 0.',
+          confirmDeclineOffer: 'Are you sure you want to decline this commercial proposal?',
+          alertMandateMime: 'Unsupported format. Only PDF or PNG, JPEG, WEBP images allowed.',
+          alertMandateSize: 'File exceeds maximum allowed size of 4 MB.',
+          alertMandateReader: 'Error reading file in browser.',
+          alertMandateConn: 'Connection error while uploading mandate.',
+          alertConn: 'Connection error.',
+          alertConnServer: 'Server connection error.',
+          alertDecisionError: 'Error registering your decision. Please retry.',
+          alertRecapConfirmError: 'Error confirming Final Recap.',
+          alertRecapAmendError: 'Error requesting amendments.',
+          alertCpVerifError: 'Error processing C/P verification.',
+          fallbackTbn: 'TBN (Nominated)',
+          fallbackImo: 'Pending IMO',
+          fallbackTba: 'To be agreed',
+          fallbackAsPerCp: 'As per C/P',
+          fallbackLumpsum: 'Lumpsum',
+          fallbackDay: 'Day',
+          fallbackMt: 'MT',
+          fallbackGeneralCargo: 'General Cargo',
+          fallbackSpotOpen: 'Spot / Open',
+          fallbackCompany: 'Charterer Account'
+        }
+      };
 
       const stateLoading = document.getElementById('state-loading');
       const stateError = document.getElementById('state-error');
@@ -676,22 +1026,34 @@
       }
 
       function buildCaptureCardHtml(role, email, ref) {
+        var isEn = currentLang === 'en';
         var isBroker = String(role || '').toUpperCase() === 'BROKER';
         var isOwner = String(role || '').toUpperCase() === 'OWNER';
 
         var targetRole = isBroker ? 'BROKER' : (isOwner ? 'OWNER' : 'CHARTERER');
-        var headline = isBroker ? 'Portal de Operaciones Bóveda Bróker' : (isOwner ? 'Portal Armador & Flota' : 'Portal Cargador & Seguimiento');
+        var headline = isEn
+          ? (isBroker ? 'Broker Vault Operations Portal' : (isOwner ? 'Shipowner Portal & Fleet' : 'Charterer Portal & Tracking'))
+          : (isBroker ? 'Portal de Operaciones Bóveda Bróker' : (isOwner ? 'Portal Armador & Flota' : 'Portal Cargador & Seguimiento'));
         var icon = isBroker ? 'fa-briefcase' : (isOwner ? 'fa-ship' : 'fa-anchor');
-        var ctaText = isBroker ? 'Activar Mesa Bróker' : (isOwner ? 'Activar Portal Armador' : 'Activar Portal Cargador');
-        var desc = isBroker
-          ? 'Opera con Bóveda NDA Zero-Leak y pólizas GENCON 94 automáticas. Digitaliza tu mesa de fletamentos protegiendo tus márgenes y contrapartes desde el primer contacto.'
-          : (isOwner
-              ? '¿Quieres recibir cargas directas pre-verificadas para tu flota? Guarda este expediente, centraliza tus nominaciones y calcula TCE en tiempo real desde tu Portal Armador.'
-              : 'Conserva tu Fixture Recap, tu póliza GENCON 94 y el seguimiento AIS de tu buque en un solo lugar. Activa tu Portal Cargador en un clic sin volver a rellenar formularios.');
+        var ctaText = isEn
+          ? (isBroker ? 'Activate Broker Desk' : (isOwner ? 'Activate Shipowner Portal' : 'Activate Charterer Portal'))
+          : (isBroker ? 'Activar Mesa Bróker' : (isOwner ? 'Activar Portal Armador' : 'Activar Portal Cargador'));
+        var desc = isEn
+          ? (isBroker
+              ? 'Operate with Zero-Leak NDA Vault and automated GENCON 94 charter parties. Digitize your chartering desk while protecting margins and counterparties from initial contact.'
+              : (isOwner
+                  ? 'Want direct pre-verified cargo inquiries for your fleet? Save this fixture, centralize nominations, and compute real-time TCE from your Shipowner Portal.'
+                  : 'Retain your Fixture Recap, GENCON 94 charter party, and AIS vessel tracking in one place. Activate your Charterer Portal in 1 click without re-entering forms.'))
+          : (isBroker
+              ? 'Opera con Bóveda NDA Zero-Leak y pólizas GENCON 94 automáticas. Digitaliza tu mesa de fletamentos protegiendo tus márgenes y contrapartes desde el primer contacto.'
+              : (isOwner
+                  ? '¿Quieres recibir cargas directas pre-verificadas para tu flota? Guarda este expediente, centraliza tus nominaciones y calcula TCE en tiempo real desde tu Portal Armador.'
+                  : 'Conserva tu Fixture Recap, tu póliza GENCON 94 y el seguimiento AIS de tu buque en un solo lugar. Activa tu Portal Cargador en un clic sin volver a rellenar formularios.'));
 
+        var badge = isEn ? '1-Click' : '1-Clic';
         var safeEmail = encodeURIComponent(email || '');
         var safeRef = encodeURIComponent(ref || '');
-        var url = '/?register=1&role=' + encodeURIComponent(targetRole) + '&email=' + safeEmail + '&ref=' + safeRef;
+        var url = '/?register=1&role=' + encodeURIComponent(targetRole) + '&email=' + safeEmail + '&ref=' + safeRef + '&lang=' + encodeURIComponent(currentLang);
 
         return '<div class="mt-3 p-4 sm:p-5 rounded-xl bg-gradient-to-r from-slate-900 to-indigo-950 text-white border border-indigo-500/30 shadow-md space-y-3">' +
           '<div class="flex items-center justify-between gap-2">' +
@@ -701,7 +1063,7 @@
               '</div>' +
               '<h4 class="font-black text-sm text-white tracking-wide uppercase">' + headline + '</h4>' +
             '</div>' +
-            '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">1-Clic</span>' +
+            '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">' + badge + '</span>' +
           '</div>' +
           '<p class="text-xs text-slate-300 leading-relaxed">' + desc + '</p>' +
           '<div class="pt-1">' +
@@ -713,28 +1075,48 @@
         '</div>';
       }
 
-      if (!token) {
-        stateLoading.classList.add('hidden');
-        errorTitle.textContent = 'Token no proporcionado';
-        errorDesc.textContent = 'El enlace no incluye el token criptográfico de acceso al Deal Room.';
-        stateError.classList.remove('hidden');
-        return;
+      function formatVesselDisplayName(rawName) {
+        if (!rawName) return '';
+        var clean = String(rawName).trim();
+        if (!clean) return '';
+        if (/^TBN(\b|$)/i.test(clean)) {
+          return clean;
+        }
+        if (/^(M\/V|MV\s|M\.V\.|MT\s|M\/T)/i.test(clean)) {
+          return clean;
+        }
+        return 'M/V ' + clean;
+      }
+
+      function formatRateWithUnit(rateVal) {
+        if (rateVal == null || rateVal === '') return '-';
+        if (typeof rateVal === 'number') {
+          return isNaN(rateVal) ? '-' : rateVal.toLocaleString() + ' MT/d';
+        }
+        var str = String(rateVal).trim();
+        if (/^\d+(\.\d+)?$/.test(str)) {
+          return Number(str).toLocaleString() + ' MT/d';
+        }
+        return str;
       }
 
       function renderTimeline(timeline) {
         const container = document.getElementById('timeline-container');
+        if (!container) return;
         container.innerHTML = '';
+        var t = i18n[currentLang];
+        var dateLocale = currentLang === 'en' ? 'en-GB' : 'es-ES';
 
-        timeline.forEach((item, index) => {
+        (timeline || []).forEach((item, index) => {
           const isCompleted = item.status === 'COMPLETED';
           const dotColor = isCompleted ? 'bg-emerald-600 border-white text-white' : 'bg-indigo-600 border-white text-white animate-pulse';
-          const formattedDate = item.at ? new Date(item.at).toLocaleString('es-ES', {
+          const formattedDate = item.at ? new Date(item.at).toLocaleString(dateLocale, {
             day: '2-digit',
             month: 'short',
             year: 'numeric',
             hour: '2-digit',
             minute: '2-digit'
-          }) : 'En espera';
+          }) : t.timelineWaiting;
 
           const el = document.createElement('div');
           el.className = 'relative flex items-start gap-3';
@@ -756,6 +1138,324 @@
         });
       }
 
+      function updateLanguage(newLang) {
+        currentLang = newLang === 'en' ? 'en' : 'es';
+        document.documentElement.lang = currentLang;
+        var t = i18n[currentLang];
+
+        document.title = t.pageTitle;
+
+        var btnEs = document.getElementById('btn-lang-es');
+        var btnEn = document.getElementById('btn-lang-en');
+        if (btnEs && btnEn) {
+          if (currentLang === 'es') {
+            btnEs.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition bg-indigo-600 text-white shadow-2xs cursor-pointer';
+            btnEs.setAttribute('aria-pressed', 'true');
+            btnEn.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white cursor-pointer';
+            btnEn.setAttribute('aria-pressed', 'false');
+          } else {
+            btnEn.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition bg-indigo-600 text-white shadow-2xs cursor-pointer';
+            btnEn.setAttribute('aria-pressed', 'true');
+            btnEs.className = 'px-2 py-0.5 rounded text-[11px] font-bold transition text-slate-300 hover:text-white cursor-pointer';
+            btnEs.setAttribute('aria-pressed', 'false');
+          }
+        }
+
+        var setTxt = function(id, text) {
+          var el = document.getElementById(id);
+          if (el && text != null) el.textContent = text;
+        };
+
+        setTxt('header-portal-label', t.headerBadge);
+        setTxt('loading-title', t.loadingTitle);
+        setTxt('loading-sub', t.loadingSub);
+        setTxt('error-box-title', t.errBoxTitle);
+        setTxt('error-box-desc', t.errBoxDesc);
+
+        if (lastErrorState) {
+          if (lastErrorState.type === 'NO_TOKEN') {
+            setTxt('error-title', t.errNoTokenTitle);
+            setTxt('error-desc', t.errNoTokenDesc);
+          } else if (lastErrorState.type === 'STATUS_410') {
+            setTxt('error-title', t.err410Title);
+            setTxt('error-desc', lastErrorState.msg || t.errDescDefault);
+          } else if (lastErrorState.type === 'CONN') {
+            setTxt('error-title', t.errConnTitle);
+            setTxt('error-desc', t.errConnDesc);
+          } else {
+            setTxt('error-title', t.errInvalidTitle);
+            setTxt('error-desc', lastErrorState.msg || t.errDescDefault);
+          }
+        } else {
+          setTxt('error-title', t.errTitleDefault);
+          setTxt('error-desc', t.errDescDefault);
+        }
+
+        setTxt('lbl-inv-company', t.lblInvCompany);
+        setTxt('inv-company-sub', t.invCompanySub);
+        setTxt('lbl-opp-remaining', t.lblOppRemaining);
+        setTxt('btn-subscribe-pro-text', t.btnSubscribePro);
+
+        setTxt('badge-double-blind', t.badgeDoubleBlind);
+        setTxt('lbl-offered-rate', t.lblOfferedRate);
+        setTxt('lbl-commodity', t.lblCommodity);
+        setTxt('lbl-tonnage', t.lblTonnage);
+        setTxt('lbl-laycan', t.lblLaycan);
+        setTxt('lbl-terms', t.lblTerms);
+        setTxt('card-notes-title', t.cardNotesTitle);
+
+        setTxt('timeline-title', t.timelineTitle);
+        setTxt('timeline-sub', t.timelineSub);
+
+        setTxt('decision-title', t.decisionTitle);
+        setTxt('btn-accept-text', t.btnAccept);
+        setTxt('btn-counter-text', t.btnCounter);
+        setTxt('btn-decline-text', t.btnDecline);
+
+        setTxt('counter-form-title', t.counterTitle);
+        setTxt('btn-cancel-counter-text', t.btnCancelCounter);
+        setTxt('lbl-counter-rate', t.lblCounterRate);
+        setTxt('lbl-counter-notes', t.lblCounterNotes);
+        setTxt('btn-submit-counter-text', t.btnSubmitCounter);
+        var inRate = document.getElementById('input-counter-rate');
+        if (inRate) inRate.placeholder = t.placeholderCounterRate;
+        var inNotes = document.getElementById('input-counter-notes');
+        if (inNotes) inNotes.placeholder = t.placeholderCounterNotes;
+
+        setTxt('lbl-pro-cta-sub', t.proCtaSub);
+        setTxt('lbl-pro-cta-link', t.proCtaLink);
+
+        setTxt('mandate-warning-title', t.mandateWarningTitle);
+        setTxt('mandate-warning-desc', t.mandateWarningDesc);
+        setTxt('btn-upload-mandate-text', t.btnUploadMandate);
+        setTxt('mandate-upload-spinnerText', t.mandateUploadSpinnerText);
+        setTxt('mandate-verified-title', t.mandateVerifiedTitle);
+        setTxt('mandate-verified-text', t.mandateVerifiedDesc);
+
+        setTxt('recap-card-title', t.recapCardTitle);
+        setTxt('recap-card-sub', t.recapCardSub);
+        setTxt('recap-vessel-badge-label', t.recapVesselBadge);
+        setTxt('recap-eta-label', t.recapEtaLabel);
+        setTxt('lbl-recap-laycan', t.lblRecapLaycan);
+        setTxt('lbl-recap-rate', t.lblRecapRate);
+        setTxt('lbl-recap-terms', t.lblRecapTerms);
+        setTxt('lbl-recap-laytime', t.lblRecapLaytime);
+        setTxt('lbl-recap-demurrage', t.lblRecapDemurrage);
+        setTxt('lbl-recap-law', t.lblRecapLaw);
+        setTxt('recap-broker-notes-title', t.recapBrokerNotesTitle);
+        setTxt('recap-confirmed-title', t.recapConfirmedTitle);
+        setTxt('recap-confirmed-desc', t.recapConfirmedDesc);
+        setTxt('recap-confirmed-notes-label', t.recapConfirmedNotesLabel);
+        setTxt('recap-amendment-title', t.recapAmendmentTitle);
+        setTxt('recap-amendment-desc', t.recapAmendmentDesc);
+        setTxt('recap-amendment-notes-label', t.recapAmendmentNotesLabel);
+        setTxt('recap-action-title', t.recapActionTitle);
+        setTxt('recap-action-desc', t.recapActionDesc);
+        setTxt('lbl-recap-action-notes', t.lblRecapActionNotes);
+        setTxt('btn-accept-final-recap-text', t.btnAcceptFinalRecap);
+        setTxt('btn-amend-final-recap-text', t.btnAmendFinalRecap);
+        var inRecapNotes = document.getElementById('input-final-recap-notes');
+        if (inRecapNotes) inRecapNotes.placeholder = t.placeholderRecapActionNotes;
+
+        setTxt('cp-verif-title', t.cpVerifTitle);
+        setTxt('lbl-cp-vessel', t.lblCpVessel);
+        setTxt('lbl-cp-route', t.lblCpRoute);
+        setTxt('lbl-cp-laycan', t.lblCpLaycan);
+        setTxt('lbl-cp-rate', t.lblCpRate);
+        setTxt('lbl-cp-terms', t.lblCpTerms);
+        setTxt('lbl-cp-demurrage', t.lblCpDemurrage);
+        setTxt('lbl-cp-law', t.lblCpLaw);
+        setTxt('cp-verif-confirmed-title', t.cpConfirmedTitle);
+        setTxt('cp-verif-confirmed-desc', t.cpConfirmedDesc);
+        setTxt('cp-verif-confirmed-notes-label', t.cpConfirmedNotesLabel);
+        setTxt('cp-verif-remarks-title', t.cpRemarksTitle);
+        setTxt('cp-verif-remarks-desc', t.cpRemarksDesc);
+        setTxt('cp-verif-remarks-notes-label', t.cpRemarksNotesLabel);
+        setTxt('cp-doc-title', t.cpDocTitle);
+        setTxt('btn-cp-print-pdf-text', t.btnCpPrintPdf);
+        var printBtn = document.getElementById('btn-cp-print-pdf');
+        if (printBtn) printBtn.title = t.btnCpPrintPdfTitle;
+        setTxt('cp-verif-action-title', t.cpActionTitle);
+        setTxt('cp-verif-action-desc', t.cpActionDesc);
+        setTxt('lbl-cp-action-notes', t.lblCpActionNotes);
+        setTxt('btn-cp-approve-text', t.btnCpApprove);
+        setTxt('btn-cp-remarks-text', t.btnCpRemarks);
+        var inCpNotes = document.getElementById('input-cp-verification-notes');
+        if (inCpNotes) inCpNotes.placeholder = t.placeholderCpActionNotes;
+
+        setTxt('broker-contact-title', t.brokerContactTitle);
+        setTxt('broker-contact-badge', t.brokerContactBadge);
+        setTxt('broker-contact-desc', t.brokerContactDesc);
+        setTxt('lbl-broker-desk', t.lblBrokerDesk);
+        setTxt('lbl-broker-direct', t.lblBrokerDirect);
+
+        setTxt('footer-title', t.footerTitle);
+        setTxt('footer-protocol', t.footerProtocol);
+
+        if (cachedData) {
+          renderDealData(cachedData);
+        }
+      }
+
+      document.getElementById('btn-lang-es').addEventListener('click', function() {
+        setLanguage('es');
+      });
+      document.getElementById('btn-lang-en').addEventListener('click', function() {
+        setLanguage('en');
+      });
+
+      function setLanguage(lang) {
+        currentLang = lang === 'en' ? 'en' : 'es';
+        try {
+          localStorage.setItem('seacharter_lang', currentLang);
+        } catch (e) {}
+        updateLanguage(currentLang);
+      }
+
+      function renderDealData(data) {
+        var t = i18n[currentLang];
+        var opp = data.opportunities || { used: 1, max: 10, remaining: 9 };
+        document.getElementById('inv-remaining-badge').textContent = t.oppRemaining(opp.remaining, opp.max);
+
+        var trustBadge = document.getElementById('counterparty-trust-badge');
+        if (trustBadge && data.counterparty_trust && data.counterparty_trust.trust_rating != null) {
+          var ratingNum = Number(data.counterparty_trust.trust_rating);
+          var formattedRating = !isNaN(ratingNum) ? ratingNum.toFixed(1) : data.counterparty_trust.trust_rating;
+          trustBadge.textContent = t.trustBadgeText(formattedRating);
+        }
+
+        var offer = data.offer || {};
+        var cargo = data.cargo || {};
+
+        var basisUnit = offer.rate_basis === 'LUMPSUM' ? t.fallbackLumpsum : (offer.rate_basis === 'TCE_DAY' ? t.fallbackDay : t.fallbackMt);
+        document.getElementById('card-rate-usd').textContent = offer.rate_usd != null ? `$${Number(offer.rate_usd).toFixed(2)} / ${basisUnit}` : '--';
+        document.getElementById('card-commodity').textContent = cargo.commodity || t.fallbackGeneralCargo;
+        document.getElementById('card-tonnage').textContent = cargo.tonnage ? `${Number(cargo.tonnage).toLocaleString()} MT` : t.fallbackTba;
+        document.getElementById('card-laycan').textContent = cargo.laycan || t.fallbackSpotOpen;
+
+        renderTimeline(data.timeline || []);
+
+        var decisionStageBadge = document.getElementById('decision-stage-badge');
+        var decisionIntroText = document.getElementById('decision-intro-text');
+        var decisionCompletedTitle = document.getElementById('decision-completed-title');
+        var decisionCompletedDesc = document.getElementById('decision-completed-desc');
+
+        if (offer.response_status && offer.response_status !== 'PENDING') {
+          if (offer.response_status === 'ACCEPTED_ON_SUBS') {
+            if (Boolean(data.nda_unlocked || data.broker_contact)) {
+              if (decisionStageBadge) decisionStageBadge.textContent = t.stageBadgeNda;
+              if (decisionIntroText) decisionIntroText.textContent = t.decisionIntroNda;
+              if (decisionCompletedTitle) decisionCompletedTitle.textContent = t.decisionAcceptedNdaTitle;
+              if (decisionCompletedDesc) decisionCompletedDesc.textContent = t.decisionAcceptedNdaDesc;
+            } else {
+              if (decisionStageBadge) decisionStageBadge.textContent = t.stageBadgeOnSubs;
+              if (decisionCompletedTitle) decisionCompletedTitle.textContent = t.decisionAcceptedOnSubsTitle;
+              if (decisionCompletedDesc) decisionCompletedDesc.textContent = t.decisionAcceptedOnSubsDesc;
+            }
+          } else if (offer.response_status === 'COUNTER_OFFER') {
+            if (decisionCompletedTitle) decisionCompletedTitle.textContent = t.decisionCounterTitle(Number(offer.counter_rate_usd || 0).toFixed(2));
+            if (decisionCompletedDesc) decisionCompletedDesc.textContent = t.decisionCounterDesc;
+          } else if (offer.response_status === 'DECLINED') {
+            if (decisionCompletedTitle) decisionCompletedTitle.textContent = t.decisionDeclinedTitle;
+            if (decisionCompletedDesc) decisionCompletedDesc.textContent = t.decisionDeclinedDesc;
+          }
+        } else {
+          if (decisionStageBadge) decisionStageBadge.textContent = t.stageBadgeOnSubs;
+          if (decisionIntroText) decisionIntroText.textContent = t.decisionIntroOnSubs;
+        }
+
+        if (data.final_recap) {
+          var fr = data.final_recap;
+          var recapStatusBadge = document.getElementById('recap-status-badge');
+          document.getElementById('recap-vessel-name').textContent = formatVesselDisplayName(fr.vessel_name) || t.fallbackTbn;
+          document.getElementById('recap-vessel-imo').textContent = fr.vessel_imo ? `IMO: ${fr.vessel_imo}` : t.fallbackImo;
+
+          var etaPolText = fr.laycan || t.fallbackTba;
+          if (fr.eta_pol) {
+            var d = new Date(fr.eta_pol);
+            if (!isNaN(d.getTime())) {
+              etaPolText = d.toLocaleDateString(currentLang === 'en' ? 'en-GB' : 'es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+            } else {
+              etaPolText = String(fr.eta_pol);
+            }
+          }
+          document.getElementById('recap-eta-pol').textContent = etaPolText;
+          document.getElementById('recap-laycan').textContent = fr.laycan || t.fallbackTba;
+
+          var rBasis = fr.rate_basis === 'LUMPSUM' ? t.fallbackLumpsum : (fr.rate_basis === 'TCE_DAY' ? t.fallbackDay : t.fallbackMt);
+          document.getElementById('recap-rate').textContent = fr.rate_usd != null ? `$${Number(fr.rate_usd).toFixed(2)} / ${rBasis}` : '--';
+
+          var demStr = fr.demurrage_rate_usd ? `$${Number(fr.demurrage_rate_usd).toLocaleString()}/d` : t.fallbackAsPerCp;
+          var desStr = fr.despatch_rate_usd ? `$${Number(fr.despatch_rate_usd).toLocaleString()}/d` : t.fallbackAsPerCp;
+          document.getElementById('recap-demurrage').textContent = (fr.demurrage_rate_usd != null || fr.despatch_rate_usd != null) ? `Dem: ${demStr} / Des: ${desStr}` : t.fallbackAsPerCp;
+
+          if (recapStatusBadge) {
+            if (fr.charterer_recap_status === 'CHARTERER_CONFIRMED') {
+              recapStatusBadge.textContent = t.recapStatusConfirmed;
+            } else if (fr.charterer_recap_status === 'AMENDMENT_REQUESTED') {
+              recapStatusBadge.textContent = t.recapStatusAmendment;
+            } else {
+              recapStatusBadge.textContent = t.recapStatusIssued;
+            }
+          }
+
+          var recapCap = document.getElementById('recap-post-action-capture');
+          if (recapCap && fr.charterer_recap_status === 'CHARTERER_CONFIRMED') {
+            recapCap.innerHTML = buildCaptureCardHtml(
+              data.invited_role || 'CHARTERER',
+              data.company_email || data.invited_email || '',
+              data.offer?.offer_ref || data.fixture?.id || ''
+            );
+          }
+        }
+
+        if (data.cp_verification) {
+          var cp = data.cp_verification;
+          var cpStatusBadge = document.getElementById('cp-verif-status-badge');
+          document.getElementById('cp-verif-vessel-name').textContent = cp.vessel_name || 'TBN';
+          document.getElementById('cp-verif-vessel-imo').textContent = cp.vessel_imo ? 'IMO: ' + cp.vessel_imo : t.fallbackImo;
+          document.getElementById('cp-verif-laycan').textContent = cp.laycan || t.fallbackTba;
+          document.getElementById('cp-verif-rate').textContent = cp.rate_usd ? '$' + Number(cp.rate_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / ' + (cp.rate_basis === 'LUMPSUM' ? t.fallbackLumpsum : t.fallbackMt) : '--';
+
+          var cpDemText = t.fallbackAsPerCp;
+          if (cp.demurrage_rate_usd != null || cp.despatch_rate_usd != null) {
+            var dPart = cp.demurrage_rate_usd != null ? '$' + Number(cp.demurrage_rate_usd).toLocaleString() : 'N/D';
+            var dsPart = cp.despatch_rate_usd != null ? '$' + Number(cp.despatch_rate_usd).toLocaleString() : 'N/D';
+            cpDemText = dPart + ' / ' + dsPart;
+          }
+          document.getElementById('cp-verif-demurrage').textContent = cpDemText;
+
+          if (cpStatusBadge) {
+            if (cp.status === 'VERIFIED') {
+              cpStatusBadge.textContent = t.cpStatusVerified;
+            } else if (cp.status === 'REMARKS') {
+              cpStatusBadge.textContent = t.cpStatusRemarks;
+            } else {
+              cpStatusBadge.textContent = t.cpStatusPendingVerif;
+            }
+          }
+
+          var cpCap = document.getElementById('cp-post-action-capture');
+          if (cpCap && cp.status === 'VERIFIED') {
+            cpCap.innerHTML = buildCaptureCardHtml(
+              data.invited_role || 'CHARTERER',
+              data.company_email || data.invited_email || '',
+              data.offer?.offer_ref || data.fixture?.id || ''
+            );
+          }
+        }
+      }
+
+      if (!token) {
+        lastErrorState = { type: 'NO_TOKEN' };
+        stateLoading.classList.add('hidden');
+        updateLanguage(currentLang);
+        stateError.classList.remove('hidden');
+        return;
+      }
+
+      updateLanguage(currentLang);
+
       // GET data
       fetch('/api/guest-deal-invite?token=' + encodeURIComponent(token))
         .then(res => res.json().then(data => ({ status: res.status, data })))
@@ -763,11 +1463,16 @@
           stateLoading.classList.add('hidden');
 
           if (status !== 200 || !data.ok) {
-            errorTitle.textContent = status === 410 ? 'Enlace expirado o agotado' : 'Enlace inválido';
-            errorDesc.textContent = data.error || 'No fue posible validar el enlace proporcionado.';
+            lastErrorState = {
+              type: status === 410 ? 'STATUS_410' : 'STATUS_ERR',
+              msg: data.error
+            };
+            updateLanguage(currentLang);
             stateError.classList.remove('hidden');
             return;
           }
+
+          cachedData = data;
 
           // Render active deal room
           stateActive.classList.remove('hidden');
@@ -795,6 +1500,7 @@
             });
 
             mandateFileInput.addEventListener('change', function() {
+              var t = i18n[currentLang];
               const file = mandateFileInput.files && mandateFileInput.files[0];
               if (!file) return;
 
@@ -806,20 +1512,20 @@
               const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
               if (!allowedMimes.includes(file.type)) {
                 if (mandateError) {
-                  mandateError.textContent = 'Formato no permitido. Solo PDF o imágenes PNG, JPEG, WEBP.';
+                  mandateError.textContent = t.alertMandateMime;
                   mandateError.classList.remove('hidden');
                 } else {
-                  alert('Formato no permitido. Solo PDF o imágenes PNG, JPEG, WEBP.');
+                  alert(t.alertMandateMime);
                 }
                 return;
               }
 
               if (file.size > 4 * 1024 * 1024) {
                 if (mandateError) {
-                  mandateError.textContent = 'El archivo supera el límite de 4 MB permitido.';
+                  mandateError.textContent = t.alertMandateSize;
                   mandateError.classList.remove('hidden');
                 } else {
-                  alert('El archivo supera el límite de 4 MB permitido.');
+                  alert(t.alertMandateSize);
                 }
                 return;
               }
@@ -846,7 +1552,7 @@
                     btnUploadMandate.disabled = false;
 
                     if (status !== 200 || !resData.ok) {
-                      const msg = resData.error || 'Error al subir mandato a bóveda.';
+                      const msg = resData.error || t.alertMandateConn;
                       if (mandateError) {
                         mandateError.textContent = msg;
                         mandateError.classList.remove('hidden');
@@ -867,6 +1573,7 @@
                       .then(r => r.json())
                       .then(d => {
                         if (d.ok && d.timeline) {
+                          if (cachedData) cachedData.timeline = d.timeline;
                           renderTimeline(d.timeline);
                         }
                       })
@@ -877,7 +1584,7 @@
                     btnUploadMandate.disabled = false;
                     console.error('[deal-invite] Error uploading mandate:', err);
                     if (mandateError) {
-                      mandateError.textContent = 'Error de conexión al subir mandato.';
+                      mandateError.textContent = t.alertMandateConn;
                       mandateError.classList.remove('hidden');
                     }
                   });
@@ -885,16 +1592,15 @@
               reader.onerror = function() {
                 if (mandateSpinner) mandateSpinner.classList.add('hidden');
                 btnUploadMandate.disabled = false;
-                alert('Error al leer el archivo en el navegador.');
+                alert(t.alertMandateReader);
               };
               reader.readAsDataURL(file);
             });
           }
 
-          document.getElementById('inv-company').textContent = data.company_name || 'Empresa Cargadora';
+          document.getElementById('inv-company').textContent = data.company_name || i18n[currentLang].fallbackCompany;
 
           const opp = data.opportunities || { used: 1, max: 10, remaining: 9 };
-          document.getElementById('inv-remaining-badge').textContent = `${opp.remaining} de ${opp.max} restantes`;
           const pct = Math.min(100, Math.max(10, Math.round((opp.remaining / opp.max) * 100)));
           document.getElementById('inv-progress-bar').style.width = pct + '%';
 
@@ -902,33 +1608,14 @@
           const cargo = data.cargo || {};
           const offer = data.offer || {};
 
-          document.getElementById('card-offer-ref').textContent = offer.offer_ref || 'OFERTA CIEGA';
-
-          // Counterparty Trust Badge (Zero-Leak DataBridge Rating)
-          const trustBadge = document.getElementById('counterparty-trust-badge');
-          if (trustBadge && data.counterparty_trust && data.counterparty_trust.trust_rating != null) {
-            const ratingNum = Number(data.counterparty_trust.trust_rating);
-            const formattedRating = !isNaN(ratingNum) ? ratingNum.toFixed(1) : data.counterparty_trust.trust_rating;
-            trustBadge.textContent = `★ ${formattedRating}/5 · Armador Verificado (DataBridge)`;
-            trustBadge.classList.remove('hidden');
-          }
-
+          document.getElementById('card-offer-ref').textContent = offer.offer_ref || 'OFF-256';
           document.getElementById('card-route-title').textContent = `${cargo.pol || 'POL'} ➔ ${cargo.pod || 'POD'}`;
-
-          const rateBasis = offer.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (offer.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
-          document.getElementById('card-rate-usd').textContent = offer.rate_usd != null ? `$${Number(offer.rate_usd).toFixed(2)} / ${rateBasis}` : '--';
-
-          document.getElementById('card-commodity').textContent = cargo.commodity || 'Carga General';
-          document.getElementById('card-tonnage').textContent = cargo.tonnage ? `${Number(cargo.tonnage).toLocaleString()} MT` : 'A convenir';
-          document.getElementById('card-laycan').textContent = cargo.laycan || 'Spot / Abierto';
           document.getElementById('card-terms').textContent = cargo.terms || 'FIOST 1/1';
 
           if (offer.notes) {
             document.getElementById('card-notes-text').textContent = offer.notes;
             document.getElementById('card-notes-box').classList.remove('hidden');
           }
-
-          renderTimeline(data.timeline || []);
 
           if (data.broker_contact) {
             const bc = data.broker_contact;
@@ -974,64 +1661,17 @@
             document.getElementById('broker-contact-box').classList.remove('hidden');
           }
 
-          function formatVesselDisplayName(rawName) {
-            if (!rawName) return '';
-            var clean = String(rawName).trim();
-            if (!clean) return '';
-            if (/^TBN(\b|$)/i.test(clean)) {
-              return clean;
-            }
-            if (/^(M\/V|MV\s|M\.V\.|MT\s|M\/T)/i.test(clean)) {
-              return clean;
-            }
-            return 'M/V ' + clean;
-          }
-
-          function formatRateWithUnit(rateVal) {
-            if (rateVal == null || rateVal === '') return '-';
-            if (typeof rateVal === 'number') {
-              return isNaN(rateVal) ? '-' : rateVal.toLocaleString() + ' MT/d';
-            }
-            var str = String(rateVal).trim();
-            if (/^\d+(\.\d+)?$/.test(str)) {
-              return Number(str).toLocaleString() + ' MT/d';
-            }
-            return str;
-          }
-
           // Fixture Recap Definitivo Rendering
           if (data.final_recap) {
             const fr = data.final_recap;
             const recapCard = document.getElementById('final-recap-card');
             recapCard.classList.remove('hidden');
 
-            document.getElementById('recap-vessel-name').textContent = formatVesselDisplayName(fr.vessel_name) || 'TBN (Nominado)';
-            document.getElementById('recap-vessel-imo').textContent = fr.vessel_imo ? `IMO: ${fr.vessel_imo}` : 'IMO pendiente';
-
-            let etaPolText = fr.laycan || 'A convenir';
-            if (fr.eta_pol) {
-              const d = new Date(fr.eta_pol);
-              if (!isNaN(d.getTime())) {
-                etaPolText = d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
-              } else {
-                etaPolText = String(fr.eta_pol);
-              }
-            }
-            document.getElementById('recap-eta-pol').textContent = etaPolText;
-
-            document.getElementById('recap-laycan').textContent = fr.laycan || 'A convenir';
-            const rBasis = fr.rate_basis === 'LUMPSUM' ? 'Lumpsum' : (fr.rate_basis === 'TCE_DAY' ? 'Día' : 'MT');
-            document.getElementById('recap-rate').textContent = fr.rate_usd != null ? `$${Number(fr.rate_usd).toFixed(2)} / ${rBasis}` : '--';
             document.getElementById('recap-terms').textContent = fr.terms || 'FIOST 1/1';
 
             const loadRateStr = formatRateWithUnit(fr.load_rate);
             const dischRateStr = formatRateWithUnit(fr.discharge_rate);
             document.getElementById('recap-laytime').textContent = `${fr.laytime_terms || 'SHINC'} (L: ${loadRateStr} / D: ${dischRateStr})`;
-
-            const demStr = fr.demurrage_rate_usd ? `$${Number(fr.demurrage_rate_usd).toLocaleString()}/d` : 'Según C/P';
-            const desStr = fr.despatch_rate_usd ? `$${Number(fr.despatch_rate_usd).toLocaleString()}/d` : 'Según C/P';
-            document.getElementById('recap-demurrage').textContent = (fr.demurrage_rate_usd != null || fr.despatch_rate_usd != null) ? `Dem: ${demStr} / Des: ${desStr}` : 'Según C/P';
-
             document.getElementById('recap-law').textContent = fr.law_arbitration || 'English Law / LMAA London';
 
             if (fr.broker_notes) {
@@ -1048,27 +1688,17 @@
               recapActionControls.classList.add('hidden');
               recapConfirmedBanner.classList.remove('hidden');
               recapAmendmentBanner.classList.add('hidden');
-              recapStatusBadge.textContent = 'Clean Fixture Confirmado';
               recapStatusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300';
               if (fr.charterer_recap_notes) {
                 document.getElementById('recap-confirmed-notes-text').textContent = fr.charterer_recap_notes;
                 document.getElementById('recap-confirmed-notes-box').classList.remove('hidden');
               }
-              const recapCap = document.getElementById('recap-post-action-capture');
-              if (recapCap) {
-                recapCap.innerHTML = buildCaptureCardHtml(
-                  data.invited_role || 'CHARTERER',
-                  data.company_email || data.invited_email || '',
-                  data.offer?.offer_ref || data.fixture?.id || ''
-                );
-              }
             } else if (fr.charterer_recap_status === 'AMENDMENT_REQUESTED') {
               recapActionControls.classList.add('hidden');
               recapConfirmedBanner.classList.add('hidden');
               recapAmendmentBanner.classList.remove('hidden');
-              recapStatusBadge.textContent = 'Enmiendas Solicitadas';
               recapStatusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300';
-              document.getElementById('recap-amendment-notes-text').textContent = fr.charterer_recap_notes || 'Revisión solicitada';
+              document.getElementById('recap-amendment-notes-text').textContent = fr.charterer_recap_notes || (currentLang === 'en' ? 'Revision requested' : 'Revisión solicitada');
             } else {
               // PENDING: attach click handlers
               const btnAcceptRecap = document.getElementById('btn-accept-final-recap');
@@ -1076,7 +1706,8 @@
               const inputRecapNotes = document.getElementById('input-final-recap-notes');
 
               btnAcceptRecap.addEventListener('click', function() {
-                if (confirm('¿Confirmar aceptación formal del Fixture Recap Definitivo y nominación del buque (Clean Fixture / C/P)?')) {
+                var t = i18n[currentLang];
+                if (confirm(t.confirmAcceptRecap)) {
                   btnAcceptRecap.disabled = true;
                   btnAmendRecap.disabled = true;
                   const notes = inputRecapNotes.value.trim();
@@ -1093,15 +1724,18 @@
                     .then(res => res.json().then(postData => ({ status: res.status, postData })))
                     .then(({ status, postData }) => {
                       if (status !== 200 || !postData.ok) {
-                        alert(postData.error || 'Error al confirmar el Recap Definitivo.');
+                        alert(postData.error || t.alertRecapConfirmError);
                         btnAcceptRecap.disabled = false;
                         btnAmendRecap.disabled = false;
                         return;
                       }
 
+                      fr.charterer_recap_status = 'CHARTERER_CONFIRMED';
+                      fr.charterer_recap_notes = notes;
+
                       recapActionControls.classList.add('hidden');
                       recapConfirmedBanner.classList.remove('hidden');
-                      recapStatusBadge.textContent = 'Clean Fixture Confirmado';
+                      recapStatusBadge.textContent = t.recapStatusConfirmed;
                       recapStatusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300';
 
                       if (notes) {
@@ -1123,6 +1757,7 @@
                         .then(r => r.json())
                         .then(d => {
                           if (d.ok && d.timeline) {
+                            if (cachedData) cachedData.timeline = d.timeline;
                             renderTimeline(d.timeline);
                           }
                         })
@@ -1130,7 +1765,7 @@
                     })
                     .catch(err => {
                       console.error('[deal-invite] Error accepting final recap:', err);
-                      alert('Error de conexión.');
+                      alert(i18n[currentLang].alertConn);
                       btnAcceptRecap.disabled = false;
                       btnAmendRecap.disabled = false;
                     });
@@ -1138,14 +1773,15 @@
               });
 
               btnAmendRecap.addEventListener('click', function() {
+                var t = i18n[currentLang];
                 const notes = inputRecapNotes.value.trim();
                 if (!notes) {
-                  alert('Por favor especifique las enmiendas u observaciones requeridas al Recap en el campo de texto.');
+                  alert(t.alertAmendRecapReq);
                   inputRecapNotes.focus();
                   return;
                 }
 
-                if (confirm('¿Transmitir solicitud de enmiendas al Recap al Chartering Desk?')) {
+                if (confirm(t.confirmAmendRecap)) {
                   btnAcceptRecap.disabled = true;
                   btnAmendRecap.disabled = true;
 
@@ -1161,15 +1797,18 @@
                     .then(res => res.json().then(postData => ({ status: res.status, postData })))
                     .then(({ status, postData }) => {
                       if (status !== 200 || !postData.ok) {
-                        alert(postData.error || 'Error al solicitar enmiendas.');
+                        alert(postData.error || t.alertRecapAmendError);
                         btnAcceptRecap.disabled = false;
                         btnAmendRecap.disabled = false;
                         return;
                       }
 
+                      fr.charterer_recap_status = 'AMENDMENT_REQUESTED';
+                      fr.charterer_recap_notes = notes;
+
                       recapActionControls.classList.add('hidden');
                       recapAmendmentBanner.classList.remove('hidden');
-                      recapStatusBadge.textContent = 'Enmiendas Solicitadas';
+                      recapStatusBadge.textContent = t.recapStatusAmendment;
                       recapStatusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300';
                       document.getElementById('recap-amendment-notes-text').textContent = notes;
 
@@ -1178,6 +1817,7 @@
                         .then(r => r.json())
                         .then(d => {
                           if (d.ok && d.timeline) {
+                            if (cachedData) cachedData.timeline = d.timeline;
                             renderTimeline(d.timeline);
                           }
                         })
@@ -1185,7 +1825,7 @@
                     })
                     .catch(err => {
                       console.error('[deal-invite] Error requesting recap amendment:', err);
-                      alert('Error de conexión.');
+                      alert(i18n[currentLang].alertConn);
                       btnAcceptRecap.disabled = false;
                       btnAmendRecap.disabled = false;
                     });
@@ -1201,19 +1841,8 @@
             if (cpCard) {
               cpCard.classList.remove('hidden');
               document.getElementById('cp-verif-contract-ref').textContent = cp.contract_ref || 'CP';
-              document.getElementById('cp-verif-vessel-name').textContent = cp.vessel_name || 'TBN';
-              document.getElementById('cp-verif-vessel-imo').textContent = cp.vessel_imo ? 'IMO: ' + cp.vessel_imo : 'IMO pendiente';
               document.getElementById('cp-verif-route').textContent = (cp.load_port || 'POL') + ' → ' + (cp.discharge_port || 'POD');
-              document.getElementById('cp-verif-laycan').textContent = cp.laycan || 'A convenir';
-              document.getElementById('cp-verif-rate').textContent = cp.rate_usd ? '$' + Number(cp.rate_usd).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' / ' + (cp.rate_basis === 'LUMPSUM' ? 'Lumpsum' : 'MT') : '--';
               document.getElementById('cp-verif-terms').textContent = (cp.terms || 'FIOST') + ' / ' + (cp.laytime_terms || 'SHINC');
-              let cpDemText = 'Según C/P';
-              if (cp.demurrage_rate_usd != null || cp.despatch_rate_usd != null) {
-                const dPart = cp.demurrage_rate_usd != null ? '$' + Number(cp.demurrage_rate_usd).toLocaleString() : 'N/D';
-                const dsPart = cp.despatch_rate_usd != null ? '$' + Number(cp.despatch_rate_usd).toLocaleString() : 'N/D';
-                cpDemText = dPart + ' / ' + dsPart;
-              }
-              document.getElementById('cp-verif-demurrage').textContent = cpDemText;
               document.getElementById('cp-verif-law').textContent = cp.law_arbitration || 'English Law / LMAA';
 
               if (cp.cp_document_text) {
@@ -1227,12 +1856,15 @@
                   const text = (document.getElementById('cp-verif-document-text') || {}).textContent || '';
                   const printWin = window.open('', '_blank');
                   if (printWin) {
+                    var docTitle = currentLang === 'en' ? 'BIMCO GENCON 1994 DRAFT CHARTER PARTY' : 'BORRADOR PÓLIZA DE FLETAMENTO BIMCO GENCON 1994';
+                    var docFile = currentLang === 'en' ? 'Fixture File:' : 'Expediente:';
+                    var docVessel = currentLang === 'en' ? 'Vessel:' : 'Buque:';
                     printWin.document.write(
                       '<!DOCTYPE html><html><head><title>' +
                       escapeHtml(cp.contract_ref || 'CP-DRAFT') +
-                      ' - BIMCO GENCON 94</title><style>body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; margin: 20px; color: #1e293b; font-size: 12px; } h1 { font-size: 16px; color: #0b1f3a; margin-bottom: 4px; } .header { border-bottom: 2px solid #0b1f3a; padding-bottom: 8px; margin-bottom: 16px; } pre { font-family: monospace; font-size: 11px; white-space: pre-wrap; line-height: 1.4; }</style></head><body><div class="header"><h1>BORRADOR PÓLIZA DE FLETAMENTO BIMCO GENCON 1994</h1><div>Expediente: ' +
+                      ' - BIMCO GENCON 94</title><style>body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; margin: 20px; color: #1e293b; font-size: 12px; } h1 { font-size: 16px; color: #0b1f3a; margin-bottom: 4px; } .header { border-bottom: 2px solid #0b1f3a; padding-bottom: 8px; margin-bottom: 16px; } pre { font-family: monospace; font-size: 11px; white-space: pre-wrap; line-height: 1.4; }</style></head><body><div class="header"><h1>' + docTitle + '</h1><div>' + docFile + ' ' +
                       escapeHtml(cp.contract_ref || 'CP') +
-                      ' | Buque: ' +
+                      ' | ' + docVessel + ' ' +
                       escapeHtml(cp.vessel_name || 'TBN') +
                       '</div></div><pre>' +
                       escapeHtml(text) +
@@ -1249,9 +1881,10 @@
               const actionControls = document.getElementById('cp-verif-action-controls');
 
               function renderDealCpStatus(status, remarks) {
+                var t = i18n[currentLang];
                 if (status === 'VERIFIED') {
                   if (statusBadge) {
-                    statusBadge.textContent = 'Verificado ✅';
+                    statusBadge.textContent = t.cpStatusVerified;
                     statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300';
                   }
                   if (confirmedBanner) confirmedBanner.classList.remove('hidden');
@@ -1275,19 +1908,19 @@
                   }
                 } else if (status === 'REMARKS') {
                   if (statusBadge) {
-                    statusBadge.textContent = 'Observaciones Enviadas ⚠️';
+                    statusBadge.textContent = t.cpStatusRemarks;
                     statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300';
                   }
                   if (remarksBanner) {
                     remarksBanner.classList.remove('hidden');
                     const rTxt = document.getElementById('cp-verif-remarks-notes-text');
-                    if (rTxt) rTxt.textContent = remarks || 'Ajustes solicitados';
+                    if (rTxt) rTxt.textContent = remarks || (currentLang === 'en' ? 'Adjustments requested' : 'Ajustes solicitados');
                   }
                   if (confirmedBanner) confirmedBanner.classList.add('hidden');
                   if (actionControls) actionControls.classList.add('hidden');
                 } else {
                   if (statusBadge) {
-                    statusBadge.textContent = 'Pendiente de Verificación';
+                    statusBadge.textContent = t.cpStatusPendingVerif;
                     statusBadge.className = 'px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300';
                   }
                   if (actionControls) actionControls.classList.remove('hidden');
@@ -1303,16 +1936,17 @@
               const inputCpNotes = document.getElementById('input-cp-verification-notes');
 
               function handleDealCpAction(decision) {
+                var t = i18n[currentLang];
                 const notes = (inputCpNotes ? inputCpNotes.value : '').trim();
                 if (decision === 'REMARKS' && !notes) {
-                  alert('Debe especificar las observaciones o ajustes solicitados en el borrador C/P.');
+                  alert(t.alertRemarksCpReq);
                   if (inputCpNotes) inputCpNotes.focus();
                   return;
                 }
 
                 const promptMsg = decision === 'VERIFIED'
-                  ? '¿Confirmar aprobación formal del borrador de Charter Party GENCON 94?'
-                  : '¿Enviar observaciones de corrección al borrador C/P para revisión del Chartering Desk?';
+                  ? t.confirmApproveCp
+                  : t.confirmRemarksCp;
                 if (!confirm(promptMsg)) return;
 
                 if (btnApproveCp) btnApproveCp.disabled = true;
@@ -1331,11 +1965,13 @@
                   .then(res => res.json().then(postResult => ({ ok: res.ok, data: postResult })))
                   .then(postResult => {
                     if (!postResult.ok || !postResult.data.ok) {
-                      alert(postResult.data.error || 'Error al procesar la verificación C/P.');
+                      alert(postResult.data.error || t.alertCpVerifError);
                       if (btnApproveCp) btnApproveCp.disabled = false;
                       if (btnRemarksCp) btnRemarksCp.disabled = false;
                       return;
                     }
+                    cp.status = decision;
+                    cp.remarks = notes;
                     renderDealCpStatus(decision, notes);
 
                     // Refresh timeline in vivo
@@ -1343,13 +1979,14 @@
                       .then(r => r.json())
                       .then(d => {
                         if (d.ok && d.timeline) {
+                          if (cachedData) cachedData.timeline = d.timeline;
                           renderTimeline(d.timeline);
                         }
                       })
                       .catch(() => {});
                   })
                   .catch(err => {
-                    alert(err.message || 'Error de comunicación con el servidor.');
+                    alert(err.message || i18n[currentLang].alertConnServer);
                     if (btnApproveCp) btnApproveCp.disabled = false;
                     if (btnRemarksCp) btnRemarksCp.disabled = false;
                   });
@@ -1371,33 +2008,13 @@
           // Decision panel status
           const decisionActions = document.getElementById('decision-actions');
           const decisionCompleted = document.getElementById('decision-completed');
-          const decisionCompletedTitle = document.getElementById('decision-completed-title');
-          const decisionCompletedDesc = document.getElementById('decision-completed-desc');
-          const decisionStageBadge = document.getElementById('decision-stage-badge');
-          const decisionIntroText = document.getElementById('decision-intro-text');
 
           if (offer.response_status && offer.response_status !== 'PENDING') {
             decisionActions.classList.add('hidden');
             decisionCompleted.classList.remove('hidden');
-
-            if (offer.response_status === 'ACCEPTED_ON_SUBS') {
-              if (Boolean(data.nda_unlocked || data.broker_contact)) {
-                if (decisionStageBadge) decisionStageBadge.textContent = 'Bóveda NDA Abierta · En Recap';
-                if (decisionIntroText) decisionIntroText.textContent = 'La Bóveda NDA ha sido abierta bilateralmente. Su bróker asignado coordina actualmente la nominación formal del buque y la preparación del Recap definitivo.';
-                decisionCompletedTitle.textContent = 'Bóveda NDA Abierta · Operación en Fase de Recap';
-                decisionCompletedDesc.textContent = 'Su aceptación On Subs ha sido validada y la Bóveda NDA está abierta. Puede contactar directamente con su bróker asignado en la ficha inferior mientras se formaliza el Recap.';
-              } else {
-                decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
-                decisionCompletedDesc.textContent = 'Usted ha aceptado esta oferta. El Chartering Desk está coordinando la confirmación con el armador y apertura de NDA.';
-              }
-            } else if (offer.response_status === 'COUNTER_OFFER') {
-              decisionCompletedTitle.textContent = `Contraoferta Remitida ($${Number(offer.counter_rate_usd || 0).toFixed(2)}/MT)`;
-              decisionCompletedDesc.textContent = 'Su contraoferta ha sido transmitida al bróker para negociación con el armador.';
-            } else if (offer.response_status === 'DECLINED') {
-              decisionCompletedTitle.textContent = 'Oferta Declinada';
-              decisionCompletedDesc.textContent = 'Ha declinado esta propuesta comercial. Su expediente queda archivado.';
-            }
           }
+
+          renderDealData(data);
 
           // Handlers
           const btnAccept = document.getElementById('btn-accept');
@@ -1419,6 +2036,7 @@
           });
 
           function sendDecision(action, counterRate, counterNotes) {
+            var t = i18n[currentLang];
             btnAccept.disabled = true;
             btnToggleCounter.disabled = true;
             btnDecline.disabled = true;
@@ -1439,7 +2057,7 @@
               .then(res => res.json().then(postData => ({ status: res.status, postData })))
               .then(({ status, postData }) => {
                 if (status !== 200 || !postData.ok) {
-                  alert(postData.error || 'Error al registrar su decisión. Por favor reintente.');
+                  alert(postData.error || t.alertDecisionError);
                   btnAccept.disabled = false;
                   btnToggleCounter.disabled = false;
                   btnDecline.disabled = false;
@@ -1452,21 +2070,22 @@
                 decisionCompleted.classList.remove('hidden');
 
                 if (action === 'ACCEPT') {
-                  decisionCompletedTitle.textContent = 'Oferta Aceptada en Sujeto (On Subs)';
-                  decisionCompletedDesc.textContent = 'Su aceptación ha sido registrada de forma inmediata. La operación pasa a fase Bóveda NDA.';
+                  offer.response_status = 'ACCEPTED_ON_SUBS';
                 } else if (action === 'COUNTER') {
-                  decisionCompletedTitle.textContent = `Contraoferta Transmitida ($${Number(counterRate).toFixed(2)}/MT)`;
-                  decisionCompletedDesc.textContent = 'Su contraoferta ha sido transmitida al Chartering Desk para negociación con el armador.';
+                  offer.response_status = 'COUNTER_OFFER';
+                  offer.counter_rate_usd = counterRate;
                 } else if (action === 'DECLINE') {
-                  decisionCompletedTitle.textContent = 'Oferta Declinada';
-                  decisionCompletedDesc.textContent = 'Ha declinado esta propuesta comercial. La operación queda registrada como declinada.';
+                  offer.response_status = 'DECLINED';
                 }
+
+                renderDealData(data);
 
                 // Refresh timeline live without page reload
                 fetch('/api/guest-deal-invite?token=' + encodeURIComponent(token))
                   .then(r => r.json())
                   .then(d => {
                     if (d.ok && d.timeline) {
+                      if (cachedData) cachedData.timeline = d.timeline;
                       renderTimeline(d.timeline);
                     }
                   })
@@ -1474,7 +2093,7 @@
               })
               .catch(err => {
                 console.error('[deal-invite] Error sending decision:', err);
-                alert('Error de conexión con el servidor.');
+                alert(i18n[currentLang].alertConnServer);
                 btnAccept.disabled = false;
                 btnToggleCounter.disabled = false;
                 btnDecline.disabled = false;
@@ -1483,15 +2102,17 @@
           }
 
           btnAccept.addEventListener('click', function() {
-            if (confirm('¿Confirmar aceptación de la oferta sujeta a Fixture Recap (On Subs)?')) {
+            var t = i18n[currentLang];
+            if (confirm(t.confirmAcceptOffer)) {
               sendDecision('ACCEPT');
             }
           });
 
           btnSubmitCounter.addEventListener('click', function() {
+            var t = i18n[currentLang];
             const rateVal = parseFloat(document.getElementById('input-counter-rate').value);
             if (isNaN(rateVal) || rateVal <= 0) {
-              alert('Por favor introduzca una tarifa de contraoferta válida mayor a 0.');
+              alert(t.alertCounterRateReq);
               return;
             }
             const notesVal = document.getElementById('input-counter-notes').value.trim();
@@ -1499,16 +2120,17 @@
           });
 
           btnDecline.addEventListener('click', function() {
-            if (confirm('¿Está seguro de declinar esta oferta comercial?')) {
+            var t = i18n[currentLang];
+            if (confirm(t.confirmDeclineOffer)) {
               sendDecision('DECLINE');
             }
           });
         })
         .catch(err => {
           console.error('[deal-invite] Initialization error:', err);
+          lastErrorState = { type: 'CONN' };
           stateLoading.classList.add('hidden');
-          errorTitle.textContent = 'Error de conexión';
-          errorDesc.textContent = 'No fue posible conectar con el servidor de SeaCharter. Verifique su conexión.';
+          updateLanguage(currentLang);
           stateError.classList.remove('hidden');
         });
     })();
