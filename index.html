@@ -12226,6 +12226,25 @@
                     margin-left: auto !important;
                 }
 
+                /* Selector compacto de idioma pre-login (ES | EN) */
+                body:not(.seacharter-unauth-locked) #prelogin-lang-switcher {
+                    display: none !important;
+                }
+                body.seacharter-unauth-locked #prelogin-lang-switcher {
+                    display: inline-flex !important;
+                }
+                .prelogin-lang-btn:hover {
+                    color: #ffffff !important;
+                }
+                .prelogin-lang-btn[aria-pressed="true"] {
+                    background: rgba(255, 255, 255, 0.22) !important;
+                    color: #ffffff !important;
+                }
+                .prelogin-lang-btn[aria-pressed="false"] {
+                    background: transparent !important;
+                    color: #94a3b8 !important;
+                }
+
                 /* Ocultar franja blanca contextual y bordes/paddings en standby */
                 body.seacharter-unauth-locked #module-help-banner,
                 body.seacharter-unauth-locked .contextual-guide-banner,
@@ -12818,6 +12837,37 @@
 
             <!-- Botón / Avatar de Autenticación Directa (Header) + Toggle Menú Móvil/Tablet -->
             <div id="header-auth-btn-wrapper" class="relative z-30 inline-flex items-center shrink-0 notranslate ml-1 sm:ml-2 ml-auto" translate="no" style="margin-left: auto !important; display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;">
+                <!-- Selector compacto de idioma pre-login (ES | EN) -->
+                <div
+                    id="prelogin-lang-switcher"
+                    class="inline-flex items-center shrink-0 notranslate select-none"
+                    translate="no"
+                    role="group"
+                    aria-label="Selector de idioma"
+                    style="display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; border-radius: 9999px; height: 32px; box-sizing: border-box;"
+                >
+                    <button
+                        type="button"
+                        id="prelogin-lang-btn-es"
+                        data-lang="es"
+                        onclick="window.setPreloginLanguage && window.setPreloginLanguage('es')"
+                        class="prelogin-lang-btn cursor-pointer select-none transition-all"
+                        aria-pressed="true"
+                        title="Español"
+                        style="height: 26px; padding: 0 8px; border-radius: 9999px; border: none; font-size: 11px; font-weight: 700; color: #ffffff; background: rgba(255, 255, 255, 0.22); cursor: pointer; line-height: 26px; display: inline-flex; align-items: center; justify-content: center;"
+                    >ES</button>
+                    <button
+                        type="button"
+                        id="prelogin-lang-btn-en"
+                        data-lang="en"
+                        onclick="window.setPreloginLanguage && window.setPreloginLanguage('en')"
+                        class="prelogin-lang-btn cursor-pointer select-none transition-all"
+                        aria-pressed="false"
+                        title="English"
+                        style="height: 26px; padding: 0 8px; border-radius: 9999px; border: none; font-size: 11px; font-weight: 700; color: #94a3b8; background: transparent; cursor: pointer; line-height: 26px; display: inline-flex; align-items: center; justify-content: center;"
+                    >EN</button>
+                </div>
+
                 <button
                     type="button"
                     id="header-auth-btn"
@@ -12931,6 +12981,256 @@
                     }
                     window.hasActiveRealSession = hasActiveRealSession;
 
+                    function getPreloginLanguage() {
+                        try {
+                            if (typeof window !== 'undefined' && window.location && window.location.search) {
+                                const urlLang = new URLSearchParams(window.location.search).get('lang');
+                                if (urlLang) {
+                                    const clean = urlLang.toLowerCase().trim();
+                                    if (clean.startsWith('en')) return 'en';
+                                    if (clean.startsWith('es')) return 'es';
+                                }
+                            }
+                            if (typeof localStorage !== 'undefined') {
+                                const stored = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+                                if (stored) {
+                                    const clean = stored.toLowerCase().trim();
+                                    if (clean.startsWith('en')) return 'en';
+                                    if (clean.startsWith('es')) return 'es';
+                                }
+                            }
+                            if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
+                                const docLang = document.documentElement.lang.toLowerCase().trim();
+                                if (docLang.startsWith('en')) return 'en';
+                            }
+                        } catch (_) {}
+                        return 'es';
+                    }
+                    window.getPreloginLanguage = getPreloginLanguage;
+
+                    function updatePreloginLangSwitcherUI(lang) {
+                        const target = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : 'es';
+                        const isEn = target === 'en';
+                        const btnEs = document.querySelector('#prelogin-lang-switcher [data-lang="es"]');
+                        const btnEn = document.querySelector('#prelogin-lang-switcher [data-lang="en"]');
+                        if (btnEs) {
+                            btnEs.setAttribute('aria-pressed', isEn ? 'false' : 'true');
+                            btnEs.style.background = isEn ? 'transparent' : 'rgba(255, 255, 255, 0.22)';
+                            btnEs.style.color = isEn ? '#94a3b8' : '#ffffff';
+                        }
+                        if (btnEn) {
+                            btnEn.setAttribute('aria-pressed', isEn ? 'true' : 'false');
+                            btnEn.style.background = isEn ? 'rgba(255, 255, 255, 0.22)' : 'transparent';
+                            btnEn.style.color = isEn ? '#ffffff' : '#94a3b8';
+                        }
+
+                        const switcher = document.getElementById('prelogin-lang-switcher');
+                        if (switcher) {
+                            const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
+                            if (hasSession) {
+                                switcher.classList.add('hidden');
+                                switcher.style.display = 'none';
+                            } else {
+                                switcher.classList.remove('hidden');
+                                switcher.style.display = 'inline-flex';
+                            }
+                        }
+                    }
+                    window.updatePreloginLangSwitcherUI = updatePreloginLangSwitcherUI;
+
+                    function applyPreloginScreenLanguage(lang) {
+                        const targetLang = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : ((lang && String(lang).toLowerCase().startsWith('es')) ? 'es' : getPreloginLanguage());
+                        const isEn = targetLang === 'en';
+
+                        // 1. Botón de cabecera #header-auth-btn (solo cuando no hay sesión activa)
+                        const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
+                        if (!hasSession) {
+                            const authBtn = document.getElementById('header-auth-btn');
+                            if (authBtn) {
+                                authBtn.textContent = isEn ? 'Login' : 'Acceder';
+                                authBtn.setAttribute('title', isEn ? 'Sign in directly with email and password' : 'Iniciar sesión directa con email y contraseña');
+                            }
+                        }
+
+                        // 2. Bloque lateral derecho de bienvenida (#seacharter-unauth-gate)
+                        const unauthPill = document.querySelector('#unauth-gate-brand-right .unauth-gate-pill span:last-child');
+                        if (unauthPill) {
+                            unauthPill.textContent = isEn ? 'RESTRICTED ACCESS · SESSION REQUIRED' : 'ACCESO RESTRINGIDO · SESIÓN REQUERIDA';
+                        }
+                        const unauthTrigger = document.getElementById('unauth-gate-login-trigger');
+                        if (unauthTrigger) {
+                            unauthTrigger.textContent = isEn ? 'Click Login to sign in →' : 'Pulsa Acceder para iniciar sesión →';
+                        }
+
+                        // 3. Modal de acceso/registro (#seacharter-register-modal)
+                        const modal = document.getElementById('seacharter-register-modal');
+                        if (modal) {
+                            // Cabecera: ALTA RÁPIDA · SEACHARTER CORE PRO <-> QUICK ACCESS · SEACHARTER CORE PRO
+                            const modalTitle = document.getElementById('seacharter-register-modal-title');
+                            const headerBadge = modalTitle?.previousElementSibling || modal.querySelector('.bg-indigo-500\\/20.text-indigo-200, span.uppercase.tracking-wider');
+                            if (headerBadge) {
+                                headerBadge.textContent = isEn ? 'QUICK ACCESS · SEACHARTER CORE PRO' : 'ALTA RÁPIDA · SEACHARTER CORE PRO';
+                            }
+
+                            // Título: Acceso Profesional a la Plataforma <-> Professional Platform Access
+                            if (modalTitle) {
+                                modalTitle.textContent = isEn ? 'Professional Platform Access' : 'Acceso Profesional a la Plataforma';
+                            }
+
+                            // Pestañas: Crear Cuenta / Registro <-> Create Account / Register y Iniciar Sesión <-> Sign In
+                            const tabRegister = document.getElementById('tab-btn-register');
+                            if (tabRegister) {
+                                tabRegister.textContent = isEn ? 'Create Account / Register' : 'Crear Cuenta / Registro';
+                            }
+                            const tabLogin = document.getElementById('tab-btn-login');
+                            if (tabLogin) {
+                                tabLogin.textContent = isEn ? 'Sign In' : 'Iniciar Sesión';
+                            }
+
+                            // Formulario de Registro:
+                            // CORREO ELECTRÓNICO CORPORATIVO * / CORPORATE EMAIL *
+                            const regEmailLabel = modal.querySelector('label[for="register-input-email"]');
+                            if (regEmailLabel) {
+                                regEmailLabel.textContent = isEn ? 'CORPORATE EMAIL *' : 'CORREO ELECTRÓNICO CORPORATIVO *';
+                            }
+                            const regEmailInput = document.getElementById('register-input-email');
+                            if (regEmailInput) {
+                                regEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : 'ejemplo@empresa.com');
+                            }
+
+                            // CONTRASEÑA DE ACCESO * / ACCESS PASSWORD *
+                            const regPwLabel = modal.querySelector('label[for="register-input-password"]');
+                            if (regPwLabel) {
+                                regPwLabel.textContent = isEn ? 'ACCESS PASSWORD *' : 'CONTRASEÑA DE ACCESO *';
+                            }
+                            const regPwInput = document.getElementById('register-input-password');
+                            if (regPwInput) {
+                                regPwInput.setAttribute('placeholder', isEn ? 'Minimum 6 characters' : 'Mínimo 6 caracteres');
+                            }
+
+                            // NOMBRE COMPLETO / EMPRESA / FULL NAME / COMPANY
+                            const regNameLabel = modal.querySelector('label[for="register-input-fullname"]');
+                            if (regNameLabel) {
+                                regNameLabel.textContent = isEn ? 'FULL NAME / COMPANY' : 'NOMBRE COMPLETO / EMPRESA';
+                            }
+                            const regNameInput = document.getElementById('register-input-fullname');
+                            if (regNameInput) {
+                                regNameInput.setAttribute('placeholder', isEn ? 'Your name or company' : 'Tu nombre o razón social');
+                            }
+
+                            // PERFIL OPERATIVO ASIGNADO * / ASSIGNED OPERATIONAL ROLE *
+                            const regRoleLabel = modal.querySelector('label[for="register-select-role"]');
+                            if (regRoleLabel) {
+                                regRoleLabel.textContent = isEn ? 'ASSIGNED OPERATIONAL ROLE *' : 'PERFIL OPERATIVO ASIGNADO *';
+                            }
+
+                            // Opciones del desplegable de rol
+                            const roleSelect = document.getElementById('register-select-role');
+                            if (roleSelect && roleSelect.options) {
+                                for (let i = 0; i < roleSelect.options.length; i++) {
+                                    const opt = roleSelect.options[i];
+                                    if (opt.value === 'AGENT') {
+                                        opt.textContent = isEn ? 'Port Agent / Agency (Agent Portal)' : 'Consignatario / Agencia Portuaria (Portal Consignatario)';
+                                    } else if (opt.value === 'OWNER') {
+                                        opt.textContent = isEn ? 'Shipowner / Vessel Operator (Owner Portal)' : 'Armador / Propietario de Buques (Portal Armador)';
+                                    } else if (opt.value === 'CHARTERER') {
+                                        opt.textContent = isEn ? 'Charterer / Shipper (Charterer Portal)' : 'Cargador / Fletador (Portal Cargador)';
+                                    } else if (opt.value === 'BROKER') {
+                                        opt.textContent = isEn ? 'Maritime Broker (Broker Vault Desk)' : 'Bróker Marítimo (Mesa Bóveda Bróker)';
+                                    }
+                                }
+                            }
+
+                            // Botón registro: Crear Cuenta y Activar Acceso / Create Account & Activate Access
+                            const regSubmitLabel = document.getElementById('register-submit-label');
+                            if (regSubmitLabel) {
+                                regSubmitLabel.textContent = isEn ? 'Create Account & Activate Access' : 'Crear Cuenta y Activar Acceso';
+                            }
+
+                            // Enlace inferior registro: ¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →
+                            const switchToLoginLink = document.getElementById('switch-to-login-link');
+                            if (switchToLoginLink) {
+                                switchToLoginLink.textContent = isEn ? 'Already have a SeaCharter account? Sign In →' : '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →';
+                            }
+
+                            // Nota legal de confidencialidad Zero-Leak
+                            const regForm = document.getElementById('seacharter-register-form');
+                            const legalNote = regForm?.querySelector('p');
+                            if (legalNote) {
+                                legalNote.textContent = isEn
+                                    ? 'By registering you accept the operational conditions and Zero-Leak encryption of SeaCharter Core PRO.'
+                                    : 'Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.';
+                            }
+
+                            // Formulario de Login:
+                            // CORREO ELECTRÓNICO * / EMAIL *
+                            const loginEmailLabel = modal.querySelector('label[for="login-input-email"]');
+                            if (loginEmailLabel) {
+                                loginEmailLabel.textContent = isEn ? 'EMAIL *' : 'CORREO ELECTRÓNICO *';
+                            }
+                            const loginEmailInput = document.getElementById('login-input-email');
+                            if (loginEmailInput) {
+                                loginEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : 'ejemplo@empresa.com');
+                            }
+
+                            // CONTRASEÑA * / PASSWORD *
+                            const loginPwLabel = modal.querySelector('label[for="login-input-password"]');
+                            if (loginPwLabel) {
+                                loginPwLabel.textContent = isEn ? 'PASSWORD *' : 'CONTRASEÑA *';
+                            }
+                            const loginPwInput = document.getElementById('login-input-password');
+                            if (loginPwInput) {
+                                loginPwInput.setAttribute('placeholder', isEn ? 'Your access password' : 'Tu contraseña de acceso');
+                            }
+
+                            // Botón login: Entrar / Sign In
+                            const loginSubmitLabel = document.getElementById('login-submit-label');
+                            if (loginSubmitLabel) {
+                                loginSubmitLabel.textContent = isEn ? 'Sign In' : 'Entrar';
+                            }
+
+                            // Enlace inferior login: ¿No tienes cuenta aún? Crear Cuenta Profesional →
+                            const switchToRegLink = document.getElementById('switch-to-register-link');
+                            if (switchToRegLink) {
+                                switchToRegLink.textContent = isEn ? "Don't have an account yet? Create Professional Account →" : '¿No tienes cuenta aún? Crear Cuenta Profesional →';
+                            }
+
+                            // Botón cerrar modal
+                            const closeBtn = document.getElementById('register-close-btn');
+                            if (closeBtn) {
+                                closeBtn.setAttribute('aria-label', isEn ? 'Close' : 'Cerrar');
+                            }
+                        }
+
+                        // 4. Sincronizar UI del selector de idioma pre-login
+                        updatePreloginLangSwitcherUI(targetLang);
+                    }
+                    window.applyPreloginScreenLanguage = applyPreloginScreenLanguage;
+
+                    function setPreloginLanguage(lang) {
+                        const target = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : 'es';
+                        try {
+                            localStorage.setItem('seacharter_lang', target);
+                            localStorage.setItem('rodahmar_lang', target);
+                        } catch (_) {}
+
+                        if (document.documentElement) {
+                            document.documentElement.lang = target;
+                        }
+                        if (typeof window !== 'undefined') {
+                            window.__SEACHARTER_LANG__ = target;
+                            window.__currentActiveLang = target;
+                        }
+
+                        const sidebarSelector = document.getElementById('language-selector');
+                        if (sidebarSelector) {
+                            sidebarSelector.value = target;
+                        }
+
+                        applyPreloginScreenLanguage(target);
+                    }
+                    window.setPreloginLanguage = setPreloginLanguage;
+
                     function updateHeaderAuthButton() {
                         const btn = document.getElementById('header-auth-btn');
                         const menu = document.getElementById('header-auth-menu');
@@ -13022,14 +13322,16 @@
                                 `;
                             }
                         } else {
+                            const currentPreloginLang = getPreloginLanguage();
                             btn.className = 'header-auth-btn transition-all duration-150 cursor-pointer select-none focus:outline-none';
                             btn.style.cssText = 'height: 32px; border-radius: 9999px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; color: #f8fafc !important; -webkit-text-fill-color: #f8fafc !important; font-size: 12px; font-weight: 600; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center;';
-                            btn.setAttribute('title', 'Iniciar sesión directa con email y contraseña');
-                            btn.textContent = 'Acceder';
+                            btn.setAttribute('title', currentPreloginLang === 'en' ? 'Sign in directly with email and password' : 'Iniciar sesión directa con email y contraseña');
+                            btn.textContent = currentPreloginLang === 'en' ? 'Login' : 'Acceder';
                             if (menu) {
                                 menu.classList.add('hidden');
                                 menu.style.display = 'none';
                             }
+                            updatePreloginLangSwitcherUI(currentPreloginLang);
                         }
                     }
                     window.updateHeaderAuthButton = updateHeaderAuthButton;
@@ -13079,7 +13381,7 @@
                         }
                         const openBtn = document.getElementById('company-settings-open');
                         if (openBtn) {
-                            openBtn.click();
+                            document.getElementById('company-settings-open')?.click();
                         } else {
                             const csModal = document.getElementById('company-settings');
                             if (csModal && typeof csModal.showModal === 'function') {
@@ -13151,8 +13453,10 @@
                         if (modal) {
                             modal.classList.remove('hidden');
                         }
+                        try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
                         setTimeout(() => {
                             window.resetDirectLoginForm?.();
+                            try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
                             const emailInput = document.getElementById('login-input-email');
                             if (emailInput) {
                                 emailInput.focus();
@@ -13798,6 +14102,7 @@
                         const gate = document.getElementById('seacharter-unauth-gate');
                         const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
                         const isSpecialInvite = isGuestOrInviteActive();
+                        const switcher = document.getElementById('prelogin-lang-switcher');
 
                         if (!hasSession && !isSpecialInvite) {
                             document.body?.classList?.add('seacharter-unauth-locked');
@@ -13806,6 +14111,11 @@
                                 gate.style.display = 'flex';
                                 gate.setAttribute('aria-hidden', 'false');
                             }
+                            if (switcher) {
+                                switcher.classList.remove('hidden');
+                                switcher.style.display = 'inline-flex';
+                            }
+                            try { applyPreloginScreenLanguage(); } catch (_) {}
                             startMapEarthStandbyRotation();
                         } else {
                             document.body?.classList?.remove('seacharter-unauth-locked');
@@ -13813,6 +14123,10 @@
                                 gate.classList.add('hidden');
                                 gate.style.display = 'none';
                                 gate.setAttribute('aria-hidden', 'true');
+                            }
+                            if (switcher) {
+                                switcher.classList.add('hidden');
+                                switcher.style.display = 'none';
                             }
                             stopMapEarthStandbyRotation();
                         }
@@ -13853,10 +14167,38 @@
                         document.addEventListener('DOMContentLoaded', () => {
                             window.hydrateHeaderAuth();
                             window.updateUnauthGateState();
+                            try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
                         });
                     } else {
                         window.hydrateHeaderAuth();
                         window.updateUnauthGateState();
+                        try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
+                    }
+
+                    // Observar inyección o apertura de #seacharter-register-modal para traducir
+                    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+                        try {
+                            const modalObserver = new MutationObserver(function(mutations) {
+                                for (const m of mutations) {
+                                    if (m.type === 'childList') {
+                                        for (const node of m.addedNodes) {
+                                            if (node && (node.id === 'seacharter-register-modal' || (node.querySelector && node.querySelector('#seacharter-register-modal')))) {
+                                                try { applyPreloginScreenLanguage(); } catch (_) {}
+                                                return;
+                                            }
+                                        }
+                                    } else if (m.type === 'attributes' && m.target && m.target.id === 'seacharter-register-modal') {
+                                        if (!m.target.classList.contains('hidden') && m.target.style.display !== 'none') {
+                                            try { applyPreloginScreenLanguage(); } catch (_) {}
+                                        }
+                                    }
+                                }
+                            });
+                            const targetRoot = document.body || document.documentElement;
+                            if (targetRoot) {
+                                modalObserver.observe(targetRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                            }
+                        } catch (_) {}
                     }
                 })();
             </script>

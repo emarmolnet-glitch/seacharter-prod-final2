@@ -679,3 +679,218 @@ test('15. runEngine() declara options y module8AutoPopulated antes de try para e
   assert.match(ownerWorkspace, /45000\s*\);/, 'El sondeo silencioso de consultas debe ser a 45000 ms (45 segundos)');
   assert.match(ownerWorkspace, /seacharter-unauth-locked/, 'Debe verificar la clase seacharter-unauth-locked para evitar sondeo desautenticado');
 });
+
+// ---------------------------------------------------------------------------
+// TEST 16: Selector de idioma pre-login (ES | EN) y función applyPreloginScreenLanguage
+// ---------------------------------------------------------------------------
+test('16. Selector de idioma pre-login (ES | EN) en header y función applyPreloginScreenLanguage para traducción inmediata sin recarga', () => {
+  // a) Existencia y posición de #prelogin-lang-switcher junto a #header-auth-btn conservando Acceder en el HTML estático
+  assert.match(
+    indexHtml,
+    /<div id="header-auth-btn-wrapper"[\s\S]*?<div\b[^>]*id="prelogin-lang-switcher"[\s\S]*?data-lang="es"[\s\S]*?>\s*ES\s*<\/button>[\s\S]*?data-lang="en"[\s\S]*?>\s*EN\s*<\/button>[\s\S]*?<button\b[^>]*id="header-auth-btn"/,
+    '#prelogin-lang-switcher debe estar dentro de #header-auth-btn-wrapper inmediatamente a la izquierda de #header-auth-btn'
+  );
+
+  // El botón estático por defecto debe conservar 'Acceder'
+  assert.match(indexHtml, />\s*Acceder\s*<\/button>/, 'El botón por defecto en el HTML estático debe conservar "Acceder"');
+
+  // Reglas CSS para ocultar con sesión activa y mostrar en standby
+  assert.match(indexHtml, /body:not\(\.seacharter-unauth-locked\)\s+#prelogin-lang-switcher\s*\{[\s\S]*?display:\s*none\s*!important/, 'Debe ocultar #prelogin-lang-switcher cuando no esté bloqueado');
+  assert.match(indexHtml, /body\.seacharter-unauth-locked\s+#prelogin-lang-switcher\s*\{[\s\S]*?display:\s*inline-flex\s*!important/, 'Debe mostrar #prelogin-lang-switcher en standby');
+
+  // b) Existencia de applyPreloginScreenLanguage y setPreloginLanguage
+  assert.match(indexHtml, /function applyPreloginScreenLanguage\s*\(/, 'Debe declarar la función applyPreloginScreenLanguage');
+  assert.match(indexHtml, /window\.applyPreloginScreenLanguage\s*=\s*applyPreloginScreenLanguage/, 'Debe exponer window.applyPreloginScreenLanguage');
+  assert.match(indexHtml, /function setPreloginLanguage\s*\(/, 'Debe declarar la función setPreloginLanguage');
+  assert.match(indexHtml, /window\.setPreloginLanguage\s*=\s*setPreloginLanguage/, 'Debe exponer window.setPreloginLanguage');
+
+  // c) Evaluar applyPreloginScreenLanguage en un entorno simulado (sandbox DOM)
+  const fnMatch = indexHtml.match(/function applyPreloginScreenLanguage\([\s\S]*?window\.applyPreloginScreenLanguage\s*=\s*applyPreloginScreenLanguage;/);
+  assert.ok(fnMatch, 'Debe extraer la definición de applyPreloginScreenLanguage');
+
+  const setLangMatch = indexHtml.match(/function setPreloginLanguage\([\s\S]*?window\.setPreloginLanguage\s*=\s*setPreloginLanguage;/);
+  assert.ok(setLangMatch, 'Debe extraer la definición de setPreloginLanguage');
+
+  const getLangMatch = indexHtml.match(/function getPreloginLanguage\([\s\S]*?window\.getPreloginLanguage\s*=\s*getPreloginLanguage;/);
+  assert.ok(getLangMatch, 'Debe extraer la definición de getPreloginLanguage');
+
+  const updateSwitcherMatch = indexHtml.match(/function updatePreloginLangSwitcherUI\([\s\S]*?window\.updatePreloginLangSwitcherUI\s*=\s*updatePreloginLangSwitcherUI;/);
+  assert.ok(updateSwitcherMatch, 'Debe extraer la definición de updatePreloginLangSwitcherUI');
+
+  // Mock DOM
+  function createMockElement(id, tag = 'div', attrs = {}) {
+    const el = {
+      id,
+      tagName: tag.toUpperCase(),
+      textContent: attrs.textContent || '',
+      attributes: { ...attrs },
+      style: {},
+      classList: {
+        contains: (cls) => Boolean(el._classes?.includes(cls)),
+        add: (cls) => { el._classes = el._classes || []; if (!el._classes.includes(cls)) el._classes.push(cls); },
+        remove: (cls) => { el._classes = (el._classes || []).filter(c => c !== cls); }
+      },
+      _classes: attrs.class ? attrs.class.split(' ') : [],
+      setAttribute: (k, v) => { el.attributes[k] = String(v); },
+      getAttribute: (k) => el.attributes[k] || null,
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    return el;
+  }
+
+  const elementsMap = new Map();
+  const authBtn = createMockElement('header-auth-btn', 'button', { textContent: 'Acceder' });
+  const unauthPill = createMockElement('unauth-gate-restricted-pill', 'span', { textContent: 'ACCESO RESTRINGIDO · SESIÓN REQUERIDA' });
+  const unauthTrigger = createMockElement('unauth-gate-login-trigger', 'button', { textContent: 'Pulsa Acceder para iniciar sesión →' });
+  const modal = createMockElement('seacharter-register-modal', 'div');
+  const modalTitle = createMockElement('seacharter-register-modal-title', 'h3', { textContent: 'Acceso Profesional a la Plataforma' });
+  const headerBadge = createMockElement('register-header-badge', 'span', { textContent: 'Alta Rápida · SeaCharter Core PRO' });
+  modalTitle.previousElementSibling = headerBadge;
+  const tabRegister = createMockElement('tab-btn-register', 'button', { textContent: 'Crear Cuenta / Registro' });
+  const tabLogin = createMockElement('tab-btn-login', 'button', { textContent: 'Iniciar Sesión' });
+  const regEmailLabel = createMockElement('reg-email-lbl', 'label', { textContent: 'CORREO ELECTRÓNICO CORPORATIVO *' });
+  const regEmailInput = createMockElement('register-input-email', 'input', { placeholder: 'ejemplo@empresa.com' });
+  const regPwLabel = createMockElement('reg-pw-lbl', 'label', { textContent: 'CONTRASEÑA DE ACCESO *' });
+  const regPwInput = createMockElement('register-input-password', 'input', { placeholder: 'Mínimo 6 caracteres' });
+  const regNameLabel = createMockElement('reg-name-lbl', 'label', { textContent: 'NOMBRE COMPLETO / EMPRESA' });
+  const regNameInput = createMockElement('register-input-fullname', 'input', { placeholder: 'Tu nombre o razón social' });
+  const regRoleLabel = createMockElement('reg-role-lbl', 'label', { textContent: 'PERFIL OPERATIVO ASIGNADO *' });
+  const roleSelect = createMockElement('register-select-role', 'select');
+  roleSelect.options = [
+    { value: 'AGENT', textContent: 'Consignatario / Agencia Portuaria (Portal Consignatario)' },
+    { value: 'OWNER', textContent: 'Armador / Propietario de Buques (Portal Armador)' },
+    { value: 'CHARTERER', textContent: 'Cargador / Fletador (Portal Cargador)' },
+    { value: 'BROKER', textContent: 'Bróker Marítimo (Mesa Bóveda Bróker)' },
+  ];
+  const regSubmitLabel = createMockElement('register-submit-label', 'span', { textContent: 'Crear Cuenta y Activar Acceso' });
+  const switchToLoginLink = createMockElement('switch-to-login-link', 'button', { textContent: '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →' });
+  const regForm = createMockElement('seacharter-register-form', 'form');
+  const legalNote = createMockElement('legal-note', 'p', { textContent: 'Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.' });
+  regForm.querySelector = (sel) => (sel === 'p' ? legalNote : null);
+
+  const loginEmailLabel = createMockElement('login-email-lbl', 'label', { textContent: 'CORREO ELECTRÓNICO *' });
+  const loginEmailInput = createMockElement('login-input-email', 'input', { placeholder: 'ejemplo@empresa.com' });
+  const loginPwLabel = createMockElement('login-pw-lbl', 'label', { textContent: 'CONTRASEÑA *' });
+  const loginPwInput = createMockElement('login-input-password', 'input', { placeholder: 'Tu contraseña de acceso' });
+  const loginSubmitLabel = createMockElement('login-submit-label', 'span', { textContent: 'Entrar' });
+  const switchToRegLink = createMockElement('switch-to-register-link', 'button', { textContent: '¿No tienes cuenta aún? Crear Cuenta Profesional →' });
+
+  const btnEs = createMockElement('prelogin-lang-btn-es', 'button', { 'data-lang': 'es', 'aria-pressed': 'true' });
+  const btnEn = createMockElement('prelogin-lang-btn-en', 'button', { 'data-lang': 'en', 'aria-pressed': 'false' });
+  const switcher = createMockElement('prelogin-lang-switcher', 'div');
+
+  const elements = [
+    authBtn, unauthPill, unauthTrigger, modal, modalTitle, headerBadge, tabRegister, tabLogin,
+    regEmailLabel, regEmailInput, regPwLabel, regPwInput, regNameLabel, regNameInput, regRoleLabel,
+    roleSelect, regSubmitLabel, switchToLoginLink, regForm, loginEmailLabel, loginEmailInput,
+    loginPwLabel, loginPwInput, loginSubmitLabel, switchToRegLink, btnEs, btnEn, switcher
+  ];
+  elements.forEach(el => elementsMap.set(el.id, el));
+
+  modal.querySelector = (sel) => {
+    if (sel.includes('label[for="register-input-email"]')) return regEmailLabel;
+    if (sel.includes('label[for="register-input-password"]')) return regPwLabel;
+    if (sel.includes('label[for="register-input-fullname"]')) return regNameLabel;
+    if (sel.includes('label[for="register-select-role"]')) return regRoleLabel;
+    if (sel.includes('label[for="login-input-email"]')) return loginEmailLabel;
+    if (sel.includes('label[for="login-input-password"]')) return loginPwLabel;
+    if (sel.includes('span.uppercase') || sel.includes('bg-indigo-500')) return headerBadge;
+    return null;
+  };
+
+  const sandbox = {
+    document: {
+      documentElement: { lang: 'es' },
+      getElementById: (id) => elementsMap.get(id) || null,
+      querySelector: (sel) => {
+        if (sel.includes('#unauth-gate-brand-right .unauth-gate-pill')) return unauthPill;
+        if (sel === '#unauth-gate-login-trigger') return unauthTrigger;
+        if (sel.includes('[data-lang="es"]')) return btnEs;
+        if (sel.includes('[data-lang="en"]')) return btnEn;
+        if (sel === '#prelogin-lang-switcher') return switcher;
+        if (sel === '#header-auth-btn') return authBtn;
+        return null;
+      },
+      querySelectorAll: () => []
+    },
+    localStorage: {
+      store: new Map(),
+      getItem: function(k) { return this.store.get(k) || null; },
+      setItem: function(k, v) { this.store.set(k, String(v)); },
+      removeItem: function(k) { this.store.delete(k); }
+    },
+    window: {
+      hasActiveRealSession: () => false,
+      location: { search: '' }
+    }
+  };
+  sandbox.window.document = sandbox.document;
+  sandbox.window.localStorage = sandbox.localStorage;
+
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    ${getLangMatch[0]}
+    ${updateSwitcherMatch[0]}
+    ${fnMatch[0]}
+    ${setLangMatch[0]}
+    this.applyPreloginScreenLanguage = applyPreloginScreenLanguage;
+    this.setPreloginLanguage = setPreloginLanguage;
+  `, sandbox);
+
+  // 1. Aplicar inglés ('en')
+  sandbox.applyPreloginScreenLanguage('en');
+
+  assert.equal(authBtn.textContent, 'Login', 'Botón de header en inglés debe decir "Login"');
+  assert.equal(unauthPill.textContent, 'RESTRICTED ACCESS · SESSION REQUIRED', 'Píldora en inglés');
+  assert.equal(unauthTrigger.textContent, 'Click Login to sign in →', 'Trigger en inglés');
+  assert.equal(headerBadge.textContent, 'QUICK ACCESS · SEACHARTER CORE PRO', 'Cabecera modal en inglés');
+  assert.equal(modalTitle.textContent, 'Professional Platform Access', 'Título modal en inglés');
+  assert.equal(tabRegister.textContent, 'Create Account / Register', 'Pestaña registro en inglés');
+  assert.equal(tabLogin.textContent, 'Sign In', 'Pestaña login en inglés');
+  assert.equal(regEmailLabel.textContent, 'CORPORATE EMAIL *', 'Label email corporativo en inglés');
+  assert.equal(regEmailInput.attributes.placeholder, 'example@company.com', 'Placeholder email registro en inglés');
+  assert.equal(regPwLabel.textContent, 'ACCESS PASSWORD *', 'Label password registro en inglés');
+  assert.equal(regPwInput.attributes.placeholder, 'Minimum 6 characters', 'Placeholder password registro en inglés');
+  assert.equal(regNameLabel.textContent, 'FULL NAME / COMPANY', 'Label nombre registro en inglés');
+  assert.equal(regRoleLabel.textContent, 'ASSIGNED OPERATIONAL ROLE *', 'Label rol registro en inglés');
+  assert.equal(regSubmitLabel.textContent, 'Create Account & Activate Access', 'Botón submit registro en inglés');
+  assert.equal(switchToLoginLink.textContent, 'Already have a SeaCharter account? Sign In →', 'Link a login en inglés');
+  assert.match(legalNote.textContent, /Zero-Leak encryption/, 'Nota legal en inglés');
+  assert.equal(loginEmailLabel.textContent, 'EMAIL *', 'Label email login en inglés');
+  assert.equal(loginEmailInput.attributes.placeholder, 'example@company.com', 'Placeholder email login en inglés');
+  assert.equal(loginPwLabel.textContent, 'PASSWORD *', 'Label password login en inglés');
+  assert.equal(loginPwInput.attributes.placeholder, 'Your access password', 'Placeholder password login en inglés');
+  assert.equal(loginSubmitLabel.textContent, 'Sign In', 'Botón submit login en inglés');
+  assert.equal(switchToRegLink.textContent, "Don't have an account yet? Create Professional Account →", 'Link a registro en inglés');
+  assert.equal(btnEn.attributes['aria-pressed'], 'true', 'Botón EN activo');
+  assert.equal(btnEs.attributes['aria-pressed'], 'false', 'Botón ES inactivo');
+
+  // 2. Volver a aplicar español ('es')
+  sandbox.applyPreloginScreenLanguage('es');
+
+  assert.equal(authBtn.textContent, 'Acceder', 'Botón de header en español debe decir "Acceder"');
+  assert.equal(unauthPill.textContent, 'ACCESO RESTRINGIDO · SESIÓN REQUERIDA', 'Píldora en español');
+  assert.equal(unauthTrigger.textContent, 'Pulsa Acceder para iniciar sesión →', 'Trigger en español');
+  assert.equal(headerBadge.textContent, 'ALTA RÁPIDA · SEACHARTER CORE PRO', 'Cabecera modal en español');
+  assert.equal(modalTitle.textContent, 'Acceso Profesional a la Plataforma', 'Título modal en español');
+  assert.equal(tabRegister.textContent, 'Crear Cuenta / Registro', 'Pestaña registro en español');
+  assert.equal(tabLogin.textContent, 'Iniciar Sesión', 'Pestaña login en español');
+  assert.equal(regEmailLabel.textContent, 'CORREO ELECTRÓNICO CORPORATIVO *', 'Label email corporativo en español');
+  assert.equal(regEmailInput.attributes.placeholder, 'ejemplo@empresa.com', 'Placeholder email registro en español');
+  assert.equal(regPwLabel.textContent, 'CONTRASEÑA DE ACCESO *', 'Label password registro en español');
+  assert.equal(regPwInput.attributes.placeholder, 'Mínimo 6 caracteres', 'Placeholder password registro en español');
+  assert.equal(regNameLabel.textContent, 'NOMBRE COMPLETO / EMPRESA', 'Label nombre registro en español');
+  assert.equal(regRoleLabel.textContent, 'PERFIL OPERATIVO ASIGNADO *', 'Label rol registro en español');
+  assert.equal(regSubmitLabel.textContent, 'Crear Cuenta y Activar Acceso', 'Botón submit registro en español');
+  assert.equal(switchToLoginLink.textContent, '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →', 'Link a login en español');
+  assert.match(legalNote.textContent, /cifrado Zero-Leak/, 'Nota legal en español');
+  assert.equal(loginEmailLabel.textContent, 'CORREO ELECTRÓNICO *', 'Label email login en español');
+  assert.equal(loginEmailInput.attributes.placeholder, 'ejemplo@empresa.com', 'Placeholder email login en español');
+  assert.equal(loginPwLabel.textContent, 'CONTRASEÑA *', 'Label password login en español');
+  assert.equal(loginPwInput.attributes.placeholder, 'Tu contraseña de acceso', 'Placeholder password login en español');
+  assert.equal(loginSubmitLabel.textContent, 'Entrar', 'Botón submit login en español');
+  assert.equal(switchToRegLink.textContent, '¿No tienes cuenta aún? Crear Cuenta Profesional →', 'Link a registro en español');
+  assert.equal(btnEn.attributes['aria-pressed'], 'false', 'Botón EN inactivo');
+  assert.equal(btnEs.attributes['aria-pressed'], 'true', 'Botón ES activo');
+});
