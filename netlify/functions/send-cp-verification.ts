@@ -39,6 +39,12 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
+function appendLangIfEn(url: string, isEn: boolean): string {
+  if (!isEn) return url;
+  if (/[\?&]lang=/i.test(url)) return url;
+  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+}
+
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
   const safeFrom = formatSafeIsoDate(from);
   const safeTo = formatSafeIsoDate(to);
@@ -96,6 +102,10 @@ export default async (request: Request, _context: Context) => {
     editor_state_json,
     editorState,
   } = body;
+
+  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
+  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
+  const isEn = lang === 'en';
 
   const incomingCpText = custom_cp_document_text || cpDocumentText;
   const incomingEditorState = editor_state_json || editorState;
@@ -434,7 +444,7 @@ export default async (request: Request, _context: Context) => {
         if (invRes.rows && invRes.rows.length > 0) {
           ownerInviteId = invRes.rows[0].id;
         }
-        ownerCtaUrl = `${baseUrl}/recap-invite?token=${rawOwnerToken}`;
+        ownerCtaUrl = appendLangIfEn(`${baseUrl}/recap-invite?token=${rawOwnerToken}`, isEn);
       }
     }
 
@@ -482,7 +492,7 @@ export default async (request: Request, _context: Context) => {
         if (invRes.rows && invRes.rows.length > 0) {
           clientInviteId = invRes.rows[0].id;
         }
-        clientCtaUrl = `${baseUrl}/deal-invite?token=${rawClientToken}`;
+        clientCtaUrl = appendLangIfEn(`${baseUrl}/deal-invite?token=${rawClientToken}`, isEn);
       }
     }
 

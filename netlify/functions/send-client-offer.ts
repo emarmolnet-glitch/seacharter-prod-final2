@@ -10,6 +10,12 @@ const CORS_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
 };
 
+function appendLangIfEn(url: string, isEn: boolean): string {
+  if (!isEn) return url;
+  if (/[\?&]lang=/i.test(url)) return url;
+  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+}
+
 export default async (request: Request, _context: Context) => {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -52,6 +58,10 @@ export default async (request: Request, _context: Context) => {
     notes = '',
     recipientEmailOverride,
   } = body;
+
+  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
+  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
+  const isEn = lang === 'en';
 
   if (!fixtureId) {
     return Response.json(
@@ -270,7 +280,7 @@ export default async (request: Request, _context: Context) => {
         dealInviteId = insertInvRes.rows[0].id;
       }
 
-      ctaUrl = `${baseUrl}/deal-invite?token=${rawDealToken}`;
+      ctaUrl = appendLangIfEn(`${baseUrl}/deal-invite?token=${rawDealToken}`, isEn);
     }
 
     // 5. Update broker_fixtures record
