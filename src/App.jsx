@@ -842,7 +842,11 @@ export default function App(props) {
         return urlLang;
       }
       const saved = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
-      if (saved && saved !== 'auto') return saved;
+      if (saved && saved !== 'auto') {
+        localStorage.setItem('seacharter_lang', saved);
+        localStorage.setItem('rodahmar_lang', saved);
+        return saved;
+      }
       const navLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || '')) || '';
       return navLang.toLowerCase().startsWith('en') ? 'en' : 'es';
     }
@@ -859,7 +863,12 @@ export default function App(props) {
 
     const handleStorage = (event) => {
       if ((event.key === 'seacharter_lang' || event.key === 'rodahmar_lang') && event.newValue) {
-        setLang(event.newValue);
+        const val = event.newValue;
+        try {
+          localStorage.setItem('seacharter_lang', val);
+          localStorage.setItem('rodahmar_lang', val);
+        } catch (_) {}
+        setLang(val);
       }
     };
 

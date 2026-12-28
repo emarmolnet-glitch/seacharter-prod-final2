@@ -2579,6 +2579,11 @@ export function applyStaticEnglishToDom(root) {
   if (typeof document === 'undefined') return;
   if (isApplying) return;
 
+  // Modo Español 100% puro: solo ejecutar cuando el idioma activo es 'en' y no tocar ningún texto cuando es 'es'
+  if (typeof window !== 'undefined' && getActiveLanguage() === 'es') {
+    return;
+  }
+
   const targetRoot = root || document.body || document.documentElement;
   if (!targetRoot) return;
 
@@ -2694,6 +2699,29 @@ export function restoreSpanishDom(root) {
       currentNode.nodeValue = origTextByNode.get(currentNode);
     }
   }
+
+  // Asegurar que las etiquetas del pie del lateral se muestren en español
+  try {
+    const optSpan = targetRoot.querySelector ? targetRoot.querySelector('#advanced-modules-btn .sidebar-text span, #btn-advanced-modules-toggle .sidebar-text span') : null;
+    if (optSpan && (optSpan.textContent.trim() === 'Options' || optSpan.textContent.trim() === 'Opciones')) {
+      optSpan.textContent = 'Opciones';
+    }
+
+    const cfgSpan = targetRoot.querySelector ? targetRoot.querySelector('#mobile-session-menu-btn .sidebar-text span') : null;
+    if (cfgSpan && (cfgSpan.textContent.trim() === 'Settings' || cfgSpan.textContent.trim() === 'Configuración')) {
+      cfgSpan.textContent = 'Configuración';
+    }
+
+    const eyeSpan = targetRoot.querySelector ? targetRoot.querySelector('#btn-eye-comfort .sidebar-text span') : null;
+    if (eyeSpan && (eyeSpan.textContent.trim() === 'Visual Comfort' || eyeSpan.textContent.trim().toLowerCase().startsWith('confort'))) {
+      eyeSpan.textContent = 'Confort visual';
+    }
+
+    const eyePopSpan = targetRoot.querySelector ? targetRoot.querySelector('#eye-comfort-popover .tracking-tight') : null;
+    if (eyePopSpan && (eyePopSpan.textContent.trim() === 'Visual Comfort' || eyePopSpan.textContent.trim().toLowerCase().startsWith('confort'))) {
+      eyePopSpan.textContent = 'Confort Visual';
+    }
+  } catch (_) {}
 }
 
 // ---------------------------------------------------------------------------
@@ -2821,6 +2849,9 @@ if (typeof window !== 'undefined') {
       startStaticEnglishObserver();
     } else {
       stopStaticEnglishObserver();
+      if (newLang === 'es') {
+        restoreSpanishDom();
+      }
     }
   });
 

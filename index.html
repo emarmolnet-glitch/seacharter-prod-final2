@@ -11607,6 +11607,14 @@
             pointer-events: none !important;
         }
 
+        /* Ocultar selector de idioma en barra lateral izquierda (el idioma se define únicamente desde prelogin/login) */
+        #sidebar-language-container,
+        #btn-sidebar-language {
+            display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+
         /* Soporte RTL (Árabe): Sidebar a la derecha, Selector de Idiomas interior, Botón Toggle y Burbuja MADRE */
         html[dir="rtl"] #app-navigation-sidebar {
             border-right: none !important;
@@ -13212,6 +13220,8 @@
                         try {
                             localStorage.setItem('seacharter_lang', target);
                             localStorage.setItem('rodahmar_lang', target);
+                            sessionStorage.setItem('seacharter_lang', target);
+                            sessionStorage.setItem('rodahmar_lang', target);
                         } catch (_) {}
 
                         if (document.documentElement) {
@@ -13228,6 +13238,14 @@
                         }
 
                         applyPreloginScreenLanguage(target);
+
+                        if (typeof window.changeLanguage === 'function') {
+                            try { window.changeLanguage(target); } catch (_) {}
+                        } else if (typeof window.dispatchEvent === 'function') {
+                            try {
+                                window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: target, rawLang: target } }));
+                            } catch (_) {}
+                        }
                     }
                     window.setPreloginLanguage = setPreloginLanguage;
 
@@ -13873,6 +13891,21 @@
                         }));
                         window.updateUnauthGateState?.();
 
+                        // Sincronizar claves de idioma al entrar (seacharter_lang y rodahmar_lang con el mismo valor)
+                        try {
+                            const currentPref = (typeof window.getPreloginLanguage === 'function' ? window.getPreloginLanguage() : null)
+                                || (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')) : null)
+                                || 'es';
+                            const targetLang = String(currentPref).toLowerCase().startsWith('en') ? 'en' : 'es';
+                            localStorage.setItem('seacharter_lang', targetLang);
+                            localStorage.setItem('rodahmar_lang', targetLang);
+                            sessionStorage.setItem('seacharter_lang', targetLang);
+                            sessionStorage.setItem('rodahmar_lang', targetLang);
+                            if (typeof window.changeLanguage === 'function' && window.__currentActiveLang !== targetLang) {
+                                window.changeLanguage(targetLang);
+                            }
+                        } catch (_) {}
+
                         if (isSuperAdmin) {
                             if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('broker');
                             if (typeof switchTab === 'function') switchTab('map');
@@ -14129,6 +14162,22 @@
                                 switcher.style.display = 'none';
                             }
                             stopMapEarthStandbyRotation();
+
+                            // Sincronizar claves de idioma al entrar (seacharter_lang y rodahmar_lang con el mismo valor)
+                            try {
+                                const currentPref = (typeof window.getPreloginLanguage === 'function' ? window.getPreloginLanguage() : null)
+                                    || localStorage.getItem('seacharter_lang')
+                                    || localStorage.getItem('rodahmar_lang')
+                                    || 'es';
+                                const targetLang = String(currentPref).toLowerCase().startsWith('en') ? 'en' : 'es';
+                                localStorage.setItem('seacharter_lang', targetLang);
+                                localStorage.setItem('rodahmar_lang', targetLang);
+                                sessionStorage.setItem('seacharter_lang', targetLang);
+                                sessionStorage.setItem('rodahmar_lang', targetLang);
+                                if (typeof window.changeLanguage === 'function' && window.__currentActiveLang !== targetLang) {
+                                    window.changeLanguage(targetLang);
+                                }
+                            } catch (_) {}
                         }
                     }
                     window.updateUnauthGateState = updateUnauthGateState;
@@ -14513,7 +14562,7 @@
                 </div>
 
                 <!-- Selector de Idioma (Sidebar) -->
-                <div id="sidebar-language-container" class="relative w-full notranslate" translate="no">
+                <div id="sidebar-language-container" class="relative w-full notranslate hidden" style="display: none !important;" translate="no" aria-hidden="true">
                     <!-- select oculto para interoperabilidad con motores globales y tests -->
                     <select id="language-selector" class="sr-only notranslate" translate="no" aria-hidden="true" tabindex="-1" onchange="changeLanguage(this.value)">
                         <option value="auto">AUTO</option>
@@ -23106,6 +23155,9 @@
             "Exit": { es: "Salir", en: "Exit" },
             "Opciones": { es: "Opciones", en: "Options" },
             "Options": { es: "Opciones", en: "Options" },
+            "Confort Visual": { es: "Confort Visual", en: "Visual Comfort" },
+            "Confort visual": { es: "Confort visual", en: "Visual Comfort" },
+            "Visual Comfort": { es: "Confort Visual", en: "Visual Comfort" },
             "Armador": { es: "Armador", en: "Shipowner" },
             "Shipowner": { es: "Armador", en: "Shipowner" },
             "Fletador": { es: "Fletador", en: "Charterer" },
@@ -23642,6 +23694,16 @@
             // 1. Explicit [data-i18n] text translation
             scope.querySelectorAll('[data-i18n]').forEach(translateI18nElement);
 
+            // Asegurar etiquetas del pie del lateral en español
+            const optBtn = scope.querySelector ? scope.querySelector('#advanced-modules-btn .sidebar-text span, #btn-advanced-modules-toggle .sidebar-text span') : null;
+            if (optBtn) optBtn.textContent = 'Opciones';
+            const cfgBtn = scope.querySelector ? scope.querySelector('#mobile-session-menu-btn .sidebar-text span') : null;
+            if (cfgBtn) cfgBtn.textContent = 'Configuración';
+            const eyeBtn = scope.querySelector ? scope.querySelector('#btn-eye-comfort .sidebar-text span') : null;
+            if (eyeBtn) eyeBtn.textContent = 'Confort visual';
+            const eyePopEl = scope.querySelector ? scope.querySelector('#eye-comfort-popover .tracking-tight') : null;
+            if (eyePopEl) eyePopEl.textContent = 'Confort Visual';
+
             // 2. Explicit [data-i18n-ph] or [data-i18n-placeholder] translation
             scope.querySelectorAll('[data-i18n-ph], [data-i18n-placeholder]').forEach(el => {
                 if (isProtectedElement(el)) return;
@@ -24133,6 +24195,18 @@
                     }
                 }
 
+                if (typeof window.restoreSpanishDom === 'function') {
+                    try { window.restoreSpanishDom(); } catch (_) {}
+                }
+                const optSpan = document.querySelector('#advanced-modules-btn .sidebar-text span, #btn-advanced-modules-toggle .sidebar-text span');
+                if (optSpan) optSpan.textContent = 'Opciones';
+                const cfgSpan = document.querySelector('#mobile-session-menu-btn .sidebar-text span');
+                if (cfgSpan) cfgSpan.textContent = 'Configuración';
+                const eyeSpan = document.querySelector('#btn-eye-comfort .sidebar-text span');
+                if (eyeSpan) eyeSpan.textContent = 'Confort visual';
+                const eyePop = document.querySelector('#eye-comfort-popover .tracking-tight');
+                if (eyePop) eyePop.textContent = 'Confort Visual';
+
                 // 4. Traducción nativa de páginas para ES
                 translatePage('es');
                 if (typeof renderPrimaryNavigation === 'function') {
@@ -24255,6 +24329,8 @@
                     const stored = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
                     if (stored) {
                         activeLang = stored;
+                        localStorage.setItem('seacharter_lang', activeLang);
+                        localStorage.setItem('rodahmar_lang', activeLang);
                     } else {
                         const navLang = (typeof navigator !== 'undefined' && (navigator.language || navigator.userLanguage || '')) || '';
                         activeLang = navLang.toLowerCase().startsWith('en') ? 'en' : 'es';
@@ -40590,6 +40666,10 @@ function createRouteAnchorElement(type) {
                 if (typeof renderPrimaryNavigation === 'function') {
                     renderPrimaryNavigation();
                 }
+            }
+            const currentLang = (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || 'es';
+            if (typeof translatePage === 'function') {
+                translatePage(currentLang, targetView);
             }
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
                 window.applyStaticEnglishToDom(targetView);
