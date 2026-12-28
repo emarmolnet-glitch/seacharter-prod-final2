@@ -300,7 +300,220 @@ export function isEftaCountry(code) {
     return EFTA_COUNTRY_CODES.has(normalized);
 }
 
-export function evaluateCBAMCorridor(origin, destination, sector) {
+export function getActiveLanguage() {
+    if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
+        const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
+        if (l.startsWith('en')) return 'en';
+        if (l.startsWith('es')) return 'es';
+    }
+    if (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') {
+        const l = String(window.getActiveLanguage()).toLowerCase().trim();
+        if (l.startsWith('en')) return 'en';
+        if (l.startsWith('es')) return 'es';
+    }
+    if (typeof localStorage !== 'undefined') {
+        try {
+            const s = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+            if (s && String(s).toLowerCase().startsWith('en')) return 'en';
+            if (s && String(s).toLowerCase().startsWith('es')) return 'es';
+        } catch (_) {}
+    }
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
+        if (document.documentElement.lang.toLowerCase().startsWith('en')) return 'en';
+    }
+    return 'es';
+}
+
+export const CBAM_I18N = {
+    es: {
+        title: 'EU CBAM (Mecanismo de Ajuste en Frontera por Carbono)',
+        embeddedEmissions: 'Emisiones Implícitas (tCO2e)',
+        certificatePrice: 'Precio Certificado CBAM (€/tCO2)',
+        cnCodeScope: 'Código NC / Alcance de Mercancía',
+        customsCostBuyer: 'Coste Aduanero asumido por Importador UE (Landed Cost)',
+        commercialProformaTitle: 'PROFORMA COMERCIAL · LANDED COST PARA EL COMPRADOR UE',
+        technicalRequirementsTitle: 'REQUERIMIENTOS TÉCNICOS PARA DECLARACIÓN CBAM',
+        executiveReportTitle: 'INFORME EJECUTIVO DE IMPACTO FINANCIERO CBAM',
+        operationSummary: 'Resumen de la Operación',
+        commercialSummary: 'Resumen comercial de la operación',
+        commodity: 'Mercancía',
+        product: 'Producto',
+        tonnage: 'Tonelaje',
+        commercialRoute: 'Ruta comercial',
+        originCountry: 'País de Origen',
+        destinationCountry: 'País de Destino',
+        nonEuOrigin: 'Origen extracomunitario',
+        europeanUnion: 'Unión Europea',
+        estimatedSeaFreight: 'Flete marítimo estimado',
+        commercialAmount: 'Importe comercial',
+        estimatedCustomsPayment: 'Pago estimado en Aduana UE (Buyer)',
+        tableHeaderConcept: 'Concepto',
+        tableHeaderBase: 'Base',
+        tableHeaderAmount: 'Importe',
+        tableHeaderScenario: 'Escenario',
+        tableHeaderFactor: 'Factor aplicado',
+        tableHeaderCost: 'Coste calculado',
+        landedCostNotice: 'Impacto Aduanero para el Comprador (Landed Cost)',
+        currencyNote: 'El flete se expresa en USD y el CBAM en EUR; no se aplica conversión de divisa.',
+        commercialNoteTitle: 'Nota Comercial',
+        commercialNoteBody: (defaultFactor) => `Este es el sobrecoste estimado que el importador asumirá en frontera. Si su fábrica dispone de un certificado SEE inferior al valor por defecto (${formatPDFNumber(defaultFactor, 2)}), su mercancía ganará competitividad directa frente a orígenes competidores.`,
+        commercialDisclaimer: 'Documento comercial informativo. El importe CBAM no forma parte de los costes operativos del buque ni constituye asesoramiento fiscal.',
+        potentialSavings: 'Ahorro Potencial mediante Gestión Documental',
+        officialPriceDisclaimer: (price) => `Nota: Esta estimación es informativa basada en el precio de referencia oficial de 2026 (${formatPDFNumber(price, 2)} €/t). No constituye asesoramiento fiscal. La liquidación efectiva de certificados se realizará formalmente a partir de febrero de 2027.`,
+        operationalWarningTitle: 'Advertencia operativa',
+        operationalWarningBody: 'La ausencia de estos datos forzará la aplicación de los valores por defecto de la UE, provocando un sobrecoste financiero severo y reduciendo la capacidad de deducción documental ante la autoridad competente.',
+        manufacturerSignature: 'Firma y Sello del Fabricante Exportador',
+        dateLabel: 'Fecha:',
+        scenarios: {
+            a: {
+                label: 'Escenario A · Riesgo Alto',
+                description: 'Matriz CBAM oficial · nivel alto',
+                pdfLabel: 'Escenario A (Riesgo Alto)'
+            },
+            b: {
+                label: 'Escenario B · Riesgo Medio',
+                descriptionDefault: 'Matriz CBAM oficial · nivel medio',
+                descriptionManualWithin: 'Factor manual dentro del rango del sector',
+                descriptionManual: (factor) => `Factor manual certificado (${formatPDFNumber(factor, 2)} tCO2e/t)`,
+                pdfLabel: 'Escenario B (Riesgo Medio)'
+            },
+            c: {
+                label: 'Escenario C · Coste Optimizado',
+                descriptionDefault: 'Matriz CBAM oficial · nivel bajo con deducciones en origen',
+                descriptionManualWithin: 'Factor manual con deducciones por precio carbono en origen',
+                descriptionManual: (tax) => `Factor certificado + crédito de carbono en origen (${formatPDFNumber(tax, 2)} €/t)`,
+                pdfLabel: 'Escenario C (Coste Optimizado)'
+            }
+        },
+        statusReasons: {
+            insufficientData: 'Datos de ruta insuficientes para evaluar CBAM',
+            intraEu: 'No aplica CBAM (ruta no es importación a la UE · Intra-UE)',
+            euExport: 'No aplica CBAM (ruta no es importación a la UE · Exportación UE)',
+            extraEu: 'No aplica CBAM (ruta no es importación a la UE · Extracomunitaria)',
+            unregulated: 'No aplica CBAM (sector no regulado)',
+            active: (origin, dest) => `CBAM ACTIVO (Importación Extra-UE [${origin}] → UE [${dest}])`
+        },
+        messages: {
+            insufficientData: 'Datos insuficientes para el cálculo',
+            notApplicable: 'No aplica CBAM (ruta no es importación a la UE)',
+            subject: 'Operación sujeta a CBAM',
+            notSubject: 'No sujeto a CBAM',
+            calculatingDefault: 'Calculando con valores por defecto de la UE',
+            calculatingComparative: 'Calculando escenarios con emisiones declaradas del proveedor',
+            factorOutOfRange: 'Factor fuera de rango para este sector'
+        },
+        toasts: {
+            commercialProformaValidation: 'Completa tipo de carga y tonelaje para exportar la proforma',
+            commercialProformaError: 'No se pudo generar la proforma comercial CBAM',
+            requirementsValidation: 'Datos insuficientes para generar requerimientos CBAM',
+            requirementsPdfError: 'No se pudo generar el PDF CBAM',
+            reportValidation: 'Datos insuficientes para generar el informe CBAM',
+            reportPdfError: 'No se pudo generar el informe CBAM'
+        },
+        requirementsBlocks: [
+            ['1. Datos de Identificación y Ubicación', 'Nombre legal de la fábrica, dirección exacta y coordenadas geográficas de la instalación productora responsable de la mercancía exportada.'],
+            ['2. Clasificación de la Mercancía', 'Código NC de 8 dígitos y detalle de la ruta de producción tecnológica empleada para fabricar el producto sujeto a CBAM.'],
+            ['3. Datos de Emisiones Específicas', 'Declaración de emisiones directas e indirectas expresadas en tCO2e/t, incluyendo emisiones implícitas de precursores cuando proceda.'],
+            ['4. Precio del Carbono Pagado en Origen', 'Certificación del impuesto, tasa o precio local de carbono abonado en el país de origen para su potencial deducción en la UE.'],
+            ['5. Verificación Independiente', 'Informe validado por un verificador externo acreditado por la UE, con alcance, fecha, metodología y evidencias trazables.']
+        ]
+    },
+    en: {
+        title: 'EU CBAM (Carbon Border Adjustment Mechanism)',
+        embeddedEmissions: 'Embedded Emissions (tCO2e)',
+        certificatePrice: 'CBAM Certificate Price (€/tCO2)',
+        cnCodeScope: 'CN Code / Commodity Scope',
+        customsCostBuyer: 'Customs Cost borne by EU Importer (Landed Cost)',
+        commercialProformaTitle: 'COMMERCIAL PROFORMA · LANDED COST FOR EU BUYER',
+        technicalRequirementsTitle: 'TECHNICAL REQUIREMENTS FOR CBAM DECLARATION',
+        executiveReportTitle: 'EXECUTIVE REPORT: CBAM FINANCIAL IMPACT',
+        operationSummary: 'Operation Summary',
+        commercialSummary: 'Commercial operation summary',
+        commodity: 'Commodity',
+        product: 'Product',
+        tonnage: 'Tonnage',
+        commercialRoute: 'Commercial route',
+        originCountry: 'Origin Country',
+        destinationCountry: 'Destination Country',
+        nonEuOrigin: 'Non-EU origin',
+        europeanUnion: 'European Union',
+        estimatedSeaFreight: 'Estimated sea freight',
+        commercialAmount: 'Commercial amount',
+        estimatedCustomsPayment: 'Estimated EU Customs payment (Buyer)',
+        tableHeaderConcept: 'Item',
+        tableHeaderBase: 'Base',
+        tableHeaderAmount: 'Amount',
+        tableHeaderScenario: 'Scenario',
+        tableHeaderFactor: 'Applied Factor',
+        tableHeaderCost: 'Calculated Cost',
+        landedCostNotice: 'Customs Impact for Buyer (Landed Cost)',
+        currencyNote: 'Freight is expressed in USD and CBAM in EUR; no currency conversion applied.',
+        commercialNoteTitle: 'Commercial Note',
+        commercialNoteBody: (defaultFactor) => `This is the estimated additional cost that the importer will bear at the border. If your plant has a certified SEE lower than the default value (${formatPDFNumber(defaultFactor, 2)}), your goods will gain direct competitiveness against competing origins.`,
+        commercialDisclaimer: 'Informational commercial document. The CBAM amount is not part of the vessel operating costs nor does it constitute tax advice.',
+        potentialSavings: 'Potential Savings through Documentation Management',
+        officialPriceDisclaimer: (price) => `Note: This estimate is informative based on the official 2026 reference price (${formatPDFNumber(price, 2)} €/t). It does not constitute tax advice. The actual surrender of certificates will formally take place from February 2027 onwards.`,
+        operationalWarningTitle: 'Operational Warning',
+        operationalWarningBody: 'The absence of these data will force the application of EU default values, resulting in severe financial surcharges and reducing documentary deduction capacity before the competent authority.',
+        manufacturerSignature: 'Signature and Stamp of Exporting Manufacturer',
+        dateLabel: 'Date:',
+        scenarios: {
+            a: {
+                label: 'Scenario A · High Risk',
+                description: 'Official CBAM matrix · high level',
+                pdfLabel: 'Scenario A (High Risk)'
+            },
+            b: {
+                label: 'Scenario B · Medium Risk',
+                descriptionDefault: 'Official CBAM matrix · medium level',
+                descriptionManualWithin: 'Manual factor within sector range',
+                descriptionManual: (factor) => `Manual certified factor (${formatPDFNumber(factor, 2)} tCO2e/t)`,
+                pdfLabel: 'Scenario B (Medium Risk)'
+            },
+            c: {
+                label: 'Scenario C · Cost Optimized',
+                descriptionDefault: 'Official CBAM matrix · low level with origin deductions',
+                descriptionManualWithin: 'Manual factor with origin carbon tax deductions',
+                descriptionManual: (tax) => `Certified factor + origin carbon tax credit (${formatPDFNumber(tax, 2)} €/t)`,
+                pdfLabel: 'Scenario C (Cost Optimized)'
+            }
+        },
+        statusReasons: {
+            insufficientData: 'Insufficient route data to evaluate CBAM',
+            intraEu: 'CBAM does not apply (route is not EU import · Intra-EU)',
+            euExport: 'CBAM does not apply (route is not EU import · EU Export)',
+            extraEu: 'CBAM does not apply (route is not EU import · Extra-EU)',
+            unregulated: 'CBAM does not apply (unregulated sector)',
+            active: (origin, dest) => `CBAM ACTIVE (Extra-EU [${origin}] → EU [${dest}] Import)`
+        },
+        messages: {
+            insufficientData: 'Insufficient data for calculation',
+            notApplicable: 'CBAM does not apply (route is not EU import)',
+            subject: 'Operation subject to CBAM',
+            notSubject: 'Not subject to CBAM',
+            calculatingDefault: 'Calculating with EU default values',
+            calculatingComparative: 'Calculating scenarios with supplier reported emissions',
+            factorOutOfRange: 'Factor out of range for this sector'
+        },
+        toasts: {
+            commercialProformaValidation: 'Complete cargo type and tonnage to export proforma',
+            commercialProformaError: 'Could not generate CBAM commercial proforma',
+            requirementsValidation: 'Insufficient data to generate CBAM requirements',
+            requirementsPdfError: 'Could not generate CBAM PDF',
+            reportValidation: 'Insufficient data to generate CBAM report',
+            reportPdfError: 'Could not generate CBAM report'
+        },
+        requirementsBlocks: [
+            ['1. Installation Identification & Location', 'Legal name of the plant, exact address and geographic coordinates of the manufacturing installation responsible for the exported goods.'],
+            ['2. Goods Classification & CN Code', '8-digit CN code and details of the technological production route used to manufacture the CBAM-covered product.'],
+            ['3. Specific Embedded Emissions Data', 'Declaration of direct and indirect emissions expressed in tCO2e/t, including embedded emissions of precursors where applicable.'],
+            ['4. Carbon Price Paid at Origin', 'Certification of the carbon tax, levy or local carbon price paid in the country of origin for potential deduction in the EU.'],
+            ['5. Independent Accredited Verification', 'Report validated by an EU-accredited external verifier, stating scope, date, methodology and traceable evidence.']
+        ]
+    }
+};
+
+export function evaluateCBAMCorridor(origin, destination, sector, forcedLang) {
     const originCode = extractCountryCode(origin) || normalizeCountryCode(origin);
     const destinationCode = extractCountryCode(destination) || normalizeCountryCode(destination);
     const isOriginRecognized = Boolean(originCode);
@@ -312,19 +525,22 @@ export function evaluateCBAMCorridor(origin, destination, sector) {
     const isImportToEu = Boolean(originCode && destinationCode && !isOriginInEuOrEfta && isDestinationInEu);
     const isApplicable = Boolean(isImportToEu && hasActiveSector);
 
+    const lang = forcedLang || getActiveLanguage();
+    const t = CBAM_I18N[lang] || CBAM_I18N.es;
+
     let statusReason = '';
     if (!isOriginRecognized || !isDestinationRecognized) {
-        statusReason = 'Datos de ruta insuficientes para evaluar CBAM';
+        statusReason = t.statusReasons.insufficientData;
     } else if (isOriginInEuOrEfta && isDestinationInEu) {
-        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Intra-UE)';
+        statusReason = t.statusReasons.intraEu;
     } else if (isOriginInEuOrEfta && !isDestinationInEu) {
-        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Exportación UE)';
+        statusReason = t.statusReasons.euExport;
     } else if (!isOriginInEuOrEfta && !isDestinationInEu) {
-        statusReason = 'No aplica CBAM (ruta no es importación a la UE · Extracomunitaria)';
+        statusReason = t.statusReasons.extraEu;
     } else if (!hasActiveSector) {
-        statusReason = 'No aplica CBAM (sector no regulado)';
+        statusReason = t.statusReasons.unregulated;
     } else {
-        statusReason = `CBAM ACTIVO (Importación Extra-UE [${originCode}] → UE [${destinationCode}])`;
+        statusReason = t.statusReasons.active(originCode, destinationCode);
     }
 
     return {
@@ -398,11 +614,15 @@ function getDisplayCountry(value) {
 }
 
 function formatPDFEuro(value) {
-    return `${Number(value || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR`;
+    const lang = getActiveLanguage();
+    const locale = lang === 'en' ? 'en-US' : 'es-ES';
+    return `${Number(value || 0).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EUR`;
 }
 
 function formatPDFNumber(value, decimals = 2) {
-    return Number(value || 0).toLocaleString('es-ES', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    const lang = getActiveLanguage();
+    const locale = lang === 'en' ? 'en-US' : 'es-ES';
+    return Number(value || 0).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
 function getJsPDFConstructor() {
@@ -498,7 +718,7 @@ export function updateCBAMState(values = null) {
             ahorro: Math.max(0, escenarioA - escenarioC)
         },
         factores: { escenarioA: factorA, escenarioB: factorB, escenarioC: factorC },
-        mensaje: cbamIsApplicable ? 'Operación sujeta a CBAM' : 'No sujeto a CBAM'
+        mensaje: cbamIsApplicable ? (getActiveLanguage() === 'en' ? 'Operation subject to CBAM' : 'Operación sujeta a CBAM') : (getActiveLanguage() === 'en' ? 'Not subject to CBAM' : 'No sujeto a CBAM')
     };
 
     return cbamState;
@@ -529,7 +749,7 @@ function getManualFactorStatus(value, factorSet) {
         hasManualFactor,
         factor: isNumeric ? parsedFactor : 0,
         isOutOfRange: hasManualFactor && !isWithinRange,
-        message: hasManualFactor && !isWithinRange ? 'Factor fuera de rango para este sector' : ''
+        message: hasManualFactor && !isWithinRange ? (getActiveLanguage() === 'en' ? 'Factor out of range for this sector' : 'Factor fuera de rango para este sector') : ''
     };
 }
 
@@ -569,9 +789,11 @@ export function buildCBAMCommercialAnalysis(values = {}) {
 
 export function generateCBAMCommercialProformaPDF(values = {}) {
     try {
+        const lang = getActiveLanguage();
+        const t = CBAM_I18N[lang] || CBAM_I18N.es;
         const analysis = buildCBAMCommercialAnalysis(values);
         if (analysis.status !== 'ready') {
-            globalThis.showToast?.('Completa tipo de carga y tonelaje para exportar la proforma');
+            globalThis.showToast?.(t.toasts.commercialProformaValidation);
             return false;
         }
 
@@ -580,24 +802,25 @@ export function generateCBAMCommercialProformaPDF(values = {}) {
 
         const freightRate = getPositiveNumber(values.freightRate);
         const freightTotal = getPositiveNumber(values.freightTotal) || freightRate * analysis.quantity;
-        const origin = String(values.origin || 'Origen extracomunitario').trim();
-        const destination = String(values.destination || 'Unión Europea').trim();
+        const origin = String(values.origin || t.nonEuOrigin).trim();
+        const destination = String(values.destination || t.europeanUnion).trim();
         const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
 
-        drawHeader(doc, 'PROFORMA COMERCIAL · LANDED COST PARA EL COMPRADOR UE');
+        drawHeader(doc, t.commercialProformaTitle);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
         doc.setTextColor(15, 23, 42);
-        doc.text('Resumen comercial de la operación', 18, 56);
+        doc.text(t.commercialSummary, 18, 56);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
-        doc.text(`Mercancía: ${analysis.product}`, 18, 65);
-        doc.text(`Tonelaje: ${formatPDFNumber(analysis.quantity, 0)} TM`, 18, 72);
-        doc.text(`Ruta comercial: ${origin} → ${destination}`, 18, 79);
+        const unitLabel = lang === 'en' ? 'MT' : 'TM';
+        doc.text(`${t.commodity}: ${analysis.product}`, 18, 65);
+        doc.text(`${t.tonnage}: ${formatPDFNumber(analysis.quantity, 0)} ${unitLabel}`, 18, 72);
+        doc.text(`${t.commercialRoute}: ${origin} → ${destination}`, 18, 79);
 
         const rows = [
-            ['Flete marítimo estimado', freightRate > 0 ? `${formatPDFNumber(freightRate, 2)} USD/TM` : 'Importe comercial', `${formatPDFNumber(freightTotal, 2)} USD`],
-            ['Pago estimado en Aduana UE (Buyer)', `${formatPDFNumber(analysis.certifiedFactor, 2)} tCO2e/t × ${formatPDFNumber(analysis.carbonPrice, 2)} EUR`, formatPDFEuro(analysis.customsPayment)]
+            [t.estimatedSeaFreight, freightRate > 0 ? `${formatPDFNumber(freightRate, 2)} USD/${unitLabel}` : t.commercialAmount, `${formatPDFNumber(freightTotal, 2)} USD`],
+            [t.estimatedCustomsPayment, `${formatPDFNumber(analysis.certifiedFactor, 2)} tCO2e/t × ${formatPDFNumber(analysis.carbonPrice, 2)} EUR`, formatPDFEuro(analysis.customsPayment)]
         ];
 
         doc.setFillColor(0, 32, 96);
@@ -605,9 +828,9 @@ export function generateCBAMCommercialProformaPDF(values = {}) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(255, 255, 255);
-        doc.text('Concepto', 22, 97.5);
-        doc.text('Base', 92, 97.5);
-        doc.text('Importe', 158, 97.5);
+        doc.text(t.tableHeaderConcept, 22, 97.5);
+        doc.text(t.tableHeaderBase, 92, 97.5);
+        doc.text(t.tableHeaderAmount, 158, 97.5);
 
         let y = 101;
         rows.forEach((row, index) => {
@@ -630,22 +853,22 @@ export function generateCBAMCommercialProformaPDF(values = {}) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
         doc.setTextColor(15, 118, 110);
-        doc.text('Impacto Aduanero para el Comprador (Landed Cost)', 24, y + 20);
+        doc.text(t.landedCostNotice, 24, y + 20);
         doc.setFontSize(15);
         doc.text(formatPDFEuro(analysis.customsPayment), 24, y + 31);
         doc.setFontSize(8);
         doc.setFont('helvetica', 'normal');
-        doc.text('El flete se expresa en USD y el CBAM en EUR; no se aplica conversión de divisa.', 92, y + 31);
+        doc.text(t.currencyNote, 92, y + 31);
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(0, 32, 96);
-        doc.text('Nota Comercial', 18, y + 54);
+        doc.text(t.commercialNoteTitle, 18, y + 54);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(51, 65, 85);
         drawWrappedText(
             doc,
-            `Este es el sobrecoste estimado que el importador asumirá en frontera. Si su fábrica dispone de un certificado SEE inferior al valor por defecto (${formatPDFNumber(analysis.defaultFactor, 2)}), su mercancía ganará competitividad directa frente a orígenes competidores.`,
+            t.commercialNoteBody(analysis.defaultFactor),
             18,
             y + 61,
             174,
@@ -654,12 +877,14 @@ export function generateCBAMCommercialProformaPDF(values = {}) {
 
         doc.setFontSize(8);
         doc.setTextColor(100, 116, 139);
-        drawWrappedText(doc, 'Documento comercial informativo. El importe CBAM no forma parte de los costes operativos del buque ni constituye asesoramiento fiscal.', 18, 276, 174, 4);
+        drawWrappedText(doc, t.commercialDisclaimer, 18, 276, 174, 4);
 
-        saveDocument(doc, `Proforma_Comercial_CBAM_${safePDFName(origin)}_${safePDFName(destination)}.pdf`);
+        const filePrefix = lang === 'en' ? 'Commercial_Proforma_CBAM' : 'Proforma_Comercial_CBAM';
+        saveDocument(doc, `${filePrefix}_${safePDFName(origin)}_${safePDFName(destination)}.pdf`);
         return true;
     } catch (error) {
-        globalThis.showToast?.('No se pudo generar la proforma comercial CBAM');
+        const t = CBAM_I18N[getActiveLanguage()] || CBAM_I18N.es;
+        globalThis.showToast?.(t.toasts.commercialProformaError);
         return false;
     }
 }
@@ -678,6 +903,9 @@ function buildCBAMRiskScenarios(qty, factorSet, manualEmissionFactor, originCarb
     const scenarioCUnitPrice = Math.max(0, PRICE_2026 - carbonTaxAtOrigin);
     const scenarioCNetCost = scenarioCEmissions * scenarioCUnitPrice;
 
+    const lang = getActiveLanguage();
+    const t = CBAM_I18N[lang] || CBAM_I18N.es;
+
     return {
         validation: {
             factorOutOfRange: manualFactor.isOutOfRange,
@@ -685,8 +913,8 @@ function buildCBAMRiskScenarios(qty, factorSet, manualEmissionFactor, originCarb
         },
         highRisk: {
             key: 'highRisk',
-            label: 'Escenario A · Riesgo Alto',
-            description: 'Matriz CBAM oficial · nivel alto',
+            label: t.scenarios.a.label,
+            description: t.scenarios.a.description,
             emissionFactor: scenarioAEmissionFactor,
             emissions: scenarioAEmissions,
             unitCarbonPrice: PRICE_2026,
@@ -695,10 +923,10 @@ function buildCBAMRiskScenarios(qty, factorSet, manualEmissionFactor, originCarb
         },
         mediumRisk: {
             key: 'mediumRisk',
-            label: 'Escenario B · Riesgo Medio',
+            label: t.scenarios.b.label,
             description: manualFactor.factor
-                ? 'Factor manual dentro del rango del sector'
-                : 'Matriz CBAM oficial · nivel medio',
+                ? (lang === 'en' ? t.scenarios.b.descriptionManual(manualFactor.factor) : t.scenarios.b.descriptionManualWithin)
+                : t.scenarios.b.descriptionDefault,
             emissionFactor: scenarioBEmissionFactor,
             emissions: scenarioBEmissions,
             unitCarbonPrice: PRICE_2026,
@@ -707,10 +935,10 @@ function buildCBAMRiskScenarios(qty, factorSet, manualEmissionFactor, originCarb
         },
         optimized: {
             key: 'optimized',
-            label: 'Escenario C · Coste Optimizado',
+            label: t.scenarios.c.label,
             description: manualFactor.factor
-                ? 'Factor manual con deducciones por precio carbono en origen'
-                : 'Matriz CBAM oficial · nivel bajo con deducciones en origen',
+                ? (lang === 'en' ? t.scenarios.c.descriptionManual(carbonTaxAtOrigin) : t.scenarios.c.descriptionManualWithin)
+                : t.scenarios.c.descriptionDefault,
             emissionFactor: scenarioCEmissionFactor,
             emissions: scenarioCEmissions,
             unitCarbonPrice: scenarioCUnitPrice,
@@ -732,10 +960,12 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
         const carbonTaxAtOrigin = getPositiveNumber(originCarbonPaid);
         const factorSet = sector ? getCBAMFactorSet(productType) : null;
         const emissionFactor = factorSet?.alto || sector?.emissionFactor || 0;
+        const lang = getActiveLanguage();
+        const t = CBAM_I18N[lang] || CBAM_I18N.es;
         const calculationMode = reportedFactor > 0 ? 'comparative' : 'default';
         const calculationMessage = reportedFactor > 0
-            ? 'Calculando escenarios con emisiones declaradas del proveedor'
-            : 'Calculando con valores por defecto de la UE';
+            ? t.messages.calculatingComparative
+            : t.messages.calculatingDefault;
 
         if (!sector || !originStatus.recognized || !destinationStatus.recognized || !isFinite(qty) || qty <= 0 || emissionFactor <= 0) {
             return {
@@ -753,7 +983,7 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
                 carbonTaxAtOrigin,
                 calculationMode,
                 calculationMessage,
-                message: 'Datos insuficientes para el cálculo'
+                message: t.messages.insufficientData
             };
         }
 
@@ -775,7 +1005,7 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
                 carbonTaxAtOrigin,
                 calculationMode,
                 calculationMessage,
-                message: 'No aplica CBAM (ruta no es importación a la UE)'
+                message: t.messages.notApplicable
             };
         }
 
@@ -795,7 +1025,7 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
                 carbonTaxAtOrigin,
                 calculationMode,
                 calculationMessage,
-                message: 'No aplica CBAM (ruta no es importación a la UE)'
+                message: t.messages.notApplicable
             };
         }
 
@@ -816,9 +1046,10 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
             carbonTaxAtOrigin,
             calculationMode,
             calculationMessage,
-            message: 'Operación sujeta a CBAM'
+            message: t.messages.subject
         };
     } catch (error) {
+        const t = CBAM_I18N[getActiveLanguage()] || CBAM_I18N.es;
         return {
             status: 'insufficient_data',
             origin: '',
@@ -833,8 +1064,8 @@ export function evaluateCBAMOperationWithEmissions(productType, originCountry, d
             carbonPaidAtOrigin: 0,
             carbonTaxAtOrigin: 0,
             calculationMode: 'default',
-            calculationMessage: 'Calculando con valores por defecto de la UE',
-            message: 'Datos insuficientes para el cálculo'
+            calculationMessage: t.messages.calculatingDefault,
+            message: t.messages.insufficientData
         };
     }
 }
@@ -930,10 +1161,27 @@ export function calculateCBAMImpact(productType, originCountry, destinationCount
     }
 }
 
+export function formatDisplaySector(sector, lang = getActiveLanguage()) {
+    const raw = String(sector || '').trim();
+    if (!raw) return '';
+    if (lang === 'en') {
+        const normalized = normalizeText(raw);
+        if (normalized.includes('cemento') || normalized.includes('cement') || normalized.includes('clinker')) return 'CEMENT';
+        if (normalized.includes('acero') || normalized.includes('hierro') || normalized.includes('steel') || normalized.includes('iron')) return 'STEEL';
+        if (normalized.includes('aluminio') || normalized.includes('aluminium') || normalized.includes('aluminum')) return 'ALUMINIUM';
+        if (normalized.includes('fertilizante') || normalized.includes('fertilizer') || normalized.includes('urea')) return 'FERTILIZERS';
+        if (normalized.includes('hidrogeno') || normalized.includes('hidrógeno') || normalized.includes('hydrogen')) return 'HYDROGEN';
+        if (normalized.includes('electricidad') || normalized.includes('electricity')) return 'ELECTRICITY';
+    }
+    return raw.toUpperCase();
+}
+
 export function generateCBAMRequirementsPDF() {
     try {
+        const lang = getActiveLanguage();
+        const t = CBAM_I18N[lang] || CBAM_I18N.es;
         if (!ensureCBAMStateReady()) {
-            globalThis.showToast?.('Datos insuficientes para generar requerimientos CBAM');
+            globalThis.showToast?.(t.toasts.requirementsValidation);
             return false;
         }
 
@@ -941,22 +1189,20 @@ export function generateCBAMRequirementsPDF() {
         if (!JsPDF) throw new Error('jsPDF no disponible');
 
         const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-        drawHeader(doc, 'REQUERIMIENTOS TÉCNICOS PARA DECLARACIÓN CBAM');
+        drawHeader(doc, t.technicalRequirementsTitle);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
         doc.setTextColor(51, 65, 85);
-        doc.text(`Operación: ${cbamState.sector.toUpperCase()} · ${formatPDFNumber(cbamState.tonelaje, 0)} TM`, 18, 53);
-        doc.text(`Origen: ${cbamState.origen} · Destino: ${cbamState.destino}`, 18, 59);
+        const opLabel = lang === 'en' ? 'Operation' : 'Operación';
+        const origLabel = lang === 'en' ? 'Origin' : 'Origen';
+        const destLabel = lang === 'en' ? 'Destination' : 'Destino';
+        const unitLabel = lang === 'en' ? 'MT' : 'TM';
+        const sectorDisplay = formatDisplaySector(cbamState.sector, lang);
+        doc.text(`${opLabel}: ${sectorDisplay} · ${formatPDFNumber(cbamState.tonelaje, 0)} ${unitLabel}`, 18, 53);
+        doc.text(`${origLabel}: ${cbamState.origen} · ${destLabel}: ${cbamState.destino}`, 18, 59);
 
-        const blocks = [
-            ['1. Datos de Identificación y Ubicación', 'Nombre legal de la fábrica, dirección exacta y coordenadas geográficas de la instalación productora responsable de la mercancía exportada.'],
-            ['2. Clasificación de la Mercancía', 'Código NC de 8 dígitos y detalle de la ruta de producción tecnológica empleada para fabricar el producto sujeto a CBAM.'],
-            ['3. Datos de Emisiones Específicas', 'Declaración de emisiones directas e indirectas expresadas en tCO2e/t, incluyendo emisiones implícitas de precursores cuando proceda.'],
-            ['4. Precio del Carbono Pagado en Origen', 'Certificación del impuesto, tasa o precio local de carbono abonado en el país de origen para su potencial deducción en la UE.'],
-            ['5. Verificación Independiente', 'Informe validado por un verificador externo acreditado por la UE, con alcance, fecha, metodología y evidencias trazables.']
-        ];
-
+        const blocks = t.requirementsBlocks;
         let y = 72;
         blocks.forEach(([title, body]) => {
             doc.setDrawColor(203, 213, 225);
@@ -976,13 +1222,13 @@ export function generateCBAMRequirementsPDF() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(15, 23, 42);
-        doc.text('Advertencia operativa', 18, y + 2);
+        doc.text(t.operationalWarningTitle, 18, y + 2);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
         doc.setTextColor(51, 65, 85);
         y = drawWrappedText(
             doc,
-            'La ausencia de estos datos forzará la aplicación de los valores por defecto de la UE, provocando un sobrecoste financiero severo y reduciendo la capacidad de deducción documental ante la autoridad competente.',
+            t.operationalWarningBody,
             18,
             y + 9,
             174,
@@ -994,23 +1240,27 @@ export function generateCBAMRequirementsPDF() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(0, 32, 96);
-        doc.text('Firma y Sello del Fabricante Exportador', 24, y + 18);
+        doc.text(t.manufacturerSignature, 24, y + 18);
         doc.line(24, y + 31, 110, y + 31);
-        doc.text('Fecha:', 126, y + 31);
+        doc.text(t.dateLabel, 126, y + 31);
         doc.line(140, y + 31, 184, y + 31);
 
-        saveDocument(doc, `Requerimientos_CBAM_${safePDFName(cbamState.origen)}_${safePDFName(cbamState.destino)}.pdf`);
+        const filePrefix = lang === 'en' ? 'CBAM_Requirements' : 'Requerimientos_CBAM';
+        saveDocument(doc, `${filePrefix}_${safePDFName(cbamState.origen)}_${safePDFName(cbamState.destino)}.pdf`);
         return true;
     } catch (error) {
-        globalThis.showToast?.('No se pudo generar el PDF CBAM');
+        const t = CBAM_I18N[getActiveLanguage()] || CBAM_I18N.es;
+        globalThis.showToast?.(t.toasts.requirementsPdfError);
         return false;
     }
 }
 
 export function generateCBAMReportPDF() {
     try {
+        const lang = getActiveLanguage();
+        const t = CBAM_I18N[lang] || CBAM_I18N.es;
         if (!ensureCBAMStateReady()) {
-            globalThis.showToast?.('Datos insuficientes para generar el informe CBAM');
+            globalThis.showToast?.(t.toasts.reportValidation);
             return false;
         }
 
@@ -1018,24 +1268,32 @@ export function generateCBAMReportPDF() {
         if (!JsPDF) throw new Error('jsPDF no disponible');
 
         const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-        drawHeader(doc, 'INFORME EJECUTIVO DE IMPACTO FINANCIERO CBAM');
+        drawHeader(doc, t.executiveReportTitle);
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(11);
         doc.setTextColor(15, 23, 42);
-        doc.text('Resumen de la Operación', 18, 55);
+        doc.text(t.operationSummary, 18, 55);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(10);
-        doc.text(`Producto: ${cbamState.sector.toUpperCase()}`, 18, 64);
-        doc.text(`Tonelaje: ${formatPDFNumber(cbamState.tonelaje, 0)} TM`, 18, 71);
-        doc.text(`País de Origen: ${cbamState.origen}`, 105, 64);
-        doc.text(`País de Destino: ${cbamState.destino}`, 105, 71);
+        const unitLabel = lang === 'en' ? 'MT' : 'TM';
+        const sectorDisplay = formatDisplaySector(cbamState.sector, lang);
+        doc.text(`${t.product}: ${sectorDisplay}`, 18, 64);
+        doc.text(`${t.tonnage}: ${formatPDFNumber(cbamState.tonelaje, 0)} ${unitLabel}`, 18, 71);
+        doc.text(`${t.originCountry}: ${cbamState.origen}`, 105, 64);
+        doc.text(`${t.destinationCountry}: ${cbamState.destino}`, 105, 71);
 
         const tableY = 86;
+        const factorAltoLabel = lang === 'en' ? 'High Factor' : 'Factor Alto';
+        const factorMedioLabel = lang === 'en' ? 'Medium Factor' : 'Factor Medio';
+        const factorBajoLabel = lang === 'en' ? 'Low Factor' : 'Factor Bajo';
+        const factorManualLabel = lang === 'en' ? 'Manual Factor' : 'Factor Manual';
+        const conDeduccionLabel = lang === 'en' ? 'with deduction' : 'con deducción';
+
         const rows = [
-            ['Escenario A (Riesgo Alto)', `Factor Alto (${formatPDFNumber(cbamState.factores.escenarioA, 2)})`, formatPDFEuro(cbamState.calculos.escenarioA)],
-            ['Escenario B (Riesgo Medio)', `${cbamState.factorManual ? 'Factor Manual' : 'Factor Medio'} (${formatPDFNumber(cbamState.factores.escenarioB, 2)})`, formatPDFEuro(cbamState.calculos.escenarioB)],
-            ['Escenario C (Coste Optimizado)', `${cbamState.factorManual ? 'Factor Manual' : 'Factor Bajo'} (${formatPDFNumber(cbamState.factores.escenarioC, 2)}) con deducción`, formatPDFEuro(cbamState.calculos.escenarioC)]
+            [t.scenarios.a.pdfLabel, `${factorAltoLabel} (${formatPDFNumber(cbamState.factores.escenarioA, 2)})`, formatPDFEuro(cbamState.calculos.escenarioA)],
+            [t.scenarios.b.pdfLabel, `${cbamState.factorManual ? factorManualLabel : factorMedioLabel} (${formatPDFNumber(cbamState.factores.escenarioB, 2)})`, formatPDFEuro(cbamState.calculos.escenarioB)],
+            [t.scenarios.c.pdfLabel, `${cbamState.factorManual ? factorManualLabel : factorBajoLabel} (${formatPDFNumber(cbamState.factores.escenarioC, 2)}) ${conDeduccionLabel}`, formatPDFEuro(cbamState.calculos.escenarioC)]
         ];
 
         doc.setFillColor(0, 32, 96);
@@ -1043,9 +1301,9 @@ export function generateCBAMReportPDF() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9);
         doc.setTextColor(255, 255, 255);
-        doc.text('Escenario', 22, tableY + 6.5);
-        doc.text('Factor aplicado', 82, tableY + 6.5);
-        doc.text('Coste calculado', 152, tableY + 6.5);
+        doc.text(t.tableHeaderScenario, 22, tableY + 6.5);
+        doc.text(t.tableHeaderFactor, 82, tableY + 6.5);
+        doc.text(t.tableHeaderCost, 152, tableY + 6.5);
 
         let y = tableY + 10;
         rows.forEach((row, index) => {
@@ -1068,7 +1326,7 @@ export function generateCBAMReportPDF() {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
         doc.setTextColor(0, 97, 80);
-        doc.text('Ahorro Potencial mediante Gestión Documental', 24, y + 22);
+        doc.text(t.potentialSavings, 24, y + 22);
         doc.setFontSize(16);
         doc.text(formatPDFEuro(cbamState.calculos.ahorro), 150, y + 22);
 
@@ -1077,17 +1335,19 @@ export function generateCBAMReportPDF() {
         doc.setTextColor(51, 65, 85);
         drawWrappedText(
             doc,
-            `Nota: Esta estimación es informativa basada en el precio de referencia oficial de 2026 (${formatPDFNumber(PRICE_2026, 2)} €/t). No constituye asesoramiento fiscal. La liquidación efectiva de certificados se realizará formalmente a partir de febrero de 2027.`,
+            t.officialPriceDisclaimer(PRICE_2026),
             18,
             y + 50,
             174,
             4.5
         );
 
-        saveDocument(doc, `Informe_CBAM_${safePDFName(cbamState.origen)}_${safePDFName(cbamState.destino)}.pdf`);
+        const filePrefix = lang === 'en' ? 'CBAM_Report' : 'Informe_CBAM';
+        saveDocument(doc, `${filePrefix}_${safePDFName(cbamState.origen)}_${safePDFName(cbamState.destino)}.pdf`);
         return true;
     } catch (error) {
-        globalThis.showToast?.('No se pudo generar el informe CBAM');
+        const t = CBAM_I18N[getActiveLanguage()] || CBAM_I18N.es;
+        globalThis.showToast?.(t.toasts.reportPdfError);
         return false;
     }
 }
