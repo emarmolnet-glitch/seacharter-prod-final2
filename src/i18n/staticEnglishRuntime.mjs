@@ -1245,7 +1245,47 @@ const SUPPLEMENTAL_DICT = {
   // DSS — Recomendaciones adicionales
   'PROTECTORA': 'PROTECTIVE',
   'Operativa Portuaria Agilizada': 'Streamlined Port Operations',
-  'Validar Términos FIOST / SHEX': 'Validate FIOST / SHEX Terms'
+  'Validar Términos FIOST / SHEX': 'Validate FIOST / SHEX Terms',
+
+  // Compatibility — Nodos partidos y badges
+  'Cruce técnico sobre tabla': 'Technical matching on table',
+  'EN LAYCAN': 'IN LAYCAN',
+  'Justificación Técnica:': 'Technical Justification:',
+
+  // Tracking — Nodos partidos (CSS uppercase / <br>)
+  'TRACKING CONTRACTUAL': 'CONTRACTUAL TRACKING',
+  'O BÚSQUEDA LIBRE': 'OR FREE SEARCH',
+  'Referencia contractual premium': 'Premium contractual reference',
+  'Buque / IMO / MMSI básico': 'Basic vessel / IMO / MMSI',
+  'Puerto previo': 'Previous port',
+  'Puerto de carga': 'Loading port',
+  'Puerto de descarga': 'Discharge port',
+
+  // Editor — Campos y Real-Time Risk Audit
+  'HORA LAYCAN': 'LAYCAN TIME',
+  'HORA CANCELACIÓN': 'CANCELLING TIME',
+  'AGENTE DESCARGA (BOX 19)': 'DISCHARGING AGENT (BOX 19)',
+  'DETALLES BANCARIOS (BOX 14)': 'BANKING DETAILS (BOX 14)',
+  'Estiba:': 'Stowage:',
+  'Libre de carga/descarga. Riesgo de demoras por terceros.': 'Free of loading/discharging. Third-party delay risk.',
+  'Asume costo en muelle. Controla la operativa.': 'Assumes quay costs. Controls operations.',
+  'Laytime Carga:': 'Loading Laytime:',
+  'Viernes excluidos. Tiempo muerto.': 'Fridays excluded. Dead time.',
+  'Protege el tiempo en puertos islámicos.': 'Protects laytime in Islamic ports.',
+  'Laytime Descarga:': 'Discharging Laytime:',
+  'Excluye festivos. Reloj congelado.': 'Excludes holidays. Clock frozen.',
+  'Margen seguro. Festivos no restan días.': 'Safe margin. Holidays do not deduct days.',
+  'Gatillos:': 'Triggers:',
+  'Cuenta fuera de límites legales del puerto.': 'Counts outside legal port limits.',
+  'Cuenta fuera de limites legales del puerto.': 'Counts outside legal port limits.',
+  'Riesgo crítico de tiempo en rada.': 'Critical anchorage time risk.',
+  'Pago:': 'Payment:',
+  'Cobro anticipado y non-returnable; máxima protección financiera del armador.': 'Advance non-returnable payment; maximum financial protection for shipowner.',
+  'Mayor tensión de caja y exposición previa a la entrega física de la carga.': 'Higher cash flow tension and exposure prior to physical cargo delivery.',
+  'Riesgo Moderado / Equilibrado': 'Moderate / Balanced Risk',
+  'Viernes y festivos excluidos (se aplica en puertos de países islámicos).': 'Fridays and holidays excluded (applies in Islamic country ports).',
+  'Domingos y festivos excluidos del cómputo del tiempo (no restan días permitidos al fletador).': 'Sundays and holidays excluded from time counting (do not deduct allowed days from charterer).',
+  'Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.': 'Whether in port or not. Time counts even if anchored outside legal port limits.'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -1268,30 +1308,45 @@ export const DYNAMIC_EN_PATTERNS = [
     regex: /^(\d+)\s+MERCANTES$/i,
     replace: (_m, count) => `${count} MERCHANT VESSELS`
   },
-  // ^(\d+)\s+en lastre$
+  // ^([^\w\s]*\s*)(\d+)\s+en lastre$
   {
-    regex: /^(\d+)\s+en lastre$/i,
-    replace: (_m, count) => `${count} in ballast`
+    regex: /^([^\w\s]*\s*)(\d+)\s+en lastre$/i,
+    replace: (_m, prefix, count) => `${prefix}${count} in ballast`
   },
-  // ^(\d+)\s+con apertura estimada\s*-\s*Laycan\s+(.+)$
+  // ^([^\w\s]*\s*)(\d+)\s+con apertura estimada\s*[·-]\s*Laycan\s+(.+)$
   {
-    regex: /^(\d+)\s+con apertura estimada\s*-\s*Laycan\s+(.+)$/i,
-    replace: (_m, count, laycan) => `${count} with estimated open - Laycan ${laycan}`
+    regex: /^([^\w\s]*\s*)(\d+)\s+con apertura estimada\s*[·-]\s*Laycan\s+(.+)$/i,
+    replace: (_m, prefix, count, laycan) => `${prefix}${count} with estimated open · Laycan ${laycan}`
   },
-  // ^CARGADO\s*\((.+)\)$
+  // ^([^\w\s]*\s*)CARGADO\s*\((.+)\)$
   {
-    regex: /^CARGADO\s*\((.+)\)$/i,
-    replace: (_m, detail) => `LADEN (${detail})`
+    regex: /^([^\w\s]*\s*)CARGADO\s*\((.+)\)$/i,
+    replace: (_m, prefix, detail) => `${prefix}LADEN (${detail})`
+  },
+  // ^PART-CARGO / EXCESO DWT (...)
+  {
+    regex: /^PART-CARGO\s*\/\s*EXCESO DWT\s*\((.+)\)$/i,
+    replace: (_m, detail) => `PART-CARGO / EXCESS DWT (${detail})`
+  },
+  // ^LOTE FRACCIONADO / DWT INFERIOR (...)
+  {
+    regex: /^LOTE FRACCIONADO\s*\/\s*DWT INFERIOR\s*\((.+)\)$/i,
+    replace: (_m, detail) => `SPLIT PARCEL / LOWER DWT (${detail})`
   },
   // ^([\d.,]+\s*NM)\s+DE POL$
   {
     regex: /^([\d.,]+\s*NM)\s+DE POL$/i,
     replace: (_m, dist) => `${dist} FROM POL`
   },
-  // ^Navegando hacia zona\s*\((.+)\)$
+  // ^([^\w\s]*\s*)Navegando hacia zona\s*\((.+)\)$
   {
-    regex: /^Navegando hacia zona\s*\((.+)\)$/i,
-    replace: (_m, zone) => `Sailing toward area (${zone})`
+    regex: /^([^\w\s]*\s*)Navegando hacia zona\s*\((.+)\)$/i,
+    replace: (_m, prefix, zone) => `${prefix}Sailing toward area (${zone})`
+  },
+  // ^DWT\s+(.+?)\s+evaluado para lote de ...
+  {
+    regex: /^DWT\s+(.+?)\s+evaluado para lote de\s+(.+?);\s*calado\s+(.+?)\s+admisible;\s*posición a\s+(.+?)\s+de POL\.?$/i,
+    replace: (_m, dwt, parcel, draft, pos) => `DWT ${dwt} evaluated for ${parcel} parcel; draft ${draft} admissible; position ${pos} from POL.`
   },
   // ^Justificación Técnica: ...
   {
@@ -1313,10 +1368,10 @@ export const DYNAMIC_EN_PATTERNS = [
     regex: /^(.+?)\s+óptimo para\s+(.+?)\s+con ritmo\s+(.+?)\.?$/i,
     replace: (_m, item, purpose, rate) => `${item} optimal for ${purpose} at ${rate} rate.`
   },
-  // ^(\d+\s*\/\s*\d+)\s+créditos consumidos$
+  // ^([^\w\s]*\s*)(\d+\s*\/\s*\d+)\s+créditos consumidos$
   {
-    regex: /^(\d+\s*\/\s*\d+)\s+créditos consumidos$/i,
-    replace: (_m, credits) => `${credits} credits used`
+    regex: /^([^\w\s]*\s*)(\d+\s*\/\s*\d+)\s+créditos consumidos$/i,
+    replace: (_m, prefix, credits) => `${prefix}${credits} credits used`
   },
   // ^(\d+)\s+en radio local\s*\|\s*(\d+)\s+globales en tránsito$
   {
