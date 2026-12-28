@@ -1184,13 +1184,7 @@ function isNonTranslatableElement(el) {
   if (!el || !el.tagName) return true;
   const tag = el.tagName.toUpperCase();
   if (NON_TRANSLATABLE_TAGS.has(tag)) return true;
-  if (
-    el.getAttribute &&
-    (
-      el.getAttribute('data-no-static-i18n') === 'true' ||
-      el.closest?.('.notranslate, [translate="no"]')
-    )
-  ) return true;
+  if (el.getAttribute && el.getAttribute('data-no-static-i18n') === 'true') return true;
   return false;
 }
 
