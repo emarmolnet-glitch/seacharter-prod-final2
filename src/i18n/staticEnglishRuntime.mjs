@@ -1382,7 +1382,48 @@ const SUPPLEMENTAL_DICT = {
   'FACTORES DE ESTIBA & MASTER APPROVAL': 'STOWAGE FACTORS & MASTER APPROVAL',
   'STOWAGE FACTOR NETO:': 'NET STOWAGE FACTOR:',
   'SF EQUIVALENTE BRUTO:': 'GROSS EQUIVALENT SF:',
-  'Alertas Activas:': 'Active Alerts:'
+  'Alertas Activas:': 'Active Alerts:',
+
+  // Diagnóstico 360° — Brecha amplia
+  'BRECHA AMPLIA': 'WIDE GAP',
+  'Brecha comercial amplia entre oferta y demanda (> $2.00/MT)': 'Wide commercial gap between supply and demand (> $2.00/MT)',
+
+  // Ficha Técnica Portuaria (Hija 16 v2.0)
+  'DATABRIDGE · FICHA TÉCNICA PORTUARIA (HIJA 16 V2.0)': 'DATABRIDGE · PORT TECHNICAL SHEET (HIJA 16 V2.0)',
+  'Sanear ahora con Hija 16 (Rescate On-Demand)': 'Enrich now with Hija 16 (On-Demand Rescue)',
+  'BAJO RIESGO / CLEAR': 'LOW RISK / CLEAR',
+  'JWC War Risk: Fuera de zonas listadas JWLA (Riesgo bélico estándar)': 'JWC War Risk: Outside JWLA listed areas (Standard war risk)',
+  'OFAC (EE. UU.)': 'OFAC (US)',
+  'UNIÓN EUROPEA (UE)': 'EUROPEAN UNION (EU)',
+  'NACIONES UNIDAS (ONU)': 'UNITED NATIONS (UN)',
+  'UK OFSI (REINO UNIDO)': 'UK OFSI (UNITED KINGDOM)',
+  '✓ Sin sanciones activas': '✓ No active sanctions',
+  'Sin sanciones activas': 'No active sanctions',
+  'Restricciones Marítimas:': 'Maritime Restrictions:',
+  'Impacto Bancario (USD) / P&I:': 'Banking Impact (USD) / P&I:',
+  'Cargas Sensibles:': 'Sensitive Cargoes:',
+  'Cláusulas BIMCO Recomendadas:': 'Recommended BIMCO Clauses:',
+  'Verificar sanciones en vivo (DataBridge Proxy)': 'Verify live sanctions (DataBridge Proxy)',
+  'PARÁMETROS NÁUTICOS Y OPERATIVOS': 'NAUTICAL & OPERATIONAL PARAMETERS',
+  'CANAL (BAJAMAR - PLEAMAR)': 'CHANNEL (LOW - HIGH TIDE)',
+  'CALADO MUELLE': 'BERTH DRAFT',
+  'BAJAMAR / PLEAMAR': 'LOW / HIGH TIDE',
+  'AMPLITUD MAREA / VENTANA': 'TIDAL RANGE / WINDOW',
+  'ESLORA MÁXIMA (LOA)': 'MAX LENGTH (LOA)',
+  'MANGA MÁXIMA (BEAM)': 'MAX BEAM',
+  'DWT MÁXIMO': 'MAX DWT',
+  'DENSIDAD DE AGUA': 'WATER DENSITY',
+  'UKC MÍNIMO': 'MIN UKC',
+  'NAVEGACIÓN NOCTURNA': 'NIGHT NAVIGATION',
+  'No permitida': 'Not permitted',
+  'REQUERIMIENTO DE GRÚAS': 'CRANE REQUIREMENTS',
+  'No requiere grúas propias (Gearless admitido)': 'No ship cranes required (Gearless accepted)',
+  'Calado:': 'Draft:',
+  'ANULACIÓN MANUAL DEL BRÓKER (SÓLO ESTE EXPEDIENTE)': 'BROKER MANUAL OVERRIDE (THIS DOSSIER ONLY)',
+  'Sobrescribe calado, eslora o manga con el dato confirmado por el agente local. Guarda el dato exclusivamente en el expediente activo sin alterar la base de datos.': 'Overrides draft, LOA, or beam with data confirmed by the local agent. Saves exclusively in the active dossier without altering the database.',
+  'Calado Muelle (m)': 'Berth Draft (m)',
+  'Manga Máx (m)': 'Max Beam (m)',
+  'Aplicar anulación': 'Apply override'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -1394,6 +1435,51 @@ for (const [k, v] of Object.entries(SUPPLEMENTAL_DICT)) {
 // 1. Dynamic Regex Patterns for variables, rates, numbers, dates
 // ---------------------------------------------------------------------------
 export const DYNAMIC_EN_PATTERNS = [
+  // Diagnóstico 360°:
+  {
+    regex: /^La diferencia entre armador\s*\((.+?)\)\s*y fletador\s*\((.+?)\)\s*es de\s+(.+?)\.\s*Para no perder la operación, negociar ritmos de carga\/descarga o términos de laytime en el simulador\.?$/i,
+    replace: (_m, p1, p2, p3) => `The difference between shipowner (${p1}) and charterer (${p2}) is ${p3}. To avoid losing the deal, negotiate loading/discharge rates or laytime terms in the simulator.`
+  },
+
+  // Compatibility (barra de disponibilidad en un solo nodo o partido):
+  {
+    regex: /^([^\w\s]*\s*)Disponibilidad operativa:\s*([^\w\s]*\s*)(\d+)\s+en lastre\s*·\s*([^\w\s]*\s*)(\d+)\s+con apertura estimada\s*·\s*Laycan\s+(.+)$/i,
+    replace: (_m, p1, p2, p3, p4, p5, p6) => `${p1}Operational availability: ${p2}${p3} in ballast · ${p4}${p5} with estimated open · Laycan ${p6}`
+  },
+  {
+    regex: /^([^\w\s]*\s*)SELECCIONADO$/i,
+    replace: (_m, p1) => `${p1}SELECTED`
+  },
+
+  // Ficha Técnica Portuaria (Hija 16 v2.0):
+  {
+    regex: /^Fuente:\s*(.+?)\s*·\s*Confianza:\s*(.+)$/i,
+    replace: (_m, p1, p2) => `Source: ${p1} · Confidence: ${p2}`
+  },
+  {
+    regex: /^Fuente:\s*(.+)$/i,
+    replace: (_m, p1) => `Source: ${p1}`
+  },
+  {
+    regex: /^Verificado:\s*(.+)$/i,
+    replace: (_m, p1) => `Verified: ${p1}`
+  },
+  {
+    regex: /^CUMPLIMIENTO Y SANCIONES\s*\((.+)\)$/i,
+    replace: (_m, p1) => `COMPLIANCE & SANCTIONS (${p1})`
+  },
+  {
+    regex: /^(.+?)\s*·\s*Sin ventana$/i,
+    replace: (_m, p1) => `${p1} · No window`
+  },
+  {
+    regex: /^DÁRSENAS Y TERMINALES\s*\((\d+)\)$/i,
+    replace: (_m, p1) => `BERTHS & TERMINALS (${p1})`
+  },
+  {
+    regex: /^Aplicar\s*\((.+)\)$/i,
+    replace: (_m, p1) => `Apply (${p1})`
+  },
   // Compatibility, Tracking, Density Dashboard y Editor:
   // ^Zona\s+(.+?)\s*\(Filtro Estricto: solo buques mercantes con IMO\)$
   {
@@ -2395,7 +2481,7 @@ export function tr(text, lang) {
 export const origTextByNode = new WeakMap();
 
 const NON_TRANSLATABLE_TAGS = new Set([
-  'SCRIPT', 'STYLE', 'CODE', 'PRE', 'SVG', 'NOSCRIPT', 'TEMPLATE'
+  'SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE'
 ]);
 
 function isNonTranslatableElement(el) {
