@@ -183,11 +183,19 @@ export function translateCapturedFragment(fragment) {
   if (Object.prototype.hasOwnProperty.call(dict, trimmed)) {
     return leading + dict[trimmed] + trailing;
   }
+  if (typeof SUPPLEMENTAL_DICT !== 'undefined' && Object.prototype.hasOwnProperty.call(SUPPLEMENTAL_DICT, trimmed)) {
+    return leading + SUPPLEMENTAL_DICT[trimmed] + trailing;
+  }
   const lowerNorm = trimmed.toLowerCase().replace(/\s+/g, ' ');
   const lowerDict = getLowerDict(dict);
   if (lowerDict.has(lowerNorm)) {
     const isAllUpper = trimmed === trimmed.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(trimmed);
     const val = lowerDict.get(lowerNorm);
+    return leading + (isAllUpper ? val.toUpperCase() : val) + trailing;
+  }
+  if (typeof SUPPLEMENTAL_LOWER_DICT !== 'undefined' && SUPPLEMENTAL_LOWER_DICT.has(lowerNorm)) {
+    const isAllUpper = trimmed === trimmed.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(trimmed);
+    const val = SUPPLEMENTAL_LOWER_DICT.get(lowerNorm);
     return leading + (isAllUpper ? val.toUpperCase() : val) + trailing;
   }
 
@@ -731,7 +739,216 @@ const SUPPLEMENTAL_DICT = {
   'Email Armador': 'Shipowner Email',
   'Nombre Buque *': 'Vessel Name *',
   'Flete Ofertado *': 'Freight Offered *',
-  'Base Flete': 'Freight Basis'
+  'Base Flete': 'Freight Basis',
+
+  // Workspace and Broker Desk additional UI elements
+  'Refrescar': 'Refresh',
+  'Cargadores Directos': 'Direct Charterers',
+  'Archivados': 'Archived',
+  'Cargas Disponibles': 'Available Cargoes',
+  'Limpiar caducadas': 'Clean expired',
+  'Solo Activas': 'Active Only',
+  'INVITADO · MAGIC LINK': 'GUEST · MAGIC LINK',
+  'AGENCIA PROTEGIDA': 'PROTECTED AGENCY',
+  'CARGADOR DIRECTO · KYC OK': 'DIRECT CHARTERER · KYC OK',
+  'CARGADOR PRO · PRIORITARIA': 'PRO CHARTERER · PRIORITY',
+  'MANDATO ADJUNTO': 'MANDATE ATTACHED',
+  'ACTIVA': 'ACTIVE',
+  'Expediente / Mandato': 'Dossier / Mandate',
+  'Simular': 'Simulate',
+  'Fotos / Estiba H18': 'Photos / H18 Stowage',
+  'FLOTA SUGERIDA:': 'SUGGESTED FLEET:',
+  'Email de fletamento verificado': 'Verified chartering email',
+  'Buques con grúas (Geared)': 'Geared vessels',
+  'Localizar': 'Locate',
+  'Simular Viaje': 'Simulate Voyage',
+  'Generar Circular': 'Create Circular',
+  '+ A Pipeline': '+ To Pipeline',
+
+  // Fixture Pipeline & Manage Fixture panel labels
+  'Todos': 'All',
+  'Activa': 'Active',
+  'Contraparte': 'Counterparty',
+  'DIRECTO · KYC OK': 'DIRECT · KYC OK',
+  'EXPIRADA': 'EXPIRED',
+  'Gestionar →': 'Manage →',
+  'Archivar': 'Archive',
+  'Volver a tabla Pipeline': 'Back to Pipeline Table',
+  'EN CURSO': 'IN PROGRESS',
+  'Ver Checklist': 'View Checklist',
+  'Ocultar Checklist': 'Hide Checklist',
+  '1. Mandato de Carga': '1. Cargo Mandate',
+  '2. Cotización del Armador': '2. Shipowner Quote',
+  '3. Oferta Ciega de Flete': '3. Blind Freight Offer',
+  '4. Aceptación & Bóveda NDA': '4. Acceptance & NDA Vault',
+  '5. Recap & Nominación': '5. Recap & Nomination',
+  '6. C/P Definitiva & Cierre': '6. Final C/P & Closing',
+  'Descargar Mandato': 'Download Mandate',
+  'Cliente aceptó propuesta comercial. Pendiente de desbloquear NDA.': 'Client accepted commercial proposal. Pending NDA unlock.',
+  'CIRCUITO CERRADO: FIXTURE RECAP & CHARTER PARTY': 'CLOSED WORKFLOW: FIXTURE RECAP & CHARTER PARTY',
+  'ENVIAR OFERTA CIEGA AL CLIENTE (EMAIL AUTOMÁTICO)': 'SEND BLIND OFFER TO CLIENT (AUTOMATIC EMAIL)',
+  'EMAIL DEL CLIENTE *': 'CLIENT EMAIL *',
+  'NOMBRE DEL CLIENTE / FLETADOR': 'CLIENT / CHARTERER NAME',
+  'Enviar Oferta Ciega al Cliente (Email Automático)': 'Send Blind Offer to Client (Automatic Email)',
+  'Enviar Borrador de Recap': 'Send Recap Draft',
+  'Paso 4: Enviar / Reenviar Fixture Recap Definitivo al Cargador': 'Step 4: Send / Resend Final Fixture Recap to Charterer',
+  'Enviar Recap Definitivo al Cargador': 'Send Final Recap to Charterer',
+  'Solicitar PDA Consignatario': 'Request PDA from Port Agent',
+  'OFERTAS DE ARMADORES DEL EMBARQUE': 'SHIPMENT SHIPOWNER OFFERS',
+  'Subir Mandato o Vínculo': 'Upload Mandate or Link',
+  'RESUMEN COMERCIAL': 'COMMERCIAL SUMMARY',
+  'Editar': 'Edit',
+  'Eliminar': 'Delete',
+  'NOTAS PRIVADAS (GUARDADAS EN BD)': 'PRIVATE NOTES (SAVED IN DB)',
+  'Guardar Notas': 'Save Notes',
+  'Tramo de Carga (POL)': 'Loading Leg (POL)',
+  'Tramo de Descarga (POD)': 'Discharge Leg (POD)',
+  'Marcar Solicitada': 'Mark as Requested',
+
+  // Market & Cargoes / Shipowners / Agents
+  'Archivadas': 'Archived',
+  'En Favoritos': 'In Favorites',
+  '"Armadores"': '"Shipowners"',
+  'Solicitar PDA': 'Request PDA',
+
+  // Open Vessels
+  'CORREDOR': 'CORRIDOR',
+  'FECHA OPEN (DESDE / HASTA)': 'OPEN DATE (FROM / TO)',
+  'Pegar List': 'Paste List',
+  'No hay barcos open que coincidan': 'No matching open vessels',
+
+  // My Contacts
+  'EMPRESA': 'COMPANY',
+  'PAÍS': 'COUNTRY',
+  'ROL': 'ROLE',
+  'FLEET / PERFIL': 'FLEET / PROFILE',
+  'Armador / Operador Flota': 'Shipowner / Fleet Operator',
+  'Borrar': 'Delete',
+
+  // Operational Checklist & Decision-Making
+  'Sincronizar': 'Sync',
+  'Revisar': 'Review',
+  'Ruta Base (POL & POD)': 'Base Route (POL & POD)',
+  'POL o POD sin seleccionar': 'POL or POD not selected',
+  'Distancia Náutica & Lastre': 'Nautical Distance & Ballast',
+  'Distancia náutica no calculada (0 NM)': 'Nautical distance not calculated (0 NM)',
+  'Buque Asignado & DWT': 'Assigned Vessel & DWT',
+  'Buque no asignado': 'Vessel not assigned',
+  'Velocidad y Consumos': 'Speed & Consumption',
+  'Velocidad o consumo en mar no definidos': 'Sea speed or consumption not defined',
+  'Costes Portuarios (PDAs)': 'Port Costs (PDAs)',
+  'PDAs sin calcular ($0)': 'PDAs not calculated ($0)',
+  'Precio de Búnkeres': 'Bunker Prices',
+  'Precios de combustible no cotizados ($0)': 'Fuel prices not quoted ($0)',
+  'Laycan & Ritmos de Estiba': 'Laycan & Load/Discharge Rates',
+  'Condiciones de Flete & Demurrage': 'Freight & Demurrage Terms',
+  'Flete comercial o demurrage no informados': 'Commercial freight or demurrage not provided',
+  'TCE DIARIO ESTIMADO': 'ESTIMATED DAILY TCE',
+  'Factor Clima': 'Weather Factor',
+  'Sin penalización climática en la ruta.': 'No weather penalty on the route.',
+  'Tiempos portuarios dentro del rango seguro.': 'Port turnaround times within safe range.',
+  'Ruta directa sin reposicionamiento.': 'Direct route without repositioning.',
+
+  // Cabecera y estados de Gestionar Fixture
+  'Gestionar Fixture': 'Manage Fixture',
+  '← Volver a tabla Pipeline': '← Back to Pipeline Table',
+  'Oferta Ciega Enviada': 'Blind Offer Sent',
+  'ESPERANDO CONTRAPARTE': 'AWAITING COUNTERPARTY',
+  'Esperando respuesta o aceptación del cargador': 'Awaiting charterer response or acceptance',
+
+  // Badges y descripciones de los 6 hitos
+  'No Revisado': 'Not Reviewed',
+  'Confirmado': 'Confirmed',
+  'Enviada': 'Sent',
+  'En curso': 'In progress',
+  'Aviso: Carga sin prueba documental registrada': 'Notice: Cargo without registered documentary proof',
+  'Armador cotizó tarifa y condiciones de flete': 'Shipowner quoted freight rate and terms',
+  'Oferta ciega enviada al cargador con buque vinculado': 'Blind offer sent to charterer with linked vessel',
+  'Esperando aceptación del cargador y desbloqueo NDA': 'Awaiting charterer acceptance and NDA unlock',
+  'Generación de borrador contractual y nominación de flota': 'Contract draft generation and fleet nomination',
+  'Emisión de Charter Party definitiva y cierre de expediente': 'Final Charter Party issuance and dossier closing',
+
+  // Oferta Ciega y Mandato
+  'TARIFA DE FLETE (USD)': 'FREIGHT RATE (USD)',
+  'TARIFA FINAL CLIENTE ($/MT) *': 'FINAL CLIENT RATE ($/MT) *',
+  'EN VALIDACIÓN': 'IN VALIDATION',
+  'Sin Mandato / Vínculo': 'No Mandate / Link',
+  'Subir Mandato / Vínculo': 'Upload Mandate / Link',
+
+  // Circuito Cerrado (Recap & PDA)
+  'Controla el cierre definitivo: borrador Recap, nominación de buque, y Charter Party.': 'Controls final closing: Recap draft, vessel nomination, and Charter Party.',
+  'Envía el borrador al Armador con la tarifa neta del buque para su validación.': 'Sends the draft to the Shipowner with the net vessel rate for validation.',
+  'Email Armador / Broker *': 'Shipowner / Broker Email *',
+  'Una vez el Armador haya confirmado, envía el Recap definitivo al Cargador.': 'Once the Shipowner has confirmed, send the final Recap to the Charterer.',
+  'Email del Cargador / Fletador *': 'Charterer Email *',
+  'Puerto (POL / POD)': 'Port (POL / POD)',
+  'Nombre Agente': 'Agent Name',
+  'Email Consignatario *': 'Port Agent Email *',
+  'Idioma Email:': 'Email Language:',
+  'Español': 'Spanish',
+
+  // Cambio de Fase y Port Costs
+  'CAMBIO DE FASE': 'STAGE CHANGE',
+  'Fase': 'Stage',
+  '— Firme —': '— Firm —',
+  'Solicitar Consignatario (Enviar PDA)': 'Request Port Agent (Send PDA)',
+
+  // Nodos partidos y etiquetas exactas de Gestionar Fixture
+  'PASO': 'STEP',
+  'Progreso del Expediente': 'Dossier Progress',
+  'hitos completados': 'milestones completed',
+  '→ Próxima Acción:': '→ Next Action:',
+  'Próxima Acción:': 'Next Action:',
+  'Mandato de Carga': 'Cargo Mandate',
+  'Cotización del Armador': 'Shipowner Quote',
+  'Oferta Ciega de Flete': 'Blind Freight Offer',
+  'Aceptación & Bóveda NDA': 'Acceptance & NDA Vault',
+  'Recap & Nominación': 'Recap & Nomination',
+  'C/P Definitiva & Cierre': 'Final C/P & Closing',
+  'Cotizado': 'Quoted',
+
+  // Oferta Ciega, Recap, PDA y Notas
+  'Paso 2/6 completado · Cotización del Armador recibida · Pendiente de envío al cliente': 'Step 2/6 completed · Shipowner quote received · Pending dispatch to client',
+  'PASO 2/6 · PENDIENTE ENVÍO': 'STEP 2/6 · PENDING DISPATCH',
+  'TARIFA CIEGA CLIENTE ($/MT) *': 'BLIND CLIENT RATE ($/MT) *',
+  'Paso 4 · Enviar / Reenviar Fixture Recap Definitivo al Cargador': 'Step 4 · Send / Resend Final Fixture Recap to Charterer',
+  'Nombre Agencia': 'Agency Name',
+  'Fase:': 'Stage:',
+  '→ Firme': '→ Firm',
+  'NOTAS PRIVADAS (SEGUIMIENTO)': 'PRIVATE NOTES (FOLLOW-UP)',
+  'Invitar Consignatario (Enlace PDA)': 'Invite Port Agent (PDA Link)',
+
+  // Placeholders de formularios
+  'ej. Oferta en firme sujeta a recap y laycan confirmado': 'e.g. Firm offer subject to recap and confirmed laycan',
+  'ej. Favor nominar buque con ETA 15-Ene...': 'e.g. Please nominate vessel with ETA Jan 15...',
+  'ej. Adjunto Recap Definitivo con MV nominado para su confirmación': 'e.g. Attached Final Recap with nominated MV for your confirmation',
+  'ej. Marítima Portuaria': 'e.g. Maritime Port Agency',
+
+  // Gestionar Fixture DataBridge & Mandate details
+  'Seleccionar Consignatario (DataBridge)': 'Select Port Agent (DataBridge)',
+  '— Escribir consignatario manual...': '— Enter port agent manually...',
+  'Solicitar PDA (Consignatario)': 'Request PDA (Port Agent)',
+  'AVISO DE MANDATO': 'MANDATE NOTICE',
+  'Subir Mandato a Bóveda': 'Upload Mandate to Vault',
+  'Cantidad': 'Quantity',
+  'ej. Adjunto Recap Definitivo con MV nominado para su confirmación...': 'e.g. Attached Final Recap with nominated MV for your confirmation...',
+
+  // Maritime Circular Generator
+  'RITMO DESC. (MT/D)': 'DISCH. RATE (MT/D)',
+  'CARGADOR / FLETADOR': 'CHARTERER',
+  'Blindado Zero-Leak': 'Zero-Leak Shielded',
+  'EMAIL DESTINATARIO': 'RECIPIENT EMAIL',
+  'BREAK-EVEN INTERNO': 'INTERNAL BREAK-EVEN',
+  'Coste operativo base': 'Base operating cost',
+  'Modo abierto': 'Open mode',
+  'Se esperan mejores ofertas': 'Awaiting best offers',
+  'Restaurar plantilla': 'Restore template',
+  'EMAIL COPIA:': 'COPY EMAIL:',
+  'Copiar Circular': 'Copy Circular',
+  'Copiar WhatsApp': 'Copy WhatsApp',
+  'Mostrar Vista Previa HTML': 'Show HTML Preview',
+  'Ocultar Vista Previa HTML': 'Hide HTML Preview',
+  'Enviar Circular por Email (Resend)': 'Send Circular by Email (Resend)'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -1035,6 +1252,175 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^Astillero\/Restricciones:\s*(.+)$/i,
     replace: (_m, rest) => `Shipyard/Restrictions: ${translateCapturedFragment(rest)}`
+  },
+
+  // ^Cargas Disponibles \((\d+)\)$ ➔ Available Cargoes ($1)
+  {
+    regex: /^Cargas Disponibles \((\d+)\)$/i,
+    replace: (_m, count) => `Available Cargoes (${count})`
+  },
+  // ^Invitado:\s*(.+)$ ➔ Guest: $1
+  {
+    regex: /^Invitado:\s*(.+)$/i,
+    replace: (_m, guest) => `Guest: ${guest}`
+  },
+  // ^Objetivo flota:\s*(.+)$ ➔ Target fleet: $1
+  {
+    regex: /^Objetivo flota:\s*(.+)$/i,
+    replace: (_m, target) => `Target fleet: ${target}`
+  },
+  // ^(\d+)\s+oferta(s)?\s+recibida(s)?\s*·\s*Desde\s+(.+?)\s*·\s*Ver todas\s*→$ ➔ $1 offer(s) received · From $4 · View all →
+  {
+    regex: /^(\d+)\s+oferta(s)?\s+recibida(s)?\s*·\s*Desde\s+(.+?)\s*·\s*Ver todas\s*→$/i,
+    replace: (_m, count, _s1, _s2, from) => {
+      const n = parseInt(count, 10);
+      const offerWord = n === 1 ? 'offer received' : 'offers received';
+      return `${count} ${offerWord} · From ${from} · View all →`;
+    }
+  },
+  // ^(\d+)\s+buques?\s+compatibles?\s*·\s*(.+)$ ➔ $1 compatible vessel(s) · $2
+  {
+    regex: /^(\d+)\s+buques?\s+compatibles?\s*·\s*(.+)$/i,
+    replace: (_m, count, rest) => {
+      const n = parseInt(count, 10);
+      const vesselWord = n === 1 ? 'compatible vessel' : 'compatible vessels';
+      return `${count} ${vesselWord} · ${rest}`;
+    }
+  },
+  // ^(\d+)\s+buques?\s+(.+?)\s+DWT$ ➔ $1 vessel(s) $2 DWT
+  {
+    regex: /^(\d+)\s+buques?\s+(.+?)\s+DWT$/i,
+    replace: (_m, count, details) => {
+      const n = parseInt(count, 10);
+      const vesselWord = n === 1 ? 'vessel' : 'vessels';
+      return `${count} ${vesselWord} ${details} DWT`;
+    }
+  },
+  // ^AIS en zona\s*\((.+)\)$ ➔ AIS in area ($1)
+  {
+    regex: /^AIS en zona\s*\((.+)\)$/i,
+    replace: (_m, area) => `AIS in area (${area})`
+  },
+  // ^AIS:\s*(.+?)\s*·\s*En zona$ ➔ AIS: $1 · In area
+  {
+    regex: /^AIS:\s*(.+?)\s*·\s*En zona$/i,
+    replace: (_m, vessel) => `AIS: ${vessel} · In area`
+  },
+  // ^Flota\s+(.+)$ ➔ Fleet $1
+  {
+    regex: /^Flota\s+(.+)$/i,
+    replace: (_m, name) => `Fleet ${name}`
+  },
+  // ^País\s+([A-Z]{2})$ ➔ Country $1
+  {
+    regex: /^País\s+([A-Z]{2})$/i,
+    replace: (_m, code) => `Country ${code}`
+  },
+
+  // ^Gestionar Fixture #(\d+)$ ➔ Manage Fixture #$1
+  {
+    regex: /^Gestionar Fixture #(\d+)$/i,
+    replace: (_m, id) => `Manage Fixture #${id}`
+  },
+  // ^(\d+)\s+OFERTA(S)?\s*·\s*(.+)$ ➔ $1 OFFER(S) · $3 / $1 offer(s) · $3
+  {
+    regex: /^(\d+)\s+oferta(s)?\s*·\s*(.+)$/i,
+    replace: (m, count, _s, rest) => {
+      const n = parseInt(count, 10);
+      const isUpper = /OFERTA/.test(m);
+      const word = isUpper
+        ? (n === 1 ? 'OFFER' : 'OFFERS')
+        : (n === 1 ? 'offer' : 'offers');
+      return `${count} ${word} · ${rest}`;
+    }
+  },
+  // ^(\d+)\s+solicitada\(s\)\s+pendiente\(s\)\s+de\s+recibir\.?$ ➔ $1 requested and awaiting receipt.
+  {
+    regex: /^(\d+)\s+solicitada\(s\)\s+pendiente\(s\)\s+de\s+recibir\.?$/i,
+    replace: (_m, count) => `${count} requested and awaiting receipt.`
+  },
+  // ^Próxima Acción:\s*(.+)$ ➔ Next Action: $1
+  {
+    regex: /^Próxima Acción:\s*(.+)$/i,
+    replace: (_m, action) => `Next Action: ${translateCapturedFragment(action)}`
+  },
+  // ^Origen\s*·\s*(.+)$ ➔ Origin · $1
+  {
+    regex: /^Origen\s*·\s*(.+)$/i,
+    replace: (_m, origin) => `Origin · ${origin}`
+  },
+  // ^Destino\s*·\s*(.+)$ ➔ Destination · $1
+  {
+    regex: /^Destino\s*·\s*(.+)$/i,
+    replace: (_m, destination) => `Destination · ${destination}`
+  },
+
+  // ^(\d+)\s+buques?\s+compatibles?$ ➔ $1 compatible vessel(s)
+  {
+    regex: /^(\d+)\s+buques?\s+compatibles?$/i,
+    replace: (_m, count) => {
+      const n = parseInt(count, 10);
+      return `${count} ${n === 1 ? 'compatible vessel' : 'compatible vessels'}`;
+    }
+  },
+  // ^Carga:\s*(.+?)\s*·\s*Desc\.?:\s*(.+?)\s*·\s*Falta fecha Laycan$ ➔ Load: $1 · Disch: $2 · Missing Laycan date
+  {
+    regex: /^Carga:\s*(.+?)\s*·\s*Desc\.?:\s*(.+?)\s*·\s*Falta fecha Laycan$/i,
+    replace: (_m, load, disch) => `Load: ${load} · Disch: ${disch} · Missing Laycan date`
+  },
+  // ^([+-]?\$[\d.,]+\s*USD\/d)\s+vs\s+objetivo$ ➔ $1 vs target
+  {
+    regex: /^([+-]?\$[\d.,]+\s*USD\/d)\s+vs\s+objetivo$/i,
+    replace: (_m, amt) => `${amt} vs target`
+  },
+  // ^Mar:\s*([\d.,]+d)\s*·\s*Pto:\s*([\d.,]+d)\s*·\s*Lastre:\s*([\d.,]+d)$ ➔ Sea: $1 · Port: $2 · Ballast: $3
+  {
+    regex: /^Mar:\s*([\d.,]+d)\s*·\s*Pto:\s*([\d.,]+d)\s*·\s*Lastre:\s*([\d.,]+d)$/i,
+    replace: (_m, sea, pto, ballast) => `Sea: ${sea} · Port: ${pto} · Ballast: ${ballast}`
+  },
+
+  // ^PASO\s+(\d+)\/(\d+)$ ➔ STEP $1/$2
+  {
+    regex: /^PASO\s+(\d+)\/(\d+)$/i,
+    replace: (_m, current, total) => `STEP ${current}/${total}`
+  },
+  // ^(\d+)\s+de\s+(\d+)\s+hitos\s+completados$ ➔ $1 of $2 milestones completed
+  {
+    regex: /^(\d+)\s+de\s+(\d+)\s+hitos\s+completados$/i,
+    replace: (_m, done, total) => `${done} of ${total} milestones completed`
+  },
+  // ^(\d+h)\s+restantes?$ ➔ $1 remaining
+  {
+    regex: /^(\d+h)\s+restantes?$/i,
+    replace: (_m, time) => `${time} remaining`
+  },
+  // ^de\s+(\d+)\s+hitos\s+completados$ ➔ of $1 milestones completed
+  {
+    regex: /^de\s+(\d+)\s+hitos\s+completados$/i,
+    replace: (_m, count) => `of ${count} milestones completed`
+  },
+  // ^PASO\s+(\d+)\/(\d+)\s*·\s*PENDIENTE ENVÍO$ ➔ STEP $1/$2 · PENDING DISPATCH
+  {
+    regex: /^PASO\s+(\d+)\/(\d+)\s*·\s*PENDIENTE ENVÍO$/i,
+    replace: (_m, step, total) => `STEP ${step}/${total} · PENDING DISPATCH`
+  },
+  // ^(\d+)\s+agencias?\s+disponibles?$ ➔ $1 available agency/agencies
+  {
+    regex: /^(\d+)\s+agencias?\s+disponibles?$/i,
+    replace: (_m, count) => {
+      const n = parseInt(count, 10);
+      return `${count} ${n === 1 ? 'available agency' : 'available agencies'}`;
+    }
+  },
+  // ^Difusión Individual Zero-Leak hacia\s+(.+)$ ➔ Individual Zero-Leak Dispatch to $1
+  {
+    regex: /^Difusión Individual Zero-Leak hacia\s+(.+)$/i,
+    replace: (_m, target) => `Individual Zero-Leak Dispatch to ${target}`
+  },
+  // ^Base:\s*([\d.,]+\s*MT)\s*·\s*Ruta activa$ ➔ Base: $1 · Active route
+  {
+    regex: /^Base:\s*([\d.,]+\s*MT)\s*·\s*Ruta activa$/i,
+    replace: (_m, qty) => `Base: ${qty} · Active route`
   }
 ];
 
