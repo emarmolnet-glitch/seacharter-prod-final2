@@ -1227,6 +1227,14 @@ const SUPPLEMENTAL_DICT = {
   'OPORTUNIDADES BACKHAUL (POD 10 NM)': 'BACKHAUL OPPORTUNITIES (POD 10 NM)',
   'En Puerto / Fondeado': 'In Port / Anchored',
   '(En puerto)': '(In port)',
+  'Sin desglose disponible': 'No breakdown available',
+  'Búsqueda AIS en POL 2000 MN. POD 100 MN queda como referencia visual.': 'AIS search at POL 2000 NM. POD 100 NM remains as visual reference.',
+  'Consulta AIS de solo lectura para predicción de disponibilidad y cálculo de flete justo.': 'Read-only AIS query for availability prediction and fair freight calculation.',
+
+  // Idempotency anchors for English terms (prevents lowerDict re-triggering)
+  'Shipowner Portal': 'Shipowner Portal',
+  'Charterer Portal': 'Charterer Portal',
+  'Bunker': 'Bunker',
 
   // Editor GENCON 94
   'Configura cláusulas GENCON 94: define términos de laytime y demurrage.': 'Configure GENCON 94 clauses: define laytime and demurrage terms.',
@@ -2492,101 +2500,152 @@ function isNonTranslatableElement(el) {
   return false;
 }
 
+function translateElementAttributes(el) {
+  if (!el || el.nodeType !== 1) return;
+
+  // Translate placeholder (skip INPUT[type="number"])
+  if (el.tagName === 'INPUT' && (el.type === 'number' || el.getAttribute('type') === 'number')) {
+    // Skip numeric input contents
+  } else if (el.hasAttribute('placeholder')) {
+    const currentVal = el.getAttribute('placeholder');
+    if (!el.hasAttribute('data-es-orig-placeholder')) {
+      el.setAttribute('data-es-orig-placeholder', currentVal);
+    }
+    const orig = el.getAttribute('data-es-orig-placeholder') || '';
+    const cleanOrig = orig.trim().replace(/\s+/g, ' ');
+    let nextValue = tr(orig, 'en');
+    if (nextValue === orig && cleanOrig && cleanOrig !== orig) {
+      nextValue = tr(cleanOrig, 'en');
+    }
+    if (nextValue && el.getAttribute('placeholder') !== nextValue) {
+      el.setAttribute('placeholder', nextValue);
+    }
+  }
+
+  // Translate title
+  if (el.hasAttribute('title')) {
+    const currentVal = el.getAttribute('title');
+    if (!el.hasAttribute('data-es-orig-title')) {
+      el.setAttribute('data-es-orig-title', currentVal);
+    }
+    const orig = el.getAttribute('data-es-orig-title');
+    const nextValue = tr(orig, 'en');
+    if (nextValue && el.getAttribute('title') !== nextValue) {
+      el.setAttribute('title', nextValue);
+    }
+  }
+
+  // Translate aria-label
+  if (el.hasAttribute('aria-label')) {
+    const currentVal = el.getAttribute('aria-label');
+    if (!el.hasAttribute('data-es-orig-aria-label')) {
+      el.setAttribute('data-es-orig-aria-label', currentVal);
+    }
+    const orig = el.getAttribute('data-es-orig-aria-label');
+    const nextValue = tr(orig, 'en');
+    if (nextValue && el.getAttribute('aria-label') !== nextValue) {
+      el.setAttribute('aria-label', nextValue);
+    }
+  }
+}
+
+function translateSingleTextNode(node) {
+  const parent = node.parentElement;
+  if (!parent || isNonTranslatableElement(parent)) return;
+  const currentVal = node.nodeValue;
+  if (!currentVal || !currentVal.trim()) return;
+
+  if (parent.tagName === 'OPTION') {
+    if (!parent.hasAttribute('value')) {
+      parent.setAttribute('value', currentVal);
+    }
+  }
+
+  if (!origTextByNode.has(node)) {
+    origTextByNode.set(node, currentVal);
+  }
+  let orig = origTextByNode.get(node);
+  if (currentVal !== orig && currentVal !== tr(orig, 'en')) {
+    orig = currentVal;
+    origTextByNode.set(node, orig);
+  }
+  const nextValue = tr(orig, 'en');
+  if (node.nodeValue !== nextValue) {
+    node.nodeValue = nextValue;
+  }
+}
+
 export function applyStaticEnglishToDom(root) {
   if (typeof document === 'undefined') return;
+  if (isApplying) return;
+
   const targetRoot = root || document.body || document.documentElement;
   if (!targetRoot) return;
 
-  const walker = document.createTreeWalker(
-    targetRoot,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    {
-      acceptNode(node) {
-        if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
-          const el = node;
-          if (isNonTranslatableElement(el)) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          return NodeFilter.FILTER_ACCEPT;
-        }
+  let observerWasActive = false;
+  if (staticEnglishObserver) {
+    try {
+      staticEnglishObserver.disconnect();
+      observerWasActive = true;
+    } catch (_) {}
+  }
 
-        if (node.nodeType === 3 /* Node.TEXT_NODE */) {
-          const parent = node.parentElement;
-          if (!parent || isNonTranslatableElement(parent)) return NodeFilter.FILTER_REJECT;
-          const val = node.nodeValue;
-          if (!val || !val.trim()) return NodeFilter.FILTER_REJECT;
-          return NodeFilter.FILTER_ACCEPT;
-        }
-
-        return NodeFilter.FILTER_SKIP;
-      }
+  isApplying = true;
+  try {
+    if (targetRoot.nodeType === 3 /* TEXT_NODE */) {
+      translateSingleTextNode(targetRoot);
+      return;
     }
 
-  );
+    if (targetRoot.nodeType === 1 /* ELEMENT_NODE */) {
+      translateElementAttributes(targetRoot);
+    }
 
-  let currentNode;
-  while ((currentNode = walker.nextNode())) {
-    if (currentNode.nodeType === 1 /* ELEMENT_NODE */) {
-      const el = currentNode;
+    const walker = document.createTreeWalker(
+      targetRoot,
+      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+      {
+        acceptNode(node) {
+          if (node.nodeType === 1 /* Node.ELEMENT_NODE */) {
+            const el = node;
+            if (isNonTranslatableElement(el)) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
 
-      // Translate placeholder (skip INPUT[type="number"])
-      if (el.tagName === 'INPUT' && (el.type === 'number' || el.getAttribute('type') === 'number')) {
-        // Skip numeric input contents
-      } else if (el.hasAttribute('placeholder')) {
-        const currentVal = el.getAttribute('placeholder');
-        if (!el.hasAttribute('data-es-orig-placeholder')) {
-          el.setAttribute('data-es-orig-placeholder', currentVal);
-        }
-        const orig = el.getAttribute('data-es-orig-placeholder') || '';
-        const cleanOrig = orig.trim().replace(/\s+/g, ' ');
-        let translated = tr(orig, 'en');
-        if (translated === orig && cleanOrig && cleanOrig !== orig) {
-          translated = tr(cleanOrig, 'en');
-        }
-        if (translated && translated !== currentVal) {
-          el.setAttribute('placeholder', translated);
-        }
-      }
+          if (node.nodeType === 3 /* Node.TEXT_NODE */) {
+            const parent = node.parentElement;
+            if (!parent || isNonTranslatableElement(parent)) return NodeFilter.FILTER_REJECT;
+            const val = node.nodeValue;
+            if (!val || !val.trim()) return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          }
 
-      // Translate title
-      if (el.hasAttribute('title')) {
-        const currentVal = el.getAttribute('title');
-        if (!el.hasAttribute('data-es-orig-title')) {
-          el.setAttribute('data-es-orig-title', currentVal);
-        }
-        const orig = el.getAttribute('data-es-orig-title');
-        const translated = tr(orig, 'en');
-        if (translated !== currentVal) {
-          el.setAttribute('title', translated);
+          return NodeFilter.FILTER_SKIP;
         }
       }
+    );
 
-      // Translate aria-label
-      if (el.hasAttribute('aria-label')) {
-        const currentVal = el.getAttribute('aria-label');
-        if (!el.hasAttribute('data-es-orig-aria-label')) {
-          el.setAttribute('data-es-orig-aria-label', currentVal);
-        }
-        const orig = el.getAttribute('data-es-orig-aria-label');
-        const translated = tr(orig, 'en');
-        if (translated !== currentVal) {
-          el.setAttribute('aria-label', translated);
-        }
+    let currentNode;
+    while ((currentNode = walker.nextNode())) {
+      if (currentNode.nodeType === 1 /* ELEMENT_NODE */) {
+        translateElementAttributes(currentNode);
+      } else if (currentNode.nodeType === 3 /* TEXT_NODE */) {
+        translateSingleTextNode(currentNode);
       }
-    } else if (currentNode.nodeType === 3 /* TEXT_NODE */) {
-      const parent = currentNode.parentElement;
-      if (parent && parent.tagName === 'OPTION') {
-        if (!parent.hasAttribute('value')) {
-          parent.setAttribute('value', currentNode.nodeValue);
-        }
-      }
-      if (!origTextByNode.has(currentNode)) {
-        origTextByNode.set(currentNode, currentNode.nodeValue);
-      }
-      const orig = origTextByNode.get(currentNode);
-      const translated = tr(orig, 'en');
-      if (translated !== currentNode.nodeValue) {
-        currentNode.nodeValue = translated;
+    }
+  } finally {
+    isApplying = false;
+    if (observerWasActive && staticEnglishObserver) {
+      try {
+        staticEnglishObserver.takeRecords();
+      } catch (_) {}
+      const rootEl = typeof document !== 'undefined' ? (document.body || document.documentElement) : null;
+      if (rootEl && getActiveLanguage() === 'en') {
+        try {
+          staticEnglishObserver.observe(rootEl, OBSERVER_CONFIG);
+        } catch (_) {}
       }
     }
   }
@@ -2644,6 +2703,13 @@ export function restoreSpanishDom(root) {
 let staticEnglishObserver = null;
 const pendingMutationNodes = new Set();
 let mutationRafId = null;
+let isApplying = false;
+
+const OBSERVER_CONFIG = {
+  childList: true,
+  subtree: true,
+  characterData: true
+};
 
 function processPendingMutations() {
   mutationRafId = null;
@@ -2666,41 +2732,58 @@ export function startStaticEnglishObserver() {
   if (getActiveLanguage() !== 'en') return;
 
   staticEnglishObserver = new MutationObserver((mutations) => {
+    if (isApplying) return;
     let hasNewNodes = false;
     for (const mut of mutations) {
       if (mut.type === 'childList') {
         const addedList = mut.addedNodes;
-        if (!addedList) continue;
-        for (let i = 0; i < addedList.length; i++) {
-          const added = addedList[i];
-          if (added.nodeType === 1 /* ELEMENT_NODE */) {
-            if (!isNonTranslatableElement(added)) {
-              pendingMutationNodes.add(added);
-              hasNewNodes = true;
-            }
-          } else if (added.nodeType === 3 /* TEXT_NODE */) {
-            const parent = added.parentElement;
-            if (parent && !isNonTranslatableElement(parent)) {
-              pendingMutationNodes.add(parent);
-              hasNewNodes = true;
+        if (addedList && addedList.length > 0) {
+          for (let i = 0; i < addedList.length; i++) {
+            const added = addedList[i];
+            if (added.nodeType === 1 /* ELEMENT_NODE */) {
+              if (!isNonTranslatableElement(added)) {
+                pendingMutationNodes.add(added);
+                hasNewNodes = true;
+              }
+            } else if (added.nodeType === 3 /* TEXT_NODE */) {
+              const parent = added.parentElement || mut.target;
+              if (parent && !isNonTranslatableElement(parent)) {
+                pendingMutationNodes.add(parent);
+                hasNewNodes = true;
+              }
             }
           }
+        } else if (mut.target) {
+          if (mut.target.nodeType === 1 && !isNonTranslatableElement(mut.target)) {
+            pendingMutationNodes.add(mut.target);
+            hasNewNodes = true;
+          } else if (mut.target.nodeType === 3 && mut.target.parentElement && !isNonTranslatableElement(mut.target.parentElement)) {
+            pendingMutationNodes.add(mut.target.parentElement);
+            hasNewNodes = true;
+          }
+        }
+      } else if (mut.type === 'characterData') {
+        const target = mut.target;
+        const parent = target.parentElement || target;
+        if (parent && parent.nodeType === 1 && !isNonTranslatableElement(parent)) {
+          pendingMutationNodes.add(parent);
+          hasNewNodes = true;
+        } else if (target && target.nodeType === 3) {
+          pendingMutationNodes.add(target);
+          hasNewNodes = true;
         }
       }
     }
     if (hasNewNodes && !mutationRafId) {
       mutationRafId = (typeof requestAnimationFrame === 'function')
         ? requestAnimationFrame(processPendingMutations)
-        : setTimeout(processPendingMutations, 16);
+        : setTimeout(processPendingMutations, 50);
     }
   });
 
   const rootEl = typeof document !== 'undefined' ? (document.body || document.documentElement) : null;
   if (rootEl) {
-    staticEnglishObserver.observe(rootEl, {
-      childList: true,
-      subtree: true
-    });
+    staticEnglishObserver.observe(rootEl, OBSERVER_CONFIG);
   }
 }
 
