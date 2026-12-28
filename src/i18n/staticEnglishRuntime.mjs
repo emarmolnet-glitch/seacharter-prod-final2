@@ -1285,7 +1285,104 @@ const SUPPLEMENTAL_DICT = {
   'Riesgo Moderado / Equilibrado': 'Moderate / Balanced Risk',
   'Viernes y festivos excluidos (se aplica en puertos de países islámicos).': 'Fridays and holidays excluded (applies in Islamic country ports).',
   'Domingos y festivos excluidos del cómputo del tiempo (no restan días permitidos al fletador).': 'Sundays and holidays excluded from time counting (do not deduct allowed days from charterer).',
-  'Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.': 'Whether in port or not. Time counts even if anchored outside legal port limits.'
+  'Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.': 'Whether in port or not. Time counts even if anchored outside legal port limits.',
+
+  // Stowage & Cargo Plan (H18) — General y Granel
+  '(MODO SIMULACIÓN)': '(SIMULATION MODE)',
+  'Buscar IMO (ej. 9234567)...': 'Search IMO (e.g. 9234567)...',
+  'Perfil: Granel Seco Convencional': 'Profile: Conventional Dry Bulk',
+  'Unitizada': 'Unitized',
+  'Granel / Cement': 'Bulk / Cement',
+  'Plantilla técnica de granel / forestal': 'Bulk / forestry technical template',
+  'Nombre de la mercancía': 'Cargo name',
+  'Factor Estiba (m³/MT)': 'Stowage Factor (m³/MT)',
+  'Densidad (MT/m³)': 'Density (MT/m³)',
+  'Objetivo MT': 'Target MT',
+  'CALCULAR GRANEL (H18)': 'CALCULATE BULK (H18)',
+  'TOTAL PEDIDO': 'TOTAL ORDER',
+  'VOLUMEN REQUERIDO': 'REQUIRED VOLUME',
+  'ESTIBA MÁXIMA GRANEL': 'MAX BULK STOWAGE',
+  '% LLENADO BODEGAS': '% HOLD FILL',
+  'SF NETO / BRUTO': 'NET / GROSS SF',
+  'DENSIDAD GRANEL': 'BULK DENSITY',
+  'MARGEN VS OBJETIVO': 'MARGIN VS TARGET',
+  'Capacidad Verificada (Sin Falso Flete)': 'Verified Capacity (No Deadfreight)',
+  'Aplicar SF a Calculadora': 'Apply SF to Calculator',
+  '↓ Aplicar SF a Calculadora': '↓ Apply SF to Calculator',
+
+  // Plantillas técnicas de granel / forestal
+  'Cemento a Granel (Cement Carrier Neumático) · SF 0.77': 'Bulk Cement (Pneumatic Cement Carrier) · SF 0.77',
+  'Cemento a Granel (Bulker Convencional) · SF 0.80': 'Bulk Cement (Conventional Bulker) · SF 0.80',
+  'Clinker a Granel · SF 0.72': 'Bulk Clinker · SF 0.72',
+  'Fertilizantes (Urea / NPK / DAP / Potasa) · SF 1.10': 'Fertilizers (Urea / NPK / DAP / Potash) · SF 1.10',
+  'Fertilizante Urea a Granel · SF 1.32': 'Bulk Urea Fertilizer · SF 1.32',
+  'Fertilizante NPK / DAP / MAP · SF 1.02': 'NPK / DAP / MAP Fertilizer · SF 1.02',
+  'Fertilizante Potasa / MOP / SOP · SF 0.90': 'Potash / MOP / SOP Fertilizer · SF 0.90',
+  'Bauxita / Mineral de Hierro / Ore · SF 0.82': 'Bauxite / Iron Ore · SF 0.82',
+  'Grano / Trigo / Maíz / Cebada · SF 1.35': 'Grain / Wheat / Corn / Barley · SF 1.35',
+  'Carbón / Petcoke · SF 1.25': 'Coal / Petcoke · SF 1.25',
+  'Sal / Yeso / Escoria / Áridos · SF 0.90': 'Salt / Gypsum / Slag / Aggregates · SF 0.90',
+  'Pellets de Madera (Biomasa) · SF 1.52': 'Wood Pellets (Biomass) · SF 1.52',
+  'Astillas de Madera (Wood Chips) · SF 2.80': 'Wood Chips · SF 2.80',
+  'Madera en Troncos / Aserrada (Forestal) · SF 1.75': 'Logs / Sawn Timber (Forestry) · SF 1.75',
+  'Granel Personalizado': 'Custom Bulk',
+
+  // Plano Naval 2D (Granel)
+  'SEACHARTER CORE PRO — PLANO NAVAL DE ESTIBA H18 (GRANEL SÓLIDO)': 'SEACHARTER CORE PRO — NAVAL STOWAGE PLAN H18 (SOLID BULK)',
+  'TBN (Sin Buque Seleccionado)': 'TBN (No Vessel Selected)',
+  '◄ POPA': '◄ AFT',
+  'PROA ►': 'BOW ►',
+  'PLANTA DE ESTIBA MATRICIAL': 'MATRIX STOWAGE PLAN',
+  'RESUMEN TÉCNICO DE ESTIBA A GRANEL — NORMAS DE SEGURIDAD NAVAL': 'BULK STOWAGE TECHNICAL SUMMARY — NAVAL SAFETY STANDARDS',
+  'Mercancía y Perfil:': 'Cargo & Profile:',
+  'Total Carga / Volumen:': 'Total Cargo / Volume:',
+  'Factor Estiba / Densidad:': 'Stowage Factor / Density:',
+  'Llenado Bodegas:': 'Hold Fill:',
+  'Presión en Plancha (Tanktop):': 'Tanktop Pressure:',
+  'Estiba Máxima buque:': 'Max Vessel Stowage:',
+  'Operativa y Equipamiento:': 'Operations & Equipment:',
+  'Granel Suelto · Shovel/Spout Trimmed': 'Loose Bulk · Shovel/Spout Trimmed',
+  'Estado de Estiba:': 'Stowage Status:',
+  '✓ VIABLE [OK]': '✓ VIABLE [OK]',
+
+  // Visor 3D (H18)
+  '3D Libre': 'Free 3D',
+  'Planta': 'Top View',
+  'Popa': 'Stern',
+  'HUD TÉCNICO · ESTIBA 3D': 'TECHNICAL HUD · 3D STOWAGE',
+  'Mercancía:': 'Cargo:',
+  'Origen:': 'Origin:',
+  'Estimado IA': 'AI Estimated',
+  'Perfil:': 'Profile:',
+  'Factor Estiba (SF):': 'Stowage Factor (SF):',
+  'Volumen:': 'Volume:',
+  'Llenado:': 'Fill:',
+  'Presión Tank Top:': 'Tank Top Pressure:',
+
+  // Project Cargo (H18)
+  'Entrepuente (Tweendeck)': 'Tweendeck',
+  'CANT.': 'QTY.',
+  'Vehículo': 'Vehicle',
+  'Cajas / Crate': 'Crates / Boxes',
+  'SF EQUIVALENTE BRUTO': 'GROSS EQUIVALENT SF',
+  'CENTRO GRAVEDAD (KG)': 'CENTER OF GRAVITY (KG)',
+  'LASHING & TRINCA': 'LASHING & SECURING',
+  'Verificado (Regla IMO CSS Anexo 13)': 'Verified (IMO CSS Code Annex 13)',
+  'PERFIL / GIRO': 'CLEARANCE / SWING',
+  'Aprobado (Despeje Plumas > 1.2 m)': 'Approved (Derrick/Crane Clearance > 1.2 m)',
+  'Izada en Tándem Requerida': 'Tandem Lift Required',
+  'Vigas repartidoras (Dunnage / Spreaders) recomendadas': 'Load-spreading beams (Dunnage / Spreaders) recommended',
+  'SEACHARTER CORE PRO · PLANO DE ESTIBA PROJECT CARGO & VEHÍCULOS (CAD 2D H18)': 'SEACHARTER CORE PRO · PROJECT CARGO & VEHICLES STOWAGE PLAN (CAD 2D H18)',
+  'MODELO DE INGENIERÍA NAVAL · PACKING LIST, TRINCAJE Y CENTRO DE GRAVEDAD': 'NAVAL ENGINEERING MODEL · PACKING LIST, LASHING & CENTER OF GRAVITY',
+  'ORIENTACIÓN NAVAL ESTÁNDAR': 'STANDARD NAVAL ORIENTATION',
+  '1. PERFIL LONGITUDINAL (ELEVACIÓN LATERAL)': '1. LONGITUDINAL PROFILE (SIDE ELEVATION)',
+  '2. PLANTA DE ESTIBA POR BODEGA Y CUBIERTA (TOP VIEW / ARRANGEMENT)': '2. HOLD & DECK STOWAGE PLAN (TOP VIEW / ARRANGEMENT)',
+  'BUQUE ACTIVO (SOLO LECTURA)': 'ACTIVE VESSEL (READ ONLY)',
+  'PACKING LIST & DISTRIBUCIÓN': 'PACKING LIST & DISTRIBUTION',
+  'FACTORES DE ESTIBA & MASTER APPROVAL': 'STOWAGE FACTORS & MASTER APPROVAL',
+  'STOWAGE FACTOR NETO:': 'NET STOWAGE FACTOR:',
+  'SF EQUIVALENTE BRUTO:': 'GROSS EQUIVALENT SF:',
+  'Alertas Activas:': 'Active Alerts:'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -2094,6 +2191,68 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^Base:\s*([\d.,]+\s*MT)\s*·\s*Ruta activa$/i,
     replace: (_m, qty) => `Base: ${qty} · Active route`
+  },
+
+  // Stowage & Cargo Plan (H18) — Dynamic Patterns
+  {
+    regex: /^([^\w\s]*\s*)Buque Genérico TBN\s*·\s*([\d.,]+\s*DWT)\s+Estimado$/i,
+    replace: (_m, prefix, dwt) => `${prefix}Generic Vessel TBN · ${dwt} Estimated`
+  },
+  {
+    regex: /^\/\s*máx\s+([\d.,]+)$/i,
+    replace: (_m, val) => `/ max ${val}`
+  },
+  {
+    regex: /^El objetivo de\s+(.+?)\s+cabe holgadamente en el buque\s*\(Margen de estiba libre:\s*(.+?)\)\.?$/i,
+    replace: (_m, target, margin) => `The target of ${target} fits comfortably in the vessel (Free stowage margin: ${margin}).`
+  },
+  {
+    regex: /^H(\d+)\s+BODEGA$/i,
+    replace: (_m, h) => `H${h} HOLD`
+  },
+  {
+    regex: /^(.+?)\s*·\s*(\d+(?:\.\d+)?)%\s+llenado$/i,
+    replace: (_m, hold, pct) => `${hold} · ${pct}% filled`
+  },
+  {
+    regex: /^(.+?)\s*\(Límite:\s*(.+?)\)$/i,
+    replace: (_m, prefix, limit) => `${prefix} (Limit: ${limit})`
+  },
+  {
+    regex: /^(.+?)\s*\(Sin Falso Flete\)$/i,
+    replace: (_m, prefix) => `${prefix} (No Deadfreight)`
+  },
+  {
+    regex: /^BUQUE:\s*(.+?)\s*·\s*DWT:\s*(.+?)\s*·\s*PERFIL:\s*(.+?)\s*·\s*CARGA:\s*(.+)$/i,
+    replace: (_m, v, dwt, profile, cargo) => `VESSEL: ${translateCapturedFragment(v)} · DWT: ${dwt} · PROFILE: ${profile} · CARGO: ${cargo}`
+  },
+  {
+    regex: /^(.+?)\s*\/\s*Lím:\s*(.+)$/i,
+    replace: (_m, val, lim) => `${val} / Lim: ${lim}`
+  },
+  {
+    regex: /^([\d.,]+\s*MT)\s*\((\d+)\s+bultos?\)$/i,
+    replace: (_m, weight, packages) => `${weight} (${packages} packages)`
+  },
+  {
+    regex: /^Peso Total:\s*([\d.,]+\s*MT)\s*\((\d+)\s+bultos?\)$/i,
+    replace: (_m, weight, packages) => `Total Weight: ${weight} (${packages} packages)`
+  },
+  {
+    regex: /^(\d+(?:\.\d+)?)%\s+Ubicado\s*\((\d+)\s+fuera de perfil\)$/i,
+    replace: (_m, pct, count) => `${pct}% Stowed (${count} out of gauge)`
+  },
+  {
+    regex: /^Neto:\s*(.+)$/i,
+    replace: (_m, val) => `Net: ${val}`
+  },
+  {
+    regex: /^La pieza\s+(.+?)\s+excede el SWL de grúa individual\s*\((.+?)\)\.\s*Requiere maniobra tándem de (\d+) grúas con balancín \(spreader beam\)\.?$/i,
+    replace: (_m, piece, swl, cranes) => `Unit ${piece} exceeds single crane SWL (${swl}). Requires ${cranes}-crane tandem lift with spreader beam.`
+  },
+  {
+    regex: /^Pieza de gran concentración de carga\s+(.+?)\s+en Tank Top requiere vigas repartidoras de carga para no superar la resistencia estructural por cuaderna\.?$/i,
+    replace: (_m, piece) => `High-load concentration unit ${piece} on Tank Top requires load-spreading beams to stay within frame structural strength.`
   }
 ];
 
