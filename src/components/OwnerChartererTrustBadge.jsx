@@ -125,7 +125,7 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
         <span className={`px-2 py-0.5 rounded text-[10px] border ${riskColorClasses}`}>
           {effectiveScore !== null
             ? `${isTrustScore ? tPortal('Confianza', lang) : tPortal('Riesgo', lang)} ${effectiveScore}/100`
-            : tPortal('Riesgo: Pendiente', 'es')}
+            : tPortal('Riesgo: Pendiente', lang)}
         </span>
       </div>
     );

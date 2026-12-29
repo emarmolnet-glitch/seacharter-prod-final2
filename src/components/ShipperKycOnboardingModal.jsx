@@ -393,7 +393,9 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, 
                   {/* Buscador de autocompletado en DataBridge */}
                   <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-3.5 space-y-2">
                     <label className="block text-[11px] font-bold text-blue-900 uppercase">
-                      {tPortal('🔍 Autocompletar desde DataBridge Lookup (Opcional)', lang)}
+                      {lang === 'fr'
+                        ? "AUTO-COMPLÉTER DEPUIS DATABRIDGE LOOKUP (OPTIONNEL)"
+                        : tPortal('🔍 Autocompletar desde DataBridge Lookup (Opcional)', lang)}
                     </label>
                     <div className="relative">
                       <input
@@ -435,60 +437,70 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Razón Social de la Empresa', lang)} / {tPortal('Razón Social / Nombre Legal *', lang)}
+                        {lang === 'fr'
+                          ? "RAISON SOCIALE / NOM LÉGAL *"
+                          : `${tPortal('Razón Social de la Empresa', lang)} / ${tPortal('Razón Social / Nombre Legal *', lang)}`}
                       </label>
                       <input
                         type="text"
                         value={corporateData.legal_name}
                         onChange={(e) => setCorporateData({ ...corporateData, legal_name: e.target.value })}
-                        placeholder="Ej. Glencore Agriculture B.V."
+                        placeholder={lang === 'fr' ? "Ex. Glencore Agriculture B.V." : "Ej. Glencore Agriculture B.V."}
                         className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('NIF / CIF / VAT Number', lang)} / {tPortal('NIF / CIF / Tax ID (VAT) *', lang)}
+                        {lang === 'fr'
+                          ? "NIF / CIF / N° TVA / TAX ID *"
+                          : `${tPortal('NIF / CIF / VAT Number', lang)} / ${tPortal('NIF / CIF / Tax ID (VAT) *', lang)}`}
                       </label>
                       <input
                         type="text"
                         value={corporateData.tax_id_vat}
                         onChange={(e) => setCorporateData({ ...corporateData, tax_id_vat: e.target.value.toUpperCase() })}
-                        placeholder="Ej. NL807212345B01"
+                        placeholder={lang === 'fr' ? "Ex. NL807212345B01" : "Ej. NL807212345B01"}
                         className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('País de Registro', lang)} / {tPortal('País ISO-2 *', lang)}
+                        {lang === 'fr'
+                          ? "PAYS D'ENREGISTREMENT / ISO-2 *"
+                          : `${tPortal('País de Registro', lang)} / ${tPortal('País ISO-2 *', lang)}`}
                       </label>
                       <input
                         type="text"
                         maxLength={2}
                         value={corporateData.country_code}
                         onChange={(e) => setCorporateData({ ...corporateData, country_code: e.target.value.toUpperCase() })}
-                        placeholder="ES, NL, GB..."
+                        placeholder={lang === 'fr' ? "FR, NL, BE..." : "ES, NL, GB..."}
                         className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono uppercase text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Dirección Fiscal', lang)}
+                        {lang === 'fr'
+                          ? "ADRESSE FISCALE"
+                          : tPortal('Dirección Fiscal', lang)}
                       </label>
                       <input
                         type="text"
                         value={corporateData.fiscal_address}
                         onChange={(e) => setCorporateData({ ...corporateData, fiscal_address: e.target.value })}
-                        placeholder="Calle, Número, Código Postal, Ciudad"
+                        placeholder={lang === 'fr' ? "Rue, Numéro, Code Postal, Ville" : "Calle, Número, Código Postal, Ciudad"}
                         className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Email Operativo', lang)} / {tPortal('Email Corporativo de Contacto *', lang)}
+                        {lang === 'fr'
+                          ? "E-MAIL OPÉRATIONNEL / CONTACT *"
+                          : `${tPortal('Email Operativo', lang)} / ${tPortal('Email Corporativo de Contacto *', lang)}`}
                       </label>
                       <input
                         type="email"
@@ -501,7 +513,9 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, 
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Fecha de Constitución', lang)}
+                        {lang === 'fr'
+                          ? "DATE DE CONSTITUTION"
+                          : tPortal('Fecha de Constitución', lang)}
                       </label>
                       <input
                         type="date"
@@ -513,20 +527,24 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, 
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Persona de Contacto', lang)} / {tPortal('Representante Legal', lang)}
+                        {lang === 'fr'
+                          ? "PERSONNE DE CONTACT / REPRÉSENTANT LÉGAL"
+                          : `${tPortal('Persona de Contacto', lang)} / ${tPortal('Representante Legal', lang)}`}
                       </label>
                       <input
                         type="text"
                         value={corporateData.legal_representative_name}
                         onChange={(e) => setCorporateData({ ...corporateData, legal_representative_name: e.target.value })}
-                        placeholder="Nombre y Apellidos del Apoderado"
+                        placeholder={lang === 'fr' ? "Nom et Prénom du Représentant Légal" : "Nombre y Apellidos del Apoderado"}
                         className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                        {tPortal('Dominio Web Corporativo', lang)}
+                        {lang === 'fr'
+                          ? "DOMAINE WEB CORPORATIF"
+                          : tPortal('Dominio Web Corporativo', lang)}
                       </label>
                       <input
                         type="text"
