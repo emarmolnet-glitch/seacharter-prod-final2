@@ -1582,6 +1582,13 @@ function renderManualTrackingState(totalDistance = trackingState.routeDistance) 
     document.getElementById('tracking-alert-list').innerHTML = '<div class="tracking-alerts-empty">Vincula un contrato para activar alertas operativas.</div>';
     document.getElementById('tracking-live-content').innerHTML = `
         <div class="tracking-state-card ecosystem-panel is-manual"><span class="tracking-state-orbit"><i class="fa-solid fa-route"></i></span><div><h2>${hasVoyageData ? 'Viaje Activo' : auditMode ? 'Auditoría Pre-Fixture' : trackingState.basicVessel ? 'Tracking Libre' : 'Observación Libre'}</h2><p>${hasRoutePorts ? `La navegación ${escapeTrackingHtml(routeLabel)} utiliza los datos del contrato recuperado.` : auditMode ? 'El DraftVoyage aporta POL, POD, Laycan y carga; el IMO activa únicamente el cálculo de lastre real hasta POL.' : trackingState.basicVessel ? `La caché AIS coordinada centra el mapa en ${escapeTrackingHtml(trackingState.basicVessel.name || 'el buque')} sin rutas ni datos comerciales.` : 'Introduce un IMO para geolocalizar un buque o carga una referencia contractual válida.'}</p></div></div>`;
+    if (typeof window.applyStaticEnglishToDom === 'function') {
+        const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+        if (activeLang === 'fr' || activeLang === 'en') {
+            const overlay = document.getElementById('tracking-live-overlay');
+            if (overlay) window.applyStaticEnglishToDom(overlay);
+        }
+    }
 }
 
 function clearTrackingContract(message = 'Sin viaje activo. Esperando datos desde Neon.') {

@@ -1799,6 +1799,13 @@ export class Vessel3DViewer {
       </div>
     `;
 
+    if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+      const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+      if (activeLang === 'fr' || activeLang === 'en') {
+        window.applyStaticEnglishToDom(this.hudEl);
+      }
+    }
+
     const toggleBtn = hudEl.querySelector('#vessel-3d-hud-toggle');
     const contentEl = hudEl.querySelector('#vessel-3d-hud-content');
     const chevron = hudEl.querySelector('#hud-chevron');

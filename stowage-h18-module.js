@@ -1428,6 +1428,13 @@ class StowageH18Manager {
       svgCode = generarCargoPlanSvgH18(result, { width: 1200, height: 800 });
     }
     container.innerHTML = svgCode;
+    if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+      const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+      if (activeLang === 'fr' || activeLang === 'en') {
+        const viewEl = document.getElementById('view-stowage-h18') || container;
+        window.applyStaticEnglishToDom(viewEl);
+      }
+    }
   }
 
   /**
@@ -1719,8 +1726,11 @@ class StowageH18Manager {
 
     // Resetea el botón de escotillas a estado cerrado por defecto
     const btn = document.getElementById('btn-h18-3d-hatches');
+    const isFrLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'fr';
+    const openHatchesLabel = isFrLang ? 'Ouvrir les Écoutilles (Tiers & Coque Translucide)' : 'Abrir Escotillas (Tiers & Casco Translúcido)';
+    const closeHatchesLabel = isFrLang ? 'Fermer les Écoutilles (Solide)' : 'Cerrar Escotillas (Sólido)';
     if (btn) {
-      btn.innerHTML = `<i class="fa-solid fa-eye mr-1"></i> Abrir Escotillas (Tiers & Casco Translúcido)`;
+      btn.innerHTML = `<i class="fa-solid fa-eye mr-1"></i> ${openHatchesLabel}`;
       btn.classList.remove('bg-amber-600');
       btn.classList.add('bg-teal-600');
       btn.style.setProperty('background-color', '#0d9488', 'important');
@@ -1750,10 +1760,13 @@ class StowageH18Manager {
     if (!this.vessel3dViewer) return;
     const isOpen = this.vessel3dViewer.toggleHatches();
     const btn = document.getElementById('btn-h18-3d-hatches');
+    const isFrLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'fr';
+    const openHatchesLabel = isFrLang ? 'Ouvrir les Écoutilles (Tiers & Coque Translucide)' : 'Abrir Escotillas (Tiers & Casco Translúcido)';
+    const closeHatchesLabel = isFrLang ? 'Fermer les Écoutilles (Solide)' : 'Cerrar Escotillas (Sólido)';
     if (btn) {
       btn.innerHTML = isOpen
-        ? `<i class="fa-solid fa-eye-slash mr-1"></i> Cerrar Escotillas (Sólido)`
-        : `<i class="fa-solid fa-eye mr-1"></i> Abrir Escotillas (Tiers & Casco Translúcido)`;
+        ? `<i class="fa-solid fa-eye-slash mr-1"></i> ${closeHatchesLabel}`
+        : `<i class="fa-solid fa-eye mr-1"></i> ${openHatchesLabel}`;
       btn.classList.toggle('bg-teal-600', !isOpen);
       btn.classList.toggle('bg-amber-600', isOpen);
       btn.style.setProperty('background-color', isOpen ? '#d97706' : '#0d9488', 'important');

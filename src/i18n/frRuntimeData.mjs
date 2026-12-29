@@ -206,6 +206,58 @@ export function translateCapturedFragment(fragment) {
 
 
 export const SUPPLEMENTAL_FR_DICT = {
+  "AUDITORIA PRE-FIXTURE": "AUDIT PRÉ-FIXTURE",
+  "1. PERFIL LONGITUDINAL": "1. PROFIL LONGITUDINAL",
+  "2. PLANTA DE ESTIBA POR BODEGA": "2. PLAN D'ARRIMAGE PAR CALE",
+  "2. PLANTA DE ESTIBA POR BODEGA (TOP VIEW / ARRANGEMENT)": "2. PLAN D'ARRIMAGE PAR CALE (VUE DE DESSUS / ARRANGEMENT)",
+  "Port previo (Lastre)": "Port précédent (Lest)",
+  "Puerto previo (Lastre)": "Port précédent (Lest)",
+  "DraftVoyage cargado, introduce el IMO para auditar el lastre real.": "DraftVoyage chargé, saisissez l'IMO pour auditer le lest réel.",
+  "Bandera": "Pavillon",
+  "Other (En puerto)": "Autre (Au port)",
+  "Sin registros · Configuración de Empresa": "Aucun enregistrement · Config. Entreprise",
+  "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)": "CONDITIONS PRINCIPALES DE LA CHARTE-PARTIE (MAIN TERMS)",
+  "⚡ Autocompletar Póliza con IA": "⚡ Auto-compléter la Charte-partie par IA",
+  "Equipamiento técnico": "Équipement technique",
+  "Impacto Armador (Owner)": "Impact Armateur (Owner)",
+  "Póliza Blindada Algorítmicamente": "Charte-partie Blindée Algorithmiquement",
+  "✅ Póliza Blindada Algorítmicamente": "✅ Charte-partie Blindée Algorithmiquement",
+  "Términos de Estiba": "Conditions d'arrimage",
+  "Término de Estiba": "Conditions d'arrimage",
+  "Estrategia justa:": "Stratégie équitable :",
+  "04 June 2026": "04 juin 2026",
+  "Exportar Plano de Carga": "Exporter le Plan de Chargement",
+  "Exportar Cargo Plan": "Exporter le Plan de Chargement",
+  "Exportar Plano de Carga (SVG)": "Exporter le Plan de Chargement (SVG)",
+  "Perfil: Carga Unitizada / Breakbulk": "Profil : Cargaison Unitisée / Breakbulk",
+  "Riesgo Comercial de Falso Flete (Deadfreight)": "Risque Commercial de Faux-Fret (Deadfreight)",
+  "Abrir Escotillas (Tiers & Casco Translúcido)": "Ouvrir les Écoutilles (Tiers & Coque Translucide)",
+  "Cerrar Escotillas (Sólido)": "Fermer les Écoutilles (Solide)",
+  "Cotas y peso:": "Dimensions et poids :",
+  "Tiers (Capas):": "Tiers (Couches) :",
+  "Tiers (Capas)": "Tiers (Couches)",
+  "Capas (Tiers):": "Tiers (Couches) :",
+  "Capas (Tiers)": "Tiers (Couches)",
+  "Eslora (LOA):": "Longueur (LOA) :",
+  "Eslora (LOA)": "Longueur (LOA)",
+  "Manga:": "Largeur :",
+  "Calado:": "Tirant d'eau :",
+  "Bodegas:": "Cales :",
+  "Peso:": "Poids :",
+  "Resistencia Tank Top": "Résistance Tank Top",
+  "SEACHARTER CORE PRO · PLANO TENTATIVO DE ESTIBA & CARGO PLAN (H18)": "SEACHARTER CORE PRO · PLAN D'ARRIMAGE PROVISOIRE & CARGO PLAN (H18)",
+  "PLANO TENTATIVO DE ESTIBA & CARGO PLAN (H18)": "PLAN D'ARRIMAGE PROVISOIRE & CARGO PLAN (H18)",
+  "MÓDULO DE INGENIERÍA NAVAL · VERIFICACIÓN ESTRUCTURAL Y DISTRIBUCIÓN POR BODEGA": "MODULE D'INGÉNIERIE NAVALE · VÉRIFICATION STRUCTURELLE ET DISTRIBUTION PAR CALE",
+  "PARÁMETROS DEL BULTO Y ESTIBA": "PARAMÈTRES DU COLIS ET ARRIMAGE",
+  "FACTORES DE ESTIBA & BALANCE FINAL": "FACTEURS D'ARRIMAGE & BILAN FINAL",
+  "FACTORES DE ESTIBA &amp; BALANCE FINAL": "FACTEURS D'ARRIMAGE &amp; BILAN FINAL",
+  "Resistencia Tank Top:": "Résistance Tank Top :",
+  "Medidas:": "Dimensions :",
+  "Vol. unitario:": "Vol. unitaire :",
+  "Sup. apoyo:": "Surf. d'appui :",
+  "Estiba Realista:": "Arrimage Réaliste :",
+  "Objetivo Comercial:": "Objectif Commercial :",
+  "Total Teórico:": "Total Théorique :",
   "\"Armadores\"": "\"Affréteurs\"",
   "\"Fleet real vinculada automáticamente desde SeaCharter DataBridge\"": "\"Flotte royale automatiquement liée depuis SeaCharter DataBridge\"",
   "% Comisión": "% de commissions",
@@ -238,7 +290,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "3. Oferta Ciega de Flete": "3. Offre de fret aveugle",
   "3. SEGUIMIENTO": "3. SUIVI",
   "360° DIAGNOSTICS · REVISAR ANTES DE OFERTAR": "DIAGNOSTIC 360° · EXAMEN AVANT ENCHÈRE",
-  "3D Libre": "3D gratuit",
+  "3D Libre": "3D Libre",
   "4. Aceptación & Bóveda NDA": "4. Acceptation et coffre-fort NDA",
   "5. Recap & Nominación": "5. Récapitulatif et nomination",
   "6. C/P Definitiva & Cierre": "6. C/P final et clôture",
@@ -256,8 +308,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "ANTES DE LAYDAYS": "AVANT LES JOURS DE POSÉE",
   "ANULACIÓN MANUAL DEL BRÓKER (SOLO ESTE EXPEDIENTE)": "ANNULATION MANUELLE DU COURTIER (UNIQUEMENT CE DOSSIER)",
   "ANULACIÓN MANUAL DEL BRÓKER (SÓLO ESTE EXPEDIENTE)": "ANNULATION MANUELLE DU COURTIER (UNIQUEMENT CE DOSSIER)",
-  "AUDITAR": "VÉRIFICATION",
-  "AUDITORÍA PRE-FIXTURE": "AUDIT PRÉ-FIXATION",
+  "AUDITAR": "AUDITER",
+  "AUDITORÍA PRE-FIXTURE": "AUDIT PRÉ-FIXTURE",
   "AVISO DE MANDATO": "AVIS OBLIGATOIRE",
   "Abrir Simulador DSS": "Ouvrir le simulateur DSS",
   "Abrir WhatsApp": "Ouvrez WhatsApp",
@@ -334,7 +386,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Asume costo en muelle. Controla la operativa.": "Suppose le coût à quai. Contrôler l'opération.",
   "Atención:": "Attention :",
   "Atracados": "Amarré",
-  "Auditoría de lastre previa al fixture": "Audit du lest avant montage",
+  "Auditoría de lastre previa al fixture": "Audit de lest pré-fixture",
   "Aumentar Ritmo bajo FIOST / SSHINC": "Augmenter le taux sous FIOST/SSHINC",
   "Auto-rellena dimensiones eligiendo un buque vinculado": "Remplissez automatiquement les dimensions en choisissant un navire lié",
   "Autocompletar con IA": "Remplissage automatique avec l'IA",
@@ -350,7 +402,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Añadir nuevo fixture manualmente": "Ajouter un nouveau fixture manuellement",
   "BAJAMAR / PLEAMAR": "MARÉE BASSE / MARÉE HAUTE",
   "BAJO RIESGO / CLEAR": "FAIBLE RISQUE / CLAIRE",
-  "BANDERA": "DRAPEAU",
+  "BANDERA": "PAVILLON",
   "BASE DE DATOS MAESTRA · NEON DB": "BASE DE DONNÉES MAÎTRE NEON DB",
   "BLOQUEAR FLETAMENTO": "CHARTE DE BLOC",
   "BREAK-EVEN INTERNO": "SORTIE DE RENTABILITÉ INTERNE",
@@ -358,8 +410,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "BUFFER ACTIVO": "TAMPON ACTIF",
   "BUFFER OPERATIVO AUTOMÁTICO": "TAMPON OPÉRATIONNEL AUTOMATIQUE",
   "BUQUE / IMO": "NAVIRE / OMI",
-  "BUQUE / IMO / MMSI BÁSICO": "NAVIRE / OMI / MMSI DE BASE",
-  "BUQUE ACTIVO (SOLO LECTURA)": "NAVIRE ACTIF (LECTURE SEULEMENT)",
+  "BUQUE / IMO / MMSI BÁSICO": "NAVIRE / IMO / MMSI DE BASE",
+  "BUQUE ACTIVO (SOLO LECTURA)": "NAVIRE ACTIF (LECTURE SEULE)",
   "BUQUE COMPATIBLE": "NAVIRE COMPATIBLE",
   "BUQUE Y CARGA": "NAVIRE ET FRET",
   "BUQUES DETECTADOS": "NAVIRES DÉTECTÉS",
@@ -432,7 +484,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "CALADO CRÍTICO": "TIRANT D'EAU CRITIQUE",
   "CALADO MUELLE": "TIRANT D'EAU DU QUAI",
   "CALCULAR GRANEL (H18)": "CALCULER LE VRAC (H18)",
-  "CALCULAR LASTRE REAL": "CALCULER LE BALLAST RÉEL",
+  "CALCULAR LASTRE REAL": "CALCULER LE LEST RÉEL",
   "CAMBIO DE FASE": "CHANGEMENT DE PHASE",
   "CANAL (BAJAMAR - PLEAMAR)": "CANAL (MARÉE BASSE - MARÉE HAUTE)",
   "CANAL (BAJAMAR – PLEAMAR)": "CANAL (MARÉE BASSE – MARÉE HAUTE)",
@@ -664,7 +716,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Doble Ciego Activo: Vista confidencial filtrada para el cargador": "Double Aveugle Actif : Vue confidentielle filtrée pour l'affréteur",
   "Domingos y festivos excluidos del cómputo del tiempo (no restan días permitidos al fletador).": "Dimanches et jours fériés exclus du calcul du temps (les jours accordés à l'affréteur ne sont pas soustraits).",
   "DraftVoyage activo": "DraftVoyage actif",
-  "DraftVoyage cargado. Introduce el IMO para auditar el lastre real.": "DraftVoyage chargé. Entrez dans l'OMI pour auditer le lest réel.",
+  "DraftVoyage cargado. Introduce el IMO para auditar el lastre real.": "DraftVoyage chargé, saisissez l'IMO pour auditer le lest réel.",
   "DraftVoyage sin referencia": "DraftVoyage sans référence",
   "Días Mar / Pto:": "Jours Mer / Port :",
   "Días Navegando:": "Jours de navigation :",
@@ -739,7 +791,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Emisión de propuesta comercial ciega al cargador": "Emission d'une proposition commerciale à l'aveugle de l'affréteur",
   "Empresa / Mesa Bróker *": "Bureau de l'entreprise / du courtier *",
   "En Favoritos": "Dans les favoris",
-  "En Puerto / Fondeado": "Au Port / Au Mouillage",
+  "En Puerto / Fondeado": "Au Port / En rade",
   "En Subs": "Dans les abonnements",
   "En curso": "En cours",
   "En espera": "en attente",
@@ -788,7 +840,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Estiba Máxima buque:": "Arrimage maximal du navire :",
   "Estiba:": "Arrimage :",
   "Estimación algorítmica activa": "Estimation algorithmique active",
-  "Estimado IA": "Cher IA",
+  "Estimado IA": "Estimé IA",
   "Estimador & Viajes": "Estimateur & Voyages",
   "Estrategia justa: Usar FIOS con reglas de laytime coherentes por puerto y proteger expresamente congestion o berth availability.": "Stratégie équitable : utilisez FIOS avec des règles de temps d'attente cohérentes par port et protégez expressément la congestion ou la disponibilité des postes d'amarrage.",
   "Estrés:": "Stress :",
@@ -895,7 +947,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "HORA CANCELACIÓN": "DÉLAI D'ANNULATION",
   "HORA LAYCAN": "TEMPS DE Laycan",
   "HOY": "AUJOURD'HUI",
-  "HUD TÉCNICO · ESTIBA 3D": "HUD TECHNIQUE · RANGEMENT 3D",
+  "HUD TÉCNICO · ESTIBA 3D": "HUD TECHNIQUE · ARRIMAGE 3D",
   "Haga clic en Mostrar Vista Previa para cargar el correo HTML.": "Cliquez sur Afficher l'aperçu pour charger l'e-mail HTML.",
   "Haz clic en “+ A Pipeline” desde una contraparte o pulsa “Nuevo Fixture” arriba.": "Cliquez sur « + Au Pipeline » depuis une contrepartie ou cliquez sur « Nouveau Fixture » ci-dessus.",
   "Hidrógeno": "Hydrogène",
@@ -966,7 +1018,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "MERCANCÍA / CANTIDAD": "MARCHANDISE / QUANTITÉ",
   "MILLAS": "MILLES",
   "MODELO DE INGENIERÍA NAVAL · PACKING LIST, TRINCAJE Y CENTRO DE GRAVEDAD": "MODÈLE D'INGÉNIERIE NAVAL · LISTE DE COLISAGE, VERROUILLAGE ET CENTRE DE GRAVITÉ",
-  "MODO OPERATIVO": "MODE DE FONCTIONNEMENT",
+  "MODO OPERATIVO": "MODE OPÉRATIONNEL",
   "MOTOR CONTRACTUAL": "MOTEUR DE CONTRAT",
   "Madera en Troncos / Aserrada (Forestal) · SF 1.75": "Bois en rondins / sciés (forêt) · FS 1,75",
   "Mandato Exclusivo / Directo del Fletador": "Mandat exclusif / direct de l'affréteur",
@@ -990,7 +1042,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Margen insuficiente: el beneficio bajo estrés queda por debajo del 5% del flete bruto.": "Marge insuffisante : le bénéfice sous tension reste inférieur à 5% du fret brut.",
   "Margen porcentual sobre flete cotizado, reducción de costes Break-Even y beneficio neto global.": "Marge en pourcentage sur le fret proposé, réduction des coûts au seuil de rentabilité et bénéfice net global.",
   "Margen seguro. Festivos no restan días.": "Marge sûre. Les jours fériés ne restent pas des jours.",
-  "Margen:": "Marge :",
+  "Margen:": "Marge :",
   "Matriz de Escenarios 4x4": "Matrice de scénario 4x4",
   "Matriz de Escenarios 4×4": "Matrice de scénario 4×4",
   "Mayor tensión de caja y exposición previa a la entrega física de la carga.": "Tension et exposition accrues de la boîte avant la livraison physique de la cargaison.",
@@ -999,7 +1051,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Mejorar mi plan": "Mettre à niveau mon forfait",
   "Mercado & Cargas": "Marché et charges",
   "Mercado & Matching": "Marché et correspondance",
-  "Mercado Tenso (Poca Oferta)": "Marché tendu (peu d’offre)",
+  "Mercado Tenso (Poca Oferta)": "Marché Tendu (Offre Limitée)",
   "Mercancía": "Marchandise",
   "Mercancía y Perfil:": "Marchandise et profil :",
   "Mercancía:": "Marchandise :",
@@ -1184,7 +1236,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Pipeline Fixtures": "Accessoires de pipeline",
   "Pipeline de Fixtures y Negociaciones": "Calendrier et pipeline de négociations",
   "Plan Publicación de Cargas": "Plan de Publication des Cargaisons",
-  "Planta": "Plante",
+  "Planta": "Plan",
   "Plantilla técnica de granel / forestal": "Modèle technique vrac/foresterie",
   "Política de Desbloqueo:": "Politique de déverrouillage :",
   "Popa": "Arrière",
@@ -1196,7 +1248,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Precargar puertos y tonelaje en el Estimador con el buque seleccionado": "Précharger les ports et le tonnage dans l'estimateur avec le navire sélectionné",
   "Precio de Búnkeres": "Prix du bunker",
   "Precios de combustible no cotizados ($0)": "Prix du carburant non cotés (0 $)",
-  "Presión Tank Top:": "Pression Tank Top (Plafond de ballast) :",
+  "Presión Tank Top:": "Pression Tank Top :",
   "Presión en Plancha (Tanktop):": "Pression de la plaque (réservoir) :",
   "Producto / Carga": "Produit/Charge",
   "Proformas oficiales o estimaciones Zero-Leak compartidas directamente desde el Broker Desk": "Proformas officiels ou estimations Zero-Leak partagées directement depuis le Broker Desk",
@@ -1232,7 +1284,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Puerto de descarga POD": "Port de déchargement du POD",
   "Puerto de procedencia": "Port d'origine",
   "Puerto previo": "Port précédent",
-  "Puerto previo BALLAST": "Pré-port de BALLAST",
+  "Puerto previo BALLAST": "Port précédent (Lest)",
   "Pulsa Acceder para iniciar sesión →": "Appuyez sur Accès pour vous connecter →",
   "Punto central de negociación": "Point central de négociation",
   "Puntos Críticos de Negociación (Fletador)": "Points critiques de négociation (affréteur)",
@@ -1247,7 +1299,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "RECOMENDACIÓN DSS": "RECOMMANDATION DU DSS",
   "REFERENCIA C/P:": "RÉFÉRENCE C/P :",
   "REFERENCIA CONTRACTUAL PREMIUM": "RÉFÉRENCE CONTRACTUELLE PREMIUM",
-  "REQUERIDO": "OBLIGATOIRE",
+  "REQUERIDO": "REQUIS",
   "REQUERIMIENTO DE GRÚAS": "EXIGENCES DE GRUE",
   "RESTRICCIÓN DE PUERTO · NO VIABLE A PLENA CARGA": "RESTRICTION PORTUAIRE · NON VIABLE À PLEINE CHARGE",
   "RESUMEN COMERCIAL": "RÉSUMÉ DES AFFAIRES",
@@ -1300,7 +1352,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Revisar o cambiar buque": "Réviser ou changer de navire",
   "Rider Clauses del Armador:": "Clauses avenants du Propriétaire :",
   "Riesgo Demurrage:": "Risque de surestaries :",
-  "Riesgo Moderado / Equilibrado": "Risque modéré/équilibré",
+  "Riesgo Moderado / Equilibrado": "Risque Modéré / Équilibré",
   "Riesgo crítico de tiempo en rada.": "Risque critique de temps en rade.",
   "Riesgo de Demora y Congestión Portuaria": "Risque de retard et de congestion portuaire",
   "Ritmo Carga (MT/d)": "Taux de charge (MT/j)",
@@ -1317,8 +1369,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Ruta Base (POL & POD)": "Itinéraire de base (POL et POD)",
   "Ruta directa sin reposicionamiento.": "Itinéraire direct sans repositionnement.",
   "Ruta y costes estimados ejecutados con Cerebro IA. Para consolidar el cálculo definitivo se requiere asignar un buque específico (DWT/calado real) y validar calado en VALIDAR POL / VALIDAR POD.": "Itinéraire et coûts estimés exécutés avec Cerebro IA. Pour consolider le calcul final, il est nécessaire d'attribuer un navire spécifique (DWT/tirant d'eau réel) et de valider le tirant d'eau dans VALIDER POL / VALIDER POD.",
-  "SEACHARTER CORE PRO · PLANO DE ESTIBA PROJECT CARGO & VEHÍCULOS (CAD 2D H18)": "DESSIN D'ARRIMAGE DE CARGAISON ET DE VÉHICULE DU PROJET SeaCharter Core PRO (CAD 2D H18)",
-  "SEACHARTER CORE PRO — PLANO NAVAL DE ESTIBA H18 (GRANEL SÓLIDO)": "SeaCharter Core PRO — AVION D'ARRIMAGE NAVAL H18 (VRAC SOLIDE)",
+  "SEACHARTER CORE PRO · PLANO DE ESTIBA PROJECT CARGO & VEHÍCULOS (CAD 2D H18)": "SEACHARTER CORE PRO · PLAN D'ARRIMAGE PROJECT CARGO & VÉHICULES (CAD 2D H18)",
+  "SEACHARTER CORE PRO — PLANO NAVAL DE ESTIBA H18 (GRANEL SÓLIDO)": "SEACHARTER CORE PRO — PLAN D'ARRIMAGE NAVAL H18 (VRAC SOLIDE)",
   "SELECCIONADO": "SÉLECTIONNÉ",
   "SELLO DIGITAL DE CONFORMIDAD · FIXTURE & CHARTER PARTY FIXED": "SCEAU DE CONFORMITÉ NUMÉRIQUE · FIXTURE & CHARTER PARTY FIXE",
   "SF EQUIVALENTE BRUTO": "GROSS SF EQUIVALENT",
@@ -1495,7 +1547,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Viernes excluidos. Tiempo muerto.": "Les vendredis exclus. Temps mort.",
   "Viernes y festivos excluidos (se aplica en puertos de países islámicos).": "Vendredis et jours fériés exclus (s'applique aux ports des pays islamiques).",
   "Vigas repartidoras (Dunnage / Spreaders) recomendadas": "Poutres de distribution recommandées (Fardage / Épandeurs)",
-  "Vincula un contrato para activar alertas operativas.": "Liez un contrat pour activer des alertes opérationnelles.",
+  "Vincula un contrato para activar alertas operativas.": "Liez un contrat pour activer les alertes opérationnelles.",
   "Visor de Charter Party — GENCON 1994": "Visionneuse de Charte-partie (C/P) — GENCON 1994",
   "Vista Armador": "Vue Armateur",
   "Vista Broker": "Vue Courtier",
@@ -1506,7 +1558,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Volver al Modo Armador": "Revenir au mode propriétaire",
   "Volver al Panel Broker": "Revenir au panneau du courtier",
   "Vínculo Comercial & Mandato Zero-Leak": "Lien commercial et mandat zéro fuite",
-  "WIPON (Whether In Port Or Not): Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.": "WIPON (Whether In Port Or Not) : Que ce soit ou non dans le port. Le temps compte même si vous jetez l'ancre en dehors des limites légales du port.",
+  "WIPON (Whether In Port Or Not): Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.": "WIPON (Whether In Port Or Not) : Qu'il soit ou non dans le port. Le temps compte même si le navire est au mouillage hors des limites légales du port.",
   "ZONA DE CIERRE": "ZONE DE FERMETURE",
   "ZONA PÚBLICA": "ZONE PUBLIQUE",
   "Zero-Leak: Vista confidencial filtrada para el armador": "Zero-Leak : Vue confidentielle filtrée pour l'armateur",
@@ -1660,6 +1712,79 @@ export const SUPPLEMENTAL_FR_DICT = {
 };
 
 export const DYNAMIC_FR_PATTERNS = [
+  // Bloque 2: Deadfreight commercial risk warning in H18
+  {
+    regex: /^La capacidad de estiba cargable\s*\(([\d.,]+)\s*MT\)\s*queda\s*([\d.,]+)\s*MT\s*\(([\d.,]+)%\)\s*por debajo del objetivo contractual\s*\(([\d.,]+)\s*MT\)\.?$/i,
+    replace: (_m, cap, diff, pct, target) => `La capacité d'arrimage chargeable (${cap} MT) reste ${diff} MT (${pct}%) en dessous de l'objectif contractuel (${target} MT).`
+  },
+  // Bloque 2: Date localization (04 June 2026 -> 04 juin 2026)
+  {
+    regex: /^(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})$/i,
+    replace: (_m, day, month, year) => {
+      const months = {
+        january: 'janvier', february: 'février', march: 'mars', april: 'avril', may: 'mai', june: 'juin',
+        july: 'juillet', august: 'août', september: 'septembre', october: 'octobre', november: 'novembre', december: 'décembre'
+      };
+      return `${day} ${months[month.toLowerCase()] || month} ${year}`;
+    }
+  },
+  {
+    regex: /^(\d{1,2})\s+(Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Septiembre|Octubre|Noviembre|Diciembre)\s+(\d{4})$/i,
+    replace: (_m, day, month, year) => {
+      const monthsEs = {
+        enero: 'janvier', febrero: 'février', marzo: 'mars', abril: 'avril', mayo: 'mai', junio: 'juin',
+        julio: 'juillet', agosto: 'août', septiembre: 'septembre', octubre: 'octobre', noviembre: 'novembre', diciembre: 'décembre'
+      };
+      return `${day} ${monthsEs[month.toLowerCase()] || month} ${year}`;
+    }
+  },
+  // Bloque 2: Tracking and Density Credit Consumption Counters
+  {
+    regex: /^([^\w\s]*\s*)([\d.,]+)(?:\s*\/\s*([\d.,]+))?\s+créditos consumidos$/i,
+    replace: (_m, prefix, used, limit) => limit ? `${prefix}${used} / ${limit} crédits consommés` : `${prefix}${used} crédits consommés`
+  },
+  {
+    regex: /^([\d.,]+)\s+consumidos de\s+([\d.,]+)(?:\s*·\s*periodo\s*(.+))?$/i,
+    replace: (_m, used, limit, period) => `${used} consommés sur ${limit}${period ? ` · période ${period.trim() === 'actual' ? 'actuelle' : period.trim()}` : ''}`
+  },
+  // Bloque 2: AIS detected origin breakdown and taxonomy counters
+  {
+    regex: /^(\d+)\s+buques?\s*\(([\d.,]+[kK]?\s*MT)\)$/i,
+    replace: (_m, count, weight) => `${count} ${Number(count) === 1 ? 'navire' : 'navires'} (${weight})`
+  },
+  {
+    regex: /^(\d+)\s+buques?$/i,
+    replace: (_m, count) => `${count} ${Number(count) === 1 ? 'navire' : 'navires'}`
+  },
+  {
+    regex: /^Other\s*\(En puerto\)$/i,
+    replace: 'Autre (Au port)'
+  },
+  // Bloque 2: Editor GENCON Definitions & Strategic Comparison
+  {
+    regex: /^FIO \(Free In and Out\):\s*Libre de gastos de carga\/descarga para el armador\. El fletador asume el costo en muelle\.?$/i,
+    replace: "FIO (Free In and Out) : Libre de frais de chargement/déchargement pour l'armateur. L'affréteur assume les coûts à quai."
+  },
+  {
+    regex: /^FIOS \(Free In, Out and Stowed\):\s*FIO más los costos de estiba \(colocación segura\) a cargo del fletador\. Común en Bulk Carriers\.?$/i,
+    replace: "FIOS (Free In, Out and Stowed) : FIO plus frais d'arrimage (saisie et calage) à la charge de l'affréteur. Courant pour les vraquiers (Bulk Carriers)."
+  },
+  {
+    regex: /^FHEX \(Fridays and Holidays Excluded\):\s*Viernes y festivos excluidos \(se aplica en puertos de países islámicos\)\.?$/i,
+    replace: "FHEX (Fridays and Holidays Excluded) : Vendredis et jours fériés exclus (s'applique aux ports des pays musulmans)."
+  },
+  {
+    regex: /^SHEX \(Sundays and Holidays Excluded\):\s*Domingos y festivos excluidos del cómputo del tiempo \(no restan días permitidos al fletador\)\.?$/i,
+    replace: "SHEX (Sundays and Holidays Excluded) : Dimanches et jours fériés exclus du décompte des staries (ne déduisent pas les jours alloués à l'affréteur)."
+  },
+  {
+    regex: /^WIPON \(Whether In Port Or Not\):\s*Esté o no en el puerto\. El tiempo cuenta aunque fondee fuera de los límites legales del puerto\.?$/i,
+    replace: "WIPON (Whether In Port Or Not) : Qu'il soit ou non dans le port. Le temps compte même si le navire est au mouillage hors des limites légales du port."
+  },
+  {
+    regex: /^Estrategia justa:\s*(.+)$/i,
+    replace: (_m, rec) => `Stratégie équitable : ${rec}`
+  },
 // Diagnóstico 360°:
   {
     regex: /^La diferencia entre armador\s*\((.+?)\)\s*y fletador\s*\((.+?)\)\s*es de\s+(.+?)\.\s*Para no perder la operación, negociar ritmos de carga\/descarga o términos de laytime en el simulador\.?$/i,
@@ -2955,7 +3080,7 @@ export const DYNAMIC_FR_PATTERNS = [
   },
   {
     regex: /^Solo\s*(\d+)\s*de\s*(\d+)\s*muelles admiten el calado del buque;\s*el riesgo de espera en fondeo escala a ALTO\.?$/i,
-    replace: (_m, c, t) => `Seuls ${c} des ${t} postes à quai admettent le tirant d'eau du navire ; le risque d'attente au mouillage passe à ÉLEVÉ.`
+    replace: (_m, c, t) => `Seuls ${c} des ${t} postes à quai admettent le tirant d'eau du navire ; le risque d'attente en rade passe à ÉLEVÉ.`
   },
   {
     regex: /^El calado es compatible con\s*(\d+)\s*de\s*(\d+)\s*muelles informados\.?$/i,
