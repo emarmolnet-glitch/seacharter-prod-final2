@@ -1755,7 +1755,7 @@ export function OwnerPortalWorkspace() {
     if (be <= 0 || freight <= 0) {
       return {
         status: 'PENDING',
-        label: lang === 'en' ? 'PENDING EVALUATION' : 'PENDIENTE EVALUACIÓN',
+        label: lang === 'en' ? 'PENDING EVALUATION' : (lang === 'fr' ? "EN ATTENTE D'ÉVALUATION" : 'PENDIENTE EVALUACIÓN'),
         badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
         dotClass: 'bg-slate-400'
       };
@@ -1765,7 +1765,7 @@ export function OwnerPortalWorkspace() {
     if (freight <= be || (opex > 0 && tce > 0 && tce <= opex)) {
       return {
         status: 'RED',
-        label: lang === 'en' ? 'NO VIABLE / BELOW COST' : 'NO VIABLE / BAJO COSTE',
+        label: lang === 'en' ? 'NO VIABLE / BELOW COST' : (lang === 'fr' ? 'NON VIABLE / SOUS LE COÛT' : 'NO VIABLE / BAJO COSTE'),
         badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
         dotClass: 'bg-rose-600'
       };
@@ -1779,7 +1779,7 @@ export function OwnerPortalWorkspace() {
     if (marginPct < 5 || hasAnyRisk) {
       return {
         status: 'AMBER',
-        label: lang === 'en' ? 'TIGHT / NEGOTIATE' : 'AJUSTADO / NEGOCIAR',
+        label: lang === 'en' ? 'TIGHT / NEGOTIATE' : (lang === 'fr' ? 'SERRÉ / NÉGOCIER' : 'AJUSTADO / NEGOCIAR'),
         badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
         dotClass: 'bg-amber-500'
       };
@@ -1788,7 +1788,7 @@ export function OwnerPortalWorkspace() {
     // Verde: flete > break-even y (si hay OPEX > 0) TCE diario > OPEX diario
     return {
       status: 'GREEN',
-      label: lang === 'en' ? 'VIABLE / PROFITABLE' : 'VIABLE / RENTABLE',
+      label: lang === 'en' ? 'VIABLE / PROFITABLE' : (lang === 'fr' ? 'VIABLE / RENTABLE' : 'VIABLE / RENTABLE'),
       badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
       dotClass: 'bg-emerald-500'
     };
@@ -2760,30 +2760,48 @@ export function OwnerPortalWorkspace() {
       const rows = tooltip.querySelectorAll('.globe-tooltip-row');
       rows.forEach((row) => {
         const txt = row.textContent || '';
-        if (txt.includes('Puerto Open:') || txt.includes('Open Port:')) {
+        if (txt.includes('Puerto Open:') || txt.includes('Open Port:') || txt.includes('Port Open :')) {
           if (!vessel.isOpenConfirmed) {
-            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Availability:' : 'Disponibilidad:'}</b> <span>${lang === 'en' ? 'Unconfirmed by owner' : 'Sin confirmar por armador'}</span>`;
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Availability:' : (lang === 'fr' ? 'Disponibilité :' : 'Disponibilidad:')}</b> <span>${lang === 'en' ? 'Unconfirmed by owner' : (lang === 'fr' ? "Non confirmée par l'armateur" : 'Sin confirmar por armador')}</span>`;
           } else if (vessel.openPort) {
             const dateStr = vessel.openDate ? ` (${vessel.openDate})` : '';
-            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Open Port:' : 'Puerto Open:'}</b> <span>${vessel.openPort}${dateStr}</span>`;
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Open Port:' : (lang === 'fr' ? 'Port Open :' : 'Puerto Open:')}</b> <span>${vessel.openPort}${dateStr}</span>`;
           }
         }
-        if (txt.includes('Calado:') || txt.includes('Draft:')) {
+        if (txt.includes('Calado:') || txt.includes('Draft:') || txt.includes("Tirant d'eau :")) {
           const draftText = typeof intel.draftPct === 'number' && intel.currentDraught && intel.maxDraft
             ? `${intel.currentDraught}m / ${intel.maxDraft}m (${intel.draftPct}%)`
-            : `Max ${intel.maxDraft || vessel.draftMeters || 'N/D'}m (AIS n/d)`;
-          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Draft:' : 'Calado:'}</b> <span>${draftText}</span>`;
+            : `Max ${intel.maxDraft || vessel.draftMeters || (lang === 'en' ? 'N/A' : 'N/D')}m (AIS ${lang === 'en' ? 'n/a' : 'n/d'})`;
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Draft:' : (lang === 'fr' ? "Tirant d'eau :" : 'Calado:')}</b> <span>${draftText}</span>`;
         }
-        if (txt.includes('Velocidad:') || txt.includes('Speed:')) {
+        if (txt.includes('Velocidad:') || txt.includes('Speed:') || txt.includes('Vitesse :')) {
           if (typeof intel.sog === 'number') {
-            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Speed:' : 'Velocidad:'}</b> <span>${intel.sog} kn</span>`;
+            row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Speed:' : (lang === 'fr' ? 'Vitesse :' : 'Velocidad:')}</b> <span>${intel.sog} kn</span>`;
           }
         }
         if (txt.includes('Destino:') || txt.includes('Destination:')) {
-          const dest = intel.isForOrders ? 'FOR ORDERS' : (intel.cleanDestination || 'N/D');
-          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Destination:' : 'Destino:'}</b> <span>${dest}</span>`;
+          const dest = intel.isForOrders ? 'FOR ORDERS' : (intel.cleanDestination || (lang === 'en' ? 'N/A' : 'N/D'));
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Destination:' : (lang === 'fr' ? 'Destination :' : 'Destino:')}</b> <span>${dest}</span>`;
+        }
+        if (txt.includes('Tipo:') || txt.includes('Type:')) {
+          const val = row.querySelector('span')?.textContent || vessel.vesselType || '';
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Type:' : (lang === 'fr' ? 'Type :' : 'Tipo:')}</b> <span>${val}</span>`;
+        }
+        if (txt.includes('Posición:') || txt.includes('Position:')) {
+          const val = row.querySelector('code')?.textContent || row.querySelector('span')?.textContent || '';
+          row.innerHTML = `<b style="color:#67e8f9;font-weight:700;">${lang === 'en' ? 'Position:' : (lang === 'fr' ? 'Position :' : 'Posición:')}</b> <code style="color:#f8fafc;font-size:13px;">${val}</code>`;
         }
       });
+
+      // 3. Ballast badge inside tooltip
+      if (lang === 'fr') {
+        const badges = tooltip.querySelectorAll('span');
+        badges.forEach((b) => {
+          if (b.textContent && (b.textContent.includes('In Ballast') || b.textContent.includes('En lastre'))) {
+            b.textContent = 'Sur lest (est. AIS)';
+          }
+        });
+      }
     }, 100);
 
     return () => clearTimeout(timer);
@@ -4862,7 +4880,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               <div className="flex flex-wrap items-center gap-3">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse"></span>
                 <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  {tPortal('Checklist de Viabilidad & Toma de Decisión — Armador', lang)}
+                  {lang === 'fr'
+                    ? 'CHECKLIST DE VIABILITÉ & PRISE DE DÉCISION — ARMATEUR'
+                    : tPortal('Checklist de Viabilidad & Toma de Decisión — Armador', lang)}
                 </h2>
 
                 {/* Chip/Badge Buque Activo Evaluado */}
@@ -4976,7 +4996,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                             <i className="fa-solid fa-triangle-exclamation text-[9px] text-amber-600"></i>
-                            <span>{tPortal('Pendiente', lang)}</span>
+                            <span>{lang === 'fr' ? 'En attente' : tPortal('Pendiente', lang)}</span>
                           </span>
                         )}
 
@@ -4986,7 +5006,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           className="px-2 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 font-bold text-[10px] border border-slate-200 hover:border-blue-300 transition flex items-center gap-1 cursor-pointer"
                           title={tPortal('Saltar a la sección correspondiente del Estimador', lang)}
                         >
-                          <span>{tPortal('Revisar', lang)}</span>
+                          <span>{lang === 'fr' ? 'Examiner' : tPortal('Revisar', lang)}</span>
                           <i className="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                         </button>
                       </div>
@@ -5037,7 +5057,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       title={tPortal('Copiar informe ejecutivo del armador al portapapeles', lang)}
                     >
                       <i className={`fa-solid ${copySuccess ? 'fa-check' : 'fa-copy text-blue-600'}`}></i>
-                      <span>{copySuccess ? tPortal('¡Copiado!', lang) : tPortal('Copiar Resumen', lang)}</span>
+                      <span>{copySuccess ? (lang === 'fr' ? 'Copié !' : tPortal('¡Copiado!', lang)) : (lang === 'fr' ? 'Copier le Résumé' : tPortal('Copiar Resumen', lang))}</span>
                     </button>
                   </div>
                 </div>
@@ -5070,7 +5090,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <span className="text-[10px] font-bold text-slate-400">/MT</span>
                     </div>
                     <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
-                      Margen: {estimationSnapshot.effectiveBuyRate >= estimationSnapshot.breakEven ? '+' : ''}$
+                      {lang === 'en' ? 'Margin:' : (lang === 'fr' ? 'Marge :' : 'Margen:')} {estimationSnapshot.effectiveBuyRate >= estimationSnapshot.breakEven ? '+' : ''}$
                       {(estimationSnapshot.effectiveBuyRate - estimationSnapshot.breakEven).toFixed(2)} /MT
                     </p>
                   </div>
@@ -5082,11 +5102,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </p>
                       {estimationSnapshot.dwt > 0 && estimationSnapshot.dwt < 15000 ? (
                         <span className="text-[9px] font-mono text-slate-500 font-bold" title="OPEX diario de referencia (Cost-Plus)">
-                          OPEX: ${Math.round(estimationSnapshot.dailyOpex).toLocaleString()}/d
+                          OPEX: ${Math.round(estimationSnapshot.dailyOpex).toLocaleString()}/{lang === 'en' ? 'd' : (lang === 'fr' ? 'j' : 'd')}
                         </span>
                       ) : (
                         <span className="text-[9px] font-mono text-slate-400">
-                          Obj: ${Math.round(estimationSnapshot.tceTarget).toLocaleString()}
+                          {lang === 'en' ? 'Target:' : (lang === 'fr' ? 'Obj :' : 'Obj:')} ${Math.round(estimationSnapshot.tceTarget).toLocaleString()}
                         </span>
                       )}
                     </div>
@@ -5094,7 +5114,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <span className="text-lg font-black font-mono text-indigo-700">
                         ${Math.round(estimationSnapshot.tceDaily).toLocaleString()}
                       </span>
-                      <span className="text-[10px] font-bold text-slate-400">USD/d</span>
+                      <span className="text-[10px] font-bold text-slate-400">{lang === 'en' ? 'USD/d' : (lang === 'fr' ? 'USD/j' : 'USD/d')}</span>
                     </div>
                     {estimationSnapshot.tceDaily <= 0 ? (
                       <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
@@ -5106,7 +5126,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         const isPos = netCash >= 0;
                         return (
                           <p className={`text-[10px] font-bold mt-0.5 ${isPos ? 'text-emerald-700' : 'text-rose-700'}`}>
-                            {isPos ? '▲ +' : '▼ -'}${Math.round(Math.abs(netCash)).toLocaleString()} USD/d {tPortal('caja neta (TCE - OPEX)', lang)}
+                            {isPos ? '▲ +' : '▼ -'}${Math.round(Math.abs(netCash)).toLocaleString()} {lang === 'en' ? 'USD/d' : (lang === 'fr' ? 'USD/j' : 'USD/d')} {tPortal('caja neta (TCE - OPEX)', lang)}
                           </p>
                         );
                       })()
@@ -5117,7 +5137,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         }`}
                       >
                         {estimationSnapshot.tceSpread >= 0 ? '▲ +' : '▼ '}
-                        ${Math.round(estimationSnapshot.tceSpread).toLocaleString()} USD/d vs objetivo
+                        ${Math.round(estimationSnapshot.tceSpread).toLocaleString()} {lang === 'en' ? 'USD/d' : (lang === 'fr' ? 'USD/j' : 'USD/d')} {lang === 'en' ? 'vs target' : (lang === 'fr' ? 'vs objectif' : 'vs objetivo')}
                       </p>
                     )}
                   </div>
@@ -5130,10 +5150,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <span className="text-lg font-black font-mono text-slate-900">
                         {estimationSnapshot.totalDays.toFixed(1)}
                       </span>
-                      <span className="text-[10px] font-bold text-slate-400">días</span>
+                      <span className="text-[10px] font-bold text-slate-400">{lang === 'en' ? 'days' : (lang === 'fr' ? 'jours' : 'días')}</span>
                     </div>
                     <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
-                      Mar: {estimationSnapshot.daysLaden.toFixed(1)}d · Pto: {estimationSnapshot.daysPort.toFixed(1)}d · Lastre: {estimationSnapshot.daysBallast.toFixed(1)}d
+                      {lang === 'en'
+                        ? `Sea: ${estimationSnapshot.daysLaden.toFixed(1)}d · Port: ${estimationSnapshot.daysPort.toFixed(1)}d · Ballast: ${estimationSnapshot.daysBallast.toFixed(1)}d`
+                        : (lang === 'fr'
+                          ? `Mer : ${estimationSnapshot.daysLaden.toFixed(1)}j · Port : ${estimationSnapshot.daysPort.toFixed(1)}j · Lest : ${estimationSnapshot.daysBallast.toFixed(1)}j`
+                          : `Mar: ${estimationSnapshot.daysLaden.toFixed(1)}d · Pto: ${estimationSnapshot.daysPort.toFixed(1)}d · Lastre: ${estimationSnapshot.daysBallast.toFixed(1)}d`)}
                     </p>
                   </div>
                 </div>
@@ -5219,7 +5243,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </div>
                       <p className="text-[10px] leading-tight font-mono">
                         {estimationSnapshot.distBallast > 0
-                          ? `${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM (${estimationSnapshot.daysBallast.toFixed(1)}d) ${estimationSnapshot.hasBallastRisk ? '⚠️' : ''}`
+                          ? `${Math.round(estimationSnapshot.distBallast).toLocaleString()} NM (${estimationSnapshot.daysBallast.toFixed(1)}${lang === 'en' ? 'd' : (lang === 'fr' ? 'j' : 'd')}) ${estimationSnapshot.hasBallastRisk ? '⚠️' : ''}`
                           : tPortal('Ruta directa sin reposicionamiento.', lang)}
                       </p>
                     </div>
@@ -5387,19 +5411,19 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
                     {tPortal('Radar POL:', lang)} {selectedPol?.name || 'Algeciras'} ({radarRadius} NM)
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title={lang === 'en' ? "Shipowners with active account in Shipowner Portal" : "Armadores con cuenta activa en Portal del Armador"}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title={lang === 'en' ? "Shipowners with active account in Shipowner Portal" : (lang === 'fr' ? "Armateurs avec compte actif sur le Portail Armateur" : "Armadores con cuenta activa en Portal del Armador")}>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                     {tPortal('Portal', lang)} ({radarSummary?.portal_owner_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200" title={lang === 'en' ? "Contacts in CRM with verified corporate email" : "Contactos en CRM con email corporativo verificado"}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200" title={lang === 'en' ? "Contacts in CRM with verified corporate email" : (lang === 'fr' ? "Contacts dans le CRM avec e-mail d'entreprise vérifié" : "Contactos en CRM con email corporativo verificado")}>
                     <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
                     {tPortal('CRM Email', lang)} ({radarSummary?.crm_email_ready_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title={lang === 'en' ? "Companies in CRM without registered email" : "Empresas en CRM sin email registrado"}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200" title={lang === 'en' ? "Companies in CRM without registered email" : (lang === 'fr' ? "Entreprises dans le CRM sans e-mail enregistré" : "Empresas en CRM sin email registrado")}>
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                     {tPortal('Sin Email', lang)} ({radarSummary?.crm_owner_no_email_count ?? 0})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title={lang === 'en' ? "Vessels without associated shipowner in database" : "Buques sin empresa armadora asociada en base de datos"}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200" title={lang === 'en' ? "Vessels without associated shipowner in database" : (lang === 'fr' ? "Navires sans armateur associé dans la base de données" : "Buques sin empresa armadora asociada en base de datos")}>
                     <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                     {tPortal('Sin Vincular', lang)} ({radarSummary?.unlinked_count ?? 0})
                   </span>
@@ -5410,24 +5434,24 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                     Total: {fleetAisCounts.total}
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200" title={lang === 'en' ? 'Laden vessels' : 'Buques cargados'}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200" title={lang === 'en' ? 'Laden vessels' : (lang === 'fr' ? 'Navires en charge' : 'Buques cargados')}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#10b981' }}></span>
                     {tPortal('Cargados', lang)} ({fleetAisCounts.laden})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200" title={lang === 'en' ? 'Vessels in ballast' : 'Buques en lastre'}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200" title={lang === 'en' ? 'Vessels in ballast' : (lang === 'fr' ? 'Navires sur lest' : 'Buques en lastre')}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#2563eb' }}></span>
                     {tPortal('En lastre', lang)} ({fleetAisCounts.ballast})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title={lang === 'en' ? 'Anchored vessels' : 'Buques fondeados'}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title={lang === 'en' ? 'Anchored vessels' : (lang === 'fr' ? 'Navires en rade' : 'Buques fondeados')}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#f59e0b' }}></span>
                     {tPortal('Fondeados', lang)} ({fleetAisCounts.anchored})
                   </span>
-                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200" title={lang === 'en' ? 'Moored vessels' : 'Buques atracados'}>
+                  <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200" title={lang === 'en' ? 'Moored vessels' : (lang === 'fr' ? 'Navires à quai' : 'Buques atracados')}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#4f46e5' }}></span>
                     {tPortal('Atracados', lang)} ({fleetAisCounts.moored})
                   </span>
                   {fleetAisCounts.unknown > 0 && (
-                    <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200" title={lang === 'en' ? 'Vessels without AIS' : 'Buques sin telemetría AIS'}>
+                    <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200" title={lang === 'en' ? 'Vessels without AIS' : (lang === 'fr' ? 'Navires sans AIS' : 'Buques sin telemetría AIS')}>
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#64748b' }}></span>
                       {tPortal('Sin AIS', lang)} ({fleetAisCounts.unknown})
                     </span>
@@ -5532,7 +5556,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           type="text"
                           value={polQuery}
                           onChange={(e) => handlePolQueryChange(e.target.value)}
-                          placeholder={selectedPol ? `${selectedPol.name} (${selectedPol.country_code || selectedPol.unlocode || ''}) - ${tPortal('Buscar otro puerto...', lang)}` : tPortal('Buscar puerto POL (ej: Algeciras, Rotterdam)...', lang)}
+                          placeholder={selectedPol ? `${selectedPol.name} (${selectedPol.country_code || selectedPol.unlocode || ''}) - ${tPortal('Buscar otro puerto...', lang)}` : (lang === 'fr' ? 'Rechercher port POL (ex : Algésiras, Rotterdam)...' : tPortal('Buscar puerto POL (ej: Algeciras, Rotterdam)...', lang))}
                           className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 font-semibold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
                         />
                         {isSearchingPorts && (
@@ -5622,7 +5646,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         <label className="block text-[10px] font-bold text-slate-500 uppercase">Min DWT</label>
                         <input
                           type="number"
-                          placeholder="Ej: 20000"
+                          placeholder={lang === 'en' ? 'e.g. 20000' : (lang === 'fr' ? 'Ex : 20000' : 'Ej: 20000')}
                           value={radarMinDwt}
                           onChange={(e) => setRadarMinDwt(e.target.value)}
                           className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
@@ -5632,7 +5656,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         <label className="block text-[10px] font-bold text-slate-500 uppercase">Max DWT</label>
                         <input
                           type="number"
-                          placeholder="Ej: 80000"
+                          placeholder={lang === 'en' ? 'e.g. 80000' : (lang === 'fr' ? 'Ex : 80000' : 'Ej: 80000')}
                           value={radarMaxDwt}
                           onChange={(e) => setRadarMaxDwt(e.target.value)}
                           className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
@@ -5643,7 +5667,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         <input
                           type="number"
                           step="0.1"
-                          placeholder="Ej: 13.5"
+                          placeholder={lang === 'en' ? 'e.g. 13.5' : (lang === 'fr' ? 'Ex : 13.5' : 'Ej: 13.5')}
                           value={radarMaxDraft}
                           onChange={(e) => setRadarMaxDraft(e.target.value)}
                           className="w-full mt-0.5 px-2 py-1.5 bg-white border border-slate-200 rounded text-xs text-slate-900 placeholder:text-slate-400 font-mono"
@@ -5780,7 +5804,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </div>
                     ) : radarVessels.length === 0 ? (
                       <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-xl text-slate-400 space-y-1">
-                        <p className="text-sm font-semibold text-slate-600">{lang === 'en' ? `No vessels detected within ${radarRadius} NM` : `No se detectaron buques en ${radarRadius} NM`}</p>
+                        <p className="text-sm font-semibold text-slate-600">{lang === 'en' ? `No vessels detected within ${radarRadius} NM` : (lang === 'fr' ? `Aucun navire détecté dans un rayon de ${radarRadius} NM` : `No se detectaron buques en ${radarRadius} NM`)}</p>
                         <p className="text-xs text-slate-400">{tPortal('Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.', lang)}</p>
                       </div>
                     ) : (
@@ -6003,7 +6027,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           type="text"
                           value={fleetSearchQuery}
                           onChange={(e) => setFleetSearchQuery(e.target.value)}
-                          placeholder={tPortal('Buscar buque, IMO, puerto o destino...', lang)}
+                          placeholder={lang === 'fr' ? 'Rechercher navire, IMO, port ou destination...' : tPortal('Buscar buque, IMO, puerto o destino...', lang)}
                           className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 font-medium placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
                         />
                         {fleetSearchQuery && (
@@ -6024,7 +6048,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         className="px-3 py-1.5 rounded-lg text-xs font-bold !bg-blue-600 hover:!bg-blue-700 !text-white transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
                       >
                         <span>+</span>
-                        <span>{tPortal('Alta Buque (IMO)', lang)}</span>
+                        <span>{lang === 'fr' ? '+ Ajouter Navire (IMO)' : tPortal('Alta Buque (IMO)', lang)}</span>
                       </button>
                     </div>
 
@@ -6155,7 +6179,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             filterCategory === 'EN_OPERATIVA' ? 'bg-amber-600 text-white shadow-2xs' : 'text-amber-700 hover:text-amber-900'
                           }`}
                         >
-                          Operativa ({fleetStatusCounts.operationalCount})
+                          {lang === 'en' ? 'Operating' : (lang === 'fr' ? 'En opération' : 'Operativa')} ({fleetStatusCounts.operationalCount})
                         </button>
                       </div>
                     </div>
@@ -6191,7 +6215,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               <span className="text-[10px] font-mono text-slate-500 font-semibold">IMO {v.imoNumber}</span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              {v.dwtRangeLabel} · {v.vesselType} · {v.flag ? `Pabellón ${v.flag}` : 'Pabellón Internacional'}
+                              {v.dwtRangeLabel} · {v.vesselType} · {v.flag ? `${lang === 'en' ? 'Flag' : (lang === 'fr' ? 'Pavillon' : 'Pabellón')} ${v.flag}` : (lang === 'en' ? 'International Flag' : (lang === 'fr' ? 'Pavillon International' : 'Pabellón Internacional'))}
                             </p>
                           </div>
 
@@ -6203,7 +6227,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 return (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200 inline-flex items-center gap-1">
                                     <span>○</span>
-                                    <span>{tPortal('Sin AIS', lang)}</span>
+                                    <span>{lang === 'en' ? 'NO AIS' : (lang === 'fr' ? 'SANS AIS' : 'Sin AIS')}</span>
                                   </span>
                                 );
                               }
@@ -6222,10 +6246,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 colorClass = 'bg-emerald-50 text-emerald-800 border-emerald-200';
                                 dotIcon = '🟢';
                               }
+                              const statusLabelDisplay = lang === 'fr'
+                                ? (intel.operationalState === 'MOORED' ? 'À QUAI' : (intel.operationalState === 'ANCHORED' ? 'EN RADE' : (intel.loadCondition === 'BALLAST' ? 'SUR LEST' : (intel.loadCondition === 'LADEN' || intel.loadCondition === 'PART_LADEN' ? 'EN CHARGE' : 'EN MER'))))
+                                : intel.statusLabel;
                               return (
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border inline-flex items-center gap-1 ${colorClass}`}>
                                   <span>{dotIcon}</span>
-                                  <span>{intel.statusLabel}</span>
+                                  <span>{statusLabelDisplay}</span>
                                 </span>
                               );
                             })()}
@@ -6242,27 +6269,27 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               if (v.commercialAvailability === 'IN_VOYAGE_AIS') {
                                 return (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300">
-                                    En viaje (AIS)
+                                    {lang === 'en' ? 'In voyage (AIS)' : (lang === 'fr' ? 'EN MER' : 'En viaje (AIS)')}
                                   </span>
                                 );
                               }
                               if (v.commercialAvailability === 'CANDIDATE_OPEN_AIS') {
                                 return (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-cyan-50 text-cyan-800 border border-cyan-200">
-                                    Posible Open (AIS)
+                                    {lang === 'en' ? 'Candidate Open (AIS)' : (lang === 'fr' ? 'CANDIDAT OPEN' : 'Posible Open (AIS)')}
                                   </span>
                                 );
                               }
                               if (v.commercialAvailability === 'EN_OPERATIVA' || v.statusCategory === 'EN_OPERATIVA') {
                                 return (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
-                                    ▲ EN OPERATIVA
+                                    ▲ {lang === 'en' ? 'OPERATIONAL' : (lang === 'fr' ? 'EN OPÉRATION' : 'EN OPERATIVA')}
                                   </span>
                                 );
                               }
                               return (
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200">
-                                  Sin confirmar
+                                  {lang === 'en' ? 'Unconfirmed' : (lang === 'fr' ? 'NON CONFIRMÉ' : 'Sin confirmar')}
                                 </span>
                               );
                             })()}
@@ -6275,7 +6302,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <div>
                             <div className="flex items-center justify-between text-xs mb-1">
                               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                                {tPortal('Calado AIS', lang)}
+                                {lang === 'fr' ? "TIRANT D'EAU AIS" : tPortal('Calado AIS', lang)}
                               </span>
                               {typeof v.aisIntelligence?.draftPct === 'number' && v.aisIntelligence?.currentDraught && v.aisIntelligence?.maxDraft ? (
                                 <span className="font-mono font-bold text-slate-800 text-[11px]">
@@ -6283,7 +6310,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </span>
                               ) : (
                                 <span className="text-slate-400 italic text-[11px]">
-                                  {tPortal('Calado AIS n/d', lang)}
+                                  {lang === 'en' ? 'AIS draft n/a' : (lang === 'fr' ? "Tirant d'eau AIS n/d" : 'Calado AIS n/d')}
                                 </span>
                               )}
                             </div>
@@ -6320,7 +6347,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </span>
                               ) : (
                                 <span className="text-slate-400 italic">
-                                  {tPortal('Destino n/d', lang)}
+                                  {lang === 'en' ? 'Destination n/a' : (lang === 'fr' ? 'Destination n/d' : 'Destino n/d')}
                                 </span>
                               )}
 
@@ -6348,7 +6375,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
                                 {v.aisIntelligence?.aisAgeMinutes && v.aisIntelligence.aisAgeMinutes > 1440
                                   ? 'AIS >24h'
-                                  : tPortal('Sin AIS reciente', lang)}
+                                  : (lang === 'en' ? 'No recent AIS' : (lang === 'fr' ? 'Sans AIS récent' : 'Sin AIS reciente'))}
                               </span>
                             )}
                           </div>
@@ -6436,7 +6463,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <div className="space-y-2.5 pt-2 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                             <div className="grid grid-cols-2 gap-2 text-xs">
                               <div>
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase">Puerto Open</label>
+                                <label className="block text-[10px] font-bold text-slate-500 uppercase">{lang === 'fr' ? 'PORT OPEN' : tPortal('Puerto Open', lang)}</label>
                                 <input
                                   type="text"
                                   value={editForm.open_port ?? v.openPort}
@@ -6445,7 +6472,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 />
                               </div>
                               <div>
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase">Fecha Open</label>
+                                <label className="block text-[10px] font-bold text-slate-500 uppercase">{lang === 'fr' ? 'DATE OPEN' : tPortal('Fecha Open', lang)}</label>
                                 <input
                                   type="date"
                                   value={editForm.open_date ?? v.openDate}
@@ -6457,7 +6484,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                             <div className="grid grid-cols-2 gap-2 text-xs">
                               <div>
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase">Estado Comercial</label>
+                                <label className="block text-[10px] font-bold text-slate-500 uppercase">{lang === 'fr' ? 'STATUT COMMERCIAL' : tPortal('Estado Comercial', lang)}</label>
                                 <select
                                   value={editForm.commercial_status ?? v.commercialStatus}
                                   onChange={(e) => setEditForm({ ...editForm, commercial_status: e.target.value })}
@@ -6470,9 +6497,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </select>
                               </div>
                               <div>
-                                <label className="block text-[10px] font-bold text-slate-500 uppercase">Zona Pública</label>
+                                <label className="block text-[10px] font-bold text-slate-500 uppercase">{lang === 'fr' ? 'ZONE PUBLIQUE' : tPortal('Zona Pública', lang)}</label>
                                 <input
                                   type="text"
+                                  placeholder={lang === 'en' ? 'Chartering Zone' : (lang === 'fr' ? 'Zone Affrètement' : 'Zona Fletamento')}
                                   value={editForm.public_zone_label ?? v.publicZoneLabel}
                                   onChange={(e) => setEditForm({ ...editForm, public_zone_label: e.target.value })}
                                   className="w-full mt-1 bg-white border border-slate-300 rounded px-2 py-1 text-slate-900 font-medium focus:ring-1 focus:ring-blue-500"
@@ -6481,7 +6509,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </div>
 
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 uppercase">Notas Operativas</label>
+                              <label className="block text-[10px] font-bold text-slate-500 uppercase">{lang === 'fr' ? 'NOTES OPÉRATIONNELLES' : tPortal('Notas Operativas', lang)}</label>
                               <textarea
                                 rows={2}
                                 value={editForm.notes ?? v.notes}
@@ -6496,7 +6524,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 onClick={() => setEditingPosId(null)}
                                 className="px-2.5 py-1 text-xs rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
                               >
-                                Cancelar
+                                {lang === 'en' ? 'Cancel' : (lang === 'fr' ? 'Annuler' : 'Cancelar')}
                               </button>
                               <button
                                 type="button"
@@ -6505,7 +6533,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }}
                                 className="px-3 py-1 text-xs rounded font-bold !bg-blue-600 hover:!bg-blue-700 !text-white cursor-pointer shadow-xs"
                               >
-                                {isSavingEdit ? 'Guardando…' : 'Guardar Cambios'}
+                                {isSavingEdit
+                                  ? (lang === 'en' ? 'Saving…' : (lang === 'fr' ? 'Enregistrement...' : 'Guardando…'))
+                                  : (lang === 'en' ? 'Save Changes' : (lang === 'fr' ? 'Enregistrer' : 'Guardar Cambios'))}
                               </button>
                             </div>
                           </div>
@@ -6513,13 +6543,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
                             {v.isOpenConfirmed ? (
                               <div className="flex items-center justify-between text-slate-600">
-                                <span><strong>Apertura:</strong> {v.openPort}</span>
-                                <span className="font-mono text-slate-900 font-bold">{formatFleetOpenDate(v.openDate, lang) || 'Disponible'}</span>
+                                <span><strong>{lang === 'en' ? 'Opening:' : (lang === 'fr' ? 'Ouverture :' : 'Apertura:')}</strong> {v.openPort}</span>
+                                <span className="font-mono text-slate-900 font-bold">{formatFleetOpenDate(v.openDate, lang) || (lang === 'en' ? 'Available' : 'Disponible')}</span>
                               </div>
                             ) : (
                               <div className="flex items-center justify-between text-slate-500">
-                                <span><strong>Disponibilidad:</strong> Sin confirmar por armador</span>
-                                <span className="font-mono text-slate-400 text-[11px] italic">Pendiente confirmación</span>
+                                <span><strong>{lang === 'en' ? 'Availability:' : (lang === 'fr' ? 'Disponibilité :' : 'Disponibilidad:')}</strong> {lang === 'en' ? 'Unconfirmed by owner' : (lang === 'fr' ? "Non confirmée par l'armateur" : 'Sin confirmar por armador')}</span>
+                                <span className="font-mono text-slate-400 text-[11px] italic">{lang === 'en' ? 'Awaiting confirmation' : (lang === 'fr' ? 'En attente de confirmation' : 'Pendiente confirmación')}</span>
                               </div>
                             )}
 
@@ -6575,7 +6605,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             {/* Card actions */}
                             <div className="flex items-center justify-between pt-1">
                               <span className="text-[10px] text-slate-400">
-                                Actualizado: {v.updatedAt ? new Date(v.updatedAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'es-ES') : tPortal('Hoy', lang)}
+                                {lang === 'en' ? 'Updated:' : (lang === 'fr' ? 'Mis à jour :' : 'Actualizado:')} {v.updatedAt ? new Date(v.updatedAt).toLocaleDateString(lang === 'en' ? 'en-US' : (lang === 'fr' ? 'fr-FR' : 'es-ES')) : tPortal('Hoy', lang)}
                               </span>
                               <div className="flex items-center gap-2">
                                 {v.statusCategory === 'EN_OPERATIVA' && (
@@ -6600,10 +6630,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     handleFocusVessel(v);
                                   }}
                                   className="text-slate-600 hover:text-blue-600 font-bold text-xs flex items-center gap-1 cursor-pointer"
-                                  title="Enfocar en Globo 3D con zoom a muelles"
+                                  title={lang === 'en' ? "Focus on 3D Globe with berth zoom" : (lang === 'fr' ? "Centrer sur le Globe 3D avec zoom aux quais" : "Enfocar en Globo 3D con zoom a muelles")}
                                 >
                                   <span>🌍</span>
-                                  <span>Ver en Globo</span>
+                                  <span>{lang === 'en' ? 'Focus on Globe' : (lang === 'fr' ? 'Voir sur le Globe' : 'Ver en Globo')}</span>
                                 </button>
                                 <button
                                   type="button"
@@ -6621,7 +6651,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   className="text-blue-600 hover:text-blue-700 font-bold text-xs flex items-center gap-1 cursor-pointer"
                                 >
                                   <span>✏️</span>
-                                  <span>Edición Rápida</span>
+                                  <span>{lang === 'en' ? 'Quick Edit' : (lang === 'fr' ? 'Édition Rapide' : 'Edición Rápida')}</span>
                                 </button>
                               </div>
                             </div>
@@ -6789,7 +6819,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   )}
                                   <div>
                                     <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
-                                      <span>{inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? 'Cargador Verificado · Doble Ciego' : inq.chartererName}</span>
+                                      <span>{inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? (lang === 'en' ? 'Verified Charterer · Double Blind' : (lang === 'fr' ? 'Affréteur Vérifié · Double Aveugle' : 'Cargador Verificado · Doble Ciego')) : inq.chartererName}</span>
                                       {(inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId) && (
                                         <span className="text-[9px] px-1.5 py-0.2 rounded font-black bg-indigo-100 text-indigo-900 border border-indigo-200">
                                           Solicitud de Bróker · Doble Ciego
@@ -6959,7 +6989,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="text-base font-black text-slate-900 truncate">
-                                {inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? 'Cargador Verificado · Doble Ciego' : inq.chartererName}
+                                {inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId ? (lang === 'en' ? 'Verified Charterer · Double Blind' : (lang === 'fr' ? 'Affréteur Vérifié · Double Aveugle' : 'Cargador Verificado · Doble Ciego')) : inq.chartererName}
                               </h3>
                               {(inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId) && (
                                 <span className="text-[10px] px-2 py-0.5 rounded font-black bg-indigo-100 text-indigo-900 border border-indigo-200 shrink-0">

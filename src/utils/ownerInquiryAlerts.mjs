@@ -122,10 +122,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (prevSig && !prevHadMandate && hasMandate) {
     return {
       type: 'MANDATE_ATTACHED',
-      title: { es: 'Mandato adjuntado', en: 'Mandate proof attached' },
+      title: { es: 'Mandato adjuntado', en: 'Mandate proof attached', fr: 'Mandat joint' },
       description: {
         es: 'El cargador adjuntó comprobante de mandato de fletamento',
-        en: 'Charterer attached verifiable chartering mandate proof'
+        en: 'Charterer attached verifiable chartering mandate proof',
+        fr: "L'affréteur a joint un justificatif de mandat d'affrètement."
       },
       filterId: inq.status === 'BLOCKED' ? 'BLOCKED' : (inq.status || 'ALL')
     };
@@ -134,10 +135,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (st === 'ACCEPTED_PENDING_OWNER' || cr === 'ACCEPTED_PENDING_OWNER') {
     return {
       type: 'OFFER_ACCEPTED',
-      title: { es: 'Oferta aceptada por cargador', en: 'Offer accepted by charterer' },
+      title: { es: 'Oferta aceptada por cargador', en: 'Offer accepted by charterer', fr: "Offre acceptée par l'affréteur" },
       description: {
         es: 'El cargador aceptó las condiciones de cotización. Cierre pendiente de tu confirmación',
-        en: 'Charterer accepted quotation terms. Closing awaits your confirmation'
+        en: 'Charterer accepted quotation terms. Closing awaits your confirmation',
+        fr: "L'affréteur a accepté les conditions de cotation. Conclusion en attente de votre confirmation."
       },
       filterId: 'ACCEPTED_PENDING_OWNER'
     };
@@ -146,10 +148,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (st === 'COUNTER_OFFER' || cr === 'COUNTER_OFFER') {
     return {
       type: 'COUNTER_OFFER',
-      title: { es: 'Contraoferta recibida', en: 'Counter-offer received' },
+      title: { es: 'Contraoferta recibida', en: 'Counter-offer received', fr: 'Contre-offre reçue' },
       description: {
         es: 'El cargador ha propuesto una tarifa de flete alternativa',
-        en: 'Charterer proposed an alternative freight rate'
+        en: 'Charterer proposed an alternative freight rate',
+        fr: "L'affréteur a proposé un taux de fret alternatif."
       },
       filterId: 'COUNTER_OFFER'
     };
@@ -158,10 +161,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (st === 'CONTACT_UNLOCKED' || cr === 'CONTACT_UNLOCKED') {
     return {
       type: 'CONTACT_UNLOCKED',
-      title: { es: 'Contacto comercial abierto', en: 'Commercial contact unlocked' },
+      title: { es: 'Contacto comercial abierto', en: 'Commercial contact unlocked', fr: 'Contact commercial débloqué' },
       description: {
         es: 'Se han desbloqueado los datos de contacto directo de la contraparte',
-        en: 'Direct counterpart commercial contact details are now unlocked'
+        en: 'Direct counterpart commercial contact details are now unlocked',
+        fr: 'Les coordonnées de contact direct de la contrepartie sont débloquées.'
       },
       filterId: 'CONTACT_UNLOCKED'
     };
@@ -170,10 +174,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (st === 'DECLINED' || cr === 'DECLINED') {
     return {
       type: 'OFFER_DECLINED',
-      title: { es: 'Oferta descartada', en: 'Offer declined' },
+      title: { es: 'Oferta descartada', en: 'Offer declined', fr: 'Offre déclinée' },
       description: {
         es: 'El cargador declinó la cotización de flete enviada',
-        en: 'Charterer declined the submitted freight quotation'
+        en: 'Charterer declined the submitted freight quotation',
+        fr: "L'affréteur a décliné la cotation de fret envoyée."
       },
       filterId: 'DECLINED'
     };
@@ -182,10 +187,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   if (!prevSig && st === 'PENDING') {
     return {
       type: 'NEW_INQUIRY',
-      title: { es: 'Nueva consulta de carga', en: 'New cargo inquiry' },
+      title: { es: 'Nueva consulta de carga', en: 'New cargo inquiry', fr: 'Nouvelle demande de cargaison' },
       description: {
         es: 'Nueva solicitud pendiente de cotización y vetting operativo',
-        en: 'New cargo inquiry pending quote and operational vetting'
+        en: 'New cargo inquiry pending quote and operational vetting',
+        fr: 'Nouvelle demande en attente de cotation et de vetting opérationnel.'
       },
       filterId: 'PENDING'
     };
@@ -193,10 +199,11 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
 
   return {
     type: 'STATUS_UPDATED',
-    title: { es: 'Estado actualizado', en: 'Status updated' },
+    title: { es: 'Estado actualizado', en: 'Status updated', fr: 'Statut mis à jour' },
     description: {
       es: `Consulta actualizada a estado ${st || 'actual'}`,
-      en: `Inquiry status updated to ${st || 'current'}`
+      en: `Inquiry status updated to ${st || 'current'}`,
+      fr: `Demande mise à jour au statut ${st || 'actuel'}`
     },
     filterId: inq.status || 'ALL'
   };
@@ -206,18 +213,22 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
  * Returns formatted relative time (e.g. "Hace 5 min" or "5 min ago")
  */
 export function formatRelativeTime(dateStringOrTimestamp, lang = 'es') {
-  if (!dateStringOrTimestamp) return lang === 'en' ? 'Recently' : 'Recientemente';
+  const l = String(lang || 'es').toLowerCase();
+  const isEn = l.startsWith('en');
+  const isFr = l.startsWith('fr');
+
+  if (!dateStringOrTimestamp) return isEn ? 'Recently' : (isFr ? 'Récemment' : 'Recientemente');
   const time = new Date(dateStringOrTimestamp).getTime();
-  if (isNaN(time)) return lang === 'en' ? 'Recently' : 'Recientemente';
+  if (isNaN(time)) return isEn ? 'Recently' : (isFr ? 'Récemment' : 'Recientemente');
   const diffSec = Math.floor((Date.now() - time) / 1000);
 
-  if (diffSec < 45) return lang === 'en' ? 'Just now' : 'Ahora';
+  if (diffSec < 45) return isEn ? 'Just now' : (isFr ? "À l'instant" : 'Ahora');
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return lang === 'en' ? `${diffMin}m ago` : `Hace ${diffMin} min`;
+  if (diffMin < 60) return isEn ? `${diffMin}m ago` : (isFr ? `Il y a ${diffMin} min` : `Hace ${diffMin} min`);
   const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return lang === 'en' ? `${diffHours}h ago` : `Hace ${diffHours} h`;
+  if (diffHours < 24) return isEn ? `${diffHours}h ago` : (isFr ? `Il y a ${diffHours} h` : `Hace ${diffHours} h`);
   const diffDays = Math.floor(diffHours / 24);
-  return lang === 'en' ? `${diffDays}d ago` : `Hace ${diffDays} d`;
+  return isEn ? `${diffDays}d ago` : (isFr ? `Il y a ${diffDays} j` : `Hace ${diffDays} d`);
 }
 
 /**
@@ -253,7 +264,9 @@ export function getOwnerInquiryAlerts(inquiries = [], seenMap = null) {
       const timestamp = inq.updatedAt || inq.counterOfferAt || inq.acceptedByChartererAt || inq.createdAt || inq.created_at || Date.now();
       const route = `${inq.polName || inq.pol_name || inq.loadPort || inq.load_port || 'POL'} → ${inq.podName || inq.pod_name || inq.dischargePort || inq.discharge_port || 'POD'}`;
       const cargo = inq.cargoProduct || inq.cargo_product || inq.cargoName || inq.cargo_name || 'Carga';
-      const company = inq.chartererName || inq.charterer_name || inq.chartererCompanyName || inq.charterer_company_name || inq.chartererCompany || 'Charterer';
+      const isBrokerRfq = Boolean(inq.isBrokerRfq || inq.sourceType === 'BROKER_RFQ' || inq.brokerFixtureId);
+      const defaultChartererName = isBrokerRfq ? 'Cargador Verificado · Doble Ciego' : 'Charterer';
+      const company = inq.chartererName || inq.charterer_name || inq.chartererCompanyName || inq.charterer_company_name || inq.chartererCompany || defaultChartererName;
 
       alerts.push({
         inquiryId: inq.id,
@@ -265,6 +278,7 @@ export function getOwnerInquiryAlerts(inquiries = [], seenMap = null) {
         route,
         cargo,
         company,
+        isBrokerRfq,
         isNew,
         currentSignature: currentSig
       });
