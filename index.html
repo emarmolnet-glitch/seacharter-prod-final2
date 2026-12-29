@@ -13400,8 +13400,8 @@
                             const currentPreloginLang = getPreloginLanguage();
                             btn.className = 'header-auth-btn transition-all duration-150 cursor-pointer select-none focus:outline-none';
                             btn.style.cssText = 'height: 32px; border-radius: 9999px; background: rgba(255, 255, 255, 0.08) !important; background-color: rgba(255, 255, 255, 0.08) !important; border: 1px solid rgba(255, 255, 255, 0.22) !important; color: #f8fafc !important; -webkit-text-fill-color: #f8fafc !important; font-size: 12px; font-weight: 600; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center;';
-                            btn.setAttribute('title', currentPreloginLang === 'en' ? 'Sign in directly with email and password' : 'Iniciar sesión directa con email y contraseña');
-                            btn.textContent = currentPreloginLang === 'en' ? 'Login' : 'Acceder';
+                            btn.setAttribute('title', currentPreloginLang === 'en' ? 'Sign in directly with email and password' : (currentPreloginLang === 'fr' ? 'Connectez-vous directement avec e-mail et mot de passe' : 'Iniciar sesión directa con email y contraseña'));
+                            btn.textContent = currentPreloginLang === 'en' ? 'Login' : (currentPreloginLang === 'fr' ? 'Connexion' : 'Acceder');
                             if (menu) {
                                 menu.classList.add('hidden');
                                 menu.style.display = 'none';
@@ -13500,7 +13500,10 @@
                         const toggleBtn = document.getElementById('login-toggle-password-btn');
                         if (toggleBtn) {
                             toggleBtn.textContent = '👁️‍🗨️';
-                            toggleBtn.setAttribute('title', 'Mostrar contraseña');
+                            const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                            const isEn = String(activeL).toLowerCase().startsWith('en');
+                            const isFr = String(activeL).toLowerCase().startsWith('fr');
+                            toggleBtn.setAttribute('title', isEn ? 'Show password' : (isFr ? 'Afficher le mot de passe' : 'Mostrar contraseña'));
                         }
 
                         const errorEl = document.getElementById('login-error-msg');
@@ -13514,6 +13517,11 @@
                             regErrorEl.textContent = '';
                             regErrorEl.classList.add('hidden');
                         }
+
+                        try {
+                            const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                            window.applyPreloginScreenLanguage?.(curL);
+                        } catch (_) {}
                     };
 
                     window.openDirectLoginModal = function() {

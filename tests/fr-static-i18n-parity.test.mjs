@@ -414,7 +414,12 @@ test('12. Automated code guard: zero tr() calls, zero broken backticks, zero Eng
     'téléchargement', 'téléchargeur', 'météo à port', 'agents du destin',
     'bateau haut', 'cher opex', 'demandes de mères', '(C/P) (C/P)',
     'traumatisme', 'mst', 'std', 'scrubber active', 'without scrubber',
-    'traffic in area', 'technical justification', 'validation pending'
+    'traffic in area', 'technical justification', 'validation pending',
+    'cuillère', 'bonne affaire', 'panne de réservoir', 'panne de carburant',
+    'voiture', 'postuler', "filtres d'audit flottants", 'densité du tableau de bord',
+    'jours de repos', 'capacité de saisie', 'entrées et sorties gratuites',
+    'pont de données', 'gestionnaire de fichiers', "attendre l'ancrage",
+    "temps d'attente de l'ancre", "temps d'attente d'ancrage"
   ];
 
   for (const filePath of filesToCheck) {

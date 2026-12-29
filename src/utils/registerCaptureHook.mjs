@@ -872,6 +872,10 @@ export function openRegisterModal({ role, email, ref, company, trial, initialTab
     window.resetDirectLoginForm();
   }
   modal.classList.remove('hidden');
+  if (typeof window !== 'undefined' && typeof window.applyPreloginScreenLanguage === 'function') {
+    const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+    try { window.applyPreloginScreenLanguage(curL); } catch (_) {}
+  }
 }
 
 /**
