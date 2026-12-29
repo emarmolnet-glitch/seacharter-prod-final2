@@ -740,7 +740,173 @@ export function ensureRegisterModalElement() {
   const logForm = modal.querySelector('#seacharter-login-form');
   if (logForm) logForm.onsubmit = handleLoginFormSubmit;
 
+  const curL = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+  if (curL && curL !== 'es') {
+    translateRegisterModal(curL);
+  }
+  if (typeof window !== 'undefined' && typeof window.applyPreloginScreenLanguage === 'function') {
+    try { window.applyPreloginScreenLanguage(curL); } catch (_) {}
+  }
+
   return modal;
+}
+
+/**
+ * Traduce los elementos del modal de registro/login según el idioma activo (es, en, fr).
+ */
+export function translateRegisterModal(lang) {
+  if (typeof document === 'undefined') return;
+  const modal = document.getElementById('seacharter-register-modal');
+  if (!modal) return;
+
+  const targetLang = (lang && String(lang).toLowerCase().startsWith('en'))
+    ? 'en'
+    : ((lang && String(lang).toLowerCase().startsWith('fr'))
+    ? 'fr'
+    : ((lang && String(lang).toLowerCase().startsWith('es'))
+    ? 'es'
+    : ((typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && String(window.getActiveLanguage()).toLowerCase().startsWith('fr'))
+    ? 'fr'
+    : ((typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && String(window.getActiveLanguage()).toLowerCase().startsWith('en'))
+    ? 'en'
+    : ((typeof window !== 'undefined' && window.getPreloginLanguage?.()) || 'es')))));
+
+  const isEn = targetLang === 'en';
+  const isFr = targetLang === 'fr';
+
+  const modalTitle = modal.querySelector('#seacharter-register-modal-title');
+  const headerBadge = modalTitle?.previousElementSibling || modal.querySelector('.bg-indigo-500\\/20.text-indigo-200, span.uppercase.tracking-wider');
+  if (headerBadge) {
+    headerBadge.textContent = isEn ? 'QUICK ACCESS · SEACHARTER CORE PRO' : (isFr ? 'INSCRIPTION RAPIDE · SEACHARTER CORE PRO' : 'ALTA RÁPIDA · SEACHARTER CORE PRO');
+  }
+  if (modalTitle) {
+    modalTitle.textContent = isEn ? 'Professional Platform Access' : (isFr ? 'Accès Professionnel à la Plateforme' : 'Acceso Profesional a la Plataforma');
+  }
+
+  const tabRegister = modal.querySelector('#tab-btn-register');
+  if (tabRegister) {
+    tabRegister.textContent = isEn ? 'Create Account / Register' : (isFr ? 'Créer un Compte / Inscription' : 'Crear Cuenta / Registro');
+  }
+  const tabLogin = modal.querySelector('#tab-btn-login');
+  if (tabLogin) {
+    tabLogin.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Iniciar Sesión');
+  }
+
+  const regEmailLabel = modal.querySelector('label[for="register-input-email"]');
+  if (regEmailLabel) {
+    regEmailLabel.textContent = isEn ? 'CORPORATE EMAIL *' : (isFr ? 'E-MAIL PROFESSIONNEL *' : 'CORREO ELECTRÓNICO CORPORATIVO *');
+  }
+  const regEmailInput = modal.querySelector('#register-input-email');
+  if (regEmailInput) {
+    regEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : (isFr ? 'exemple@entreprise.com' : 'ejemplo@empresa.com'));
+  }
+
+  const regPwLabel = modal.querySelector('label[for="register-input-password"]');
+  if (regPwLabel) {
+    regPwLabel.textContent = isEn ? 'ACCESS PASSWORD *' : (isFr ? 'MOT DE PASSE D\'ACCÈS *' : 'CONTRASEÑA DE ACCESO *');
+  }
+  const regPwInput = modal.querySelector('#register-input-password');
+  if (regPwInput) {
+    regPwInput.setAttribute('placeholder', isEn ? 'Minimum 6 characters' : (isFr ? 'Minimum 6 caractères' : 'Mínimo 6 caracteres'));
+  }
+
+  const regNameLabel = modal.querySelector('label[for="register-input-fullname"]');
+  if (regNameLabel) {
+    regNameLabel.textContent = isEn ? 'FULL NAME / COMPANY' : (isFr ? 'NOM COMPLET / ENTREPRISE' : 'NOMBRE COMPLETO / EMPRESA');
+  }
+  const regNameInput = modal.querySelector('#register-input-fullname');
+  if (regNameInput) {
+    regNameInput.setAttribute('placeholder', isEn ? 'Your name or company' : (isFr ? 'Votre nom ou raison sociale' : 'Tu nombre o razón social'));
+  }
+
+  const regRoleLabel = modal.querySelector('label[for="register-select-role"]');
+  if (regRoleLabel) {
+    regRoleLabel.textContent = isEn ? 'ASSIGNED OPERATIONAL ROLE *' : (isFr ? 'PROFIL OPÉRATIONNEL ASSIGNÉ *' : 'PERFIL OPERATIVO ASIGNADO *');
+  }
+
+  const roleSelect = modal.querySelector('#register-select-role');
+  if (roleSelect && roleSelect.options) {
+    for (let i = 0; i < roleSelect.options.length; i++) {
+      const opt = roleSelect.options[i];
+      if (opt.value === 'AGENT') {
+        opt.textContent = isEn ? 'Port Agent / Agency (Agent Portal)' : (isFr ? 'Consignataire / Agence Portuaire (Portail Consignataire)' : 'Consignatario / Agencia Portuaria (Portal Consignatario)');
+      } else if (opt.value === 'OWNER') {
+        opt.textContent = isEn ? 'Shipowner / Vessel Operator (Owner Portal)' : (isFr ? 'Armateur / Propriétaire de Navires (Portail Armateur)' : 'Armador / Propietario de Buques (Portal Armador)');
+      } else if (opt.value === 'CHARTERER') {
+        opt.textContent = isEn ? 'Charterer / Shipper (Charterer Portal)' : (isFr ? 'Chargeur / Affréteur (Portail Affréteur)' : 'Cargador / Fletador (Portal Cargador)');
+      } else if (opt.value === 'BROKER') {
+        opt.textContent = isEn ? 'Maritime Broker (Broker Vault Desk)' : (isFr ? 'Courtier Maritime (Bureau Coffre-Fort Courtier)' : 'Bróker Marítimo (Mesa Bóveda Bróker)');
+      }
+    }
+  }
+
+  const regSubmitLabel = modal.querySelector('#register-submit-label');
+  if (regSubmitLabel) {
+    regSubmitLabel.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
+  }
+  const regSubmitBtn = modal.querySelector('#register-submit-btn');
+  if (regSubmitBtn && !regSubmitLabel) {
+    regSubmitBtn.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
+  }
+
+  const switchToLoginLink = modal.querySelector('#switch-to-login-link');
+  if (switchToLoginLink) {
+    switchToLoginLink.textContent = isEn ? 'Already have a SeaCharter account? Sign In →' : (isFr ? 'Vous avez déjà un compte SeaCharter ? Se Connecter →' : '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →');
+  }
+
+  const regForm = modal.querySelector('#seacharter-register-form');
+  const legalNote = regForm?.querySelector('p');
+  if (legalNote) {
+    legalNote.textContent = isEn
+      ? 'By registering you accept the operational conditions and Zero-Leak encryption of SeaCharter Core PRO.'
+      : (isFr
+        ? 'En vous inscrivant, vous acceptez les conditions opérationnelles et le chiffrement Zero-Leak de SeaCharter Core PRO.'
+        : 'Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.');
+  }
+
+  const loginEmailLabel = modal.querySelector('label[for="login-input-email"]');
+  if (loginEmailLabel) {
+    loginEmailLabel.textContent = isEn ? 'EMAIL *' : (isFr ? 'E-MAIL *' : 'CORREO ELECTRÓNICO *');
+  }
+  const loginEmailInput = modal.querySelector('#login-input-email');
+  if (loginEmailInput) {
+    loginEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : (isFr ? 'exemple@entreprise.com' : 'ejemplo@empresa.com'));
+  }
+
+  const loginPwLabel = modal.querySelector('label[for="login-input-password"]');
+  if (loginPwLabel) {
+    loginPwLabel.textContent = isEn ? 'PASSWORD *' : (isFr ? 'MOT DE PASSE *' : 'CONTRASEÑA *');
+  }
+  const loginPwInput = modal.querySelector('#login-input-password');
+  if (loginPwInput) {
+    loginPwInput.setAttribute('placeholder', isEn ? 'Your access password' : (isFr ? "Votre mot de passe d'accès" : 'Tu contraseña de acceso'));
+  }
+
+  const loginSubmitLabel = modal.querySelector('#login-submit-label');
+  if (loginSubmitLabel) {
+    loginSubmitLabel.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
+  }
+  const loginSubmitBtn = modal.querySelector('#login-submit-btn');
+  if (loginSubmitBtn && !loginSubmitLabel) {
+    loginSubmitBtn.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
+  }
+
+  const switchToRegLink = modal.querySelector('#switch-to-register-link');
+  if (switchToRegLink) {
+    switchToRegLink.textContent = isEn ? "Don't have an account yet? Create Professional Account →" : (isFr ? 'Pas encore de compte ? Créer un Compte Professionnel →' : '¿No tienes cuenta aún? Crear Cuenta Profesional →');
+  }
+
+  const closeBtn = modal.querySelector('#register-close-btn');
+  if (closeBtn) {
+    closeBtn.setAttribute('aria-label', isEn ? 'Close' : (isFr ? 'Fermer' : 'Cerrar'));
+    closeBtn.setAttribute('title', isEn ? 'Close' : (isFr ? 'Fermer' : 'Cerrar'));
+  }
+
+  const pwToggleBtn = modal.querySelector('#login-toggle-password-btn');
+  if (pwToggleBtn) {
+    pwToggleBtn.setAttribute('title', isEn ? 'Show / hide password' : (isFr ? 'Afficher / masquer le mot de passe' : 'Mostrar / ocultar contraseña'));
+    pwToggleBtn.setAttribute('aria-label', isEn ? 'Show or hide password' : (isFr ? 'Afficher ou masquer le mot de passe' : 'Mostrar u ocultar contraseña'));
+  }
 }
 
 /**
@@ -872,8 +1038,9 @@ export function openRegisterModal({ role, email, ref, company, trial, initialTab
     window.resetDirectLoginForm();
   }
   modal.classList.remove('hidden');
+  const curL = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+  translateRegisterModal(curL);
   if (typeof window !== 'undefined' && typeof window.applyPreloginScreenLanguage === 'function') {
-    const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
     try { window.applyPreloginScreenLanguage(curL); } catch (_) {}
   }
 }
@@ -1106,7 +1273,11 @@ export async function handleRegisterFormSubmit(e) {
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
-    if (submitLabel) submitLabel.textContent = 'Crear Cuenta y Activar Acceso';
+    if (submitLabel) {
+      const isEn = typeof window !== 'undefined' && ((typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') || (window.getPreloginLanguage?.() === 'en'));
+      const isFr = typeof window !== 'undefined' && ((typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'fr') || (window.getPreloginLanguage?.() === 'fr'));
+      submitLabel.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
+    }
     if (submitSpinner) submitSpinner.classList.add('hidden');
   }
 }
@@ -1356,7 +1527,11 @@ export async function handleLoginFormSubmit(e) {
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
-    if (submitLabel) submitLabel.textContent = 'Entrar';
+    if (submitLabel) {
+      const isEn = typeof window !== 'undefined' && ((typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') || (window.getPreloginLanguage?.() === 'en'));
+      const isFr = typeof window !== 'undefined' && ((typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'fr') || (window.getPreloginLanguage?.() === 'fr'));
+      submitLabel.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
+    }
     if (submitSpinner) submitSpinner.classList.add('hidden');
   }
 }

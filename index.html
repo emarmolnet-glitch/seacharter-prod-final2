@@ -13026,6 +13026,20 @@
                                     if (clean.startsWith('es')) return 'es';
                                 }
                             }
+                            if (typeof window !== 'undefined') {
+                                if (typeof window.getActiveLanguage === 'function') {
+                                    const actL = String(window.getActiveLanguage() || '').toLowerCase().trim();
+                                    if (actL.startsWith('en')) return 'en';
+                                    if (actL.startsWith('fr')) return 'fr';
+                                    if (actL.startsWith('es')) return 'es';
+                                }
+                                if (window.__SEACHARTER_LANG__) {
+                                    const sLang = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
+                                    if (sLang.startsWith('en')) return 'en';
+                                    if (sLang.startsWith('fr')) return 'fr';
+                                    if (sLang.startsWith('es')) return 'es';
+                                }
+                            }
                             if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
                                 const docLang = document.documentElement.lang.toLowerCase().trim();
                                 if (docLang.startsWith('en')) return 'en';
@@ -13083,7 +13097,13 @@
                             ? 'en'
                             : ((lang && String(lang).toLowerCase().startsWith('fr'))
                             ? 'fr'
-                            : ((lang && String(lang).toLowerCase().startsWith('es')) ? 'es' : getPreloginLanguage()));
+                            : ((lang && String(lang).toLowerCase().startsWith('es'))
+                            ? 'es'
+                            : ((typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && String(window.getActiveLanguage()).toLowerCase().startsWith('fr'))
+                            ? 'fr'
+                            : ((typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function' && String(window.getActiveLanguage()).toLowerCase().startsWith('en'))
+                            ? 'en'
+                            : getPreloginLanguage()))));
                         const isEn = targetLang === 'en';
                         const isFr = targetLang === 'fr';
 
@@ -13187,9 +13207,13 @@
                             }
 
                             // Botón registro: Crear Cuenta y Activar Acceso / Create Account & Activate Access
-                            const regSubmitLabel = document.getElementById('register-submit-label');
+                            const regSubmitLabel = document.getElementById('register-submit-label') || modal.querySelector('#register-submit-label');
                             if (regSubmitLabel) {
                                 regSubmitLabel.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
+                            }
+                            const regSubmitBtn = document.getElementById('register-submit-btn') || modal.querySelector('#register-submit-btn');
+                            if (regSubmitBtn && !regSubmitLabel) {
+                                regSubmitBtn.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
                             }
 
                             // Enlace inferior registro: ¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →
@@ -13231,9 +13255,13 @@
                             }
 
                             // Botón login: Entrar / Sign In
-                            const loginSubmitLabel = document.getElementById('login-submit-label');
+                            const loginSubmitLabel = document.getElementById('login-submit-label') || modal.querySelector('#login-submit-label');
                             if (loginSubmitLabel) {
                                 loginSubmitLabel.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
+                            }
+                            const loginSubmitBtn = document.getElementById('login-submit-btn') || modal.querySelector('#login-submit-btn');
+                            if (loginSubmitBtn && !loginSubmitLabel) {
+                                loginSubmitBtn.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
                             }
 
                             // Enlace inferior login: ¿No tienes cuenta aún? Crear Cuenta Profesional →
@@ -13243,9 +13271,17 @@
                             }
 
                             // Botón cerrar modal
-                            const closeBtn = document.getElementById('register-close-btn');
+                            const closeBtn = document.getElementById('register-close-btn') || modal.querySelector('#register-close-btn');
                             if (closeBtn) {
                                 closeBtn.setAttribute('aria-label', isEn ? 'Close' : (isFr ? 'Fermer' : 'Cerrar'));
+                                closeBtn.setAttribute('title', isEn ? 'Close' : (isFr ? 'Fermer' : 'Cerrar'));
+                            }
+
+                            // Botón ver contraseña
+                            const pwToggleBtn = document.getElementById('login-toggle-password-btn') || modal.querySelector('#login-toggle-password-btn');
+                            if (pwToggleBtn) {
+                                pwToggleBtn.setAttribute('title', isEn ? 'Show / hide password' : (isFr ? 'Afficher / masquer le mot de passe' : 'Mostrar / ocultar contraseña'));
+                                pwToggleBtn.setAttribute('aria-label', isEn ? 'Show or hide password' : (isFr ? 'Afficher ou masquer le mot de passe' : 'Mostrar u ocultar contraseña'));
                             }
                         }
 
@@ -14303,13 +14339,19 @@
                                     if (m.type === 'childList') {
                                         for (const node of m.addedNodes) {
                                             if (node && (node.id === 'seacharter-register-modal' || (node.querySelector && node.querySelector('#seacharter-register-modal')))) {
-                                                try { applyPreloginScreenLanguage(); } catch (_) {}
+                                                try {
+                                                    const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                                                    applyPreloginScreenLanguage(curL);
+                                                } catch (_) {}
                                                 return;
                                             }
                                         }
                                     } else if (m.type === 'attributes' && m.target && m.target.id === 'seacharter-register-modal') {
                                         if (!m.target.classList.contains('hidden') && m.target.style.display !== 'none') {
-                                            try { applyPreloginScreenLanguage(); } catch (_) {}
+                                            try {
+                                                const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                                                applyPreloginScreenLanguage(curL);
+                                            } catch (_) {}
                                         }
                                     }
                                 }
@@ -14319,6 +14361,29 @@
                                 modalObserver.observe(targetRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
                             }
                         } catch (_) {}
+                    }
+
+                    if (typeof window !== 'undefined') {
+                        window.addEventListener('language:change', function(e) {
+                            try {
+                                const target = e?.detail?.lang || (typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es');
+                                applyPreloginScreenLanguage(target);
+                            } catch (_) {}
+                        });
+                        window.addEventListener('seacharter:language-changed', function(e) {
+                            try {
+                                const target = e?.detail?.lang || (typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es');
+                                applyPreloginScreenLanguage(target);
+                            } catch (_) {}
+                        });
+                        window.addEventListener('seacharter:register-gate-changed', function(e) {
+                            if (e?.detail?.active !== false) {
+                                try {
+                                    const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                                    applyPreloginScreenLanguage(curL);
+                                } catch (_) {}
+                            }
+                        });
                     }
                 })();
             </script>
