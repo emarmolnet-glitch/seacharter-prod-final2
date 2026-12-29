@@ -629,7 +629,7 @@
             insightParts.push(isEn
                 ? `Only ${compatibleBerths} of ${totalBerths} berths accommodate the vessel draft; waiting at anchorage risk escalates to HIGH.`
                 : (isFr
-                    ? `Seuls ${compatibleBerths} des ${totalBerths} postes à quai admettent le tirant d'eau du navire ; le risque d'attente au mouillage passe à ÉLEVÉ.`
+                    ? `Seuls ${compatibleBerths} des ${totalBerths} postes à quai admettent le tirant d'eau du navire ; le risque d'attente en rade passe à ÉLEVÉ.`
                     : `Solo ${compatibleBerths} de ${totalBerths} muelles admiten el calado del buque; el riesgo de espera en fondeo escala a ALTO.`));
         } else if (riskData.hasDraftData === false) {
             insightParts.push(isEn

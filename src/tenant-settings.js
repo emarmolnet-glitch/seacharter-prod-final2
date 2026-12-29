@@ -121,6 +121,66 @@ export const TENANT_SETTINGS_I18N = {
     myCompanyPrefix: '⭐ MY COMPANY: ',
     deskSignature: 'Chartering Desk Signature',
     corporateLogo: 'Corporate Logo'
+  },
+  fr: {
+    modalTitle: "Configuration de l'Entreprise",
+    modalSubtitle: 'DONNÉES FISCALES DE VOTRE ENTREPRISE · ÉDITEUR GENCON',
+    closeAriaLabel: 'Fermer la configuration',
+    navAriaLabel: 'Configuration',
+    tabs: {
+      profile: "Profil d'Entreprise",
+      'bank-accounts': 'Coordonnées Bancaires',
+      contacts: 'Répertoire des Partenaires'
+    },
+    roles: {
+      agent_pol: 'Agent POL',
+      agent_pod: 'Agent POD',
+      charterer: 'Affréteur',
+      owner: 'Armateur',
+      broker: 'Courtier'
+    },
+    fields: {
+      company_name: 'Raison sociale',
+      company_name_profile: 'Raison sociale',
+      company_name_contact: 'Entreprise',
+      nif: 'Numéro TVA / SIREN',
+      address_profile: 'Adresse de facturation',
+      address_contact: 'Adresse',
+      email: 'Email',
+      phone: 'Téléphone',
+      logo_url: 'URL du logo',
+      bank_name: 'Banque',
+      iban: 'IBAN',
+      swift: 'SWIFT / BIC',
+      currency: 'Devise',
+      beneficiary: 'Bénéficiaire',
+      role: 'Rôle',
+      pic_name: 'Personne de contact'
+    },
+    panelDescription: 'Sélectionnez un enregistrement pour le modifier. Les modifications sont appliquées aux menus déroulants de l’éditeur.',
+    emptyRecords: 'Aucun enregistrement pour le moment. Ajoutez le premier avec le formulaire ci-dessous.',
+    newRecord: 'Nouvel enregistrement',
+    saveChanges: 'Enregistrer les modifications',
+    save: 'Enregistrer',
+    saving: 'Enregistrement…',
+    savedSuccess: 'Configuration enregistrée. Les listes déroulantes GENCON sont mises à jour.',
+    saveError: 'Impossible d’enregistrer la configuration',
+    signOut: "Se déconnecter de l'entreprise",
+    signedOut: 'Session fermée.',
+    loading: 'Chargement de la configuration…',
+    loadError: 'Impossible de charger la configuration',
+    retry: 'Réessayer',
+    loginDescription: 'Connectez-vous avec votre compte pour consulter et enregistrer les données de votre entreprise.',
+    loginEmail: 'Email',
+    loginPassword: 'Mot de passe',
+    loginButton: 'Se connecter',
+    loginError: 'Échec de connexion. Vérifiez vos identifiants et la confirmation de votre email.',
+    selectWithoutData: 'Ouvrir Config. Entreprise pour se connecter ou réessayer',
+    selectDefault: 'Sélectionner depuis mon entreprise…',
+    selectNoRecords: 'Aucun enregistrement · Config. Entreprise',
+    myCompanyPrefix: '⭐ MON ENTREPRISE : ',
+    deskSignature: "Signature Desk d'Affrètement",
+    corporateLogo: 'Logo de l’Entreprise'
   }
 };
 

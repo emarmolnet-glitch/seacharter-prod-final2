@@ -423,7 +423,11 @@ test('12. Automated code guard: zero tr() calls, zero broken backticks, zero Eng
     'tapez :', 'hors rythme', 'poutre (m', 'zone non sèche',
     'historique de chargement', "risque d'impact", 'navigation de consommation',
     'consommation auxiliaire (financement)', 'prix du routeur', 'coût minimum plus fret',
-    'des tonnes de marchandises'
+    'des tonnes de marchandises',
+    // Bloque 2 forbidden false friends
+    'longtemps', '3d gratuit', 'plan de frais d\'exportation',
+    'remplissage automatique des politiques', 'avion d\'arrimage naval',
+    'pod de repos', 'mère audit', 'cher ia', 'tirant d\'eau copié', 'attente au mouillage'
   ];
 
   for (const filePath of filesToCheck) {
@@ -744,6 +748,201 @@ test('15. Bloque 1B: French Calculator Executive View, Sections 2, 3, 4, 6 and 7
     '⚠️ La cadence manuelle dépasse la capacité physique maximale (1,500 MT/j) : efficience plafonnée à 100 %.'
   );
 });
+
+// ---------------------------------------------------------------------------
+// 16. Bloque 2: Tracking, Densidad AIS, Editor GENCON, Estiba H18 (2D + 3D) and Bloque 1B Residuals
+// ---------------------------------------------------------------------------
+test('16. Bloque 2: Tracking, Densidad AIS, Editor GENCON, Estiba H18 (2D + 3D) and Bloque 1B Residuals', () => {
+  // --- A. Flecos residuales del Bloque 1B y limpieza de diccionario ---
+  assert.equal(tr('¡Borrador copiado al portapapeles!', 'fr'), 'Brouillon copié dans le presse-papiers !');
+  assert.equal(tr('Laytime POD', 'fr'), 'Staries POD');
+  assert.equal(tr('Auditoría MADRE', 'fr'), 'Audit MADRE');
+  assert.equal(tr('🛡️ Solicitudes de Carga & Vetting MADRE', 'fr'), '🛡️ Demandes de cargaison & Vetting MADRE');
+  assert.equal(tr('Solicitudes de Carga & Vetting MADRE', 'fr'), 'Demandes de cargaison & Vetting MADRE');
+  assert.equal(
+    tr('Solo 2 de 5 muelles admiten el calado del buque; el riesgo de espera en fondeo escala a ALTO.', 'fr'),
+    "Seuls 2 des 5 postes à quai admettent le tirant d'eau du navire ; le risque d'attente en rade passe à ÉLEVÉ."
+  );
+  assert.equal(
+    tr('SEACHARTER CORE PRO — PLANO NAVAL DE ESTIBA H18 (GRANEL SÓLIDO)', 'fr'),
+    "SEACHARTER CORE PRO — PLAN D'ARRIMAGE NAVAL H18 (VRAC SOLIDE)"
+  );
+
+  // --- B. Tracking ---
+  assert.equal(tr('AUDITORIA PRE-FIXTURE', 'fr'), 'AUDIT PRÉ-FIXTURE');
+  assert.equal(tr('AUDITORÍA PRE-FIXTURE', 'fr'), 'AUDIT PRÉ-FIXTURE');
+  assert.equal(tr('REFERENCIA CONTRACTUAL PREMIUM', 'fr'), 'RÉFÉRENCE CONTRACTUELLE PREMIUM');
+  assert.equal(tr('BUQUE / IMO / MMSI BÁSICO', 'fr'), 'NAVIRE / IMO / MMSI DE BASE');
+  assert.equal(tr('Port previo (Lastre)', 'fr'), 'Port précédent (Lest)');
+  assert.equal(tr('Puerto previo (Lastre)', 'fr'), 'Port précédent (Lest)');
+  assert.equal(tr('Puerto previo BALLAST', 'fr'), 'Port précédent (Lest)');
+  assert.equal(tr('CALCULAR LASTRE REAL', 'fr'), 'CALCULER LE LEST RÉEL');
+  assert.equal(tr('MODO OPERATIVO', 'fr'), 'MODE OPÉRATIONNEL');
+  assert.equal(tr('DISTANCIA ESTIMADA', 'fr'), 'DISTANCE ESTIMÉE');
+  assert.equal(tr('BUQUE', 'fr'), 'NAVIRE');
+  assert.equal(tr('VELOCIDAD AIS', 'fr'), 'VITESSE AIS');
+  assert.equal(tr('DraftVoyage sin referencia', 'fr'), 'DraftVoyage sans référence');
+  assert.equal(tr('Auditoría de lastre previa al fixture', 'fr'), 'Audit de lest pré-fixture');
+  assert.equal(
+    tr('Vincula un contrato para activar alertas operativas.', 'fr'),
+    'Liez un contrat pour activer les alertes opérationnelles.'
+  );
+  assert.equal(
+    tr('DraftVoyage cargado, introduce el IMO para auditar el lastre real.', 'fr'),
+    "DraftVoyage chargé, saisissez l'IMO pour auditer le lest réel."
+  );
+  assert.equal(
+    tr('DraftVoyage cargado. Introduce el IMO para auditar el lastre real.', 'fr'),
+    "DraftVoyage chargé, saisissez l'IMO pour auditer le lest réel."
+  );
+
+  // --- C. Densidad AIS ---
+  assert.equal(tr('Mercado Tenso (Poca Oferta)', 'fr'), 'Marché Tendu (Offre Limitée)');
+  assert.equal(tr('REQUERIDO', 'fr'), 'REQUIS');
+  assert.equal(tr('GT pendiente de auditoría', 'fr'), "GT en attente d'audit");
+  assert.equal(tr('En Puerto / Fondeado', 'fr'), 'Au Port / En rade');
+  assert.equal(tr('BANDERA', 'fr'), 'PAVILLON');
+  assert.equal(tr('Bandera', 'fr'), 'Pavillon');
+  assert.equal(tr('AUDITAR', 'fr'), 'AUDITER');
+  // Patrones dinámicos contadores
+  assert.equal(tr('0 / 1000 créditos consumidos', 'fr'), '0 / 1000 crédits consommés');
+  assert.equal(tr('5 créditos consumidos', 'fr'), '5 crédits consommés');
+  assert.equal(
+    tr('15 Buques Detectados (5 en radio local | 10 globales en tránsito)', 'fr'),
+    '15 Navires Détectés (5 dans le rayon local | 10 mondiaux en transit)'
+  );
+  assert.equal(
+    tr('5 en radio local | 10 globales en tránsito', 'fr'),
+    '5 dans le rayon local | 10 mondiaux en transit'
+  );
+  assert.equal(tr('8 buques (120k MT)', 'fr'), '8 navires (120k MT)');
+  assert.equal(tr('1 buque', 'fr'), '1 navire');
+  assert.equal(tr('Other (En puerto)', 'fr'), 'Autre (Au port)');
+
+  // --- D. Editor GENCON ---
+  assert.equal(
+    tr('Sin registros · Configuración de Empresa', 'fr'),
+    'Aucun enregistrement · Config. Entreprise'
+  );
+  assert.equal(
+    tr('CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)', 'fr'),
+    'CONDITIONS PRINCIPALES DE LA CHARTE-PARTIE (MAIN TERMS)'
+  );
+  assert.equal(
+    tr('⚡ Autocompletar Póliza con IA', 'fr'),
+    '⚡ Auto-compléter la Charte-partie par IA'
+  );
+  assert.equal(
+    tr('Autocompletar Póliza con IA', 'fr'),
+    'Auto-compléter la Charte-partie par IA'
+  );
+  assert.equal(tr('Equipamiento técnico', 'fr'), 'Équipement technique');
+  assert.equal(tr('Impacto Armador (Owner)', 'fr'), 'Impact Armateur (Owner)');
+  assert.equal(tr('Riesgo Moderado / Equilibrado', 'fr'), 'Risque Modéré / Équilibré');
+  assert.equal(
+    tr('Póliza Blindada Algorítmicamente', 'fr'),
+    'Charte-partie Blindée Algorithmiquement'
+  );
+  assert.equal(
+    tr('✅ Póliza Blindada Algorítmicamente', 'fr'),
+    '✅ Charte-partie Blindée Algorithmiquement'
+  );
+  assert.equal(tr('Término de Estiba', 'fr'), "Conditions d'arrimage");
+  assert.equal(tr('Términos de Estiba', 'fr'), "Conditions d'arrimage");
+  assert.equal(tr('Estiba', 'fr'), 'Arrimage');
+  assert.equal(tr('Gatillos', 'fr'), 'Déclencheurs');
+  assert.equal(tr('Pago', 'fr'), 'Paiement');
+  assert.equal(tr('Criterio', 'fr'), 'Critère');
+  assert.equal(tr('Estrategia justa:', 'fr'), 'Stratégie équitable :');
+  assert.equal(tr('04 June 2026', 'fr'), '04 juin 2026');
+  // Definiciones marítimas dinámicas
+  assert.equal(
+    tr('FIO (Free In and Out): Libre de gastos de carga/descarga para el armador. El fletador asume el costo en muelle.', 'fr'),
+    "FIO (Free In and Out) : Libre de frais de chargement/déchargement pour l'armateur. L'affréteur assume les coûts à quai."
+  );
+  assert.equal(
+    tr('FIOS (Free In, Out and Stowed): FIO más los costos de estiba (colocación segura) a cargo del fletador. Común en Bulk Carriers.', 'fr'),
+    "FIOS (Free In, Out and Stowed) : FIO plus frais d'arrimage (saisie et calage) à la charge de l'affréteur. Courant pour les vraquiers (Bulk Carriers)."
+  );
+  assert.equal(
+    tr('FHEX (Fridays and Holidays Excluded): Viernes y festivos excluidos (se aplica en puertos de países islámicos).', 'fr'),
+    "FHEX (Fridays and Holidays Excluded) : Vendredis et jours fériés exclus (s'applique aux ports des pays musulmans)."
+  );
+  assert.equal(
+    tr('SHEX (Sundays and Holidays Excluded): Domingos y festivos excluidos del cómputo del tiempo (no restan días permitidos al fletador).', 'fr'),
+    "SHEX (Sundays and Holidays Excluded) : Dimanches et jours fériés exclus du décompte des staries (ne déduisent pas les jours alloués à l'affréteur)."
+  );
+  assert.equal(
+    tr('WIPON (Whether In Port Or Not): Esté o no en el puerto. El tiempo cuenta aunque fondee fuera de los límites legales del puerto.', 'fr'),
+    "WIPON (Whether In Port Or Not) : Qu'il soit ou non dans le port. Le temps compte même si le navire est au mouillage hors des limites légales du port."
+  );
+
+  // --- E. Estiba H18 (2D y Visor 3D) ---
+  assert.equal(tr('Largo', 'fr'), 'Longueur');
+  assert.equal(tr('Alto', 'fr'), 'Hauteur');
+  assert.equal(tr('Exportar Plano de Carga', 'fr'), 'Exporter le Plan de Chargement');
+  assert.equal(tr('Exportar Cargo Plan', 'fr'), 'Exporter le Plan de Chargement');
+  assert.equal(tr('Perfil: Carga Unitizada / Breakbulk', 'fr'), 'Profil : Cargaison Unitisée / Breakbulk');
+  assert.equal(
+    tr('Riesgo Comercial de Falso Flete (Deadfreight)', 'fr'),
+    'Risque Commercial de Faux-Fret (Deadfreight)'
+  );
+  // Aviso dinámico de deadfreight
+  assert.equal(
+    tr('La capacidad de estiba cargable (8,000 MT) queda 2,000 MT (20.0%) por debajo del objetivo contractual (10,000 MT).', 'fr'),
+    "La capacité d'arrimage chargeable (8,000 MT) reste 2,000 MT (20.0%) en dessous de l'objectif contractuel (10,000 MT)."
+  );
+  // SVG Textos 2D
+  assert.equal(
+    tr('SEACHARTER CORE PRO · PLANO TENTATIVO DE ESTIBA & CARGO PLAN (H18)', 'fr'),
+    "SEACHARTER CORE PRO · PLAN D'ARRIMAGE PROVISOIRE & CARGO PLAN (H18)"
+  );
+  assert.equal(
+    tr('PLANO TENTATIVO DE ESTIBA & CARGO PLAN (H18)', 'fr'),
+    "PLAN D'ARRIMAGE PROVISOIRE & CARGO PLAN (H18)"
+  );
+  assert.equal(
+    tr('MÓDULO DE INGENIERÍA NAVAL · VERIFICACIÓN ESTRUCTURAL Y DISTRIBUCIÓN POR BODEGA', 'fr'),
+    "MODULE D'INGÉNIERIE NAVALE · VÉRIFICATION STRUCTURELLE ET DISTRIBUTION PAR CALE"
+  );
+  assert.equal(tr('ORIENTACIÓN NAVAL ESTÁNDAR', 'fr'), 'ORIENTATION NAVALE STANDARD');
+  assert.equal(
+    tr('1. PERFIL LONGITUDINAL (ELEVACIÓN LATERAL)', 'fr'),
+    '1. PROFIL LONGITUDINAL (ÉLÉVATION LATÉRALE)'
+  );
+  assert.equal(
+    tr('2. PLANTA DE ESTIBA POR BODEGA (TOP VIEW / ARRANGEMENT)', 'fr'),
+    "2. PLAN D'ARRIMAGE PAR CALE (VUE DE DESSUS / ARRANGEMENT)"
+  );
+  assert.equal(tr('BUQUE ACTIVO (SOLO LECTURA)', 'fr'), 'NAVIRE ACTIF (LECTURE SEULE)');
+  assert.equal(tr('PARÁMETROS DEL BULTO Y ESTIBA', 'fr'), 'PARAMÈTRES DU COLIS ET ARRIMAGE');
+  assert.equal(tr('FACTORES DE ESTIBA & BALANCE FINAL', 'fr'), "FACTEURS D'ARRIMAGE & BILAN FINAL");
+  assert.equal(tr('Resistencia Tank Top:', 'fr'), 'Résistance Tank Top :');
+  assert.equal(tr('Medidas:', 'fr'), 'Dimensions :');
+  assert.equal(tr('Capas (Tiers):', 'fr'), 'Tiers (Couches) :');
+  assert.equal(tr('Vol. unitario:', 'fr'), 'Vol. unitaire :');
+  assert.equal(tr('Sup. apoyo:', 'fr'), "Surf. d'appui :");
+  assert.equal(tr('Estiba Realista:', 'fr'), 'Arrimage Réaliste :');
+  assert.equal(tr('Objetivo Comercial:', 'fr'), 'Objectif Commercial :');
+  assert.equal(tr('Margen:', 'fr'), 'Marge :');
+  assert.equal(tr('Total Teórico:', 'fr'), 'Total Théorique :');
+
+  // Visor 3D
+  assert.equal(tr('Bodega', 'fr'), 'Cale');
+  assert.equal(tr('Bodegas', 'fr'), 'Cales');
+  assert.equal(
+    tr('Abrir Escotillas (Tiers & Casco Translúcido)', 'fr'),
+    'Ouvrir les Écoutilles (Tiers & Coque Translucide)'
+  );
+  assert.equal(tr('3D Libre', 'fr'), '3D Libre');
+  assert.equal(tr('Planta', 'fr'), 'Plan');
+  assert.equal(tr('HUD TÉCNICO · ESTIBA 3D', 'fr'), 'HUD TECHNIQUE · ARRIMAGE 3D');
+  assert.equal(tr('Estimado IA', 'fr'), 'Estimé IA');
+  assert.equal(tr('Cotas y peso:', 'fr'), 'Dimensions et poids :');
+  assert.equal(tr('Tiers (Capas):', 'fr'), 'Tiers (Couches) :');
+  assert.equal(tr('Presión Tank Top:', 'fr'), 'Pression Tank Top :');
+});
+
 
 
 

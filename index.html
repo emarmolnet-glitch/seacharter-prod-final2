@@ -23518,8 +23518,8 @@
             "databridge_global_taxonomy": { es: "Taxonomía Global", en: "Global Taxonomy", fr: "Taxonomie Globale" },
             "Taxonomía Global": { es: "Taxonomía Global", en: "Global Taxonomy", fr: "Taxonomie Globale" },
 
-            "editor_main_terms": { es: "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)", en: "MAIN POLICY CONDITIONS (MAIN TERMS)", fr: "CONDITIONS PRINCIPALES DE LA POLICE (MAIN TERMS)" },
-            "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)": { es: "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)", en: "MAIN POLICY CONDITIONS (MAIN TERMS)", fr: "CONDITIONS PRINCIPALES DE LA POLICE (MAIN TERMS)" },
+            "editor_main_terms": { es: "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)", en: "MAIN POLICY CONDITIONS (MAIN TERMS)", fr: "CONDITIONS PRINCIPALES DE LA CHARTE-PARTIE (MAIN TERMS)" },
+            "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)": { es: "CONDICIONES PRINCIPALES DE LA PÓLIZA (MAIN TERMS)", en: "MAIN POLICY CONDITIONS (MAIN TERMS)", fr: "CONDITIONS PRINCIPALES DE LA CHARTE-PARTIE (MAIN TERMS)" },
 
             "editor_realtime_risk_audit": { es: "Auditoría de Riesgo en Tiempo Real", en: "Real-Time Risk Audit", fr: "Audit de Risque en Temps Réel" },
             "Auditoría de Riesgo en Tiempo Real": { es: "Auditoría de Riesgo en Tiempo Real", en: "Real-Time Risk Audit", fr: "Audit de Risque en Temps Réel" },
@@ -24541,6 +24541,14 @@
                     renderMethodPills('pol');
                     renderMethodPills('pod');
                 }
+                const gcDateEl = document.getElementById('gc-date');
+                if (gcDateEl && /June/i.test(gcDateEl.value)) {
+                    gcDateEl.value = '04 juin 2026';
+                }
+                const asbDateEl = document.getElementById('asb-date');
+                if (asbDateEl && /June/i.test(asbDateEl.value)) {
+                    asbDateEl.value = '04 juin 2026';
+                }
                 if (typeof initializeBalticSpotReference === 'function') {
                     initializeBalticSpotReference();
                 }
@@ -24584,6 +24592,14 @@
                 if (typeof renderMethodPills === 'function') {
                     renderMethodPills('pol');
                     renderMethodPills('pod');
+                }
+                const gcDateEl = document.getElementById('gc-date');
+                if (gcDateEl && /June/i.test(gcDateEl.value)) {
+                    gcDateEl.value = '04 juin 2026';
+                }
+                const asbDateEl = document.getElementById('asb-date');
+                if (asbDateEl && /June/i.test(asbDateEl.value)) {
+                    asbDateEl.value = '04 juin 2026';
                 }
             } else {
                 // Idiomas secundarios con Google Translate (de, it, pt, tr, zh, ar)
@@ -28682,6 +28698,14 @@ function createRouteAnchorElement(type) {
                 if (estrategiaJusta && data.estrategia_justa?.recomendacion) {
                     estrategiaJusta.style.display = 'block';
                     estrategiaJusta.innerHTML = `<strong>Estrategia justa:</strong> ${safeText(data.estrategia_justa.recomendacion)}`;
+                }
+
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+                    if (activeLang === 'fr' || activeLang === 'en') {
+                        if (tabla) window.applyStaticEnglishToDom(tabla);
+                        if (estrategiaJusta) window.applyStaticEnglishToDom(estrategiaJusta);
+                    }
                 }
 
                 const btnArmador = document.getElementById('btn-armador');
@@ -59445,6 +59469,17 @@ function scheduleReactiveEngine() {
                 dictLaytime.innerHTML = `${loadLaytimeData.definition || "Definición no disponible."}${dischDefinition}`;
             }
             if (dictGatillos) dictGatillos.innerHTML = triggerData.definition || "Definición no disponible.";
+
+            if (typeof window.applyStaticEnglishToDom === 'function') {
+                const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+                if (activeLang === 'fr' || activeLang === 'en') {
+                    if (ownerText) window.applyStaticEnglishToDom(ownerText);
+                    if (chartererText) window.applyStaticEnglishToDom(chartererText);
+                    if (dictEstiba) window.applyStaticEnglishToDom(dictEstiba);
+                    if (dictLaytime) window.applyStaticEnglishToDom(dictLaytime);
+                    if (dictGatillos) window.applyStaticEnglishToDom(dictGatillos);
+                }
+            }
         }
 
         /**
@@ -74808,12 +74843,18 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     <td class="py-3 px-3 text-slate-300 mono">${escapeDensityTableText(yearBuilt)}</td>
                     <td class="py-3 px-3">${grossTonnage ? draftAlertBadge : '<span class="text-[10px] font-bold text-amber-400">GT pendiente de auditoría</span>'}<p data-due-diligence-status class="mt-1 text-[9px] text-slate-500" aria-live="polite"></p></td>
                     <td class="py-3 px-3 text-right">
-                        <button type="button" onclick="event.stopPropagation()" data-due-diligence-button data-due-diligence-mode="external-search" data-external-search="true" data-due-diligence-payload="${dueDiligencePayload}" ${hasDueDiligenceIdentity ? '' : 'disabled aria-disabled="true"'} class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide transition focus:outline-none focus:ring-2 ${hasDueDiligenceIdentity ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:border-cyan-300 hover:bg-cyan-400/20 focus:ring-cyan-400' : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-600'}" aria-label="${hasDueDiligenceIdentity ? 'Auditar' : 'Sin identidad para auditar'} ${escapeDensityTableText(vesselName)}">
+                        <button type="button" onclick="event.stopPropagation()" data-due-diligence-button data-due-diligence-mode="external-search" data-external-search="true" data-due-diligence-payload="${dueDiligencePayload}" ${hasDueDiligenceIdentity ? '' : 'disabled aria-disabled="true"'} class="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide transition focus:outline-none focus:ring-2 ${hasDueDiligenceIdentity ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:border-cyan-300 hover:bg-cyan-400/20 focus:ring-cyan-400' : 'cursor-not-allowed border-slate-700 bg-slate-900 text-slate-600'}" aria-label="${hasDueDiligenceIdentity ? 'Auditar' : 'Sin identidad para auditar'} ${escapeDensityTableText(vesselName)}">
                             <i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>${hasDueDiligenceIdentity ? 'Auditar' : 'Sin identidad'}</span>
                         </button>
                     </td>`;
                 tbody.appendChild(row);
             });
+            if (typeof window.applyStaticEnglishToDom === 'function') {
+                const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+                if (activeLang === 'fr' || activeLang === 'en') {
+                    window.applyStaticEnglishToDom(tbody);
+                }
+            }
             window.GlobalStore?.setRenderedAisVessels?.(visibleRows, { source: 'density-display-vessels' });
 	            return visibleRows;
         }
