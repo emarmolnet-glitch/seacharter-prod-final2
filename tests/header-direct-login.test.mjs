@@ -459,7 +459,7 @@ test('10. MADRE panel abre en tamaño grande por defecto y reglas responsive par
   assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#btn-madre-mic[\s\S]*?min-width:\s*42px\s*!important/, 'Móvil (< 768px) debe dar min-width: 42px al micrófono');
   assert.match(indexHtml, /@media\s*\(\s*max-width:\s*767px\s*\)[\s\S]*?#btn-madre-close[\s\S]*?min-width:\s*36px\s*!important/, 'Móvil (< 768px) debe dar área táctil cómoda de 36px al botón cerrar');
   assert.match(globalMadreDrawerSource, /drawer\.style\.setProperty\('height',\s*`\$\{vv\.height\}px`,\s*'important'\)/, 'MADRE debe sincronizar visualViewport con setProperty important');
-  assert.match(globalMadreDrawerSource, /placeholder=\{currentLang === 'en' \? 'Ask MADRE\.\.\.' : 'Consulta a MADRE\.\.\.'\}/, 'MADRE debe tener placeholder en inglés Ask MADRE...');
+  assert.match(globalMadreDrawerSource, /placeholder=\{currentLang === 'en' \? 'Ask MADRE\.\.\.' : .*?'Consulta a MADRE\.\.\.'\)?\}/, 'MADRE debe tener placeholder en inglés Ask MADRE...');
 
   // 4. #madre-topbar-button no queda oculto en móvil cuando hay sesión activa
   assert.match(indexHtml, /body:not\(\.seacharter-unauth-locked\)\s+header\.app-header\s+#madre-topbar-button\s*\{[\s\S]*?display:\s*inline-flex\s*!important/, '#madre-topbar-button debe ser inline-flex en móvil/tablet con sesión activa');

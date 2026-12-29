@@ -13572,15 +13572,41 @@
                         if (modal) {
                             modal.classList.remove('hidden');
                         }
+                        const resolvePreloginLang = function() {
+                            try {
+                                if (typeof window.getPreloginLanguage === 'function') {
+                                    const pl = window.getPreloginLanguage();
+                                    if (pl) return pl;
+                                }
+                                if (typeof window.getActiveLanguage === 'function') {
+                                    const al = window.getActiveLanguage();
+                                    if (al && al !== 'es') return al;
+                                }
+                                const stored = (typeof localStorage !== 'undefined') ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')) : null;
+                                if (stored) {
+                                    const s = String(stored).toLowerCase().trim();
+                                    if (s.startsWith('en')) return 'en';
+                                    if (s.startsWith('fr')) return 'fr';
+                                    if (s.startsWith('es')) return 'es';
+                                }
+                            } catch (_) {}
+                            return 'es';
+                        };
                         try {
-                            const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                            const curL = resolvePreloginLang();
                             window.applyPreloginScreenLanguage?.(curL);
+                            if (typeof window.translateRegisterModal === 'function') {
+                                window.translateRegisterModal(curL);
+                            }
                         } catch (_) {}
                         setTimeout(() => {
                             window.resetDirectLoginForm?.();
                             try {
-                                const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                                const curL = resolvePreloginLang();
                                 window.applyPreloginScreenLanguage?.(curL);
+                                if (typeof window.translateRegisterModal === 'function') {
+                                    window.translateRegisterModal(curL);
+                                }
                             } catch (_) {}
                             const emailInput = document.getElementById('login-input-email');
                             if (emailInput) {
@@ -14003,7 +14029,9 @@
                             const currentPref = (typeof window.getPreloginLanguage === 'function' ? window.getPreloginLanguage() : null)
                                 || (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')) : null)
                                 || 'es';
-                            const targetLang = String(currentPref).toLowerCase().startsWith('en') ? 'en' : 'es';
+                            const targetLang = String(currentPref).toLowerCase().startsWith('en')
+                                ? 'en'
+                                : (String(currentPref).toLowerCase().startsWith('fr') ? 'fr' : 'es');
                             localStorage.setItem('seacharter_lang', targetLang);
                             localStorage.setItem('rodahmar_lang', targetLang);
                             sessionStorage.setItem('seacharter_lang', targetLang);
@@ -14276,7 +14304,9 @@
                                     || localStorage.getItem('seacharter_lang')
                                     || localStorage.getItem('rodahmar_lang')
                                     || 'es';
-                                const targetLang = String(currentPref).toLowerCase().startsWith('en') ? 'en' : 'es';
+                                const targetLang = String(currentPref).toLowerCase().startsWith('en')
+                                    ? 'en'
+                                    : (String(currentPref).toLowerCase().startsWith('fr') ? 'fr' : 'es');
                                 localStorage.setItem('seacharter_lang', targetLang);
                                 localStorage.setItem('rodahmar_lang', targetLang);
                                 sessionStorage.setItem('seacharter_lang', targetLang);
@@ -23758,7 +23788,7 @@
             const strMsg = typeof msg === 'string' ? msg : String(msg);
             if (!strMsg) return '';
             const targetLang = (lang && typeof lang === 'string')
-                ? (lang.toLowerCase().startsWith('en') ? 'en' : 'es')
+                ? (lang.toLowerCase().startsWith('en') ? 'en' : (lang.toLowerCase().startsWith('fr') ? 'fr' : 'es'))
                 : getActiveLanguage();
 
             if (targetLang === 'es') {
@@ -23770,8 +23800,8 @@
             }
 
             // Direct dictionary match
-            if (UI_TRANSLATIONS[strMsg] && (UI_TRANSLATIONS[strMsg].en || UI_TRANSLATIONS[strMsg][targetLang])) {
-                return UI_TRANSLATIONS[strMsg].en || UI_TRANSLATIONS[strMsg][targetLang];
+            if (UI_TRANSLATIONS[strMsg] && (UI_TRANSLATIONS[strMsg][targetLang] || UI_TRANSLATIONS[strMsg].en)) {
+                return UI_TRANSLATIONS[strMsg][targetLang] || UI_TRANSLATIONS[strMsg].en;
             }
 
             // Dynamic Patterns
@@ -24241,7 +24271,7 @@
         }
 
         function syncGoogleTranslateWidget(targetLang) {
-            if (!targetLang || targetLang === 'es' || targetLang === 'en') return;
+            if (!targetLang || targetLang === 'es' || targetLang === 'en' || targetLang === 'fr') return;
             const normalizedTarget = targetLang === 'zh' ? 'zh-CN' : targetLang;
 
             setNotranslateProtection(false);
@@ -24306,7 +24336,7 @@
         }
 
         function activateGoogleTranslateForSecondary(targetLang) {
-            if (!targetLang || targetLang === 'es' || targetLang === 'en') return;
+            if (!targetLang || targetLang === 'es' || targetLang === 'en' || targetLang === 'fr') return;
             if (typeof applyNotranslateProtections === 'function') {
                 applyNotranslateProtections();
             } else if (typeof window !== 'undefined' && typeof window.applyNotranslateProtections === 'function') {
@@ -92844,13 +92874,13 @@ window.actualizarGrabCapacityVisibility = function() {
       let hasAppliedNotranslateProtections = false;
       function applyNotranslateProtections() {
         if (hasAppliedNotranslateProtections) return;
-        // Cortafuegos de seguridad: NUNCA ejecutar si el idioma activo es 'es' o 'en'
+        // Cortafuegos de seguridad: NUNCA ejecutar si el idioma activo es 'es', 'en' o 'fr'
         let activeLang = 'es';
         try {
           activeLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : null)))
             || localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es';
         } catch (e) {}
-        if (activeLang === 'es' || activeLang === 'en') {
+        if (activeLang === 'es' || activeLang === 'en' || activeLang === 'fr') {
           return;
         }
         const htmlEl = typeof document !== 'undefined' ? document.documentElement : null;
@@ -92964,11 +92994,14 @@ window.actualizarGrabCapacityVisibility = function() {
           if (typeof window.clearGoogleTranslateCookies === 'function') window.clearGoogleTranslateCookies();
           else if (typeof window.clearGoogTransCookie === 'function') window.clearGoogTransCookie();
           if (typeof window.setNotranslateProtection === 'function') window.setNotranslateProtection(true);
-        } else if (currentLang === 'en') {
+        } else if (currentLang === 'en' || currentLang === 'fr') {
           if (typeof window.clearGoogleTranslateCookies === 'function') window.clearGoogleTranslateCookies();
           else if (typeof window.clearGoogTransCookie === 'function') window.clearGoogTransCookie();
           if (typeof window.setNotranslateProtection === 'function') window.setNotranslateProtection(true);
           if (typeof window.applyStaticEnglishToDom === 'function') window.applyStaticEnglishToDom();
+          if (typeof window.startStaticEnglishObserver === 'function') {
+            try { window.startStaticEnglishObserver(); } catch (_) {}
+          }
         } else {
           if (typeof window.setNotranslateProtection === 'function') window.setNotranslateProtection(false);
           applyNotranslateProtections();

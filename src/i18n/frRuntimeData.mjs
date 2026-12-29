@@ -1629,7 +1629,17 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Plancha POD": "Staries POD",
   "Presión Tank Top": "Pression Tank Top (Plafond de ballast)",
   "Cost-Plus Coaster": "Cost-Plus Coaster (Caboteur)",
-  "ZONA SECA / ECA ACTIVA": "ZONE SECA / ECA ACTIVE"
+  "ZONA SECA / ECA ACTIVA": "ZONE SECA / ECA ACTIVE",
+  "Módulos Core": "Modules Core",
+  "Módulos Core & Mercado": "Modules Core & Marché",
+  "MESA BRÓKER": "BUREAU COURTIER",
+  "MESA BROKER": "BUREAU COURTIER",
+  "BROKER DESK": "BUREAU COURTIER",
+  "Broker Desk": "Bureau Courtier",
+  "Draft / Pending": "Brouillon / En attente",
+  "Modo Técnico": "Mode Technique",
+  "Contraer todos los módulos del Modo Técnico": "Réduire tous les modules du Mode Technique",
+  "Ver todas →": "Tout voir →"
 };
 
 export const DYNAMIC_FR_PATTERNS = [

@@ -12,17 +12,25 @@ import { EN_DICT } from './enDict.mjs';
 export function getActiveLanguage() {
   if (typeof getBaseActiveLanguage === 'function') {
     try {
-      return getBaseActiveLanguage();
+      const base = getBaseActiveLanguage();
+      if (base) {
+        const l = String(base).toLowerCase().trim();
+        if (l.startsWith('en')) return 'en';
+        if (l.startsWith('fr')) return 'fr';
+        if (l.startsWith('es')) return 'es';
+      }
     } catch (_) {}
   }
   if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
     const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
     const l = String(document.documentElement.lang).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof localStorage !== 'undefined') {
@@ -30,6 +38,7 @@ export function getActiveLanguage() {
     if (s) {
       const l = String(s).toLowerCase().trim();
       if (l.startsWith('en')) return 'en';
+      if (l.startsWith('fr')) return 'fr';
       if (l.startsWith('es')) return 'es';
     }
   }

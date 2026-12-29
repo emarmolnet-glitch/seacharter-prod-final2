@@ -224,18 +224,29 @@ const PREFIX_TRANSLATIONS = [
 
 /**
  * Reads the active maritime language from window, document or localStorage.
- * Normalized to strictly 'en' or 'es' (default: 'es').
+ * Normalized to strictly 'en', 'fr' or 'es' (default: 'es').
  */
 export function getActiveLanguage() {
   try {
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlLang = urlParams.get('lang')?.toLowerCase()?.trim();
+      if (urlLang) {
+        if (urlLang.startsWith('en')) return 'en';
+        if (urlLang.startsWith('fr')) return 'fr';
+        if (urlLang.startsWith('es')) return 'es';
+      }
+    }
     if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
       const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
       if (l.startsWith('en')) return 'en';
+      if (l.startsWith('fr')) return 'fr';
       if (l.startsWith('es')) return 'es';
     }
     if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
       const l = String(document.documentElement.lang).toLowerCase().trim();
       if (l.startsWith('en')) return 'en';
+      if (l.startsWith('fr')) return 'fr';
       if (l.startsWith('es')) return 'es';
     }
     if (typeof localStorage !== 'undefined') {
@@ -243,9 +254,13 @@ export function getActiveLanguage() {
       if (s) {
         const l = String(s).toLowerCase().trim();
         if (l === 'auto' && typeof navigator !== 'undefined' && navigator.language) {
-          return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'es';
+          const nl = navigator.language.toLowerCase();
+          if (nl.startsWith('en')) return 'en';
+          if (nl.startsWith('fr')) return 'fr';
+          return 'es';
         }
         if (l.startsWith('en')) return 'en';
+        if (l.startsWith('fr')) return 'fr';
         if (l.startsWith('es')) return 'es';
       }
     }
@@ -254,6 +269,7 @@ export function getActiveLanguage() {
       if (sel && sel.value) {
         const l = String(sel.value).toLowerCase().trim();
         if (l.startsWith('en')) return 'en';
+        if (l.startsWith('fr')) return 'fr';
         if (l.startsWith('es')) return 'es';
       }
     }

@@ -442,6 +442,47 @@ export function switchAuthTab(targetTab) {
   }
 }
 
+function resolveModalActiveLanguage() {
+  try {
+    if (typeof window !== 'undefined') {
+      if (typeof window.getPreloginLanguage === 'function') {
+        const pl = window.getPreloginLanguage();
+        if (pl) {
+          const s = String(pl).toLowerCase().trim();
+          if (s.startsWith('en')) return 'en';
+          if (s.startsWith('fr')) return 'fr';
+          if (s.startsWith('es')) return 'es';
+        }
+      }
+      if (typeof window.getActiveLanguage === 'function') {
+        const al = window.getActiveLanguage();
+        if (al) {
+          const s = String(al).toLowerCase().trim();
+          if (s.startsWith('en')) return 'en';
+          if (s.startsWith('fr')) return 'fr';
+          if (s.startsWith('es')) return 'es';
+        }
+      }
+      if (window.__SEACHARTER_LANG__) {
+        const s = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
+        if (s.startsWith('en')) return 'en';
+        if (s.startsWith('fr')) return 'fr';
+        if (s.startsWith('es')) return 'es';
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
+      if (stored) {
+        const s = String(stored).toLowerCase().trim();
+        if (s.startsWith('en')) return 'en';
+        if (s.startsWith('fr')) return 'fr';
+        if (s.startsWith('es')) return 'es';
+      }
+    }
+  } catch (_) {}
+  return 'es';
+}
+
 /**
  * Crea o retorna el elemento DOM del muro bloqueante de autenticación.
  */
@@ -740,7 +781,7 @@ export function ensureRegisterModalElement() {
   const logForm = modal.querySelector('#seacharter-login-form');
   if (logForm) logForm.onsubmit = handleLoginFormSubmit;
 
-  const curL = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+  const curL = resolveModalActiveLanguage();
   if (curL && curL !== 'es') {
     translateRegisterModal(curL);
   }
@@ -1038,7 +1079,7 @@ export function openRegisterModal({ role, email, ref, company, trial, initialTab
     window.resetDirectLoginForm();
   }
   modal.classList.remove('hidden');
-  const curL = (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+  const curL = resolveModalActiveLanguage();
   translateRegisterModal(curL);
   if (typeof window !== 'undefined' && typeof window.applyPreloginScreenLanguage === 'function') {
     try { window.applyPreloginScreenLanguage(curL); } catch (_) {}
@@ -1574,6 +1615,7 @@ if (typeof window !== 'undefined') {
   window.isUserAuthenticated = isUserAuthenticated;
   window.activateRegisterGate = activateRegisterGate;
   window.deactivateRegisterGate = deactivateRegisterGate;
+  window.translateRegisterModal = translateRegisterModal;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => initRegisterCaptureHook(), { once: true });
@@ -1591,6 +1633,7 @@ export default {
   openRegisterModal,
   closeRegisterModal,
   switchAuthTab,
+  translateRegisterModal,
   handleRegisterFormSubmit,
   handleLoginFormSubmit,
   initRegisterCaptureHook,

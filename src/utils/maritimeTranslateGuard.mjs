@@ -141,11 +141,13 @@ function getActiveLanguage() {
   if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
     const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
     const l = String(document.documentElement.lang).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof localStorage !== 'undefined') {
@@ -153,6 +155,7 @@ function getActiveLanguage() {
     if (s) {
       const l = String(s).toLowerCase().trim();
       if (l.startsWith('en')) return 'en';
+      if (l.startsWith('fr')) return 'fr';
       if (l.startsWith('es')) return 'es';
     }
   }
