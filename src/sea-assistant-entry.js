@@ -4082,6 +4082,7 @@ function openDraftEmailModal(actionObj) {
       to: toInput.value.trim(),
       subject: subjectInput.value.trim(),
       body: bodyInput.value.trim(),
+      lang: (typeof window !== "undefined" && typeof window.getActiveLanguage === "function") ? window.getActiveLanguage() : "es",
     };
     if (!emailRequest.to) return showFeedback("Indica el destinatario del correo.");
     if (!emailRequest.subject) return showFeedback("Indica el asunto del correo.");

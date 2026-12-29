@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
+import { normalizeLanguageCode, appendLangToUrl } from './_shared/email-templates.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -38,10 +39,9 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
-function appendLangIfEn(url: string, isEn: boolean): string {
-  if (!isEn) return url;
-  if (/[\?&]lang=/i.test(url)) return url;
-  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+function appendLangIfEn(url: string, isEnOrLang: any): string {
+  const targetLang = typeof isEnOrLang === 'string' ? isEnOrLang : (isEnOrLang ? 'en' : 'es');
+  return appendLangToUrl(url, targetLang);
 }
 
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
@@ -72,7 +72,7 @@ function resolveEmailLogoUrl(_baseUrl?: string): string {
 }
 
 interface BuildEmailOptions {
-  lang: 'en' | 'es';
+  lang: 'en' | 'es' | 'fr';
   logoUrl: string;
   emailSubject: string;
   agencyGreetingName: string;
@@ -169,7 +169,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
           <tr>
             <td style="padding: 28px 32px 20px;">
               <p style="font-size: 15px; color: #0f172a; margin: 0 0 14px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                ${lang === 'en' ? `Dear ${escapeHtml(agencyGreetingName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(agencyGreetingName)},`}
+                ${lang === 'en' ? `Dear ${escapeHtml(agencyGreetingName)},` : (lang === 'fr' ? `Chers Messieurs, Chères Dames de ${escapeHtml(agencyGreetingName)},` : `Estimados/as Sres./Sras. de ${escapeHtml(agencyGreetingName)},`)}
               </p>
               <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                 ${lang === 'en'
@@ -182,12 +182,12 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
                 <tr>
                   <td colspan="2" style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Port Call & Vessel Particulars' : 'Datos de la Escala y Buque'}
+                    ${lang === 'en' ? 'Port Call & Vessel Particulars' : (lang === 'fr' ? "Données de l'Escale et du Navire" : 'Datos de la Escala y Buque')}
                   </td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Reference:' : 'Referencia:'}
+                    ${lang === 'en' ? 'Reference:' : (lang === 'fr' ? 'Référence :' : 'Referencia:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(offerRef)}
@@ -195,7 +195,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Port / Role:' : 'Puerto / Rol:'}
+                    ${lang === 'en' ? 'Port / Role:' : (lang === 'fr' ? 'Port / Rôle :' : 'Puerto / Rol:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(resolvedPortName)} (${escapeHtml(normalizedPortRole)} · ${escapeHtml(operationName)})
@@ -203,7 +203,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Operation:' : 'Operación:'}
+                    ${lang === 'en' ? 'Operation:' : (lang === 'fr' ? 'Opération :' : 'Operación:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(lang === 'en' ? `${operationNameEn} of Cargo` : `${operationNameEs} de Mercancía`)}
@@ -211,7 +211,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Commodity:' : 'Mercancía:'}
+                    ${lang === 'en' ? 'Commodity:' : (lang === 'fr' ? 'Marchandise :' : 'Mercancía:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(commodity)}
@@ -219,15 +219,15 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Cargo Quantity:' : 'Volumen a operar:'}
+                    ${lang === 'en' ? 'Cargo Quantity:' : (lang === 'fr' ? 'Volume à traiter :' : 'Volumen a operar:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${quantityMt ? escapeHtml(Number(quantityMt).toLocaleString()) + ' MT' : (lang === 'en' ? 'TBN / As agreed' : 'A convenir')}
+                    ${quantityMt ? escapeHtml(Number(quantityMt).toLocaleString()) + ' MT' : (lang === 'en' ? 'TBN / As agreed' : (lang === 'fr' ? 'À convenir' : 'A convenir'))}
                   </td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Laycan Window:' : 'Ventana Laycan:'}
+                    ${lang === 'en' ? 'Laycan Window:' : (lang === 'fr' ? 'Fenêtre de Laycan :' : 'Ventana Laycan:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(effectiveLaycan)}
@@ -236,25 +236,25 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${effectiveExpectedRate ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Expected Rate:' : 'Ritmo previsto:'}
+                    ${lang === 'en' ? 'Expected Rate:' : (lang === 'fr' ? 'Cadence prévue :' : 'Ritmo previsto:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${escapeHtml(Number(effectiveExpectedRate).toLocaleString())} MT/${lang === 'en' ? 'day' : 'día'}
+                    ${escapeHtml(Number(effectiveExpectedRate).toLocaleString())} MT/${lang === 'en' ? 'day' : (lang === 'fr' ? 'jour' : 'día')}
                   </td>
                 </tr>` : ''}
                 ${effectiveEstimatedStayDays ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Estimated Port Stay:' : 'Estancia estimada:'}
+                    ${lang === 'en' ? 'Estimated Port Stay:' : (lang === 'fr' ? 'Séjour estimé :' : 'Estancia estimada:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${escapeHtml(effectiveEstimatedStayDays)} ${lang === 'en' ? 'days' : 'días'}
+                    ${escapeHtml(effectiveEstimatedStayDays)} ${lang === 'en' ? 'days' : (lang === 'fr' ? 'jours' : 'días')}
                   </td>
                 </tr>` : ''}
                 ${effectiveCurrency ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Requested Currency:' : 'Moneda solicitada:'}
+                    ${lang === 'en' ? 'Requested Currency:' : (lang === 'fr' ? 'Devise demandée :' : 'Moneda solicitada:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(effectiveCurrency)}
@@ -262,7 +262,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 </tr>` : ''}
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #1e293b; font-weight: 700; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Vessel / Type:' : 'Buque / Tipo:'}
+                    ${lang === 'en' ? 'Vessel / Type:' : (lang === 'fr' ? 'Navire / Type :' : 'Buque / Tipo:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.vesselName)}${technicalSpecs.vesselImo ? ' (IMO: ' + escapeHtml(technicalSpecs.vesselImo) + ')' : ''}
@@ -271,7 +271,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.dwt ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Summer DWT:' : 'DWT:'}
+                    ${lang === 'en' ? 'Summer DWT:' : (lang === 'fr' ? 'DWT :' : 'DWT:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(Number(technicalSpecs.dwt).toLocaleString())} MT
@@ -280,7 +280,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.gt ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Gross Tonnage (GT):' : 'GT:'}
+                    ${lang === 'en' ? 'Gross Tonnage (GT):' : (lang === 'fr' ? 'GT :' : 'GT:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(Number(technicalSpecs.gt).toLocaleString())}
@@ -289,7 +289,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.nrt ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Net Tonnage (NRT):' : 'NRT:'}
+                    ${lang === 'en' ? 'Net Tonnage (NRT):' : (lang === 'fr' ? 'NRT :' : 'NRT:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(Number(technicalSpecs.nrt).toLocaleString())}
@@ -298,7 +298,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.loa ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Length Overall (LOA):' : 'Eslora (LOA):'}
+                    ${lang === 'en' ? 'Length Overall (LOA):' : (lang === 'fr' ? 'Longueur hors-tout (LOA) :' : 'Eslora (LOA):')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.loa)} m
@@ -307,7 +307,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.beam ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Beam:' : 'Manga:'}
+                    ${lang === 'en' ? 'Beam:' : (lang === 'fr' ? 'Largeur (Beam) :' : 'Manga:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.beam)} m
@@ -316,7 +316,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${technicalSpecs.draft ? `
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Max Draft:' : 'Calado máximo:'}
+                    ${lang === 'en' ? 'Max Draft:' : (lang === 'fr' ? "Tirant d'eau maximal :" : 'Calado máximo:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 12px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(technicalSpecs.draft)} m
@@ -325,7 +325,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                 ${notes ? `
                 <tr>
                   <td colspan="2" style="padding: 8px 14px; font-size: 12px; color: #475569; font-style: italic; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <strong>${lang === 'en' ? 'Port Instructions:' : 'Instrucciones de escala:'}</strong> ${escapeHtml(notes)}
+                    <strong>${lang === 'en' ? 'Port Instructions:' : (lang === 'fr' ? "Instructions d'escale :" : 'Instrucciones de escala:')}</strong> ${escapeHtml(notes)}
                   </td>
                 </tr>` : ''}
               </table>
@@ -335,7 +335,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f0fdf4; border: 1px solid #86efac; border-radius: 8px; margin: 0 auto 20px auto;">
                 <tr>
                   <td style="padding: 12px 16px; font-size: 12px; line-height: 1.5; color: #166534; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <strong>${lang === 'en' ? 'Agency Nomination Protection Active:' : 'Protección de Nominación de Agencia Activa:'}</strong>
+                    <strong>${lang === 'en' ? 'Agency Nomination Protection Active:' : (lang === 'fr' ? "Protection de Nomination d'Agence Active :" : 'Protección de Nominación de Agencia Activa:')}</strong>
                     ${lang === 'en'
                       ? 'Your agency is prioritized for contractual nomination in the Fixture Recap and Charter Party for this port call.'
                       : 'su agencia está priorizada para la nominación contractual en el Fixture Recap y Charter Party correspondiente a esta escala.'
@@ -348,23 +348,23 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
                 <tr>
                   <td style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Required Cost Breakdown (PDA)' : 'Desglose de Costes Portuarios Requerido (PDA)'}
+                    ${lang === 'en' ? 'Required Cost Breakdown (PDA)' : (lang === 'fr' ? 'Ventilation des Coûts Portuaires Requise (PDA)' : 'Desglose de Costes Portuarios Requerido (PDA)')}
                   </td>
                 </tr>
                 <tr>
                   <td style="padding: 14px 16px; font-size: 12px; line-height: 1.6; color: #334155; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     <p style="margin: 0 0 10px; font-weight: 600; color: #0f172a;">
-                      ${lang === 'en' ? 'Please provide an itemized quotation covering the following cost items:' : 'Rogamos faciliten cotización desglosada que contemple las siguientes partidas:'}
+                      ${lang === 'en' ? 'Please provide an itemized quotation covering the following cost items:' : (lang === 'fr' ? 'Prière de fournir une cotation détaillée couvrant les postes de dépenses suivants :' : 'Rogamos faciliten cotización desglosada que contemple las siguientes partidas:')}
                     </p>
                     <ol style="margin: 0 0 12px; padding-left: 20px;">
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Pilotage (Inward, outward and shifting)' : 'Practicaje (entrada, salida y enmendadas)'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Towage (Tugboat assistance and standby)' : 'Remolcadores (asistencia y espera)'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mooring and Unmooring services' : 'Amarre y desamarre'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Port / Harbour Dues & Tonnage Taxes' : 'Tasas portuarias y de arqueo'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Lighthouse & Channel / Fairway Dues' : 'Faros, balizamiento y canal'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Agency Fee (Standard Agency Fee)' : 'Honorarios estándar de agencia'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'ISPS, Security, Customs & Clearance Charges' : 'ISPS, seguridad, aduanas y despacho'}</li>
-                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mandatory Port Waste/Garbage (MARPOL) and sanitary dues' : 'Residuos obligatorios (MARPOL) y sanidad'}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Pilotage (Inward, outward and shifting)' : (lang === 'fr' ? 'Pilotage (entrée, sortie et déhalage)' : 'Practicaje (entrada, salida y enmendadas)')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Towage (Tugboat assistance and standby)' : (lang === 'fr' ? 'Remorquage (assistance et attente)' : 'Remolcadores (asistencia y espera)')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mooring and Unmooring services' : (lang === 'fr' ? 'Lamanage (amarrage et désamarrage)' : 'Amarre y desamarre')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Port / Harbour Dues & Tonnage Taxes' : (lang === 'fr' ? 'Droits de port et taxes de jauge' : 'Tasas portuarias y de arqueo')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Lighthouse & Channel / Fairway Dues' : (lang === 'fr' ? 'Phares, balisage et chenal' : 'Faros, balizamiento y canal')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Agency Fee (Standard Agency Fee)' : (lang === 'fr' ? "Honoraires d'agence maritime" : 'Honorarios estándar de agencia')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'ISPS, Security, Customs & Clearance Charges' : (lang === 'fr' ? 'Sûreté ISPS, douane et formalités de clairance' : 'ISPS, seguridad, aduanas y despacho')}</li>
+                      <li style="margin-bottom: 4px;">${lang === 'en' ? 'Mandatory Port Waste/Garbage (MARPOL) and sanitary dues' : (lang === 'fr' ? 'Déchets obligatoires (MARPOL) et droits sanitaires' : 'Residuos obligatorios (MARPOL) y sanidad')}</li>
                     </ol>
                     <p style="margin: 0; font-size: 11px; line-height: 1.5; color: #475569; font-style: italic; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
                       ${lang === 'en'
@@ -383,7 +383,7 @@ function buildPdaEmailHtml(opts: BuildEmailOptions): string {
                       <tr>
                         <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
                           <a href="${ctaUrl}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
-                            ${lang === 'en' ? 'SUBMIT PORT PDA PROFORMA →' : 'COTIZAR PROFORMA PDA →'}
+                            ${lang === 'en' ? 'SUBMIT PORT PDA PROFORMA →' : (lang === 'fr' ? 'COTATION PROFORMA PDA →' : 'COTIZAR PROFORMA PDA →')}
                           </a>
                         </td>
                       </tr>
@@ -656,7 +656,7 @@ export default async (request: Request, _context: Context) => {
     : isBrokerEmailValid;
 
   const rawLang = String(inputLang || inputLanguage || 'en').trim().toLowerCase();
-  const lang: 'en' | 'es' = rawLang === 'es' ? 'es' : 'en';
+  const lang = normalizeLanguageCode(rawLang);
 
   // Support draft mode for Outlook (.EML)
   const sendEmail = inputSendEmail !== false && inputSendEmailCamel !== false;
@@ -752,10 +752,12 @@ export default async (request: Request, _context: Context) => {
     }
     baseUrl = baseUrl.replace(/\/+$/, '');
 
-    const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=preview`, lang === 'en');
+    const ctaUrl = appendLangToUrl(`${baseUrl}/pda-invite?token=preview`, lang);
     const emailSubject = lang === 'en'
       ? `Charter Core PRO — Port PDA Proforma Request · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`
-      : `Charter Core PRO — Solicitud de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`;
+      : (lang === 'fr'
+        ? `Charter Core PRO — Demande de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`
+        : `Charter Core PRO — Solicitud de Proforma PDA · ${draftPortName} (${normalizedPortRole}) · Ref: ${offerRef}`);
 
     const logoUrl = resolveEmailLogoUrl(baseUrl);
 
@@ -1012,7 +1014,9 @@ export default async (request: Request, _context: Context) => {
 
     const emailSubject = lang === 'en'
       ? `Charter Core PRO — Port PDA Proforma Request · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
-      : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`;
+      : (lang === 'fr'
+        ? `Charter Core PRO — Demande de Proforma PDA · ${resolvedPortName || 'Port'} (${normalizedPortRole}) · Ref: ${offerRef}`
+        : `Charter Core PRO — Solicitud de Proforma PDA · ${resolvedPortName || 'Puerto'} (${normalizedPortRole}) · Ref: ${offerRef}`);
 
     const logoUrl = resolveEmailLogoUrl(baseUrl);
     const resendApiKey = process.env.RESEND_API_KEY;
@@ -1069,7 +1073,7 @@ export default async (request: Request, _context: Context) => {
       );
 
       const inviteId = insertInvRes.rows?.[0]?.id || null;
-      const ctaUrl = appendLangIfEn(`${baseUrl}/pda-invite?token=${rawToken}`, lang === 'en');
+      const ctaUrl = appendLangToUrl(`${baseUrl}/pda-invite?token=${rawToken}`, lang);
 
       const emailHtml = buildPdaEmailHtml({
         lang,

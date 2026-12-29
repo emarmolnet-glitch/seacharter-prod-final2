@@ -6,6 +6,9 @@
 export function normalizeLanguageCode(code) {
   if (typeof code === 'string') {
     const clean = code.trim().toLowerCase();
+    if (clean.startsWith('fr')) {
+      return 'fr';
+    }
     if (clean.startsWith('en')) {
       return 'en';
     }

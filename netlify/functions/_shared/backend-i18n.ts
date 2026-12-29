@@ -5,11 +5,14 @@
  * cerebro-ia.js, madre-chat.ts, and chat-assistant.js.
  */
 
-export type NativeSupportedLang = 'es' | 'en';
+export type NativeSupportedLang = 'es' | 'en' | 'fr';
 
 export function normalizeLanguageCode(code: unknown): NativeSupportedLang {
   if (typeof code === 'string') {
     const clean = code.trim().toLowerCase();
+    if (clean.startsWith('fr')) {
+      return 'fr';
+    }
     if (clean.startsWith('en')) {
       return 'en';
     }

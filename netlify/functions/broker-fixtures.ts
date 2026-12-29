@@ -3,6 +3,7 @@ import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { buildSanitizedMandateProof, isMandateRowVerified } from './lib/mandateProofZeroLeak.mjs';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
+import { normalizeLanguageCode, appendLangToUrl, buildOnSubsConfirmationEmail } from './_shared/email-templates.js';
 
 function escapeHtml(str: string | null | undefined): string {
   if (!str) return '';
@@ -839,6 +840,7 @@ export default async (request: Request, _context: Context) => {
         // ---------------------------------------------------------------------
         // Automatic Zero-Leak Email Dispatch via Resend to Client
         // ---------------------------------------------------------------------
+        const lang = normalizeLanguageCode(body.lang || body.language || 'es');
         const targetClientEmail = String(updated.client_email || chartererContactEmail || '').trim();
         const targetClientName = String(updated.client_name || chartererContactName || chartererCompanyName || 'Cliente').trim();
 
@@ -862,7 +864,7 @@ export default async (request: Request, _context: Context) => {
         let dealInviteId: number | null = updated.deal_invite_id || null;
 
         if (isClientRegistered) {
-          ctaUrl = `${baseUrl}/?tab=charterer&fixture=${updated.id}`;
+          ctaUrl = appendLangToUrl(`${baseUrl}/?tab=charterer&fixture=${updated.id}`, lang);
         } else {
           try {
             const rawDealToken = crypto.randomBytes(32).toString('hex');
@@ -889,10 +891,10 @@ export default async (request: Request, _context: Context) => {
               dealInviteId = invRes.rows[0].id;
               await pool.query(`UPDATE broker_fixtures SET deal_invite_id = $1 WHERE id = $2;`, [dealInviteId, updated.id]);
             }
-            ctaUrl = `${baseUrl}/deal-invite?token=${rawDealToken}`;
+            ctaUrl = appendLangToUrl(`${baseUrl}/deal-invite?token=${rawDealToken}`, lang);
           } catch (tokErr) {
             console.warn('[broker-fixtures] Error creating guest deal room token:', tokErr);
-            ctaUrl = `${baseUrl}/deal-invite`;
+            ctaUrl = appendLangToUrl(`${baseUrl}/deal-invite`, lang);
           }
         }
 
@@ -902,130 +904,27 @@ export default async (request: Request, _context: Context) => {
           ? 'Abrir Operación en SeaCharter Core PRO'
           : 'Ver Bóveda NDA y Estado de la Operación';
 
-        // ZERO-LEAK: Strictly NO shipowner name, email or vessel details
-        const emailHtml = `
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Bóveda NDA Desbloqueada · Confirmación On Subs</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Bóveda NDA Desbloqueada · Operación Confirmada On Subs
-              </p>
-            </td>
-          </tr>
-
-          <tr>
-            <td style="padding: 32px 32px 24px;">
-              <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
-                Estimado/a ${escapeHtml(targetClientName)},
-              </p>
-              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 20px;">
-                El Chartering Desk ha validado formalmente su aceptación de flete en sujeto (<em>On Subs</em>) para la oferta <strong style="color: #0B1F3A;">OFF-${updated.id}</strong>. Conforme al protocolo de confidencialidad, la Bóveda NDA ha sido abierta para avanzar hacia la emisión del borrador de Recap y nominación del buque.
-              </p>
-
-              <!-- DETALLES DE LA OPERACIÓN ON SUBS -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 16px 20px; margin-bottom: 20px;">
-                <tr>
-                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Referencia:</td>
-                  <td style="padding: 5px 0; font-size: 13px; color: #0B1F3A; font-weight: 700; text-align: right;">OFF-${updated.id}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Ruta:</td>
-                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${updated.load_port || 'POL'} ➔ ${updated.discharge_port || 'POD'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Mercancía:</td>
-                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${updated.cargo_type || 'Carga General'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 5px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Cantidad:</td>
-                  <td style="padding: 5px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${updated.quantity_mt ? Number(updated.quantity_mt).toLocaleString() + ' MT' : 'A convenir'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0 5px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #1E293B; font-weight: 700; text-transform: uppercase;">Tarifa Pactada (On Subs):</td>
-                  <td style="padding: 8px 0 5px; border-top: 1px solid #E2E8F0; font-size: 17px; color: #047857; font-weight: 800; text-align: right; font-family: monospace;">
-                    $${agreedRate.toFixed(2)} <span style="font-size: 11px; color: #475569; font-weight: 700;">/ ${rateBasisLabel}</span>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- DATOS DEL BRÓKER IDENTIFICADO -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 10px; padding: 16px 20px; margin-bottom: 24px;">
-                <tr>
-                  <td colspan="2" style="padding-bottom: 10px; font-size: 12px; color: #312E81; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;">
-                    Bróker de Fletamentos a Cargo:
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Mesa / Empresa:</td>
-                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${escapeHtml(activeBrokerName)}</td>
-                </tr>
-                ${activeBrokerContact ? `<tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Bróker Designado:</td>
-                  <td style="padding: 4px 0; font-size: 13px; color: #1E1B4B; font-weight: 700; text-align: right;">${escapeHtml(activeBrokerContact)}</td>
-                </tr>` : ''}
-                <tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Email Corporativo:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #1E40AF; font-weight: 700; text-align: right; font-family: monospace;">
-                    <a href="mailto:${escapeHtml(activeBrokerEmail)}" style="color: #1E40AF; text-decoration: underline;">${escapeHtml(activeBrokerEmail)}</a>
-                  </td>
-                </tr>
-                ${activeBrokerPhone ? `<tr>
-                  <td style="padding: 4px 0; font-size: 12px; color: #4338CA; font-weight: 600;">Teléfono:</td>
-                  <td style="padding: 4px 0; font-size: 12px; color: #1E1B4B; font-weight: 700; text-align: right; font-family: monospace;">${escapeHtml(activeBrokerPhone)}</td>
-                </tr>` : ''}
-              </table>
-
-              <!-- BOTÓN CTA -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px;">
-                <tr>
-                  <td align="center">
-                    <a href="${ctaUrl}" style="display: inline-block; background-color: #047857; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 28px; border-radius: 8px; box-shadow: 0 4px 12px rgba(4,120,87,0.3); text-align: center;">
-                      ${ctaBtnLabel} ➔
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <div style="border-top: 1px solid #E2E8F0; padding-top: 16px;">
-                <p style="font-size: 11px; color: #64748B; line-height: 1.5; margin: 0;">
-                  <strong>Aviso de Confidencialidad:</strong> La identidad y condiciones comerciales están protegidas bajo el acuerdo de confidencialidad (NDA). Queda estrictamente prohibido el contacto directo no coordinado por la mesa de fletamento autorizada.
-                </p>
-              </div>
-            </td>
-          </tr>
-
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 16px 32px; text-align: center; border-top: 1px solid #1E293B;">
-              <p style="color: #64748B; font-size: 11px; margin: 0;">
-                © SeaCharter Core PRO · Sistema de Inteligencia y Fletamento Marítimo
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`.trim();
-
-        const resendApiKey = process.env.RESEND_API_KEY;
-        const resendFromEmail = process.env.RESEND_FROM_EMAIL || 'SeaCharter Core PRO <onboarding@resend.dev>';
-        let emailSent = false;
-        let emailError: string | null = null;
-        let resendMessageId: string | null = null;
+        const onSubsEmailData = buildOnSubsConfirmationEmail({
+          clientName: targetClientName,
+          fixtureRef: String(updated.id),
+          loadPort: updated.load_port || 'POL',
+          dischargePort: updated.discharge_port || 'POD',
+          commodity: updated.cargo_type || 'Carga General',
+          quantityMt: updated.quantity_mt != null ? Number(updated.quantity_mt) : null,
+          agreedRate,
+          rateBasisLabel,
+          isClientRegistered,
+          ctaUrl,
+          brokerContact: {
+            companyName: brokerCompanyName,
+            contactName: brokerContactName,
+            email: brokerEmail,
+            phone: brokerPhone,
+          },
+          lang,
+        });
+        const emailHtml = onSubsEmailData.html;
+        const emailSubject = onSubsEmailData.subject;
 
         if (resendApiKey && targetClientEmail) {
           try {
@@ -1038,7 +937,7 @@ export default async (request: Request, _context: Context) => {
               body: JSON.stringify({
                 from: resendFromEmail,
                 to: [targetClientEmail],
-                subject: `Bóveda NDA Desbloqueada · Confirmación On Subs: OFF-${updated.id} (${updated.load_port || 'POL'} ➔ ${updated.discharge_port || 'POD'})`,
+                subject: emailSubject,
                 html: emailHtml,
               }),
             });

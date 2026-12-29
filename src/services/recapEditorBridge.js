@@ -953,6 +953,7 @@ export function renderBrokerCpTopBar() {
               target: 'BOTH',
               custom_cp_document_text: customText,
               editor_state_json: editorState,
+              lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es',
             }),
           });
           if (resp.ok) {

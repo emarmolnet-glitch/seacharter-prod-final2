@@ -7173,6 +7173,7 @@ export default function BrokerDeskWorkspace() {
           validityHours: 48,
           notes: clientOfferNotes || '',
           recipientEmailOverride: targetEmail,
+          lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es',
         }),
       });
 
@@ -7258,6 +7259,7 @@ export default function BrokerDeskWorkspace() {
           terms: br.freightTerms || fixture.rate_basis || 'FIOST',
           rateUsd: br.freightRateUsd ?? fixture.owner_quoted_rate_usd ?? fixture.freight_rate_usd,
           rateBasis: fixture.rate_basis || 'PER_MT',
+          lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es',
         }),
       });
 
@@ -7338,6 +7340,7 @@ export default function BrokerDeskWorkspace() {
           terms: br.freightTerms || fixture.terms || 'FIOST 1/1',
           rateUsd: fixture.client_offer_rate_usd ?? fixture.freight_rate_usd,
           rateBasis: fixture.rate_basis || 'PER_MT',
+          lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es',
         }),
       });
 
@@ -10197,6 +10200,7 @@ export default function BrokerDeskWorkspace() {
           pdf_file_name: selectedPdaToShare.pdfFileName,
           pdf_data_url: selectedPdaToShare.pdfDataUrl,
           shared_by_user_id: brokerUserId,
+          lang: (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : 'es',
         }),
       });
 
@@ -15714,6 +15718,17 @@ export default function BrokerDeskWorkspace() {
                                 >
                                   Español
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'fr' }))}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                    pdaInviteLangMap[f.id] === 'fr'
+                                      ? 'bg-sky-700 text-white shadow-2xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  FR - Français
+                                </button>
                               </div>
                             </div>
 
@@ -16485,6 +16500,17 @@ export default function BrokerDeskWorkspace() {
                                       }`}
                                     >
                                       Español
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'fr' }))}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                        pdaInviteLangMap[f.id] === 'fr'
+                                          ? 'bg-sky-700 text-white shadow-2xs'
+                                          : 'text-slate-600 hover:text-slate-900'
+                                      }`}
+                                    >
+                                      FR - Français
                                     </button>
                                   </div>
                                 </div>
@@ -18968,6 +18994,25 @@ export default function BrokerDeskWorkspace() {
                   >
                     Español
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCircularLang('fr');
+                      setHtmlPreviewContent('');
+                      setCircularData((prev) => {
+                        const next = { ...prev, lang: 'fr' };
+                        setCircularText(buildTemplateCircularText(next));
+                        return next;
+                      });
+                    }}
+                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                      circularLang === 'fr'
+                        ? 'bg-white text-teal-800 shadow-2xs font-black'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    FR - Français
+                  </button>
                 </div>
               </div>
 
@@ -19672,6 +19717,17 @@ export default function BrokerDeskWorkspace() {
                       }`}
                     >
                       Español
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdatePdaRequestField('lang', 'fr')}
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        String(pdaRequestData.lang || 'en').toLowerCase() === 'fr'
+                          ? 'bg-sky-700 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      FR - Français
                     </button>
                   </div>
                 </div>

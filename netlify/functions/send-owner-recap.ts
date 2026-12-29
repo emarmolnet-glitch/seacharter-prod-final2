@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { normalizeLanguageCode, appendLangToUrl, buildOwnerRecapEmail } from './_shared/email-templates.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -38,11 +39,7 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
-function appendLangIfEn(url: string, isEn: boolean): string {
-  if (!isEn) return url;
-  if (/[\?&]lang=/i.test(url)) return url;
-  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
-}
+
 
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
   const safeFrom = formatSafeIsoDate(from);
@@ -101,9 +98,7 @@ export default async (request: Request, _context: Context) => {
     rateBasis,
   } = body;
 
-  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
-  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
-  const isEn = lang === 'en';
+  const lang = normalizeLanguageCode(body.lang || body.language || 'es');
 
   if (!fixtureId) {
     return Response.json(
@@ -313,7 +308,7 @@ export default async (request: Request, _context: Context) => {
         recapInviteId = insertInvRes.rows[0].id;
       }
 
-      ctaUrl = appendLangIfEn(`${baseUrl}/recap-invite?token=${rawRecapToken}`, isEn);
+      ctaUrl = appendLangToUrl(`${baseUrl}/recap-invite?token=${rawRecapToken}`, lang);
     }
 
     // 6. Update broker_fixtures
@@ -366,169 +361,27 @@ export default async (request: Request, _context: Context) => {
     let emailError: string | null = null;
     let resendMessageId: string | null = null;
 
-    const rateBasisLabel = effectiveRateBasis === 'LUMPSUM' ? 'Lumpsum' : (effectiveRateBasis === 'TCE_DAY' ? 'Día' : 'MT');
-    const offerRef = `OFF-${fixture.id}`;
-    const loadPort = fixture.load_port || 'POL';
-    const dischargePort = fixture.discharge_port || 'POD';
-    const commodity = fixture.cargo_type || 'Carga General';
-    const quantityMt = fixture.quantity_mt != null ? Number(fixture.quantity_mt) : null;
+    const emailData = buildOwnerRecapEmail({
+      ownerName,
+      offerRef,
+      loadPort,
+      dischargePort,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveTerms,
+      agreedRateUsd,
+      effectiveRateBasis,
+      effectiveVesselName,
+      effectiveVesselImo,
+      recapNotes,
+      mandateVerified,
+      ctaUrl,
+      brokerContact,
+      lang,
+    });
 
-    // ZERO-LEAK Guarantee: NEVER include client_email, client_phone, charterer_email or direct shipper contact
-    const emailHtml = `
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Borrador de Fixture Recap · SeaCharter Core PRO</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <!-- CABECERA EDGE-TO-EDGE #0B1F3A -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Chartering Desk · Borrador de Fixture Recap para Armador
-              </p>
-            </td>
-          </tr>
-
-          <!-- CUERPO PRINCIPAL -->
-          <tr>
-            <td style="padding: 32px 32px 24px;">
-              <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
-                Estimado/a ${escapeHtml(ownerName)},
-              </p>
-              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px;">
-                Le transmitimos a continuación los términos acordados del borrador de <strong style="color: #0B1F3A;">Fixture Recap (${escapeHtml(offerRef)})</strong> para su revisión formal y nominación del buque designado para la operación:
-              </p>
-
-              <!-- TARJETA DE DETALLES DEL RECAP -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 18px 20px; margin-bottom: 24px;">
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Referencia:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${escapeHtml(offerRef)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Ruta:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${escapeHtml(loadPort)} ➔ ${escapeHtml(dischargePort)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Mercancía:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(commodity)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Volumen:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${quantityMt ? escapeHtml(Number(quantityMt).toLocaleString()) + ' MT' : 'A convenir'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Laycan:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(effectiveLaycan)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Términos:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(effectiveTerms)}</td>
-                </tr>
-                ${agreedRateUsd != null ? `
-                <tr>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #1E293B; font-weight: 700; text-transform: uppercase;">Tarifa Acordada:</td>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 18px; color: #047857; font-weight: 800; text-align: right; font-family: monospace;">
-                    $${escapeHtml(agreedRateUsd.toFixed(2))} <span style="font-size: 11px; color: #475569; font-weight: 700;">/ ${escapeHtml(rateBasisLabel)}</span>
-                  </td>
-                </tr>` : ''}
-                ${(effectiveVesselName || effectiveVesselImo) ? `
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Buque Actual / IMO:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${escapeHtml(effectiveVesselName || 'TBN')}${effectiveVesselImo ? ' (IMO ' + escapeHtml(effectiveVesselImo) + ')' : ''}</td>
-                </tr>` : ''}
-                ${recapNotes ? `
-                <tr>
-                  <td colspan="2" style="padding-top: 12px; border-top: 1px dashed #CBD5E1; font-size: 12px; color: #475569; font-style: italic;">
-                    <strong>Notas del Bróker:</strong> ${escapeHtml(recapNotes)}
-                  </td>
-                </tr>` : ''}
-              </table>
-
-              ${!mandateVerified ? `
-              <!-- AVISO BILATERAL SIN MANDATO (OUTLOOK COMPATIBLE) -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #FFFBEB; border: 1px solid #F59E0B; border-radius: 8px; margin: 0 auto 20px auto;">
-                <tr>
-                  <td style="padding: 14px 18px; font-size: 13px; line-height: 1.5; color: #92400E; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <strong>Aviso — Operación sin mandato adjunto verificado:</strong> la cotización se tramita sin mandato documental acreditado por decisión del solicitante. Como armador, conserva plena facultad para exigir respaldo adicional o rechazar la operativa o el acuerdo incluso en el último momento.
-                  </td>
-                </tr>
-              </table>
-              ` : ''}
-
-              <!-- BOTÓN CTA COMPATIBLE CON OUTLOOK -->
-              <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 0 auto 24px auto;">
-                <tr>
-                  <td align="center" bgcolor="#1E40AF" style="background-color:#1E40AF; border-radius:8px; padding:14px 28px;">
-                    <a href="${ctaUrl}" target="_blank" style="color:#FFFFFF; font-weight:700; text-decoration:none; display:inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                      Revisar Borrador de Recap y Nominar Buque ➔
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- FICHA REAL DEL BRÓKER A CARGO (OMITE CAMPOS VACÍOS) -->
-              ${(brokerContact.companyName || brokerContact.contactName || brokerContact.email || brokerContact.phone) ? `
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px 18px; margin-bottom: 20px;">
-                <tr>
-                  <td colspan="2" style="font-size: 11px; font-weight: 700; color: #1E40AF; text-transform: uppercase; padding-bottom: 6px;">
-                    Bróker Marítimo Asignado
-                  </td>
-                </tr>
-                ${brokerContact.companyName ? `
-                <tr>
-                  <td style="font-size: 12px; color: #64748B; width: 35%; padding: 2px 0;">Compañía:</td>
-                  <td style="font-size: 12px; color: #0F172A; font-weight: 600; padding: 2px 0;">${escapeHtml(brokerContact.companyName)}</td>
-                </tr>` : ''}
-                ${brokerContact.contactName ? `
-                <tr>
-                  <td style="font-size: 12px; color: #64748B; width: 35%; padding: 2px 0;">Contacto:</td>
-                  <td style="font-size: 12px; color: #0F172A; font-weight: 600; padding: 2px 0;">${escapeHtml(brokerContact.contactName)}</td>
-                </tr>` : ''}
-                ${brokerContact.email ? `
-                <tr>
-                  <td style="font-size: 12px; color: #64748B; width: 35%; padding: 2px 0;">Email:</td>
-                  <td style="font-size: 12px; color: #0F172A; font-weight: 600; padding: 2px 0;"><a href="mailto:${escapeHtml(brokerContact.email)}" style="color: #1E40AF; text-decoration: underline;">${escapeHtml(brokerContact.email)}</a></td>
-                </tr>` : ''}
-                ${brokerContact.phone ? `
-                <tr>
-                  <td style="font-size: 12px; color: #64748B; width: 35%; padding: 2px 0;">Teléfono:</td>
-                  <td style="font-size: 12px; color: #0F172A; font-weight: 600; padding: 2px 0;">${escapeHtml(brokerContact.phone)}</td>
-                </tr>` : ''}
-              </table>` : ''}
-
-              <div style="border-top: 1px solid #E2E8F0; padding-top: 18px;">
-                <p style="font-size: 11px; color: #64748B; line-height: 1.5; margin: 0;">
-                  <strong>Seguridad y Confidencialidad (Zero-Leak):</strong> Los datos del fletador y las condiciones operativas se gestionan bajo estricto protocolo de doble ciego. Todas las comunicaciones y nominaciones se canalizan a través de su Bróker asignado.
-                </p>
-              </div>
-            </td>
-          </tr>
-
-          <!-- PIE CORPORATIVO -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 16px 32px; text-align: center; border-top: 1px solid #1E293B;">
-              <p style="color: #64748B; font-size: 11px; margin: 0;">
-                © SeaCharter Core PRO · Sistema de Inteligencia y Fletamento Marítimo
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-    `.trim();
+    const emailHtml = emailData.html;
 
     if (resendApiKey) {
       try {
@@ -541,7 +394,7 @@ export default async (request: Request, _context: Context) => {
           body: JSON.stringify({
             from: resendFromEmail,
             to: [ownerEmail],
-            subject: `Borrador de Fixture Recap: ${offerRef} (${loadPort} ➔ ${dischargePort}) · SeaCharter Core PRO`,
+            subject: emailData.subject,
             html: emailHtml,
           }),
         });

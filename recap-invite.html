@@ -1,6 +1,29 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    <!-- Captura temprana de ?lang= al aterrizar desde Magic Links o enlaces externos -->
+    <script>
+        (function() {
+            if (typeof window !== 'undefined' && window.location) {
+                try {
+                    var rawLang = new URLSearchParams(window.location.search).get('lang');
+                    if (rawLang) {
+                        var cleanLang = String(rawLang).trim().toLowerCase();
+                        if (cleanLang === 'es' || cleanLang === 'en' || cleanLang === 'fr') {
+                            try { localStorage.setItem('seacharter_lang', cleanLang); } catch (_) {}
+                            try { localStorage.setItem('rodahmar_lang', cleanLang); } catch (_) {}
+                            try { sessionStorage.setItem('seacharter_lang', cleanLang); } catch (_) {}
+                            try { sessionStorage.setItem('rodahmar_lang', cleanLang); } catch (_) {}
+                            window.__SEACHARTER_LANG__ = cleanLang;
+                            if (document.documentElement) {
+                                document.documentElement.lang = cleanLang;
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+        })();
+    </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SeaCharter Core PRO · Borrador de Recap y Nominación de Buque (Armador)</title>
@@ -529,7 +552,7 @@
       var urlParams = new URLSearchParams(window.location.search);
       var langParam = (urlParams.get('lang') || '').toLowerCase();
       var currentLang = 'es';
-      if (langParam === 'en' || langParam === 'es') {
+      if (langParam === 'en' || langParam === 'es' || langParam === 'fr') {
         currentLang = langParam;
       } else {
         try {

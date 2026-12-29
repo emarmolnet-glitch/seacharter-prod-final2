@@ -27,6 +27,8 @@ const legacyAssets = [
   "recap-invite.html",
   "pda-invite.html",
   "circular-offer.html",
+  "src/i18n/frDict.mjs",
+  "src/i18n/frRuntimeData.mjs",
 ];
 
 function copyLegacyAssets() {
@@ -40,6 +42,12 @@ function copyLegacyAssets() {
       const publicTarget = resolve(dist, "public");
       if (existsSync(publicSource)) {
         cpSync(publicSource, publicTarget, { recursive: true });
+      }
+
+      const jsTransSource = resolve(root, "public/js_translations");
+      const jsTransTarget = resolve(dist, "js_translations");
+      if (existsSync(jsTransSource)) {
+        cpSync(jsTransSource, jsTransTarget, { recursive: true });
       }
 
       for (const asset of legacyAssets) {
