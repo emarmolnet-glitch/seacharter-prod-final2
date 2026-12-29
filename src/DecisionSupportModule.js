@@ -1046,6 +1046,19 @@ export function cargarEscenario(tipo) {
     renderizarTablaComparativaIndividual(resScenario, resActual);
     renderizarDirectivasComerciales(resScenario);
     actualizarEstiloBotonesEscenario(activeType);
+
+    const isEn = typeof window !== 'undefined' && (
+        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+        window.__SEACHARTER_LANG__ === 'en' ||
+        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+    );
+    if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+        const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+        if (container) {
+            window.applyStaticEnglishToDom(container);
+        }
+    }
 }
 
 export function cargarEscenarioRiesgo() {
@@ -1413,6 +1426,19 @@ function renderizarModoComparativaMatricial(baseRaw) {
 
     renderizarDirectivasComerciales(all.riesgo);
     renderizarRatioTiempo(all.riesgo.metrics.portDays, all.riesgo.metrics.seaDays);
+
+    const isEn = typeof window !== 'undefined' && (
+        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+        window.__SEACHARTER_LANG__ === 'en' ||
+        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+    );
+    if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+        const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+        if (container) {
+            window.applyStaticEnglishToDom(container);
+        }
+    }
 }
 
 function renderizarDirectivasComerciales(resScenario) {
@@ -1543,6 +1569,19 @@ export function renderizarComparativaEscenarios(actualState, optimoState) {
     renderizarTablaComparativaIndividual(resSim, resActual);
     renderizarTarjetasComparativas(resSim, resActual);
     renderizarDirectivasComerciales(resSim);
+
+    const isEn = typeof window !== 'undefined' && (
+        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+        window.__SEACHARTER_LANG__ === 'en' ||
+        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+    );
+    if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+        const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+        if (container) {
+            window.applyStaticEnglishToDom(container);
+        }
+    }
 }
 
 export function aplicarValoresOptimosAlProyecto() {

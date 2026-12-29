@@ -50943,6 +50943,17 @@ function scheduleReactiveEngine() {
                 reportBtn.classList.toggle('cursor-not-allowed', blocked);
                 reportBtn.title = blocked ? 'Bloqueado por validaci√≥n activa. Corrige los campos en rojo.' : 'Reporte Ejecutivo';
             });
+            if (alert && (blocked || warnings.length > 0)) {
+                const isEn = typeof window !== 'undefined' && (
+                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                    window.__SEACHARTER_LANG__ === 'en' ||
+                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                );
+                if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                    window.applyStaticEnglishToDom(alert);
+                }
+            }
             State.coreValidation = { blocked, messages, warnings };
         }
 
@@ -55961,6 +55972,18 @@ function scheduleReactiveEngine() {
                 sincronizarFormularioDesdeEstado(dssFormState);
                 generarAuditoriaOperativa(dssFormState);
                 actualizarEstiloBotonesEscenario('actual');
+                const isEn = typeof window !== 'undefined' && (
+                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                    window.__SEACHARTER_LANG__ === 'en' ||
+                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                );
+                if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                    const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+                    if (container) {
+                        window.applyStaticEnglishToDom(container);
+                    }
+                }
                 return;
             }
 
@@ -56134,6 +56157,18 @@ function scheduleReactiveEngine() {
                 panelComparativa.classList.toggle('hidden', false);
             }
             actualizarEstiloBotonesEscenario(tipo);
+            const isEn = typeof window !== 'undefined' && (
+                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                window.__SEACHARTER_LANG__ === 'en' ||
+                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+            );
+            if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+                if (container) {
+                    window.applyStaticEnglishToDom(container);
+                }
+            }
         }
 
         function cargarEscenarioRiesgo() {
@@ -56279,6 +56314,19 @@ function scheduleReactiveEngine() {
             setText('cmp-optimo-beneficio', `$${Math.round(optBeneficio).toLocaleString('en-US')}`);
             const beneficioDiff = optBeneficio - actualBeneficio;
             setText('cmp-delta-beneficio', `(+$${Math.round(Math.max(0, beneficioDiff)).toLocaleString('en-US')})`);
+
+            const isEn = typeof window !== 'undefined' && (
+                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                window.__SEACHARTER_LANG__ === 'en' ||
+                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+            );
+            if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
+                if (container) {
+                    window.applyStaticEnglishToDom(container);
+                }
+            }
         }
 
         function aplicarValoresOptimosAlProyecto() {
@@ -60589,6 +60637,15 @@ function scheduleReactiveEngine() {
                         <span style="font-size:13px; font-weight:700; color:#334155;">Consultando ficha oficial DataBridge Hija 16...</span>
                     </div>
                 `;
+                const isEn = typeof window !== 'undefined' && (
+                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                    window.__SEACHARTER_LANG__ === 'en' ||
+                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                );
+                if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                    window.applyStaticEnglishToDom(bodyEl);
+                }
             }
 
             root.classList.add('is-open');
@@ -60852,6 +60909,19 @@ function scheduleReactiveEngine() {
             `;
 
             populateDrawerCountryRisk(data.country_code, role);
+
+            const isEn = typeof window !== 'undefined' && (
+                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                window.__SEACHARTER_LANG__ === 'en' ||
+                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+            );
+            if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                const container = document.getElementById('port-info-drawer-root') || bodyEl;
+                if (container) {
+                    window.applyStaticEnglishToDom(container);
+                }
+            }
         }
 
         function buildCountryRiskDrawerHtml(risk, role) {
@@ -60981,6 +61051,16 @@ function scheduleReactiveEngine() {
 
             if (window.countryRiskCache && window.countryRiskCache.has(code)) {
                 container.innerHTML = buildCountryRiskDrawerHtml(window.countryRiskCache.get(code), role);
+                const isEn = typeof window !== 'undefined' && (
+                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                    window.__SEACHARTER_LANG__ === 'en' ||
+                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                );
+                if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                    const drawer = document.getElementById('port-info-drawer-root') || container;
+                    if (drawer) window.applyStaticEnglishToDom(drawer);
+                }
                 return;
             }
 
@@ -60990,6 +61070,15 @@ function scheduleReactiveEngine() {
                     <span>Consultando cumplimiento y sanciones de ${escapePortInfoHtml(code)}...</span>
                 </div>
             `;
+            const isEnLoading = typeof window !== 'undefined' && (
+                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                window.__SEACHARTER_LANG__ === 'en' ||
+                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+            );
+            if (isEnLoading && typeof window.applyStaticEnglishToDom === 'function') {
+                window.applyStaticEnglishToDom(container);
+            }
 
             try {
                 let risk = null;
@@ -61002,6 +61091,16 @@ function scheduleReactiveEngine() {
                 if (risk) {
                     if (window.countryRiskCache) window.countryRiskCache.set(code, risk);
                     container.innerHTML = buildCountryRiskDrawerHtml(risk, role);
+                    const isEn = typeof window !== 'undefined' && (
+                        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                        window.__SEACHARTER_LANG__ === 'en' ||
+                        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    );
+                    if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                        const drawer = document.getElementById('port-info-drawer-root') || container;
+                        if (drawer) window.applyStaticEnglishToDom(drawer);
+                    }
                 }
             } catch (err) {
                 container.innerHTML = `
@@ -61043,6 +61142,16 @@ function scheduleReactiveEngine() {
                 const container = document.getElementById(`drawer-country-risk-container-${role}`);
                 if (container) {
                     container.innerHTML = buildCountryRiskDrawerHtml(updatedRisk, role);
+                    const isEn = typeof window !== 'undefined' && (
+                        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
+                        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
+                        window.__SEACHARTER_LANG__ === 'en' ||
+                        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    );
+                    if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
+                        const drawer = document.getElementById('port-info-drawer-root') || container;
+                        if (drawer) window.applyStaticEnglishToDom(drawer);
+                    }
                 }
                 if (typeof showToast === 'function') {
                     showToast('‚úÖ Sanciones del pa√≠s actualizadas en caliente v√≠a DataBridge');
@@ -84627,6 +84736,14 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
             }
             urlObj.searchParams.set('source', 'seacharter');
 
+            const activeLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function'
+                ? window.getActiveLanguage()
+                : (typeof getActiveLanguage === 'function'
+                    ? getActiveLanguage()
+                    : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            urlObj.searchParams.set('lang', normalizedLang);
+
             return urlObj;
         }
         window.buildDataBridgeSynchronizedUrl = buildDataBridgeSynchronizedUrl;
@@ -84903,9 +85020,20 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
             }
             const currentReference = extractCurrentVoyageReference();
             const targetUrl = buildEcosystemUrl(baseUrl, currentReference);
+            let finalUrl = targetUrl;
+            try {
+                const activeLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function'
+                    ? window.getActiveLanguage()
+                    : (typeof getActiveLanguage === 'function'
+                        ? getActiveLanguage()
+                        : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
+                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+                const sep = targetUrl.includes('?') ? '&' : '?';
+                finalUrl = targetUrl.includes('lang=') ? targetUrl.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${targetUrl}${sep}lang=${normalizedLang}`;
+            } catch (_) {}
             if (event?.currentTarget) {
-                event.currentTarget.setAttribute('href', targetUrl);
-                event.currentTarget.href = targetUrl;
+                event.currentTarget.setAttribute('href', finalUrl);
+                event.currentTarget.href = finalUrl;
             }
             if (typeof closeMobileSessionMenu === 'function') {
                 setTimeout(closeMobileSessionMenu, 0);
@@ -84920,6 +85048,13 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
             const currentRef = realtimeParams.ref;
             const dataBridgeLink = document.getElementById('btn-toggle-databridge');
             const landCharterLink = document.getElementById('btn-open-land-charter');
+            const activeLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function'
+                ? window.getActiveLanguage()
+                : (typeof getActiveLanguage === 'function'
+                    ? getActiveLanguage()
+                    : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+
             if (dataBridgeLink) {
                 const dataBridgeSyncUrl = typeof buildDataBridgeSynchronizedUrl === 'function'
                     ? buildDataBridgeSynchronizedUrl('https://calm-shortbread-55bcfc.netlify.app/', realtimeParams).toString()
@@ -84927,7 +85062,14 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
                 dataBridgeLink.setAttribute('href', dataBridgeSyncUrl);
             }
             if (landCharterLink) {
-                landCharterLink.setAttribute('href', buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef));
+                const lcBase = buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef);
+                try {
+                    const sep = lcBase.includes('?') ? '&' : '?';
+                    const finalLc = lcBase.includes('lang=') ? lcBase.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${lcBase}${sep}lang=${normalizedLang}`;
+                    landCharterLink.setAttribute('href', finalLc);
+                } catch (_) {
+                    landCharterLink.setAttribute('href', lcBase);
+                }
             }
             if (typeof updateDataBridgeSidebarButton === 'function') {
                 updateDataBridgeSidebarButton();
@@ -84945,8 +85087,20 @@ ${allClauses.map((c, i) => `${i + 1}. Cl√°usula: ${c.clausula || ''} | Desviaci√
                 if (typeof window.openPlanUpgradeModal === 'function') window.openPlanUpgradeModal('LandCharter');
                 return;
             }
-            const targetUrl = buildEcosystemUrl('https://landchartercorepro.netlify.app/');
-            window.open(targetUrl, '_blank', 'noopener');
+            const activeLang = typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function'
+                ? window.getActiveLanguage()
+                : (typeof getActiveLanguage === 'function'
+                    ? getActiveLanguage()
+                    : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const baseTarget = buildEcosystemUrl('https://landchartercorepro.netlify.app/');
+            try {
+                const urlObj = new URL(baseTarget);
+                urlObj.searchParams.set('lang', normalizedLang);
+                window.open(urlObj.toString(), '_blank', 'noopener');
+            } catch (_) {
+                window.open(baseTarget, '_blank', 'noopener');
+            }
         }
         window.openLandCharterDashboard = openLandCharterDashboard;
 

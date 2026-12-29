@@ -90,3 +90,18 @@ test('3. Pure Spanish mode: staticEnglishRuntime does not touch text in es mode 
   assert.match(indexHtml, /"Configuración":\s*\{\s*es:\s*"Configuración",\s*en:\s*"Settings"\s*\}/);
   assert.match(indexHtml, /"Confort Visual":\s*\{\s*es:\s*"Confort Visual",\s*en:\s*"Visual Comfort"\s*\}/);
 });
+
+test('4. Clause Generator compound paragraph and fuel consumption warning remain untouched in Spanish mode', () => {
+  const fuelWarningEs = 'Consumo de combustible supera el 25% del total de gastos (31.2%). Puedes continuar y generar el informe.';
+  assert.equal(tr(fuelWarningEs, 'es'), fuelWarningEs, 'Fuel consumption warning must remain untouched in Spanish mode');
+
+  const compoundEs = 'Escenario preventivo para POD (Sousse): reservar +2 días por demora portuaria y +5% de bunker. Sugerencia: incorporar BAF y definir WWD/WIPON-WIBON antes de cerrar el Fixture Recap. Restricciones H16: POD Sousse: sin navegación nocturna. Prever pérdida de turno de practicaje y NOR WIBON/WIPON. POD Sousse: buffer operativo de +0.50 días incluido en el escenario base y de estrés. POD Sousse: ventana de marea obligatoria. Incluir "time lost waiting for tide to count as laytime" (o excluirlo si el riesgo es del armador). POD Sousse: agua de densidad 1.025 t/m³ — declarar calado de llegada corregido por FWA.';
+  assert.equal(tr(compoundEs, 'es'), compoundEs, 'Compound clause generator paragraph must remain untouched in Spanish mode');
+
+  const splitDraftEs = '(Canal pleamar) · bajamar 10.50 m';
+  assert.equal(tr(splitDraftEs, 'es'), splitDraftEs, 'Split draft node must remain untouched in Spanish mode');
+
+  const daysEs = '+0.50 días';
+  assert.equal(tr(daysEs, 'es'), daysEs, 'Days label must remain untouched in Spanish mode');
+});
+

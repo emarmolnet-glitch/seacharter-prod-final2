@@ -81,6 +81,18 @@ export default EN_DICT;
 `;
   writeFileSync(OUTPUT_ESM_MJS, mjsContent, 'utf8');
 
+  // 3. Synchronize dist/js_translations/en.js and dist/public/js_translations/en.js if dist exists
+  const distTargets = [
+    path.join(REPO_ROOT, 'dist/js_translations/en.js'),
+    path.join(REPO_ROOT, 'dist/public/js_translations/en.js')
+  ];
+  for (const distTarget of distTargets) {
+    if (existsSync(path.dirname(distTarget))) {
+      writeFileSync(distTarget, jsContent, 'utf8');
+      console.log(`  -> ${distTarget}`);
+    }
+  }
+
   console.log(`[i18n:en:build] Compiled ${sortedKeys.length} English translations into:`);
   console.log(`  -> ${OUTPUT_PUBLIC_JS}`);
   console.log(`  -> ${OUTPUT_ESM_MJS}`);

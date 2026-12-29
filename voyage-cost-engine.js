@@ -1695,6 +1695,12 @@
             </div>
         `;
         panel.classList.remove('hidden');
+        const activeLang = typeof root.getActiveLanguage === 'function'
+            ? root.getActiveLanguage()
+            : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef?.documentElement && documentRef.documentElement.lang) || 'es');
+        if (activeLang === 'en' && typeof root.applyStaticEnglishToDom === 'function') {
+            root.applyStaticEnglishToDom(panel);
+        }
     }
 
     function describePortRestrictionBreaches(portRestrictions) {
@@ -2222,13 +2228,25 @@
                 console.warn('[VoyageCostEngine] No se pudieron refrescar las tarjetas H16 de POL/POD.', error);
             }
         }
-        const sensitivityPanel = documentRef.getElementById('stress-test-panel');
-        if (sensitivityPanel && typeof root !== 'undefined' && typeof root.applyStaticEnglishToDom === 'function') {
-            const activeLang = typeof root.getActiveLanguage === 'function'
-                ? root.getActiveLanguage()
-                : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef.documentElement && documentRef.documentElement.lang) || 'es');
-            if (activeLang === 'en') {
+        const activeLang = typeof root.getActiveLanguage === 'function'
+            ? root.getActiveLanguage()
+            : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef.documentElement && documentRef.documentElement.lang) || 'es');
+        if (activeLang === 'en' && typeof root.applyStaticEnglishToDom === 'function') {
+            const sensitivityPanel = documentRef.getElementById('stress-test-panel');
+            if (sensitivityPanel) {
                 root.applyStaticEnglishToDom(sensitivityPanel);
+            }
+            const smartAdvisorPanel = documentRef.getElementById('smart-advisor-panel');
+            if (smartAdvisorPanel) {
+                root.applyStaticEnglishToDom(smartAdvisorPanel);
+            }
+            const costWarningAlert = documentRef.getElementById('core-kill-switch-alert');
+            if (costWarningAlert) {
+                root.applyStaticEnglishToDom(costWarningAlert);
+            }
+            const riskMatrixParent = sensitivityPanel?.parentElement || smartAdvisorPanel?.parentElement;
+            if (riskMatrixParent && riskMatrixParent !== documentRef.body) {
+                root.applyStaticEnglishToDom(riskMatrixParent);
             }
         }
         root.SeaCharterSensitivityAnalysis = batch;
