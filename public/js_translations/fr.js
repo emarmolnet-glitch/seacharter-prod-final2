@@ -1996,7 +1996,17 @@
   "Mejorar mi plan": "Mettre à niveau mon forfait",
   "DERROTA Y TIEMPOS": "ROUTE MARITIME ET TEMPS",
   "Nuevo Fixture": "Nouveau Fixture",
-  "Agentes Destino": "Agents Portuaires (Destination)"
+  "Agentes Destino": "Agents Portuaires (Destination)",
+  "Módulos Core": "Modules Core",
+  "Módulos Core & Mercado": "Modules Core & Marché",
+  "MESA BRÓKER": "BUREAU COURTIER",
+  "MESA BROKER": "BUREAU COURTIER",
+  "BROKER DESK": "BUREAU COURTIER",
+  "Broker Desk": "Bureau Courtier",
+  "Draft / Pending": "Brouillon / En attente",
+  "Modo Técnico": "Mode Technique",
+  "Contraer todos los módulos del Modo Técnico": "Réduire tous les modules du Mode Technique",
+  "Ver todas →": "Tout voir →"
 };
 
   if (typeof window !== 'undefined') {

@@ -128,22 +128,26 @@ export function getActiveLanguage() {
   if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
     const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof window !== 'undefined' && typeof window.getActiveLanguage === 'function') {
     const l = String(window.getActiveLanguage()).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
   }
   if (typeof localStorage !== 'undefined') {
     try {
       const s = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
       if (s && String(s).toLowerCase().startsWith('en')) return 'en';
+      if (s && String(s).toLowerCase().startsWith('fr')) return 'fr';
       if (s && String(s).toLowerCase().startsWith('es')) return 'es';
     } catch (_) {}
   }
   if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
     if (document.documentElement.lang.toLowerCase().startsWith('en')) return 'en';
+    if (document.documentElement.lang.toLowerCase().startsWith('fr')) return 'fr';
   }
   return 'es';
 }

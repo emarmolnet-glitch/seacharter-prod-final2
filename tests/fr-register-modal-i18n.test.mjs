@@ -317,3 +317,65 @@ test('registerCaptureHook translateRegisterModal translates all visible DOM elem
     globalThis.document = originalDoc;
   }
 });
+
+test('maritimeDialogs getActiveLanguage returns "fr" and index.html preserves "fr" across auth and init', async () => {
+  // 1. getActiveLanguage() en src/utils/maritimeDialogs.mjs devuelve 'fr'
+  const { getActiveLanguage } = await import('../src/utils/maritimeDialogs.mjs');
+  const originalWindow = globalThis.window;
+  const originalLocalStorage = globalThis.localStorage;
+
+  try {
+    globalThis.window = { __SEACHARTER_LANG__: 'fr' };
+    assert.equal(getActiveLanguage(), 'fr', 'getActiveLanguage must return fr when window.__SEACHARTER_LANG__ is fr');
+
+    delete globalThis.window.__SEACHARTER_LANG__;
+    globalThis.localStorage = {
+      getItem: (k) => (k === 'seacharter_lang' ? 'fr' : null)
+    };
+    assert.equal(getActiveLanguage(), 'fr', 'getActiveLanguage must return fr when localStorage has fr');
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalLocalStorage;
+  }
+
+  // 2. performDirectLogin y updateUnauthGateState en index.html preservan 'fr' y no lo colapsan a 'es'
+  for (const file of ['index.html', 'dist/index.html']) {
+    const html = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+
+    // performDirectLogin targetLang logic
+    assert.match(
+      html,
+      /const\s+targetLang\s*=\s*String\(currentPref\)\.toLowerCase\(\)\.startsWith\('en'\)\s*\?\s*'en'\s*:\s*\(String\(currentPref\)\.toLowerCase\(\)\.startsWith\('fr'\)\s*\?\s*'fr'\s*:\s*'es'\)/,
+      `performDirectLogin in ${file} must preserve fr and not collapse to es`
+    );
+
+    // updateUnauthGateState targetLang logic
+    const gateMatches = html.match(/updateUnauthGateState\s*=\s*updateUnauthGateState[\s\S]*?const\s+targetLang/);
+    assert.ok(
+      html.includes("String(currentPref).toLowerCase().startsWith('fr') ? 'fr' : 'es'"),
+      `updateUnauthGateState in ${file} must preserve fr`
+    );
+
+    // initLanguageIntegration ejecuta motor estático para fr
+    assert.match(
+      html,
+      /else\s+if\s*\(\s*currentLang\s*===\s*'en'\s*\|\|\s*currentLang\s*===\s*'fr'\s*\)\s*\{[\s\S]*?applyStaticEnglishToDom\(\)/,
+      `initLanguageIntegration in ${file} must run applyStaticEnglishToDom for fr`
+    );
+
+    // initLanguageIntegration / activateGoogleTranslateForSecondary excluye fr
+    assert.match(
+      html,
+      /function\s+activateGoogleTranslateForSecondary\(targetLang\)\s*\{\s*if\s*\(!targetLang\s*\|\|\s*targetLang\s*===\s*'es'\s*\|\|\s*targetLang\s*===\s*'en'\s*\|\|\s*targetLang\s*===\s*'fr'\)\s*return;/,
+      `activateGoogleTranslateForSecondary in ${file} must exclude fr`
+    );
+  }
+
+  // 3. registerCaptureHook expone window.translateRegisterModal
+  const hookCode = readFileSync(path.join(REPO_ROOT, 'src/utils/registerCaptureHook.mjs'), 'utf8');
+  assert.match(
+    hookCode,
+    /window\.translateRegisterModal\s*=\s*translateRegisterModal;/,
+    'registerCaptureHook.mjs must expose window.translateRegisterModal'
+  );
+});
