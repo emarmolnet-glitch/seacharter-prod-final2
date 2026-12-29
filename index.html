@@ -98,6 +98,7 @@
         }
     </style>
     <script src="/js_translations/en.js"></script>
+    <script src="/js_translations/fr.js"></script>
     <script>
         (function() {
             window.tr = window.tr || function(text, lang) {
@@ -106,9 +107,15 @@
                 if (!str) return str;
                 var target = (lang && String(lang).toLowerCase().startsWith('en'))
                     ? 'en'
-                    : (lang != null ? String(lang).toLowerCase() : ((window.__SEACHARTER_LANG__ === 'en' || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')) ? 'en' : 'es'));
-                if (target !== 'en') return text;
-                var dict = (typeof window !== 'undefined' && window.__SEACHARTER_EN_DICT__) || {};
+                    : (lang && String(lang).toLowerCase().startsWith('fr'))
+                    ? 'fr'
+                    : (lang != null ? String(lang).toLowerCase() : ((window.__SEACHARTER_LANG__ === 'en' || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')) ? 'en' : ((window.__SEACHARTER_LANG__ === 'fr' || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'fr')) ? 'fr' : 'es')));
+                if (target === 'es') return text;
+                var dict = (target === 'en')
+                    ? ((typeof window !== 'undefined' && window.__SEACHARTER_EN_DICT__) || {})
+                    : (target === 'fr')
+                    ? ((typeof window !== 'undefined' && (window.SEACHARTER_FR_DICT || window.__SEACHARTER_FR_DICT__)) || {})
+                    : {};
                 if (dict[str]) return dict[str];
                 var trimmed = str.trim().replace(/\s+/g, ' ');
                 if (dict[trimmed]) {
@@ -12874,6 +12881,16 @@
                         title="English"
                         style="height: 26px; padding: 0 8px; border-radius: 9999px; border: none; font-size: 11px; font-weight: 700; color: #94a3b8; background: transparent; cursor: pointer; line-height: 26px; display: inline-flex; align-items: center; justify-content: center;"
                     >EN</button>
+                    <button
+                        type="button"
+                        id="prelogin-lang-btn-fr"
+                        data-lang="fr"
+                        onclick="window.setPreloginLanguage && window.setPreloginLanguage('fr')"
+                        class="prelogin-lang-btn cursor-pointer select-none transition-all"
+                        aria-pressed="false"
+                        title="Français"
+                        style="height: 26px; padding: 0 8px; border-radius: 9999px; border: none; font-size: 11px; font-weight: 700; color: #94a3b8; background: transparent; cursor: pointer; line-height: 26px; display: inline-flex; align-items: center; justify-content: center;"
+                    >FR</button>
                 </div>
 
                 <button
@@ -12996,6 +13013,7 @@
                                 if (urlLang) {
                                     const clean = urlLang.toLowerCase().trim();
                                     if (clean.startsWith('en')) return 'en';
+                                    if (clean.startsWith('fr')) return 'fr';
                                     if (clean.startsWith('es')) return 'es';
                                 }
                             }
@@ -13004,12 +13022,14 @@
                                 if (stored) {
                                     const clean = stored.toLowerCase().trim();
                                     if (clean.startsWith('en')) return 'en';
+                                    if (clean.startsWith('fr')) return 'fr';
                                     if (clean.startsWith('es')) return 'es';
                                 }
                             }
                             if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
                                 const docLang = document.documentElement.lang.toLowerCase().trim();
                                 if (docLang.startsWith('en')) return 'en';
+                                if (docLang.startsWith('fr')) return 'fr';
                             }
                         } catch (_) {}
                         return 'es';
@@ -13017,19 +13037,31 @@
                     window.getPreloginLanguage = getPreloginLanguage;
 
                     function updatePreloginLangSwitcherUI(lang) {
-                        const target = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : 'es';
+                        const target = (lang && String(lang).toLowerCase().startsWith('en'))
+                            ? 'en'
+                            : ((lang && String(lang).toLowerCase().startsWith('fr'))
+                            ? 'fr'
+                            : 'es');
                         const isEn = target === 'en';
+                        const isFr = target === 'fr';
+                        const isEs = target === 'es';
                         const btnEs = document.querySelector('#prelogin-lang-switcher [data-lang="es"]');
                         const btnEn = document.querySelector('#prelogin-lang-switcher [data-lang="en"]');
+                        const btnFr = document.querySelector('#prelogin-lang-switcher [data-lang="fr"]');
                         if (btnEs) {
-                            btnEs.setAttribute('aria-pressed', isEn ? 'false' : 'true');
-                            btnEs.style.background = isEn ? 'transparent' : 'rgba(255, 255, 255, 0.22)';
-                            btnEs.style.color = isEn ? '#94a3b8' : '#ffffff';
+                            btnEs.setAttribute('aria-pressed', isEs ? 'true' : 'false');
+                            btnEs.style.background = isEs ? 'rgba(255, 255, 255, 0.22)' : 'transparent';
+                            btnEs.style.color = isEs ? '#ffffff' : '#94a3b8';
                         }
                         if (btnEn) {
                             btnEn.setAttribute('aria-pressed', isEn ? 'true' : 'false');
                             btnEn.style.background = isEn ? 'rgba(255, 255, 255, 0.22)' : 'transparent';
                             btnEn.style.color = isEn ? '#ffffff' : '#94a3b8';
+                        }
+                        if (btnFr) {
+                            btnFr.setAttribute('aria-pressed', isFr ? 'true' : 'false');
+                            btnFr.style.background = isFr ? 'rgba(255, 255, 255, 0.22)' : 'transparent';
+                            btnFr.style.color = isFr ? '#ffffff' : '#94a3b8';
                         }
 
                         const switcher = document.getElementById('prelogin-lang-switcher');
@@ -13047,27 +13079,32 @@
                     window.updatePreloginLangSwitcherUI = updatePreloginLangSwitcherUI;
 
                     function applyPreloginScreenLanguage(lang) {
-                        const targetLang = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : ((lang && String(lang).toLowerCase().startsWith('es')) ? 'es' : getPreloginLanguage());
+                        const targetLang = (lang && String(lang).toLowerCase().startsWith('en'))
+                            ? 'en'
+                            : ((lang && String(lang).toLowerCase().startsWith('fr'))
+                            ? 'fr'
+                            : ((lang && String(lang).toLowerCase().startsWith('es')) ? 'es' : getPreloginLanguage()));
                         const isEn = targetLang === 'en';
+                        const isFr = targetLang === 'fr';
 
                         // 1. Botón de cabecera #header-auth-btn (solo cuando no hay sesión activa)
                         const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
                         if (!hasSession) {
                             const authBtn = document.getElementById('header-auth-btn');
                             if (authBtn) {
-                                authBtn.textContent = isEn ? 'Login' : 'Acceder';
-                                authBtn.setAttribute('title', isEn ? 'Sign in directly with email and password' : 'Iniciar sesión directa con email y contraseña');
+                                authBtn.textContent = isEn ? 'Login' : (isFr ? 'Connexion' : 'Acceder');
+                                authBtn.setAttribute('title', isEn ? 'Sign in directly with email and password' : (isFr ? 'Connectez-vous directement avec e-mail et mot de passe' : 'Iniciar sesión directa con email y contraseña'));
                             }
                         }
 
                         // 2. Bloque lateral derecho de bienvenida (#seacharter-unauth-gate)
                         const unauthPill = document.querySelector('#unauth-gate-brand-right .unauth-gate-pill span:last-child');
                         if (unauthPill) {
-                            unauthPill.textContent = isEn ? 'RESTRICTED ACCESS · SESSION REQUIRED' : 'ACCESO RESTRINGIDO · SESIÓN REQUERIDA';
+                            unauthPill.textContent = isEn ? 'RESTRICTED ACCESS · SESSION REQUIRED' : (isFr ? 'ACCÈS RESTREINT · SESSION REQUISE' : 'ACCESO RESTRINGIDO · SESIÓN REQUERIDA');
                         }
                         const unauthTrigger = document.getElementById('unauth-gate-login-trigger');
                         if (unauthTrigger) {
-                            unauthTrigger.textContent = isEn ? 'Click Login to sign in →' : 'Pulsa Acceder para iniciar sesión →';
+                            unauthTrigger.textContent = isEn ? 'Click Login to sign in →' : (isFr ? 'Cliquez sur Connexion pour vous identifier →' : 'Pulsa Acceder para iniciar sesión →');
                         }
 
                         // 3. Modal de acceso/registro (#seacharter-register-modal)
@@ -13077,59 +13114,59 @@
                             const modalTitle = document.getElementById('seacharter-register-modal-title');
                             const headerBadge = modalTitle?.previousElementSibling || modal.querySelector('.bg-indigo-500\\/20.text-indigo-200, span.uppercase.tracking-wider');
                             if (headerBadge) {
-                                headerBadge.textContent = isEn ? 'QUICK ACCESS · SEACHARTER CORE PRO' : 'ALTA RÁPIDA · SEACHARTER CORE PRO';
+                                headerBadge.textContent = isEn ? 'QUICK ACCESS · SEACHARTER CORE PRO' : (isFr ? 'INSCRIPTION RAPIDE · SEACHARTER CORE PRO' : 'ALTA RÁPIDA · SEACHARTER CORE PRO');
                             }
 
                             // Título: Acceso Profesional a la Plataforma <-> Professional Platform Access
                             if (modalTitle) {
-                                modalTitle.textContent = isEn ? 'Professional Platform Access' : 'Acceso Profesional a la Plataforma';
+                                modalTitle.textContent = isEn ? 'Professional Platform Access' : (isFr ? 'Accès Professionnel à la Plateforme' : 'Acceso Profesional a la Plataforma');
                             }
 
                             // Pestañas: Crear Cuenta / Registro <-> Create Account / Register y Iniciar Sesión <-> Sign In
                             const tabRegister = document.getElementById('tab-btn-register');
                             if (tabRegister) {
-                                tabRegister.textContent = isEn ? 'Create Account / Register' : 'Crear Cuenta / Registro';
+                                tabRegister.textContent = isEn ? 'Create Account / Register' : (isFr ? 'Créer un Compte / Inscription' : 'Crear Cuenta / Registro');
                             }
                             const tabLogin = document.getElementById('tab-btn-login');
                             if (tabLogin) {
-                                tabLogin.textContent = isEn ? 'Sign In' : 'Iniciar Sesión';
+                                tabLogin.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Iniciar Sesión');
                             }
 
                             // Formulario de Registro:
                             // CORREO ELECTRÓNICO CORPORATIVO * / CORPORATE EMAIL *
                             const regEmailLabel = modal.querySelector('label[for="register-input-email"]');
                             if (regEmailLabel) {
-                                regEmailLabel.textContent = isEn ? 'CORPORATE EMAIL *' : 'CORREO ELECTRÓNICO CORPORATIVO *';
+                                regEmailLabel.textContent = isEn ? 'CORPORATE EMAIL *' : (isFr ? 'E-MAIL PROFESSIONNEL *' : 'CORREO ELECTRÓNICO CORPORATIVO *');
                             }
                             const regEmailInput = document.getElementById('register-input-email');
                             if (regEmailInput) {
-                                regEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : 'ejemplo@empresa.com');
+                                regEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : (isFr ? 'exemple@entreprise.com' : 'ejemplo@empresa.com'));
                             }
 
                             // CONTRASEÑA DE ACCESO * / ACCESS PASSWORD *
                             const regPwLabel = modal.querySelector('label[for="register-input-password"]');
                             if (regPwLabel) {
-                                regPwLabel.textContent = isEn ? 'ACCESS PASSWORD *' : 'CONTRASEÑA DE ACCESO *';
+                                regPwLabel.textContent = isEn ? 'ACCESS PASSWORD *' : (isFr ? 'MOT DE PASSE D\'ACCÈS *' : 'CONTRASEÑA DE ACCESO *');
                             }
                             const regPwInput = document.getElementById('register-input-password');
                             if (regPwInput) {
-                                regPwInput.setAttribute('placeholder', isEn ? 'Minimum 6 characters' : 'Mínimo 6 caracteres');
+                                regPwInput.setAttribute('placeholder', isEn ? 'Minimum 6 characters' : (isFr ? 'Minimum 6 caractères' : 'Mínimo 6 caracteres'));
                             }
 
                             // NOMBRE COMPLETO / EMPRESA / FULL NAME / COMPANY
                             const regNameLabel = modal.querySelector('label[for="register-input-fullname"]');
                             if (regNameLabel) {
-                                regNameLabel.textContent = isEn ? 'FULL NAME / COMPANY' : 'NOMBRE COMPLETO / EMPRESA';
+                                regNameLabel.textContent = isEn ? 'FULL NAME / COMPANY' : (isFr ? 'NOM COMPLET / ENTREPRISE' : 'NOMBRE COMPLETO / EMPRESA');
                             }
                             const regNameInput = document.getElementById('register-input-fullname');
                             if (regNameInput) {
-                                regNameInput.setAttribute('placeholder', isEn ? 'Your name or company' : 'Tu nombre o razón social');
+                                regNameInput.setAttribute('placeholder', isEn ? 'Your name or company' : (isFr ? 'Votre nom ou raison sociale' : 'Tu nombre o razón social'));
                             }
 
                             // PERFIL OPERATIVO ASIGNADO * / ASSIGNED OPERATIONAL ROLE *
                             const regRoleLabel = modal.querySelector('label[for="register-select-role"]');
                             if (regRoleLabel) {
-                                regRoleLabel.textContent = isEn ? 'ASSIGNED OPERATIONAL ROLE *' : 'PERFIL OPERATIVO ASIGNADO *';
+                                regRoleLabel.textContent = isEn ? 'ASSIGNED OPERATIONAL ROLE *' : (isFr ? 'PROFIL OPÉRATIONNEL ASSIGNÉ *' : 'PERFIL OPERATIVO ASIGNADO *');
                             }
 
                             // Opciones del desplegable de rol
@@ -13138,13 +13175,13 @@
                                 for (let i = 0; i < roleSelect.options.length; i++) {
                                     const opt = roleSelect.options[i];
                                     if (opt.value === 'AGENT') {
-                                        opt.textContent = isEn ? 'Port Agent / Agency (Agent Portal)' : 'Consignatario / Agencia Portuaria (Portal Consignatario)';
+                                        opt.textContent = isEn ? 'Port Agent / Agency (Agent Portal)' : (isFr ? 'Consignataire / Agence Portuaire (Portail Consignataire)' : 'Consignatario / Agencia Portuaria (Portal Consignatario)');
                                     } else if (opt.value === 'OWNER') {
-                                        opt.textContent = isEn ? 'Shipowner / Vessel Operator (Owner Portal)' : 'Armador / Propietario de Buques (Portal Armador)';
+                                        opt.textContent = isEn ? 'Shipowner / Vessel Operator (Owner Portal)' : (isFr ? 'Armateur / Propriétaire de Navires (Portail Armateur)' : 'Armador / Propietario de Buques (Portal Armador)');
                                     } else if (opt.value === 'CHARTERER') {
-                                        opt.textContent = isEn ? 'Charterer / Shipper (Charterer Portal)' : 'Cargador / Fletador (Portal Cargador)';
+                                        opt.textContent = isEn ? 'Charterer / Shipper (Charterer Portal)' : (isFr ? 'Chargeur / Affréteur (Portail Affréteur)' : 'Cargador / Fletador (Portal Cargador)');
                                     } else if (opt.value === 'BROKER') {
-                                        opt.textContent = isEn ? 'Maritime Broker (Broker Vault Desk)' : 'Bróker Marítimo (Mesa Bóveda Bróker)';
+                                        opt.textContent = isEn ? 'Maritime Broker (Broker Vault Desk)' : (isFr ? 'Courtier Maritime (Bureau Coffre-Fort Courtier)' : 'Bróker Marítimo (Mesa Bóveda Bróker)');
                                     }
                                 }
                             }
@@ -13152,13 +13189,13 @@
                             // Botón registro: Crear Cuenta y Activar Acceso / Create Account & Activate Access
                             const regSubmitLabel = document.getElementById('register-submit-label');
                             if (regSubmitLabel) {
-                                regSubmitLabel.textContent = isEn ? 'Create Account & Activate Access' : 'Crear Cuenta y Activar Acceso';
+                                regSubmitLabel.textContent = isEn ? 'Create Account & Activate Access' : (isFr ? "Créer un Compte et Activer l'Accès" : 'Crear Cuenta y Activar Acceso');
                             }
 
                             // Enlace inferior registro: ¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →
                             const switchToLoginLink = document.getElementById('switch-to-login-link');
                             if (switchToLoginLink) {
-                                switchToLoginLink.textContent = isEn ? 'Already have a SeaCharter account? Sign In →' : '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →';
+                                switchToLoginLink.textContent = isEn ? 'Already have a SeaCharter account? Sign In →' : (isFr ? 'Vous avez déjà un compte SeaCharter ? Se Connecter →' : '¿Ya tienes cuenta en SeaCharter? Iniciar Sesión →');
                             }
 
                             // Nota legal de confidencialidad Zero-Leak
@@ -13167,46 +13204,48 @@
                             if (legalNote) {
                                 legalNote.textContent = isEn
                                     ? 'By registering you accept the operational conditions and Zero-Leak encryption of SeaCharter Core PRO.'
-                                    : 'Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.';
+                                    : (isFr
+                                        ? 'En vous inscrivant, vous acceptez les conditions opérationnelles et le chiffrement Zero-Leak de SeaCharter Core PRO.'
+                                        : 'Al registrarte aceptas las condiciones operativas y el cifrado Zero-Leak de SeaCharter Core PRO.');
                             }
 
                             // Formulario de Login:
                             // CORREO ELECTRÓNICO * / EMAIL *
                             const loginEmailLabel = modal.querySelector('label[for="login-input-email"]');
                             if (loginEmailLabel) {
-                                loginEmailLabel.textContent = isEn ? 'EMAIL *' : 'CORREO ELECTRÓNICO *';
+                                loginEmailLabel.textContent = isEn ? 'EMAIL *' : (isFr ? 'E-MAIL *' : 'CORREO ELECTRÓNICO *');
                             }
                             const loginEmailInput = document.getElementById('login-input-email');
                             if (loginEmailInput) {
-                                loginEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : 'ejemplo@empresa.com');
+                                loginEmailInput.setAttribute('placeholder', isEn ? 'example@company.com' : (isFr ? 'exemple@entreprise.com' : 'ejemplo@empresa.com'));
                             }
 
                             // CONTRASEÑA * / PASSWORD *
                             const loginPwLabel = modal.querySelector('label[for="login-input-password"]');
                             if (loginPwLabel) {
-                                loginPwLabel.textContent = isEn ? 'PASSWORD *' : 'CONTRASEÑA *';
+                                loginPwLabel.textContent = isEn ? 'PASSWORD *' : (isFr ? 'MOT DE PASSE *' : 'CONTRASEÑA *');
                             }
                             const loginPwInput = document.getElementById('login-input-password');
                             if (loginPwInput) {
-                                loginPwInput.setAttribute('placeholder', isEn ? 'Your access password' : 'Tu contraseña de acceso');
+                                loginPwInput.setAttribute('placeholder', isEn ? 'Your access password' : (isFr ? "Votre mot de passe d'accès" : 'Tu contraseña de acceso'));
                             }
 
                             // Botón login: Entrar / Sign In
                             const loginSubmitLabel = document.getElementById('login-submit-label');
                             if (loginSubmitLabel) {
-                                loginSubmitLabel.textContent = isEn ? 'Sign In' : 'Entrar';
+                                loginSubmitLabel.textContent = isEn ? 'Sign In' : (isFr ? 'Se Connecter' : 'Entrar');
                             }
 
                             // Enlace inferior login: ¿No tienes cuenta aún? Crear Cuenta Profesional →
                             const switchToRegLink = document.getElementById('switch-to-register-link');
                             if (switchToRegLink) {
-                                switchToRegLink.textContent = isEn ? "Don't have an account yet? Create Professional Account →" : '¿No tienes cuenta aún? Crear Cuenta Profesional →';
+                                switchToRegLink.textContent = isEn ? "Don't have an account yet? Create Professional Account →" : (isFr ? 'Pas encore de compte ? Créer un Compte Professionnel →' : '¿No tienes cuenta aún? Crear Cuenta Profesional →');
                             }
 
                             // Botón cerrar modal
                             const closeBtn = document.getElementById('register-close-btn');
                             if (closeBtn) {
-                                closeBtn.setAttribute('aria-label', isEn ? 'Close' : 'Cerrar');
+                                closeBtn.setAttribute('aria-label', isEn ? 'Close' : (isFr ? 'Fermer' : 'Cerrar'));
                             }
                         }
 
@@ -13216,7 +13255,11 @@
                     window.applyPreloginScreenLanguage = applyPreloginScreenLanguage;
 
                     function setPreloginLanguage(lang) {
-                        const target = (lang && String(lang).toLowerCase().startsWith('en')) ? 'en' : 'es';
+                        const target = (lang && String(lang).toLowerCase().startsWith('en'))
+                            ? 'en'
+                            : ((lang && String(lang).toLowerCase().startsWith('fr'))
+                            ? 'fr'
+                            : 'es');
                         try {
                             localStorage.setItem('seacharter_lang', target);
                             localStorage.setItem('rodahmar_lang', target);
@@ -13237,7 +13280,24 @@
                             sidebarSelector.value = target;
                         }
 
+                        updatePreloginLangSwitcherUI(target);
                         applyPreloginScreenLanguage(target);
+
+                        if (target === 'en' || target === 'fr') {
+                            if (typeof window.applyStaticEnglishToDom === 'function') {
+                                try { window.applyStaticEnglishToDom(); } catch (_) {}
+                            }
+                            if (typeof window.startStaticEnglishObserver === 'function') {
+                                try { window.startStaticEnglishObserver(); } catch (_) {}
+                            }
+                        } else if (target === 'es') {
+                            if (typeof window.stopStaticEnglishObserver === 'function') {
+                                try { window.stopStaticEnglishObserver(); } catch (_) {}
+                            }
+                            if (typeof window.restoreSpanishDom === 'function') {
+                                try { window.restoreSpanishDom(); } catch (_) {}
+                            }
+                        }
 
                         if (typeof window.changeLanguage === 'function') {
                             try { window.changeLanguage(target); } catch (_) {}
@@ -23173,6 +23233,38 @@
             "Buscar buque en base de datos": { es: "Buscar buque en base de datos", en: "Search vessel in database" },
             "Buscar buque en Data Bridge / Neon": { es: "Buscar buque en Data Bridge / Neon", en: "Search vessel in Data Bridge / Neon" },
 
+            // Diccionario local del sidebar para Francés (Fase 1)
+            "Configuración": { es: "Configuración", en: "Settings", fr: "Paramètres" },
+            "Settings": { es: "Configuración", en: "Settings", fr: "Paramètres" },
+            "Opciones": { es: "Opciones", en: "Options", fr: "Options" },
+            "Options": { es: "Opciones", en: "Options", fr: "Options" },
+            "Confort Visual": { es: "Confort Visual", en: "Visual Comfort", fr: "Confort Visuel" },
+            "Confort visual": { es: "Confort visual", en: "Visual Comfort", fr: "Confort visuel" },
+            "Visual Comfort": { es: "Confort Visual", en: "Visual Comfort", fr: "Confort Visuel" },
+            "Utilidades de Sesión": { es: "Utilidades de Sesión", en: "Session Utilities", fr: "Utilitaires de Session" },
+            "Utilidades de sesión": { es: "Utilidades de sesión", en: "Session Utilities", fr: "Utilitaires de session" },
+            "Session Utilities": { es: "Utilidades de Sesión", en: "Session Utilities", fr: "Utilitaires de Session" },
+            "Guardar Sesión": { es: "Guardar Sesión", en: "Save Session", fr: "Enregistrer la Session" },
+            "Save Session": { es: "Guardar Sesión", en: "Save Session", fr: "Enregistrer la Session" },
+            "Cargar Sesión": { es: "Cargar Sesión", en: "Load Session", fr: "Charger la Session" },
+            "Load Session": { es: "Cargar Sesión", en: "Load Session", fr: "Charger la Session" },
+            "Salir": { es: "Salir", en: "Exit", fr: "Quitter" },
+            "Exit": { es: "Salir", en: "Exit", fr: "Quitter" },
+            "Armador": { es: "Armador", en: "Shipowner", fr: "Armateur" },
+            "Shipowner": { es: "Armador", en: "Shipowner", fr: "Armateur" },
+            "Fletador": { es: "Fletador", en: "Charterer", fr: "Affréteur" },
+            "Charterer": { es: "Fletador", en: "Charterer", fr: "Affréteur" },
+            "Broker": { es: "Broker", en: "Broker", fr: "Courtier" },
+            "Vista Armador": { es: "Vista Armador", en: "Shipowner View", fr: "Vue Armateur" },
+            "Vista Fletador": { es: "Vista Fletador", en: "Charterer View", fr: "Vue Affréteur" },
+            "Vista Armador (Shipowner)": { es: "Vista Armador (Shipowner)", en: "Shipowner View", fr: "Vue Armateur (Shipowner)" },
+            "Vista Fletador (Charterer)": { es: "Vista Fletador (Charterer)", en: "Charterer View", fr: "Vue Affréteur (Charterer)" },
+            "Buscar buque por IMO o nombre...": { es: "Buscar buque por IMO o nombre...", en: "Search vessel by IMO or name...", fr: "Rechercher navire par IMO ou nom..." },
+            "Buscar buque por nombre o IMO...": { es: "Buscar buque por nombre o IMO...", en: "Search vessel by IMO or name...", fr: "Rechercher navire par nom ou IMO..." },
+            "Search vessel by IMO or name...": { es: "Buscar buque por IMO o nombre...", en: "Search vessel by IMO or name...", fr: "Rechercher navire par IMO ou nom..." },
+            "Buscar buque en base de datos": { es: "Buscar buque en base de datos", en: "Search vessel in database", fr: "Rechercher navire dans la base de données" },
+            "Buscar buque en Data Bridge / Neon": { es: "Buscar buque en Data Bridge / Neon", en: "Search vessel in Data Bridge / Neon", fr: "Rechercher navire dans Data Bridge / Neon" },
+
             // Structural i18n Keys & Literals
             "global_subtitle": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
             "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo": { es: "Definir Ruta en Mapa ➔ Calcular Costes ➔ Redactar Contrato ➔ Auditar Riesgo", en: "Define Route on Map ➔ Calculate Costs ➔ Draft Contract ➔ Audit Risk", fr: "Définir l'itinéraire sur la carte ➔ Calculer les coûts ➔ Rédiger le contrat ➔ Auditer le risque" },
@@ -23510,22 +23602,31 @@
                 if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
                     const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
                     if (l.startsWith('en')) return 'en';
+                    if (l.startsWith('fr')) return 'fr';
                     if (l.startsWith('es')) return 'es';
+                    return l;
                 }
                 if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
                     const l = String(document.documentElement.lang).toLowerCase().trim();
                     if (l.startsWith('en')) return 'en';
+                    if (l.startsWith('fr')) return 'fr';
                     if (l.startsWith('es')) return 'es';
+                    return l;
                 }
                 if (typeof localStorage !== 'undefined') {
                     const s = localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang');
                     if (s) {
                         const l = String(s).toLowerCase().trim();
                         if (l === 'auto' && typeof navigator !== 'undefined' && navigator.language) {
-                            return navigator.language.toLowerCase().startsWith('en') ? 'en' : 'es';
+                            const nl = navigator.language.toLowerCase();
+                            if (nl.startsWith('en')) return 'en';
+                            if (nl.startsWith('fr')) return 'fr';
+                            return 'es';
                         }
                         if (l.startsWith('en')) return 'en';
+                        if (l.startsWith('fr')) return 'fr';
                         if (l.startsWith('es')) return 'es';
+                        return l;
                     }
                 }
                 if (typeof document !== 'undefined') {
@@ -23533,7 +23634,9 @@
                     if (sel && sel.value) {
                         const l = String(sel.value).toLowerCase().trim();
                         if (l.startsWith('en')) return 'en';
+                        if (l.startsWith('fr')) return 'fr';
                         if (l.startsWith('es')) return 'es';
+                        return l;
                     }
                 }
             } catch (_) {}
@@ -24175,26 +24278,18 @@
                     window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: 'es', rawLang: lang } }));
                 }
 
-                // 3. Si Google Translate estuvo activo o venía de inglés, recarga limpia para purgar etiquetas y restaurar DOM original
-                if (wasGoogleTranslateActive || wasEnglishActive) {
-                    try {
-                        localStorage.setItem('seacharter_lang', 'es');
-                        localStorage.setItem('rodahmar_lang', 'es');
-                        if (htmlEl) {
-                            htmlEl.classList.remove('translated-ltr', 'translated-rtl');
-                        }
-                        const activeView = Array.from(document.querySelectorAll('.view-section'))
-                            .find(v => !v.classList.contains('hidden'));
-                        const tabId = activeView?.id?.replace(/^view-/, '') || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : 'map');
-                        sessionStorage.setItem('seacharter_active_tab', tabId);
-                    } catch (_) {}
-
-                    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-                        window.location.reload();
-                        return;
+                // Modo Español 100% puro: restaurar DOM original sin recargas
+                try {
+                    localStorage.setItem('seacharter_lang', 'es');
+                    localStorage.setItem('rodahmar_lang', 'es');
+                    if (htmlEl) {
+                        htmlEl.classList.remove('translated-ltr', 'translated-rtl');
                     }
-                }
+                } catch (_) {}
 
+                if (typeof window.stopStaticEnglishObserver === 'function') {
+                    try { window.stopStaticEnglishObserver(); } catch (_) {}
+                }
                 if (typeof window.restoreSpanishDom === 'function') {
                     try { window.restoreSpanishDom(); } catch (_) {}
                 }
@@ -24233,22 +24328,14 @@
                     localStorage.setItem('rodahmar_lang', 'en');
                 } catch (_) {}
 
-                // Si viene de un idioma secundario traducido por Google, recarga limpia para purgar etiquetas <font>
-                if (wasGoogleTranslateActive) {
-                    try {
-                        if (htmlEl) {
-                            htmlEl.classList.remove('translated-ltr', 'translated-rtl');
-                        }
-                        const activeView = Array.from(document.querySelectorAll('.view-section'))
-                            .find(v => !v.classList.contains('hidden'));
-                        const tabId = activeView?.id?.replace(/^view-/, '') || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : 'map');
-                        sessionStorage.setItem('seacharter_active_tab', tabId);
-                    } catch (_) {}
-
-                    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-                        window.location.reload();
-                        return;
+                try {
+                    if (htmlEl) {
+                        htmlEl.classList.remove('translated-ltr', 'translated-rtl');
                     }
+                } catch (_) {}
+
+                if (typeof window.startStaticEnglishObserver === 'function') {
+                    try { window.startStaticEnglishObserver(); } catch (_) {}
                 }
 
                 if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -24271,23 +24358,56 @@
                 if (typeof initializeBalticSpotReference === 'function') {
                     initializeBalticSpotReference();
                 }
-            } else {
-                // Idiomas secundarios (fr, de, it, pt, tr, zh, ar)
-                if (wasEnglishActive) {
-                    try {
-                        localStorage.setItem('seacharter_lang', effectiveLang);
-                        localStorage.setItem('rodahmar_lang', effectiveLang);
-                        const activeView = Array.from(document.querySelectorAll('.view-section'))
-                            .find(v => !v.classList.contains('hidden'));
-                        const tabId = activeView?.id?.replace(/^view-/, '') || (typeof activeNavigationModuleId !== 'undefined' ? activeNavigationModuleId : 'map');
-                        sessionStorage.setItem('seacharter_active_tab', tabId);
-                    } catch (_) {}
+            } else if (effectiveLang === 'fr') {
+                // Modo Francés: Soporte estructural nativo con diccionario estático + Google Translate APAGADO
+                clearGoogTransCookie();
+                clearGoogleTranslateCookies();
+                setNotranslateProtection(true);
+                lastAppliedGoogleTranslateLang = null;
 
-                    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-                        window.location.reload();
-                        return;
-                    }
+                if (htmlEl) {
+                    htmlEl.lang = 'fr';
+                    htmlEl.classList.add('notranslate');
+                    htmlEl.setAttribute('translate', 'no');
                 }
+                if (typeof window !== 'undefined') {
+                    window.__SEACHARTER_LANG__ = 'fr';
+                    window.__currentActiveLang = 'fr';
+                }
+                try {
+                    localStorage.setItem('seacharter_lang', 'fr');
+                    localStorage.setItem('rodahmar_lang', 'fr');
+                    if (htmlEl) {
+                        htmlEl.classList.remove('translated-ltr', 'translated-rtl');
+                    }
+                } catch (_) {}
+
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: 'fr', rawLang: lang } }));
+                }
+
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    window.applyStaticEnglishToDom();
+                }
+                if (typeof window.startStaticEnglishObserver === 'function') {
+                    try { window.startStaticEnglishObserver(); } catch (_) {}
+                }
+                if (typeof renderPrimaryNavigation === 'function') {
+                    renderPrimaryNavigation();
+                }
+                if (typeof updateChartererNegotiationSimulator === 'function') {
+                    updateChartererNegotiationSimulator();
+                }
+                if (typeof renderMethodPills === 'function') {
+                    renderMethodPills('pol');
+                    renderMethodPills('pod');
+                }
+            } else {
+                // Idiomas secundarios con Google Translate (de, it, pt, tr, zh, ar)
+                try {
+                    localStorage.setItem('seacharter_lang', effectiveLang);
+                    localStorage.setItem('rodahmar_lang', effectiveLang);
+                } catch (_) {}
 
                 applyDynamicSidebarNotranslate(false);
                 setNotranslateProtection(false);
@@ -38216,9 +38336,9 @@ function createRouteAnchorElement(type) {
 
                     window.OwnerPortalBridge?.updateActiveItem();
 
-                    const isEnRoleNav = (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
-                        || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__currentActiveLang === 'en'))
-                        || (typeof document !== 'undefined' && document.documentElement?.lang === 'en');
+                    const isEnRoleNav = (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr'))
+                        || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' || window.__currentActiveLang === 'en' || window.__currentActiveLang === 'fr'))
+                        || (typeof document !== 'undefined' && (document.documentElement?.lang === 'en' || document.documentElement?.lang === 'fr'));
                     const sidebar = document.getElementById('app-navigation-sidebar') || document.getElementById('sidebar') || tabs;
                     if (isEnRoleNav && typeof window.applyStaticEnglishToDom === 'function') {
                         window.applyStaticEnglishToDom(sidebar);
@@ -38621,9 +38741,9 @@ function createRouteAnchorElement(type) {
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
 
-            const isEnNavActive = (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
-                || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__currentActiveLang === 'en'))
-                || (typeof document !== 'undefined' && document.documentElement?.lang === 'en');
+            const isEnNavActive = (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr'))
+                || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' || window.__currentActiveLang === 'en' || window.__currentActiveLang === 'fr'))
+                || (typeof document !== 'undefined' && (document.documentElement?.lang === 'en' || document.documentElement?.lang === 'fr'));
             if (isEnNavActive && typeof window.applyStaticEnglishToDom === 'function') {
                 const navSidebar = document.getElementById('app-navigation-sidebar') || document.getElementById('sidebar') || tabs;
                 window.applyStaticEnglishToDom(navSidebar);
@@ -40766,6 +40886,8 @@ function createRouteAnchorElement(type) {
                 translatePage(currentLang, targetView);
             }
             if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
+                window.applyStaticEnglishToDom(targetView);
+            } else if ((window.__SEACHARTER_LANG__ === 'fr' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'fr')) && typeof window.applyStaticEnglishToDom === 'function') {
                 window.applyStaticEnglishToDom(targetView);
             }
             if (tabId === 'dossiers') {
@@ -43195,7 +43317,7 @@ function createRouteAnchorElement(type) {
                         const activeLang = typeof window.getActiveLanguage === 'function'
                             ? window.getActiveLanguage()
                             : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
-                        if (activeLang === 'en') {
+                        if (activeLang === 'en' || activeLang === 'fr') {
                             window.applyStaticEnglishToDom(this.root);
                         }
                     }
@@ -43216,7 +43338,7 @@ function createRouteAnchorElement(type) {
                     const activeLang = typeof window.getActiveLanguage === 'function'
                         ? window.getActiveLanguage()
                         : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
-                    if (activeLang === 'en') {
+                    if (activeLang === 'en' || activeLang === 'fr') {
                         window.applyStaticEnglishToDom(this.root);
                     }
                 }
@@ -44930,7 +45052,7 @@ function createRouteAnchorElement(type) {
                         const activeLang = typeof window.getActiveLanguage === 'function'
                             ? window.getActiveLanguage()
                             : (window.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (document.documentElement && document.documentElement.lang) || 'es');
-                        if (activeLang === 'en') {
+                        if (activeLang === 'en' || activeLang === 'fr') {
                             window.applyStaticEnglishToDom(sensitivityPanel);
                         }
                     }
@@ -50945,10 +51067,10 @@ function scheduleReactiveEngine() {
             });
             if (alert && (blocked || warnings.length > 0)) {
                 const isEn = typeof window !== 'undefined' && (
-                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                    window.__SEACHARTER_LANG__ === 'en' ||
-                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                    (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                    window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                    (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                 );
                 if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                     window.applyStaticEnglishToDom(alert);
@@ -55973,10 +56095,10 @@ function scheduleReactiveEngine() {
                 generarAuditoriaOperativa(dssFormState);
                 actualizarEstiloBotonesEscenario('actual');
                 const isEn = typeof window !== 'undefined' && (
-                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                    window.__SEACHARTER_LANG__ === 'en' ||
-                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                    (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                    window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                    (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                 );
                 if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                     const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
@@ -56158,10 +56280,10 @@ function scheduleReactiveEngine() {
             }
             actualizarEstiloBotonesEscenario(tipo);
             const isEn = typeof window !== 'undefined' && (
-                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                window.__SEACHARTER_LANG__ === 'en' ||
-                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
             );
             if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                 const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
@@ -56316,10 +56438,10 @@ function scheduleReactiveEngine() {
             setText('cmp-delta-beneficio', `(+$${Math.round(Math.max(0, beneficioDiff)).toLocaleString('en-US')})`);
 
             const isEn = typeof window !== 'undefined' && (
-                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                window.__SEACHARTER_LANG__ === 'en' ||
-                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
             );
             if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                 const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
@@ -60638,10 +60760,10 @@ function scheduleReactiveEngine() {
                     </div>
                 `;
                 const isEn = typeof window !== 'undefined' && (
-                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                    window.__SEACHARTER_LANG__ === 'en' ||
-                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                    (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                    window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                    (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                 );
                 if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                     window.applyStaticEnglishToDom(bodyEl);
@@ -60911,10 +61033,10 @@ function scheduleReactiveEngine() {
             populateDrawerCountryRisk(data.country_code, role);
 
             const isEn = typeof window !== 'undefined' && (
-                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                window.__SEACHARTER_LANG__ === 'en' ||
-                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
             );
             if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                 const container = document.getElementById('port-info-drawer-root') || bodyEl;
@@ -61052,10 +61174,10 @@ function scheduleReactiveEngine() {
             if (window.countryRiskCache && window.countryRiskCache.has(code)) {
                 container.innerHTML = buildCountryRiskDrawerHtml(window.countryRiskCache.get(code), role);
                 const isEn = typeof window !== 'undefined' && (
-                    (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                    (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                    window.__SEACHARTER_LANG__ === 'en' ||
-                    (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                    (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                    (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                    window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                    (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                 );
                 if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                     const drawer = document.getElementById('port-info-drawer-root') || container;
@@ -61071,10 +61193,10 @@ function scheduleReactiveEngine() {
                 </div>
             `;
             const isEnLoading = typeof window !== 'undefined' && (
-                (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                window.__SEACHARTER_LANG__ === 'en' ||
-                (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
             );
             if (isEnLoading && typeof window.applyStaticEnglishToDom === 'function') {
                 window.applyStaticEnglishToDom(container);
@@ -61092,10 +61214,10 @@ function scheduleReactiveEngine() {
                     if (window.countryRiskCache) window.countryRiskCache.set(code, risk);
                     container.innerHTML = buildCountryRiskDrawerHtml(risk, role);
                     const isEn = typeof window !== 'undefined' && (
-                        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                        window.__SEACHARTER_LANG__ === 'en' ||
-                        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                        (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                        (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                        window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                     );
                     if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                         const drawer = document.getElementById('port-info-drawer-root') || container;
@@ -61143,10 +61265,10 @@ function scheduleReactiveEngine() {
                 if (container) {
                     container.innerHTML = buildCountryRiskDrawerHtml(updatedRisk, role);
                     const isEn = typeof window !== 'undefined' && (
-                        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-                        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-                        window.__SEACHARTER_LANG__ === 'en' ||
-                        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+                        (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+                        (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+                        window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+                        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
                     );
                     if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
                         const drawer = document.getElementById('port-info-drawer-root') || container;
@@ -84741,7 +84863,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 : (typeof getActiveLanguage === 'function'
                     ? getActiveLanguage()
                     : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
-            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                ? 'en'
+                : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
             urlObj.searchParams.set('lang', normalizedLang);
 
             return urlObj;
@@ -85027,7 +85151,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     : (typeof getActiveLanguage === 'function'
                         ? getActiveLanguage()
                         : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
-                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                    ? 'en'
+                    : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
                 const sep = targetUrl.includes('?') ? '&' : '?';
                 finalUrl = targetUrl.includes('lang=') ? targetUrl.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${targetUrl}${sep}lang=${normalizedLang}`;
             } catch (_) {}
@@ -85053,7 +85179,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 : (typeof getActiveLanguage === 'function'
                     ? getActiveLanguage()
                     : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
-            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                ? 'en'
+                : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
 
             if (dataBridgeLink) {
                 const dataBridgeSyncUrl = typeof buildDataBridgeSynchronizedUrl === 'function'
@@ -85092,7 +85220,9 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                 : (typeof getActiveLanguage === 'function'
                     ? getActiveLanguage()
                     : (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang') || 'es') : 'es'));
-            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                ? 'en'
+                : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
             const baseTarget = buildEcosystemUrl('https://landchartercorepro.netlify.app/');
             try {
                 const urlObj = new URL(baseTarget);
@@ -91910,7 +92040,7 @@ window.actualizarGrabCapacityVisibility = function() {
                 }
             }
 
-            if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
+            if ((window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' || (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr'))) && typeof window.applyStaticEnglishToDom === 'function') {
                 const activeModeTarget = mode === 'exec' ? execDash : (mode === 'diag360' ? diagDash : techWork);
                 if (activeModeTarget) window.applyStaticEnglishToDom(activeModeTarget);
             }

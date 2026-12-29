@@ -1894,7 +1894,7 @@ export function updateDiagnostic360View() {
   const model = buildDiagnostic360(snapshot, rawRole);
   container.innerHTML = renderDiagnostic360Html(model);
 
-  if ((window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')) && typeof window.applyStaticEnglishToDom === 'function') {
+  if ((window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' || (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr'))) && typeof window.applyStaticEnglishToDom === 'function') {
     window.applyStaticEnglishToDom(container);
   }
 }
