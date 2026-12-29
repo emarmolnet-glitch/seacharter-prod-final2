@@ -3424,7 +3424,15 @@ function isNonTranslatableElement(el) {
   if (!el || !el.tagName) return true;
   const tag = el.tagName.toUpperCase();
   if (NON_TRANSLATABLE_TAGS.has(tag)) return true;
-  if (el.getAttribute && el.getAttribute('data-no-static-i18n') === 'true') return true;
+  if (el.getAttribute) {
+    if (el.getAttribute('data-no-static-i18n') === 'true') return true;
+    if (el.getAttribute('data-i18n-ignore') === 'true' || el.hasAttribute('data-i18n-ignore')) return true;
+    if (el.getAttribute('translate') === 'no') return true;
+  }
+  if (el.classList && el.classList.contains('notranslate')) return true;
+  if (typeof el.closest === 'function') {
+    if (el.closest('[data-no-static-i18n="true"], [data-i18n-ignore], [translate="no"], .notranslate')) return true;
+  }
   return false;
 }
 

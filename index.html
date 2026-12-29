@@ -560,7 +560,29 @@
             let syncBroadcastChannel = null;
             let coreBridgeBroadcastChannel = null;
 
-            const normalizeReference = (value) => String(value || '').trim().toUpperCase();
+            const isPatternOrStateRef = function(value) {
+                if (!value || typeof value !== 'string') return false;
+                const trimmed = value.trim();
+                if (!trimmed || trimmed === '—' || trimmed === '-' || trimmed === 'UNDEFINED' || trimmed === 'NULL') return false;
+                if (/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)(?::|\s|$)/i.test(trimmed)) return false;
+                return /^RDM\/\d{4}-\d+/i.test(trimmed)
+                    || /^RDM\/[A-Z0-9_-]+/i.test(trimmed)
+                    || /^CP-[A-Z0-9_-]+/i.test(trimmed)
+                    || /^CCP\/[A-Z0-9_-]+/i.test(trimmed)
+                    || /^[A-Z]{2,5}\/\d{4}-\d+/i.test(trimmed)
+                    || /^[A-Z0-9_-]{3,60}$/i.test(trimmed);
+            };
+
+            const normalizeReference = function(value) {
+                if (!value || typeof value !== 'string') return '';
+                const trimmed = value.trim().toUpperCase();
+                if (!trimmed || trimmed === '—' || trimmed === '-' || trimmed === 'UNDEFINED' || trimmed === 'NULL') return '';
+                if (/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)(?::|\s|$)/i.test(trimmed)) {
+                    const match = trimmed.match(/(?:RDM\/\d{4}-\d+|RDM\/[A-Z0-9_-]+|CP-[A-Z0-9_-]+|CCP\/[A-Z0-9_-]+)/i);
+                    return match ? match[0].toUpperCase() : '';
+                }
+                return trimmed;
+            };
 
             function getOrCreateCoreBridgeChannel() {
                 if (globalObject && globalObject.__CORE_PRO_BRIDGE_CHANNEL__) {
@@ -1062,13 +1084,14 @@
             };
             let fallbackGenerationAttempts = 0;
             const MAX_FALLBACK_ATTEMPTS = 3;
+            let isGeneratingReferenceInFlight = false;
             const getActiveContractRef = function(options = {}) {
                 const isUserInitiated = Boolean(typeof options === 'object' && options?.userInitiated);
                 if (typeof globalObject.document !== 'undefined' && globalObject.document.body?.classList?.contains('seacharter-unauth-locked')) {
                     return '';
                 }
                 const current = getCurrentReference();
-                if (current) {
+                if (current && isPatternOrStateRef(current)) {
                     activeCachedReference = current;
                     globalObject.currentFixtureRef = current;
                     writeSessionReference(current);
@@ -1079,25 +1102,40 @@
                 if (!isUserInitiated && isOwnerModeActive(globalObject)) {
                     return '';
                 }
+                if (isGeneratingReferenceInFlight || globalObject.__inFlightFixtureRefPromise) {
+                    return (current && isPatternOrStateRef(current)) ? current : (activeCachedReference || '');
+                }
                 if (!isUserInitiated && fallbackGenerationAttempts >= 1) {
-                    return '';
+                    return (current && isPatternOrStateRef(current)) ? current : (activeCachedReference || '');
                 }
                 fallbackGenerationAttempts++;
-                const newRef = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
-                if (newRef) {
-                    activeCachedReference = newRef;
-                    globalObject.currentFixtureRef = newRef;
-                    writeSessionReference(newRef);
-                    writeUrlReference(newRef);
-                    writeSharedActiveSession(newRef);
-                    return newRef;
+                isGeneratingReferenceInFlight = true;
+                let newRef = '';
+                try {
+                    newRef = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
+                    if (newRef && isPatternOrStateRef(newRef)) {
+                        activeCachedReference = newRef;
+                        globalObject.currentFixtureRef = newRef;
+                        writeSessionReference(newRef);
+                        writeUrlReference(newRef);
+                        writeSharedActiveSession(newRef);
+                        return newRef;
+                    }
+                } finally {
+                    const timerApi = typeof setTimeout === 'function' ? setTimeout : (typeof globalObject.setTimeout === 'function' ? globalObject.setTimeout : null);
+                    if (timerApi) {
+                        timerApi(() => { isGeneratingReferenceInFlight = false; }, 400);
+                    } else {
+                        isGeneratingReferenceInFlight = false;
+                    }
                 }
-                return '';
+                return (activeCachedReference && isPatternOrStateRef(activeCachedReference)) ? activeCachedReference : '';
             };
             const setActiveContractRef = function(reference) {
                 const normalized = normalizeReference(reference);
-                if (normalized) {
+                if (normalized && isPatternOrStateRef(normalized)) {
                     fallbackGenerationAttempts = 0;
+                    isGeneratingReferenceInFlight = false;
                 }
                 if (!normalized) return getActiveContractRef();
                 const currentRef = getCurrentReference();
@@ -11987,10 +12025,10 @@
             </div>
 
             <!-- SELECTOR REFERENCIA DE VIAJE / EXPEDIENTE ACTIVO -->
-            <div id="header-voyage-ref-container" class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono shadow-xs shrink-0 transition-all hover:border-white/30 notranslate" style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #F8FAFC;" translate="no" title="Expediente Activo (project_ref)">
-                <i class="fa-solid fa-folder-closed text-xs text-slate-300 notranslate" translate="no"></i>
-                <span class="font-sans text-[10px] uppercase font-black tracking-wider px-1.5 py-0.5 rounded border notranslate" style="background-color: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); color: #E2E8F0;" translate="no">Expediente:</span>
-                <input type="text" id="quick-ref" class="bg-transparent font-mono text-xs font-bold focus:outline-none rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-[#94A3B8] notranslate" style="background: transparent !important; background-color: transparent !important; border: none !important; color: #F8FAFC !important; -webkit-text-fill-color: #F8FAFC !important;" translate="no" placeholder="CCP/2026-..." value="" oninput="syncQuickRef(this.value)" title="Referencia Única del Expediente (project_ref)">
+            <div id="header-voyage-ref-container" class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono shadow-xs shrink-0 transition-all hover:border-white/30 notranslate" style="background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16); color: #F8FAFC;" translate="no" data-no-static-i18n="true" data-i18n-ignore="true" title="Expediente Activo (project_ref)">
+                <i class="fa-solid fa-folder-closed text-xs text-slate-300 notranslate" translate="no" data-no-static-i18n="true" data-i18n-ignore="true"></i>
+                <span class="font-sans text-[10px] uppercase font-black tracking-wider px-1.5 py-0.5 rounded border notranslate" style="background-color: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); color: #E2E8F0;" translate="no" data-no-static-i18n="true" data-i18n-ignore="true">Expediente:</span>
+                <input type="text" id="quick-ref" class="bg-transparent font-mono text-xs font-bold focus:outline-none rounded px-1 w-28 sm:w-36 transition-all uppercase placeholder-[#94A3B8] notranslate" style="background: transparent !important; background-color: transparent !important; border: none !important; color: #F8FAFC !important; -webkit-text-fill-color: #F8FAFC !important;" translate="no" data-no-static-i18n="true" data-i18n-ignore="true" placeholder="CCP/2026-..." value="" oninput="syncQuickRef(this.value)" title="Referencia Única del Expediente (project_ref)">
             </div>
         </div>
 
@@ -25934,7 +25972,9 @@
                 window.SeaCharterSessionDraftController.discardSession();
             }
             try {
-                window.ContractRefManager?.clearSharedActiveSession?.() || window.clearActiveCoreProSession?.();
+                if (typeof window.ContractRefManager?.clearSharedActiveSession === 'function') {
+                    window.ContractRefManager.clearSharedActiveSession();
+                }
             } catch (_) {}
         }
 
@@ -84844,10 +84884,10 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                     if (!el) continue;
                     const val = (el.value || el.dataset?.reference || el.textContent || '').trim();
                     if (!val || val === '—' || val === '-') continue;
-                    const match = val.match(/RDM\/[A-Z0-9_-]+/i);
-                    if (match) return match[0];
-                    const clean = val.replace(/^REF:\s*/i, '').trim();
-                    if (clean && clean !== '—') return clean;
+                    const match = val.match(/(?:RDM\/\d{4}-\d+|RDM\/[A-Z0-9_-]+|CP-[A-Z0-9_-]+|CCP\/[A-Z0-9_-]+)/i);
+                    if (match) return match[0].toUpperCase();
+                    const clean = val.replace(/^(?:EXPEDIENTE|DOSSIER|FILE|REF):\s*/i, '').trim();
+                    if (clean && clean !== '—' && clean !== '-' && !/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)$/i.test(clean) && /^RDM\/\d{4}-\d+/i.test(clean)) return clean;
                 }
             } catch (_e) {}
 
@@ -85049,13 +85089,13 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
                         if (!el) continue;
                         const val = (el.value || el.dataset?.projectRef || el.dataset?.reference || el.textContent || '').trim();
                         if (!val || val === '—' || val === '-') continue;
-                        const match = val.match(/RDM\/[A-Z0-9_-]+/i);
+                        const match = val.match(/(?:RDM\/\d{4}-\d+|RDM\/[A-Z0-9_-]+|CP-[A-Z0-9_-]+|CCP\/[A-Z0-9_-]+)/i);
                         if (match) {
-                            ref = match[0];
+                            ref = match[0].toUpperCase();
                             break;
                         }
-                        const clean = val.replace(/^EXPEDIENTE:\s*/i, '').replace(/^REF:\s*/i, '').trim();
-                        if (clean && clean !== '—' && clean !== '-') {
+                        const clean = val.replace(/^(?:EXPEDIENTE|DOSSIER|FILE|REF):\s*/i, '').trim();
+                        if (clean && clean !== '—' && clean !== '-' && !/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)$/i.test(clean) && /^RDM\/\d{4}-\d+/i.test(clean)) {
                             ref = clean;
                             break;
                         }
