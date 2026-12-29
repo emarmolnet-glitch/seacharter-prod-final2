@@ -419,7 +419,11 @@ test('12. Automated code guard: zero tr() calls, zero broken backticks, zero Eng
     'voiture', 'postuler', "filtres d'audit flottants", 'densité du tableau de bord',
     'jours de repos', 'capacité de saisie', 'entrées et sorties gratuites',
     'pont de données', 'gestionnaire de fichiers', "attendre l'ancrage",
-    "temps d'attente de l'ancre", "temps d'attente d'ancrage", 'rangement (h18)'
+    "temps d'attente de l'ancre", "temps d'attente d'ancrage", 'rangement (h18)',
+    'tapez :', 'hors rythme', 'poutre (m', 'zone non sèche',
+    'historique de chargement', "risque d'impact", 'navigation de consommation',
+    'consommation auxiliaire (financement)', 'prix du routeur', 'coût minimum plus fret',
+    'des tonnes de marchandises'
   ];
 
   for (const filePath of filesToCheck) {
@@ -431,7 +435,9 @@ test('12. Automated code guard: zero tr() calls, zero broken backticks, zero Eng
 
     for (const forbidden of forbiddenFalseFriends) {
       const escaped = forbidden.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      const matches = translationTargets.match(new RegExp('\\b' + escaped + '\\b', 'gi')) || [];
+      const prefix = /^\w/.test(forbidden) ? '\\b' : '';
+      const suffix = /\w$/.test(forbidden) ? '\\b' : '';
+      const matches = translationTargets.match(new RegExp(prefix + escaped + suffix, 'gi')) || [];
       assert.equal(
         matches.length,
         0,
@@ -585,6 +591,158 @@ test('14. Bloque 1A: Header, Sidebar, Map, Cerebro.ia and MADRE French translati
 
   // 5. Header Fixture status
   assert.equal(tr('Draft / Pending', 'fr'), 'Brouillon / En attente');
+});
+
+// ---------------------------------------------------------------------------
+// 15. Bloque 1B: French Calculator Executive View, Sections 2, 3, 4, 6 and 7, and dynamic patterns
+// ---------------------------------------------------------------------------
+test('15. Bloque 1B: French Calculator Executive View, Sections 2, 3, 4, 6 and 7, and dynamic patterns', () => {
+  // Vista Ejecutiva
+  assert.equal(tr('Tipo:', 'fr'), 'Type :');
+  assert.equal(tr('Ritmo Desc.:', 'fr'), 'Cad. Déch. :');
+  assert.equal(tr('Ritmo Carga:', 'fr'), 'Cad. Charg. :');
+  assert.equal(tr('Flete de Compra (Sub-let)', 'fr'), "Fret d'Achat (Sub-let)");
+  assert.equal(tr('Riesgo Demoras', 'fr'), 'Risque de Surestaries');
+
+  // Sección 2
+  assert.equal(tr('Guardar / Save', 'fr'), 'Enregistrer');
+  assert.equal(tr('Datos recuperados de Data Bridge', 'fr'), 'Données récupérées depuis DataBridge');
+  assert.equal(tr('BANDERA:', 'fr'), 'PAVILLON :');
+  assert.equal(tr('BEAM (m):', 'fr'), 'LARGEUR (m) :');
+  assert.equal(tr('Consumo Lastre (MT/d)', 'fr'), 'Consommation sur lest (MT/j)');
+  assert.equal(tr('Carga Unitizada / Envasada', 'fr'), 'Cargaison unitisée / emballée');
+  assert.equal(tr('Paletizado - Grúa Barco', 'fr'), 'Palettisé - Grues du navire');
+  assert.equal(tr('Paletizado - Grúa Portuaria', 'fr'), 'Palettisé - Grue portuaire');
+  assert.equal(tr('Carga Bruta por Izada (MT)', 'fr'), 'Charge brute par levage (MT)');
+  assert.equal(tr('CARGA BRUTA POR IZADA (MT)', 'fr'), 'Charge brute par levage (MT)');
+  assert.equal(tr('Tara Accesorio (MT)', 'fr'), "Tare de l'accessoire (MT)");
+  assert.equal(tr('Manual', 'fr'), 'Manuel');
+  assert.equal(tr('Nº Grúas POL', 'fr'), 'Nb de Grues POL');
+  assert.equal(tr('Nº Grúas POD', 'fr'), 'Nb de Grues POD');
+  assert.equal(tr('Big Bags (Minerales/Cemento)', 'fr'), 'Big Bags (Minéraux/Ciment)');
+  assert.equal(tr('Cemento, yeso, cal y clínker', 'fr'), 'Ciment, gypse, chaux et clinker');
+  assert.equal(tr('10 · Cemento, yeso, cal y clínker (25)', 'fr'), '10 · Ciment, gypse, chaux et clinker (25)');
+
+  // Sección 3
+  assert.equal(tr('Consumo Fondeo (t/d)', 'fr'), 'Consommation en rade (t/j)');
+  assert.equal(tr('ZONA NO-SECA (FUERA ECA)', 'fr'), 'ZONE HORS SECA (HORS ECA)');
+  assert.equal(tr('ZONA NO-SECA (FUERA SECA)', 'fr'), 'ZONE HORS SECA');
+  assert.equal(tr('ej. Panama, Spain, Germany', 'fr'), 'ex. Panama, Espagne, Allemagne');
+
+  // Sección 4
+  assert.equal(tr('ETA Base Radar / ETA Radar (YYYY-MM-DD)', 'fr'), 'ETA de Base Radar (AAAA-MM-JJ)');
+  assert.equal(tr('Delta Histórico / Delta Historico (Días / Days)', 'fr'), 'Delta Historique (Jours)');
+  assert.equal(tr('BLOQUEADO: SINCRONIZADO CON LAYCAN', 'fr'), 'VERROUILLÉ : SYNCHRONISÉ AVEC LAYCAN');
+  assert.equal(tr('SOF real', 'fr'), 'SOF Réel');
+  assert.equal(tr('Cargar Histórico', 'fr'), "Charger l'Historique");
+  assert.equal(tr('Impacto Riesgo', 'fr'), 'Impact du Risque');
+  assert.equal(tr('Ajuste POL', 'fr'), 'Ajustement POL');
+  assert.equal(tr('Duración Final / Adjusted Duration:', 'fr'), 'Durée finale ajustée :');
+  assert.equal(
+    tr('Selecciona POL/POD y pulsa Cargar desde Histórico para aplicar promedios internos.', 'fr'),
+    "Sélectionnez POL/POD et cliquez sur Charger l'Historique pour appliquer les moyennes internes."
+  );
+
+  // Sección 6
+  assert.equal(
+    tr('Incluir Ficha País (Sanciones, JWC y Riesgo de Pago POL/POD)', 'fr'),
+    'Inclure la Fiche Pays (Sanctions, JWC et Risque de Paiement POL/POD)'
+  );
+  assert.equal(tr('Días Lastre (Ballast):', 'fr'), 'Jours sur lest (Ballast) :');
+  assert.equal(tr('Días en Puerto (Port):', 'fr'), 'Jours au Port :');
+  assert.equal(tr('Margen Clima (Margin):', 'fr'), 'Marge climatique :');
+  assert.equal(tr('Consumo Navegación', 'fr'), 'Consommation en navigation');
+  assert.equal(tr('Consumo Fondeo', 'fr'), 'Consommation en rade');
+  assert.equal(tr('Consumo Auxiliar (Fondeo)', 'fr'), 'Consommation Auxiliaire (En rade)');
+  assert.equal(tr('CBAM Estimado (Importador):', 'fr'), 'CBAM Estimé (Importateur) :');
+  assert.equal(tr('Canal / Peaje:', 'fr'), 'Canal / Péage :');
+  assert.equal(tr('Coste Base · Break-Even', 'fr'), 'Coût de Base · Break-Even');
+
+  // Sección 7
+  assert.equal(tr('Market Intel · Dry Bulk', 'fr'), 'Market Intel · Vrac Sec');
+  assert.equal(
+    tr('Snapshot Data Bridge sincronizado para BDI, TCE Spot y búnkers.', 'fr'),
+    'Instantané DataBridge synchronisé pour BDI, TCE Spot et soutes.'
+  );
+  assert.equal(tr('/día', 'fr'), '/j');
+  assert.equal(tr('/ día', 'fr'), '/j');
+  assert.equal(tr('pts', 'fr'), 'pts');
+  assert.equal(tr('Router de Pricing por DWT', 'fr'), 'Routage Tarifaire par DWT');
+  assert.equal(tr('ROUTER DE PRECIOS POR DWT', 'fr'), 'Routage Tarifaire par DWT');
+  assert.equal(tr('FLETE MÍNIMO COST-PLUS', 'fr'), 'FRET MINIMUM COST-PLUS');
+  assert.equal(tr('Toneladas carga', 'fr'), 'Tonnage de cargaison (MT)');
+  assert.equal(tr('OPEX diario', 'fr'), 'OPEX Journalier');
+  assert.equal(
+    tr('Incluye ETS, CAPEX, ajustes operativos. Misma base usada por Negociación.', 'fr'),
+    'Inclut ETS, CAPEX et ajustements opérationnels. Même base utilisée en Négociation.'
+  );
+  assert.equal(tr('PRECIO CARBONO UE (€/T)', 'fr'), 'Prix du Carbone UE (€/t)');
+  assert.equal(tr('Precio Carbono UE (€/t)', 'fr'), 'Prix du Carbone UE (€/t)');
+
+  // Dynamic patterns
+  assert.equal(tr('+$1,500 / día', 'fr'), '+$1,500 / jour');
+  assert.equal(tr('$28.50/TM', 'fr'), '$28.50/MT');
+  assert.equal(tr('Clasificado como: Handysize', 'fr'), 'Classifié comme : Handysize');
+  assert.equal(
+    tr('Ref. Grúas (Big Bags/Pallets): 1,000 - 3,500 TM/D', 'fr'),
+    'Réf. Grues (Big Bags/Palettes) : 1,000 - 3,500 MT/J'
+  );
+  assert.equal(
+    tr('Mercancía regulada por CBAM · Sector: Cemento', 'fr'),
+    'Marchandise réglementée par le CBAM · Secteur : Ciment'
+  );
+  assert.equal(
+    tr('Última sincronización: 29/12/2026 17:00 · más de 48 h', 'fr'),
+    'Dernière synchronisation : 29/12/2026 17:00 · plus de 48 h'
+  );
+  assert.equal(
+    tr('Datos registrados: 29/12/2026 (Data Bridge)', 'fr'),
+    'Données enregistrées : 29/12/2026 (DataBridge)'
+  );
+  assert.equal(
+    tr('Consumo Neto (incluye 5% de margen por mal tiempo): 5.78 T/D', 'fr'),
+    'Consommation nette (inclut 5% de marge pour intempéries) : 5,78 T/J'
+  );
+  assert.equal(
+    tr('Consumo Neto (incluye 5% de margen por mal tiempo): 6.45 T/D', 'fr'),
+    'Consommation nette (inclut 5% de marge pour intempéries) : 6.45 T/J'
+  );
+  assert.equal(tr('Cálculo físico 28000 DWT', 'fr'), 'Calcul physique 28000 DWT');
+  assert.equal(tr('ZONA NO SECA (FUERA ECA)', 'fr'), 'ZONE HORS SECA (HORS ECA)');
+  assert.equal(
+    tr('AVISO: Riesgo de Demurrage (2.50 d > 1.20 d libres)', 'fr'),
+    'AVIS : Risque de Surestaries (2.50 j > 1.20 j libres)'
+  );
+  assert.equal(tr('$0 (0.0 d · Ninguno)', 'fr'), '$0 (0.0 j · Aucun)');
+  assert.equal(
+    tr('FIO: coste $0 para el armador; carga, descarga y estiba corresponden al fletador. Simulación: 24.0 h ordinarias + 0.0 h Overtime; incremento PDA $0.', 'fr'),
+    "FIO : coût 0 $ pour l'armateur ; chargement, déchargement et arrimage sont à la charge de l'affréteur. Simulation : 24.0 h ordinaires + 0.0 h Overtime ; supplément PDA $0."
+  );
+  assert.equal(
+    tr('PRECIO SUPERIOR A MERCADO (Dif: $3.50)', 'fr'),
+    'PRIX SUPÉRIEUR AU MARCHÉ (DIF : $3.50)'
+  );
+  assert.equal(tr('AUTOMÁTICO - 29/12/2026', 'fr'), 'AUTOMATIQUE - 29/12/2026');
+  assert.equal(
+    tr('Margen Máximo Posible: $4.50/TM · Margen fletador ajustado: 12.50%', 'fr'),
+    'Marge Maximale Possible : $4.50/MT · Marge affréteur ajustée : 12.50 %'
+  );
+  assert.equal(
+    tr('Clase detectada: Handysize (28,000 DWT).', 'fr'),
+    'Classe détectée : Handysize (28,000 DWT).'
+  );
+  assert.equal(
+    tr('✅ Clase detectada: Handysize | Modo: TCE Inverso', 'fr'),
+    '✅ Classe détectée : Handysize | Mode : TCE Inverso'
+  );
+  assert.equal(
+    tr('EFICIENCIA IMPLÍCITA derivada: 85 % = 1,200 TM/día ÷ (1.5 MT × 30 ciclos/h × 24 h × 2 grúa(s))', 'fr'),
+    'EFFICIENCE IMPLICITE dérivée : 85 % = 1,200 MT/j ÷ (1.5 MT × 30 cycles/h × 24 h × 2 grue(s))'
+  );
+  assert.equal(
+    tr('⚠️ El ritmo manual supera la capacidad física máxima (1,500 TM/día): eficiencia acotada al 100%.', 'fr'),
+    '⚠️ La cadence manuelle dépasse la capacité physique maximale (1,500 MT/j) : efficience plafonnée à 100 %.'
+  );
 });
 
 
