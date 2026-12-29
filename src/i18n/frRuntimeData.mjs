@@ -563,7 +563,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Consultando matching en DataBridge...": "Consultation du matching dans DataBridge...",
   "Consultar y enriquecer posición AIS en vivo o caché": "Consulter et enrichir la position AIS en direct ou en cache",
   "Consultas & Vetting": "Consultations et contrôle",
-  "Consumo Lastre (MT/d)": "Consommation de lest (MT/j)",
+  "Consumo Lastre (MT/d)": "Consommation sur lest (MT/j)",
   "Contacto / Email": "Contact / E-mail",
   "Contraoferta del Cliente Recibida": "Contre-offre client reçue",
   "Contraparte": "Contrepartie",
@@ -912,7 +912,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Impacto en break-even por recorte": "Impact sur le seuil de rentabilité dû à la réduction",
   "Impacto financiero": "Impact financier",
   "Imprimir Oferta (Fixture Recap)": "Imprimer l'Offre (Fixture Recap)",
-  "Incluir Ficha País (Sanciones, JWC y Riesgo de Pago POL/POD)": "Inclure le fichier pays (sanctions, JWC et risque de paiement POL/POD)",
+  "Incluir Ficha País (Sanciones, JWC y Riesgo de Pago POL/POD)": "Inclure la Fiche Pays (Sanctions, JWC et Risque de Paiement POL/POD)",
   "Incluye nombre/contacto del consignatario y el PDF oficial de proforma (recomendado con nominación protegida en CP).": "Comprend le nom/le contact du destinataire et le PDF proforma officiel (recommandé avec une nomination protégée dans le CP).",
   "Indica condiciones particulares, sujetos de stem o requerimientos del buque...": "Indique des conditions particulières, des sujets de tige ou des exigences relatives aux navires...",
   "Indicación": "Indications",
@@ -1615,8 +1615,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Sin exposición ETS": "Sans exposition ETS",
   "Viaje + ETS + Ajustes": "Voyage + ETS + Ajustements",
   "Cons. Mar (t/d)": "Cons. Mer (t/j)",
-  "Consumo Fondeo": "Consommation Mouillage",
-  "Consumo Fondeo (t/d)": "Consommation Mouillage (t/j)",
+  "Consumo Fondeo": "Consommation en rade",
+  "Consumo Fondeo (t/d)": "Consommation en rade (t/j)",
   "BODEGA 1": "CALE 1",
   "BODEGA 2": "CALE 2",
   "BODEGA 3": "CALE 3",
@@ -1640,7 +1640,23 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Draft / Pending": "Brouillon / En attente",
   "Modo Técnico": "Mode Technique",
   "Contraer todos los módulos del Modo Técnico": "Réduire tous les modules du Mode Technique",
-  "Ver todas →": "Tout voir →"
+  "Ver todas →": "Tout voir →",
+  "Carga Bruta por Izada (MT)": "Charge brute par levage (MT)",
+  "CARGA BRUTA POR IZADA (MT)": "Charge brute par levage (MT)",
+  "Big Bags (Minerales/Cemento)": "Big Bags (Minéraux/Ciment)",
+  "Cemento, yeso, cal y clínker": "Ciment, gypse, chaux et clinker",
+  "10 · Cemento, yeso, cal y clínker (25)": "10 · Ciment, gypse, chaux et clinker (25)",
+  "ej. Panama, Spain, Germany": "ex. Panama, Espagne, Allemagne",
+  "BLOQUEADO: SINCRONIZADO CON LAYCAN": "VERROUILLÉ : SYNCHRONISÉ AVEC LAYCAN",
+  "Bloqueado: sincronizado con Laycan": "Verrouillé : synchronisé avec Laycan",
+  "Selecciona POL/POD y pulsa Cargar desde Histórico para aplicar promedios internos.": "Sélectionnez POL/POD et cliquez sur Charger l'Historique pour appliquer les moyennes internes.",
+  "CBAM Estimado (Importador):": "CBAM Estimé (Importateur) :",
+  "Canal / Peaje:": "Canal / Péage :",
+  "Snapshot Data Bridge sincronizado para BDI, TCE Spot y búnkers.": "Instantané DataBridge synchronisé pour BDI, TCE Spot et soutes.",
+  "Incluye ETS, CAPEX, ajustes operativos. Misma base usada por Negociación.": "Inclut ETS, CAPEX et ajustements opérationnels. Même base utilisée en Négociation.",
+  "PRECIO CARBONO UE (€/T)": "Prix du Carbone UE (€/t)",
+  "Precio Carbono UE (€/t)": "Prix du Carbone UE (€/t)",
+  "Consumo estándar de MGO únicamente para el uso de motores auxiliares (generadores/calderas) durante la estancia en puerto.": "Consommation standard de MGO uniquement pour les moteurs auxiliaires (générateurs/chaudières) durant l'escale au port."
 };
 
 export const DYNAMIC_FR_PATTERNS = [
@@ -2883,6 +2899,220 @@ export const DYNAMIC_FR_PATTERNS = [
   {
     regex: /^([^\w\s]*\s*)Prueba Adjunta$/i,
     replace: '$1Preuve Jointe'
+  },
+
+  // Bloque 1B: Calculadora FR (Vista Ejecutiva y Secciones 2, 3, 4, 6 y 7)
+  // +$X / día y $X/TM ➔ +$X / jour y $X/MT
+  {
+    regex: /^([^\w\s]*\s*)\+\$([\d,]+(?:\.\d+)?)\s*\/\s*d(?:í|i)a$/i,
+    replace: (_m, prefix, amount) => `${prefix}+$${amount} / jour`
+  },
+  {
+    regex: /^([^\w\s]*\s*)\$([\d,]+(?:\.\d+)?)\s*\/\s*TM$/i,
+    replace: (_m, prefix, amount) => `${prefix}$${amount}/MT`
+  },
+
+  // Bloque narrativo: APERÇU COMMERCIAL ET AUDIT DES RISQUES
+  {
+    regex: /^Tiempo operativo estimado:\s*(.+?)\s*de carga en\s*(.+?)\s*y\s*(.+?)\s*de descarga en\s*(.+?)\.?$/i,
+    replace: (_m, loadTime, pol, dischTime, pod) => `Temps opérationnel estimé : ${loadTime.replace(/horas?/gi, 'heures').replace(/días?/gi, 'jours')} de chargement à ${pol} et ${dischTime.replace(/horas?/gi, 'heures').replace(/días?/gi, 'jours')} de déchargement à ${pod}.`
+  },
+  {
+    regex: /^Por la naturaleza de la carg[oa]\s*\((.+?)\),(.*)$/i,
+    replace: (_m, cargo, rest) => {
+      let frRest = rest;
+      if (/se requiere operatividad total/i.test(rest)) {
+        frRest = " une opérabilité totale des grues du navire (Geared), des apparaux certifiés et une supervision dédiée de l'arrimage sont requis.";
+      } else if (/se requieren bodegas limpias y secas/i.test(rest)) {
+        frRest = " des cales propres et sèches, le contrôle des poussières et des systèmes pneumatiques ou transporteurs à bande compatibles au terminal sont requis.";
+      } else if (/se requieren grúas y aparejos certificados/i.test(rest)) {
+        frRest = " des grues et apparaux certifiés, du matériel de saisissage et un contrôle renforcé de l'arrimage et de la répartition des poids sont requis.";
+      } else if (/se requiere capacidad Geared/i.test(rest)) {
+        frRest = " une capacité Geared ou Heavy Lift validée, un plan de levage et des apparaux de saisissage certifiés sont requis.";
+      } else if (/protección frente a humedad/i.test(rest)) {
+        frRest = " des cales propres et sèches, une protection contre l'humidité et une ségrégation conforme à la FDS sont requises.";
+      } else if (/disponibilidad de cucharas/i.test(rest)) {
+        frRest = " des cales propres, une ventilation adéquate et la disponibilité de bennes preneuses (grabs) ou de transporteurs à bande au port sont requis.";
+      } else if (/depende de la plena disponibilidad/i.test(rest)) {
+        frRest = " la séquence prévue dépend de la pleine disponibilité des grues du navire (Geared) et d'apparaux certifiés.";
+      } else if (/deben confirmarse con POL y POD/i.test(rest)) {
+        frRest = " les moyens de manutention, la compatibilité des cales et le plan d'arrimage doivent être confirmés avec POL et POD avant la conclusion.";
+      }
+      return `Compte tenu de la nature de la cargaison (${translateCapturedFragment(cargo)}),${frRest}`;
+    }
+  },
+  {
+    regex: /^La simulación horaria asigna\s*(.+?)\s*h a turnos ordinarios y\s*(.+?)\s*h a Overtime(?:\s*en\s*(.+?))?\.?$/i,
+    replace: (_m, ordHours, ot, countries) => `La simulation horaire alloue ${ordHours} h aux vacations ordinaires et ${ot} h en Overtime${countries ? ` en ${countries.replace(/\by\b/g, 'et')}` : ''}.`
+  },
+  {
+    regex: /^La ventana operativa no genera horas de Overtime facturables con las tarifas informadas\.?$/i,
+    replace: () => "La fenêtre opérationnelle ne génère pas d'heures d'Overtime facturables selon les tarifs renseignés."
+  },
+  {
+    regex: /^El calado del buque no es compatible con ningún muelle informado; requiere revisión inmediata\.?$/i,
+    replace: () => "Le tirant d'eau du navire n'est compatible avec aucun poste à quai renseigné ; révision immédiate requise."
+  },
+  {
+    regex: /^Solo\s*(\d+)\s*de\s*(\d+)\s*muelles admiten el calado del buque;\s*el riesgo de espera en fondeo escala a ALTO\.?$/i,
+    replace: (_m, c, t) => `Seuls ${c} des ${t} postes à quai admettent le tirant d'eau du navire ; le risque d'attente au mouillage passe à ÉLEVÉ.`
+  },
+  {
+    regex: /^El calado es compatible con\s*(\d+)\s*de\s*(\d+)\s*muelles informados\.?$/i,
+    replace: (_m, c, t) => `Le tirant d'eau est compatible avec ${c} des ${t} postes à quai renseignés.`
+  },
+  {
+    regex: /^Calado del buque dentro del límite general informado por el puerto\.?$/i,
+    replace: () => "Tirant d'eau du navire dans la limite générale renseignée par le port."
+  },
+  {
+    regex: /^No hay matriz de calados por muelle disponible y se requiere validación manual\.?$/i,
+    replace: () => "Aucune matrice de tirant d'eau par poste à quai disponible ; validation manuelle requise."
+  },
+  {
+    regex: /^Los ritmos operativos contienen ajustes y elevan el seguimiento a riesgo moderado\.?$/i,
+    replace: () => "Les cadences opérationnelles comportent des ajustements, portant le suivi au risque modéré."
+  },
+  {
+    regex: /^No se ha aplicado coste incremental en la PDA por recargos operativos\s*\(FHEX\/SHEX\):\s*(.+?)\.?$/i,
+    replace: (_m, amount) => `Aucun coût incrémental appliqué à la PDA pour majorations opérationnelles (FHEX/SHEX) : ${amount}.`
+  },
+  {
+    regex: /^Se ha integrado un coste incremental de\s*(.+?)\s*en la PDA por recargos operativos\s*\(FHEX\/SHEX\)\.?$/i,
+    replace: (_m, amount) => `Un coût incrémental de ${amount} a été intégré à la PDA pour majorations opérationnelles (FHEX/SHEX).`
+  },
+
+  // Clasificado como: ... ➔ Classifié comme : ...
+  {
+    regex: /^Clasificado como:\s*(.+)$/i,
+    replace: (_m, rest) => `Classifié comme : ${translateCapturedFragment(rest)}`
+  },
+
+  // Eficiencia implícita y advertencia de ritmo manual
+  {
+    regex: /^EFICIENCIA IMPLÍCITA derivada:\s*(.+)$/i,
+    replace: (_m, rest) => `EFFICIENCE IMPLICITE dérivée : ${rest.replace(/TM\/d(?:í|i)a/g, 'MT/j').replace(/ciclos\/h/g, 'cycles/h').replace(/grúa\(s\)/g, 'grue(s)')}`
+  },
+  {
+    regex: /^⚠️\s*El ritmo manual supera la capacidad física máxima\s*\((.+?)\s*TM\/d(?:í|i)a\):\s*eficiencia acotada al 100%\.?$/i,
+    replace: (_m, cap) => `⚠️ La cadence manuelle dépasse la capacité physique maximale (${cap} MT/j) : efficience plafonnée à 100 %.`
+  },
+  {
+    regex: /^Capacidad máxima al 100%:\s*(.+?)\s*TM\/d(?:í|i)a\.?$/i,
+    replace: (_m, cap) => `Capacité maximale à 100 % : ${cap} MT/j.`
+  },
+
+  // Referencia de grúas
+  {
+    regex: /^Ref\.\s*Grúas\s*\(Big Bags\/Pallets\):\s*(.+)$/i,
+    replace: (_m, rest) => `Réf. Grues (Big Bags/Palettes) : ${rest.replace(/TM\/D/gi, 'MT/J')}`
+  },
+  {
+    regex: /^Ref\.\s*Grúas\s*\(Bobinas\/Tubos\/Chatarra\):\s*(.+)$/i,
+    replace: (_m, rest) => `Réf. Grues (Bobines/Tubes/Ferraille) : ${rest.replace(/TM\/D/gi, 'MT/J')}`
+  },
+
+  // Mercancía regulada por CBAM
+  {
+    regex: /^Mercancía regulada por CBAM\s*·\s*Sector:\s*(.+)$/i,
+    replace: (_m, sector) => `Marchandise réglementée par le CBAM · Secteur : ${translateCapturedFragment(sector)}`
+  },
+  {
+    regex: /^Carga no regulada por CBAM\s*·\s*Sector:\s*(.+)$/i,
+    replace: (_m, sector) => `Marchandise non réglementée par le CBAM · Secteur : ${sector}`
+  },
+
+  // Datos de sincronización y cálculo físico
+  {
+    regex: /^Última sincronización:\s*(.+)$/i,
+    replace: (_m, val) => `Dernière synchronisation : ${val.replace(/·\s*más de\s*(\d+)\s*h/i, '· plus de $1 h')}`
+  },
+  {
+    regex: /^Datos registrados:\s*(.+?)\s*\(Data Bridge\)$/i,
+    replace: (_m, date) => `Données enregistrées : ${date} (DataBridge)`
+  },
+  {
+    regex: /^Consumo Neto\s*\(incluye 5% de margen por mal tiempo\):\s*(.+?)\s*T\/D$/i,
+    replace: (_m, val) => `Consommation nette (inclut 5% de marge pour intempéries) : ${val} T/J`
+  },
+  {
+    regex: /^Cálculo físico\s+(\d+)\s+DWT$/i,
+    replace: (_m, dwt) => `Calcul physique ${dwt} DWT`
+  },
+  {
+    regex: /^Cálculo físico por DWT$/i,
+    replace: () => 'Calcul physique par DWT'
+  },
+
+  // ZONA NO SECA
+  {
+    regex: /^ZONA NO[- ]SECA\s*\((.+?)\)$/i,
+    replace: (_m, inside) => {
+      const frInside = inside.replace(/FUERA\s+ECA/i, 'HORS ECA').replace(/FUERA\s+SECA/i, 'HORS SECA');
+      return `ZONE HORS SECA (${frInside})`;
+    }
+  },
+
+  // AVISO: Riesgo de Demurrage con días libres
+  {
+    regex: /^AVISO:\s*Riesgo de Demurrage\s*\((.+?)\s*d\s*>\s*(.+?)\s*d\s*libres\)$/i,
+    replace: (_m, riskDays, freeDays) => `AVIS : Risque de Surestaries (${riskDays} j > ${freeDays} j libres)`
+  },
+
+  // FIO y Simulación de horas ordinarias / Overtime
+  {
+    regex: /^(.+?):\s*coste\s*\$0\s*para el armador;\s*carga,\s*descarga y estiba corresponden al fletador\.?(?:\s*Simulación:\s*([\d.]+)\s*h\s*ordinarias\s*\+\s*([\d.]+)\s*h\s*Overtime;\s*incremento PDA\s*\$([\d,]+)\.?)?$/i,
+    replace: (_m, cond, ordHours, ot, inc) => {
+      const base = `${cond} : coût 0 $ pour l'armateur ; chargement, déchargement et arrimage sont à la charge de l'affréteur.`;
+      if (ordHours != null && ot != null) {
+        return `${base} Simulation : ${ordHours} h ordinaires + ${ot} h Overtime ; supplément PDA $${inc}.`;
+      }
+      return base;
+    }
+  },
+  {
+    regex: /^\$([\d,]+)\s*\(([\d.]+)\s*d\s*·\s*Ninguno\)$/i,
+    replace: (_m, cost, days) => `$${cost} (${days} j · Aucun)`
+  },
+  {
+    regex: /^Ninguno\s*\(([\d.]+)\s*d\s*·\s*\$([\d,]+)\)$/i,
+    replace: (_m, days, cost) => `Aucun (${days} j · $${cost})`
+  },
+
+  // Mercado real y comparativa de precio
+  {
+    regex: /^Mercado real\s+(.+?)\s*·\s*(\d+)\s+contratos recientes\s*·\s*(\d+)\s+anteriores\s*·\s*([\d,]+)\s*NM\s*·\s*calibración\s*([\d.]+x)\s*·\s*búnker\s*\$([\d,]+)\/t$/i,
+    replace: (_m, route, rec, prev, nm, cal, bnk) => `Marché réel ${route} · ${rec} contrats récents · ${prev} précédents · ${nm} NM · étalonnage ${cal} · soutes $${bnk}/t`
+  },
+  {
+    regex: /^PRECIO (SUPERIOR|INFERIOR) A MERCADO\s*\(Dif:\s*\$([\d,.-]+)\)$/i,
+    replace: (_m, type, diff) => `PRIX ${type.toUpperCase() === 'SUPERIOR' ? 'SUPÉRIEUR AU' : 'INFÉRIEUR AU'} MARCHÉ (DIF : $${diff})`
+  },
+
+  // AUTOMÁTICO - ...
+  {
+    regex: /^AUTOMÁTICO\s*-\s*(.+)$/i,
+    replace: (_m, rest) => `AUTOMATIQUE - ${rest}`
+  },
+  {
+    regex: /^Automático\s*-\s*(.+)$/i,
+    replace: (_m, rest) => `Automatique - ${rest}`
+  },
+
+  // Margen Máximo Posible
+  {
+    regex: /^Margen Máximo Posible:\s*\$([\d,.-]+)\/(?:TM|MT)\s*·\s*Margen fletador ajustado:\s*([\d,.-]+)%$/i,
+    replace: (_m, maxM, adjM) => `Marge Maximale Possible : $${maxM}/MT · Marge affréteur ajustée : ${adjM} %`
+  },
+
+  // Clase detectada
+  {
+    regex: /^(?:(✅)\s*)?Clase detectada:\s*(.+?)\s*\|\s*Modo:\s*(.+)$/i,
+    replace: (_m, icon, cls, mode) => `${icon ? `${icon} ` : ''}Classe détectée : ${cls} | Mode : ${mode}`
+  },
+  {
+    regex: /^Clase detectada:\s*(.+?)\s*\(([\d,]+)\s*DWT\)\.?$/i,
+    replace: (_m, cls, dwt) => `Classe détectée : ${cls} (${dwt} DWT).`
   }
 ];
 

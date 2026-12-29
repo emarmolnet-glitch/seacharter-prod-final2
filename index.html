@@ -80876,13 +80876,22 @@ ${allClauses.map((c, i) => `${i + 1}. Cláusula: ${c.clausula || ''} | Desviaci�
             };
             el.className = estilos[nivel] || estilos.normal;
 
-            const aviso = excedeFisica
-                ? `<span class="mt-1 block font-normal">⚠️ El ritmo manual supera la capacidad física máxima (${capacidadMaxima.toLocaleString('es-ES')} TM/día): eficiencia acotada al 100%.</span>`
-                : `<span class="mt-1 block font-normal">Capacidad máxima al 100%: ${capacidadMaxima.toLocaleString('es-ES')} TM/día.</span>`;
+            const activeLang = typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : 'es';
+            const isFr = activeLang === 'fr';
+            const isEn = activeLang === 'en';
 
-            el.innerHTML = `<i class="fa-solid fa-arrow-left-long mr-1"></i>EFICIENCIA IMPLÍCITA derivada: `
-                + `<strong>${eficiencia.toLocaleString('es-ES')} %</strong> `
-                + `<span class="font-normal">= ${ritmo.toLocaleString('es-ES')} TM/día ÷ (${detalleCiclo} × ${fisica.ciclosHora} ciclos/h × ${fisica.horasOperativas} h × ${fisica.nGruas} grúa(s))</span>`
+            const aviso = excedeFisica
+                ? `<span class="mt-1 block font-normal">${isFr ? `⚠️ La cadence manuelle dépasse la capacité physique maximale (${capacidadMaxima.toLocaleString('fr-FR')} MT/j) : efficience plafonnée à 100 %.` : (isEn ? `⚠️ Manual rate exceeds maximum physical capacity (${capacidadMaxima.toLocaleString('en-US')} MT/day): efficiency capped at 100%.` : `⚠️ El ritmo manual supera la capacidad física máxima (${capacidadMaxima.toLocaleString('es-ES')} TM/día): eficiencia acotada al 100%.`)}</span>`
+                : `<span class="mt-1 block font-normal">${isFr ? `Capacité maximale à 100 % : ${capacidadMaxima.toLocaleString('fr-FR')} MT/j.` : (isEn ? `Maximum capacity at 100%: ${capacidadMaxima.toLocaleString('en-US')} MT/day.` : `Capacidad máxima al 100%: ${capacidadMaxima.toLocaleString('es-ES')} TM/día.`)}</span>`;
+
+            const labelEfic = isFr ? 'EFFICIENCE IMPLICITE dérivée : ' : (isEn ? 'Derived IMPLICIT EFFICIENCY: ' : 'EFICIENCIA IMPLÍCITA derivada: ');
+            const unitDays = isFr ? 'MT/j' : (isEn ? 'MT/day' : 'TM/día');
+            const unitCycles = isFr ? 'cycles/h' : (isEn ? 'cycles/h' : 'ciclos/h');
+            const unitCranes = isFr ? 'grue(s)' : (isEn ? 'crane(s)' : 'grúa(s)');
+
+            el.innerHTML = `<i class="fa-solid fa-arrow-left-long mr-1"></i>${labelEfic}`
+                + `<strong>${eficiencia.toLocaleString(isFr ? 'fr-FR' : (isEn ? 'en-US' : 'es-ES'))} %</strong> `
+                + `<span class="font-normal">= ${ritmo.toLocaleString(isFr ? 'fr-FR' : (isEn ? 'en-US' : 'es-ES'))} ${unitDays} ÷ (${detalleCiclo} × ${fisica.ciclosHora} ${unitCycles} × ${fisica.horasOperativas} h × ${fisica.nGruas} ${unitCranes})</span>`
                 + aviso;
         }
 
