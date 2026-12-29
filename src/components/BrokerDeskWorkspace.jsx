@@ -439,35 +439,36 @@ PLEASE PROPOSE SUITABLE TONNAGE RATED FIRM.`;
 
 export function buildPdaRequestTemplateText(data = {}) {
   const isEs = String(data.lang || 'en').trim().toLowerCase() === 'es';
-  const lang = isEs ? 'ES' : 'EN';
+  const isFr = String(data.lang || 'en').trim().toLowerCase() === 'fr';
+  const lang = isEs ? 'ES' : (isFr ? 'FR' : 'EN');
   const port = (data.portName || data.port || 'PORT').trim();
   const opRaw = String(data.operation || 'LOADING').trim().toUpperCase();
   const isLoad = opRaw === 'LOADING' || opRaw === 'LOAD' || opRaw === 'CARGA';
-  const operation = isEs ? (isLoad ? 'CARGA' : 'DESCARGA') : (isLoad ? 'LOADING' : 'DISCHARGING');
+  const operation = isEs ? (isLoad ? 'CARGA' : 'DESCARGA') : (isFr ? (isLoad ? 'CHARGEMENT' : 'DÉCHARGEMENT') : (isLoad ? 'LOADING' : 'DISCHARGING'));
 
   const qty = Number(data.quantityMt) || 0;
-  const qtyStr = qty > 0 ? `${qty.toLocaleString('en-US')} MT` : 'TBN MT';
-  const cargo = (data.cargoType || (isEs ? 'Granel Seco' : 'Dry Bulk')).trim();
+  const qtyStr = qty > 0 ? `${qty.toLocaleString(isFr ? 'fr-FR' : 'en-US')} MT` : 'TBN MT';
+  const cargo = (data.cargoType || (isEs ? 'Granel Seco' : (isFr ? 'Vrac Sec' : 'Dry Bulk'))).trim();
   const vessel = (data.vesselName || 'M/V TBN').trim();
   const imo = data.vesselImo ? String(data.vesselImo).trim() : '';
   const vesselDisplay = imo ? `${vessel} (IMO: ${imo})` : vessel;
-  const agent = (data.agentName || (isEs ? 'Equipo de Consignación' : 'Port Agency Team')).trim();
+  const agent = (data.agentName || (isEs ? 'Equipo de Consignación' : (isFr ? 'Équipe de Consignation' : 'Port Agency Team'))).trim();
 
   const rate = Number(data.rateMtDay) || 0;
   const rateStr = rate > 0
-    ? `${rate.toLocaleString('en-US')} ${isEs ? 'MT/día' : 'MT/day'}`
-    : (isEs ? 'CQD / Ritmo habitual' : 'Customary Quick Despatch (CQD)');
+    ? `${rate.toLocaleString(isFr ? 'fr-FR' : 'en-US')} ${isEs ? 'MT/día' : (isFr ? 'MT/j' : 'MT/day')}`
+    : (isEs ? 'CQD / Ritmo habitual' : (isFr ? 'CQD / Cadence habituelle' : 'Customary Quick Despatch (CQD)'));
 
   const estDays = data.estimatedPortDays != null && data.estimatedPortDays !== ''
     ? data.estimatedPortDays
-    : (qty > 0 && rate > 0 ? +(qty / rate).toFixed(1) : (isEs ? '2-3 días' : '2-3 days'));
+    : (qty > 0 && rate > 0 ? +(qty / rate).toFixed(1) : (isEs ? '2-3 días' : (isFr ? '2-3 jours' : '2-3 days')));
 
-  const laycan = (data.laycan || (isEs ? 'Pronto / Prompt' : 'Prompt / PPT')).trim();
+  const laycan = (data.laycan || (isEs ? 'Pronto / Prompt' : (isFr ? 'Prompt / PPT' : 'Prompt / PPT'))).trim();
   const currency = (data.currency || 'USD').toUpperCase();
 
   const parsedDwt = Number(data.vesselDwt);
   const dwt = (data.vesselDwt != null && data.vesselDwt !== '' && !isNaN(parsedDwt) && parsedDwt > 0)
-    ? `${parsedDwt.toLocaleString('en-US')} MT`
+    ? `${parsedDwt.toLocaleString(isFr ? 'fr-FR' : 'en-US')} MT`
     : 'TBN';
   const parsedGt = Number(data.vesselGt);
   const gt = (data.vesselGt != null && data.vesselGt !== '' && !isNaN(parsedGt) && parsedGt > 0)
@@ -492,6 +493,7 @@ export function buildPdaRequestTemplateText(data = {}) {
 
   const isVesselNominated = Boolean(vessel && !/^TBN$/i.test(vessel) && !/^M\/V TBN$/i.test(vessel));
   const vesselHeaderEs = isVesselNominated ? '--- DATOS TÉCNICOS DEL BUQUE ---' : '--- DATOS TÉCNICOS ESTIMADOS DEL BUQUE (TBN) ---';
+  const vesselHeaderFr = isVesselNominated ? '--- CARACTÉRISTIQUES DU NAVIRE ---' : '--- CARACTÉRISTIQUES DU NAVIRE (TBN / ESTIMÉES) ---';
   const vesselHeaderEn = isVesselNominated ? '--- VESSEL PARTICULARS ---' : '--- VESSEL PARTICULARS (APPROX / TBN) ---';
 
   if (isEs) {
@@ -535,6 +537,53 @@ export function buildPdaRequestTemplateText(data = {}) {
       `Quedamos a la espera de su proforma.`,
       ``,
       `Atentamente,`,
+      `SeaCharter Broker Desk`
+    ].join('\n');
+  }
+
+  if (isFr) {
+    return [
+      `OBJET : Demande de PDA - ${port} - ${qtyStr} ${cargo} - ${vesselDisplay}`,
+      ``,
+      `Chère équipe de ${agent},`,
+      ``,
+      `Bonjour.`,
+      ``,
+      `Nous vous saurions gré de bien vouloir nous transmettre votre Proforma de Débours Portuaires (PDA) officielle ainsi que les conseils opérationnels pour l'escale prévue suivante :`,
+      ``,
+      `--- PARAMÈTRES DE L'ESCALE ---`,
+      `• Port d'Escale : ${port}`,
+      `• Opération : ${operation} (${qtyStr} ${cargo})`,
+      `• Cadence Prévue : ${rateStr}`,
+      `• Séjour Estimé au Port : ${estDays} jours`,
+      `• Laycan / ETA Estimée : ${laycan}`,
+      `• Devise Demandée : ${currency}`,
+      ``,
+      vesselHeaderFr,
+      `• Navire : ${vesselDisplay}`,
+      `• DWT / Tirant d'eau Max. : ${dwt} / ${draft}`,
+      `• GT / NRT : ${gt} / ${nrt}`,
+      `• LOA : ${loa}${beam ? ` · Largeur (Beam) : ${beam}` : ''}`,
+      ``,
+      `--- DÉTAIL DES FRAIS REQUIS (PDA) ---`,
+      `Merci de nous fournir un décompte détaillé couvrant les postes suivants :`,
+      `1. Pilotage (Entrée, sortie et mouvements)`,
+      `2. Remorquage (Assistance portuaire et remorqueurs)`,
+      `3. Amarrage / Désamarrage`,
+      `4. Droits de Port & Droits de Quai / Tonnage`,
+      `5. Droits de Phare, Chenal & Balisage`,
+      `6. Honoraires d'Agence (Frais d'agence officiels)`,
+      `7. ISPS, Sûreté Portuaire, Douanes & Expédition`,
+      `8. Redevances MARPOL (Déchets) et taxes sanitaires obligatoires`,
+      ``,
+      `De plus, merci de nous confirmer :`,
+      `- Tirant d'eau maximal admissible, LOA et largeur (Beam) autorisées à quai et dans le chenal d'accès.`,
+      `- Horaires normaux de travail, vacations et tarifs d'heures supplémentaires.`,
+      `- Temps d'attente moyen, ordre de passage (lineup) ou congestion actuelle au mouillage.`,
+      ``,
+      `Dans l'attente de votre proforma.`,
+      ``,
+      `Cordialement,`,
       `SeaCharter Broker Desk`
     ].join('\n');
   }

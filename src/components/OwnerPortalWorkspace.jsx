@@ -7,6 +7,7 @@ import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
+import { applyStaticEnglishToDom } from '../i18n/staticEnglishRuntime.mjs';
 import {
   initOwnerSeenMapIfNeeded,
   getOwnerSeenMap,
@@ -1530,6 +1531,18 @@ export function OwnerPortalWorkspace() {
 
   // Selected vetting modal
   const [selectedVettingInquiry, setSelectedVettingInquiry] = useState(null);
+  const vettingModalRef = useRef(null);
+
+  useEffect(() => {
+    if (selectedVettingInquiry && (lang === 'fr' || lang === 'en')) {
+      const frameId = window.requestAnimationFrame(() => {
+        if (vettingModalRef.current && typeof applyStaticEnglishToDom === 'function') {
+          applyStaticEnglishToDom(vettingModalRef.current);
+        }
+      });
+      return () => window.cancelAnimationFrame(frameId);
+    }
+  }, [selectedVettingInquiry, lang]);
   const [showKycOnboardingModal, setShowKycOnboardingModal] = useState(false);
   const [isSyncingLiveTrust, setIsSyncingLiveTrust] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
@@ -6868,7 +6881,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     {Number(inq.cargoQtyMt).toLocaleString()} MT
                                   </span>
                                   <span className="text-slate-400 font-mono text-[10px]">
-                                    ({inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)})
+                                    ({inq.laycanStart || tPortal('Inmediato', lang)} {lang === 'fr' ? 'à' : (lang === 'en' ? 'to' : 'a')} {inq.laycanEnd || tPortal('Abierto', lang)})
                                   </span>
                                 </div>
                               </td>
@@ -7197,7 +7210,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                                     <div className="text-[11px] text-slate-500 flex items-center justify-between pt-1 border-t border-slate-200/60">
                                       <span>
-                                        <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} a {inq.laycanEnd || tPortal('Abierto', lang)}
+                                        <strong>{tPortal('Laycan:', lang)}</strong> {inq.laycanStart || tPortal('Inmediato', lang)} {lang === 'fr' ? 'à' : (lang === 'en' ? 'to' : 'a')} {inq.laycanEnd || tPortal('Abierto', lang)}
                                       </span>
                                       {activeCompat?.openPort && (
                                         <span>
@@ -7810,9 +7823,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       )}
                                     </div>
                                     <div className="flex items-center justify-between text-[11px] text-emerald-800 font-medium">
-                                      <span>Alcance: <strong className="font-bold text-emerald-950 font-mono">{mp.verifiedScope || `${inq.polName} → ${inq.podName} · ${Number(inq.cargoQtyMt || 0).toLocaleString()} MT`}</strong></span>
+                                      <span>{tPortal('Alcance:', lang)} <strong className="font-bold text-emerald-950 font-mono">{mp.verifiedScope || `${inq.polName} → ${inq.podName} · ${Number(inq.cargoQtyMt || 0).toLocaleString()} MT`}</strong></span>
                                       {mp.uploadedAt && (
-                                        <span className="text-[10px] text-emerald-700">Fecha: {new Date(mp.uploadedAt).toLocaleDateString()}</span>
+                                        <span className="text-[10px] text-emerald-700">{tPortal('Fecha:', lang)} {new Date(mp.uploadedAt).toLocaleDateString()}</span>
                                       )}
                                     </div>
                                   </div>
@@ -8691,15 +8704,15 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       {/* MODAL: INFORME VETTING MADRE COMPLETO (DATABRIDGE ZERO-LEAK)              */}
       {/* ========================================================================= */}
       {selectedVettingInquiry && typeof document !== 'undefined' && createPortal(
-        <div data-modal-backdrop="true" className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
+        <div data-modal-backdrop="true" ref={vettingModalRef} className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 pt-20 pb-6 backdrop-blur-xs overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.65)' }}>
           <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase flex items-center gap-2">
-                  <span>🛡️ Auditoría de Vetting MADRE · Zero-Leak</span>
+                  <span>🛡️ {tPortal('Auditoría de Vetting MADRE · Zero-Leak', lang)}</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Fletador: <strong>{selectedVettingInquiry.chartererName}</strong>
+                  {tPortal('Fletador:', lang)} <strong>{selectedVettingInquiry.chartererName}</strong>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -8711,7 +8724,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   title="Consultar en tiempo real el estado de verificación en DataBridge"
                 >
                   <span className={isSyncingLiveTrust ? 'animate-spin' : ''}>🔄</span>
-                  <span>{isSyncingLiveTrust ? 'Sincronizando...' : 'Sincronizar Vetting Live (DataBridge)'}</span>
+                  <span>{isSyncingLiveTrust ? tPortal('Sincronizando...', lang) : tPortal('Sincronizar Vetting Live (DataBridge)', lang)}</span>
                 </button>
                 <button
                   type="button"
@@ -8753,14 +8766,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               {/* Detalle Corporativo Zero-Leak */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2">
                 <h4 className="font-bold text-slate-900 uppercase text-[10px] tracking-wider">
-                  Verificación de Identidad Corporativa (5 Pilares DataBridge)
+                  {tPortal('Verificación de Identidad Corporativa (5 Pilares DataBridge)', lang)}
                 </h4>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
-                  <div><strong>Razón Social:</strong> {selectedVettingInquiry.chartererName}</div>
-                  <div><strong>País / Jurisdicción:</strong> {selectedVettingInquiry.countryCode || selectedVettingInquiry.vettingSnapshot?.countryCode || '—'}</div>
-                  <div><strong>Nivel KYC:</strong> {selectedVettingInquiry.kycLevel === 2 ? 'Nivel 2 (Auditado formal)' : selectedVettingInquiry.kycLevel === 1 ? 'Nivel 1 (Estándar)' : 'Nivel 0 (Sin Bóveda / Pendiente)'}</div>
+                  <div><strong>{tPortal('Razón Social:', lang)}</strong> {selectedVettingInquiry.chartererName}</div>
+                  <div><strong>{tPortal('País / Jurisdicción:', lang)}</strong> {selectedVettingInquiry.countryCode || selectedVettingInquiry.vettingSnapshot?.countryCode || '—'}</div>
+                  <div><strong>{tPortal('Nivel KYC:', lang)}</strong> {selectedVettingInquiry.kycLevel === 2 ? tPortal('Nivel 2 (Auditado formal)', lang) : selectedVettingInquiry.kycLevel === 1 ? tPortal('Nivel 1 (Estándar)', lang) : tPortal('Nivel 0 (Sin Bóveda / Pendiente)', lang)}</div>
                   <div>
-                    <strong>Estado Sanciones:</strong>{' '}
+                    <strong>{tPortal('Estado Sanciones:', lang)}</strong>{' '}
                     <span className={
                       selectedVettingInquiry.vettingSnapshot?.sanctionsStatus === 'BLOCKED'
                         ? 'text-rose-700 font-bold'
@@ -8771,8 +8784,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       {selectedVettingInquiry.vettingSnapshot?.sanctionsStatus || 'UNCHECKED'}
                     </span>
                   </div>
-                  <div><strong>Vigencia Documental:</strong> {selectedVettingInquiry.kycValidUntil || selectedVettingInquiry.vettingSnapshot?.validUntil || '—'}</div>
-                  <div><strong>Veredicto Comercial:</strong> {selectedVettingInquiry.vettingSnapshot?.commercialVerdict || 'Pendiente de sincronización'}</div>
+                  <div><strong>{tPortal('Vigencia Documental:', lang)}</strong> {selectedVettingInquiry.kycValidUntil || selectedVettingInquiry.vettingSnapshot?.validUntil || '—'}</div>
+                  <div><strong>{tPortal('Veredicto Comercial:', lang)}</strong> {selectedVettingInquiry.vettingSnapshot?.commercialVerdict ? tPortal(selectedVettingInquiry.vettingSnapshot.commercialVerdict, lang) : tPortal('Pendiente de sincronización', lang)}</div>
                 </div>
 
                 {/* Verified badges chips */}
@@ -8790,10 +8803,10 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               {/* Aviso de Confidencialidad Zero-Leak */}
               <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-2xl text-emerald-900 text-[11px] space-y-0.5">
                 <p className="font-bold flex items-center gap-1.5">
-                  <span>🔒 Custodia Documental Zero-Leak</span>
+                  <span>🔒 {tPortal('Custodia Documental Zero-Leak', lang)}</span>
                 </p>
                 <p>
-                  Entidad mercantil validada mediante Bóveda KYC DataBridge. Escrituras, balances y datos bancarios custodiados bajo confidencialidad estricta (Zero-Leak).
+                  {tPortal('Entidad mercantil validada mediante Bóveda KYC DataBridge. Escrituras, balances y datos bancarios custodiados bajo confidencialidad estricta (Zero-Leak).', lang)}
                 </p>
               </div>
 
@@ -8814,9 +8827,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                   return (
                     <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-[11px] space-y-0.5">
                       <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                        <span>📜 Acreditación de Mandato de Carga</span>
+                        <span>📜 {tPortal('Acreditación de Mandato de Carga', lang)}</span>
                       </p>
-                      <p>No se ha registrado prueba documental ni mandato adjunto para esta consulta comercial.</p>
+                      <p>{tPortal('No se ha registrado prueba documental ni mandato adjunto para esta consulta comercial.', lang)}</p>
                     </div>
                   );
                 }
@@ -8827,37 +8840,37 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <div className="flex items-center gap-1.5">
                         <span className="text-emerald-700 text-sm">🛡️</span>
                         <h4 className="font-black text-xs text-emerald-950 uppercase tracking-wider">
-                          Acreditación de Mandato de Carga (Zero-Leak)
+                          {tPortal('Acreditación de Mandato de Carga (Zero-Leak)', lang)}
                         </h4>
                       </div>
                       <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900 border border-emerald-300">
-                        {mp.status === 'VERIFIED_BY_BROKER' ? 'Validado por Bróker' : 'Mandato Verificado OK'}
+                        {mp.status === 'VERIFIED_BY_BROKER' ? tPortal('Validado por Bróker', lang) : tPortal('Mandato Verificado OK', lang)}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-[11px] bg-white/90 p-2.5 rounded-xl border border-emerald-200/80">
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Estado:</span>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">{tPortal('Estado:', lang)}</span>
                         <span className="font-bold text-emerald-900 block">
-                          {mp.status === 'VERIFIED_BY_BROKER' ? 'Verificado por Bróker' : 'Depositado y Custodiado'}
+                          {mp.status === 'VERIFIED_BY_BROKER' ? tPortal('Verificado por Bróker', lang) : tPortal('Depositado y Custodiado', lang)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Hash de Custodia:</span>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">{tPortal('Hash de Custodia:', lang)}</span>
                         <span className="font-mono font-bold text-indigo-800 block">
                           {mp.custodyHash ? `sha256:${mp.custodyHash}` : 'sha256:verificado'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Alcance Operativo:</span>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">{tPortal('Alcance Operativo:', lang)}</span>
                         <span className="font-bold text-slate-800 font-mono block truncate">
                           {mp.verifiedScope || `${selectedVettingInquiry.polName} → ${selectedVettingInquiry.podName} · ${Number(selectedVettingInquiry.cargoQtyMt || 0).toLocaleString()} MT`}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">Fecha Registro:</span>
+                        <span className="text-slate-500 block text-[10px] font-semibold uppercase">{tPortal('Fecha Registro:', lang)}</span>
                         <span className="font-bold text-slate-800 block">
-                          {mp.uploadedAt ? new Date(mp.uploadedAt).toLocaleDateString() : 'Activa en plataforma'}
+                          {mp.uploadedAt ? new Date(mp.uploadedAt).toLocaleDateString() : tPortal('Activa en plataforma', lang)}
                         </span>
                       </div>
                     </div>
@@ -8866,14 +8879,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium leading-snug flex items-start gap-2">
                         <span className="text-amber-600 text-sm shrink-0">🔒</span>
                         <span>
-                          Mandato firmado depositado bajo protocolo Zero-Leak. El documento original se desbloqueará automáticamente al finalizar el Recap definitivo.
+                          {tPortal('Mandato firmado depositado bajo protocolo Zero-Leak. El documento original se desbloqueará automáticamente al finalizar el Recap definitivo.', lang)}
                         </span>
                       </div>
                     ) : (
                       <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[11px] text-emerald-900 font-bold flex items-center gap-1">
                           <i className="fa-solid fa-unlock text-emerald-600"></i>
-                          <span>Recap Definitivo Finalizado · Documento Original Desbloqueado</span>
+                          <span>{tPortal('Recap Definitivo Finalizado · Documento Original Desbloqueado', lang)}</span>
                         </span>
                         <button
                           type="button"
@@ -8882,7 +8895,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
                         >
                           <i className="fa-solid fa-download text-[11px]"></i>
-                          <span>Ver / Descargar Mandato Original</span>
+                          <span>{tPortal('Ver / Descargar Mandato Original', lang)}</span>
                         </button>
                       </div>
                     )}
@@ -8893,17 +8906,17 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
               {/* Parámetros de Carga */}
               <div>
                 <h4 className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1.5">
-                  Parámetros de la Consulta Comercial
+                  {tPortal('Parámetros de la Consulta Comercial', lang)}
                 </h4>
                 <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-slate-700 text-xs">
-                  <div><strong>Mercancía:</strong> {selectedVettingInquiry.cargoProduct}</div>
-                  <div><strong>Volumen:</strong> {Number(selectedVettingInquiry.cargoQtyMt).toLocaleString()} MT</div>
+                  <div><strong>{tPortal('Mercancía:', lang)}</strong> {selectedVettingInquiry.cargoProduct}</div>
+                  <div><strong>{tPortal('Volumen:', lang)}</strong> {Number(selectedVettingInquiry.cargoQtyMt).toLocaleString()} MT</div>
                   <div><strong>POL:</strong> {selectedVettingInquiry.polName}</div>
                   <div><strong>POD:</strong> {selectedVettingInquiry.podName}</div>
-                  <div><strong>Condiciones Flete:</strong> <span className="font-mono font-bold text-blue-700">{selectedVettingInquiry.freightTerms || 'FIOST'}</span></div>
-                  <div><strong>Laycan:</strong> {selectedVettingInquiry.laycanStart || 'Inmediato'} - {selectedVettingInquiry.laycanEnd || 'Abierto'}</div>
-                  <div><strong>Ritmo POL:</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.loadRateMtDay) || 1500).toLocaleString()} MT/día</span> ({selectedVettingInquiry.loadLaytimeTerms || 'SHINC'})</div>
-                  <div><strong>Ritmo POD:</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.dischargeRateMtDay) || 2000).toLocaleString()} MT/día</span> ({selectedVettingInquiry.dischargeLaytimeTerms || 'SHINC'})</div>
+                  <div><strong>{tPortal('Condiciones Flete:', lang)}</strong> <span className="font-mono font-bold text-blue-700">{selectedVettingInquiry.freightTerms || 'FIOST'}</span></div>
+                  <div><strong>{tPortal('Laycan:', lang)}</strong> {selectedVettingInquiry.laycanStart && selectedVettingInquiry.laycanEnd ? `${selectedVettingInquiry.laycanStart} - ${selectedVettingInquiry.laycanEnd}` : tPortal('Inmediato - Abierto', lang)}</div>
+                  <div><strong>{tPortal('Ritmo POL:', lang)}</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.loadRateMtDay) || 1500).toLocaleString()} {tPortal('MT/día', lang)}</span> ({selectedVettingInquiry.loadLaytimeTerms || 'SHINC'})</div>
+                  <div><strong>{tPortal('Ritmo POD:', lang)}</strong> <span className="font-mono font-medium">{(Number(selectedVettingInquiry.dischargeRateMtDay) || 2000).toLocaleString()} {tPortal('MT/día', lang)}</span> ({selectedVettingInquiry.dischargeLaytimeTerms || 'SHINC'})</div>
                 </div>
               </div>
 
@@ -8922,7 +8935,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
                         <span>🚢</span>
-                        <span>Buque de Flota Designado:</span>
+                        <span>{tPortal('Buque de Flota Designado:', lang)}</span>
                       </span>
                       {activeCompat && (
                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
@@ -8977,7 +8990,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 }}
                 className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium cursor-pointer"
               >
-                Cerrar
+                {tPortal('Cerrar', lang)}
               </button>
               {selectedVettingInquiry.status === 'PENDING' && (
                 <>
@@ -8987,7 +9000,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       onClick={() => setActiveEstimationModal(inquiryEstimations[selectedVettingInquiry.id])}
                       className="px-4 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold hover:bg-indigo-100 transition cursor-pointer"
                     >
-                      Ver Estimación Cerebro.ia
+                      {tPortal('Ver Estimación Cerebro.ia', lang)}
                     </button>
                   )}
                   <button
@@ -9011,7 +9024,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     ) : (
                       <>
                         <span>🧠</span>
-                        <span>{inquiryEstimations[selectedVettingInquiry.id] ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia'}</span>
+                        <span>{inquiryEstimations[selectedVettingInquiry.id] ? tPortal('Recalcular con Cerebro.ia', lang) : tPortal('Calcular con Cerebro.ia', lang)}</span>
                       </>
                     )}
                   </button>
