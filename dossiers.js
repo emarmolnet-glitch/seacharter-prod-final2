@@ -287,28 +287,31 @@
         const count = document.getElementById('dossiers-count');
         if (!body) return;
 
-        const currentLang = (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || 'es';
-        const isEn = currentLang === 'en';
+        const currentLang = (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang'))) || 'es';
+        const isEn = currentLang.startsWith('en');
+        const isFr = currentLang.startsWith('fr');
 
         const dossiersLen = state.dossiers.length;
         const countSuffix = isEn
             ? `${dossiersLen} dossier${dossiersLen === 1 ? '' : 's'}`
-            : `${dossiersLen} expediente${dossiersLen === 1 ? '' : 's'}`;
+            : (isFr
+            ? `${dossiersLen} dossier${dossiersLen === 1 ? '' : 's'}`
+            : `${dossiersLen} expediente${dossiersLen === 1 ? '' : 's'}`);
         count.textContent = countSuffix;
 
         if (!dossiersLen) {
-            const strEmpty = isEn ? 'No saved dossiers' : 'No hay dossiers guardados';
-            const strEmptySub = isEn ? 'Save an estimation to start commercial history.' : 'Guarda una estimación para iniciar el historial comercial.';
+            const strEmpty = isEn ? 'No saved dossiers' : (isFr ? 'Aucun dossier enregistré' : 'No hay dossiers guardados');
+            const strEmptySub = isEn ? 'Save an estimation to start commercial history.' : (isFr ? "Enregistrez une estimation pour démarrer l'historique commercial." : 'Guarda una estimación para iniciar el historial comercial.');
             body.innerHTML = `<tr><td colspan="7"><div class="dossiers-empty"><i class="fa-regular fa-folder-open text-3xl mb-3 block"></i><strong>${strEmpty}</strong><p class="mt-1 text-xs">${strEmptySub}</p></div></td></tr>`;
             return;
         }
 
-        const strUnspecified = isEn ? 'Unspecified' : 'Sin especificar';
-        const strLastUpdate = isEn ? 'Last update' : 'Última actualización';
-        const strDraft = isEn ? 'Draft' : 'Borrador';
-        const strQuoted = isEn ? 'Quoted' : 'Cotizado';
-        const strFixed = isEn ? 'Fixed' : 'Fijado';
-        const strOpenDossier = isEn ? 'Open Dossier' : 'Abrir Dossier';
+        const strUnspecified = isEn ? 'Unspecified' : (isFr ? 'Non spécifié' : 'Sin especificar');
+        const strLastUpdate = isEn ? 'Last update' : (isFr ? 'Dernière mise à jour' : 'Última actualización');
+        const strDraft = isEn ? 'Draft' : (isFr ? 'Brouillon' : 'Borrador');
+        const strQuoted = isEn ? 'Quoted' : (isFr ? 'Coté' : 'Cotizado');
+        const strFixed = isEn ? 'Fixed' : (isFr ? 'Fixé' : 'Fijado');
+        const strOpenDossier = isEn ? 'Open Dossier' : (isFr ? 'Ouvrir Dossier' : 'Abrir Dossier');
 
         body.innerHTML = state.dossiers.map((dossier) => {
             const status = String(dossier.status || 'BORRADOR').toLowerCase();
@@ -330,9 +333,10 @@
 
     async function loadList() {
         const body = document.getElementById('dossiers-table-body');
-        const currentLang = (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || 'es';
-        const isEn = currentLang === 'en';
-        const strLoading = isEn ? 'Loading files...' : 'Cargando expedientes...';
+        const currentLang = (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang'))) || 'es';
+        const isEn = currentLang.startsWith('en');
+        const isFr = currentLang.startsWith('fr');
+        const strLoading = isEn ? 'Loading files...' : (isFr ? 'Chargement des dossiers...' : 'Cargando expedientes...');
         if (body) body.innerHTML = `<tr><td colspan="7" class="dossiers-empty"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i>${strLoading}</td></tr>`;
         try {
             const data = await request(state.query ? `?q=${encodeURIComponent(state.query)}` : '');

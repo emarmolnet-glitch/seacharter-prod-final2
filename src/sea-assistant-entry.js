@@ -115,7 +115,10 @@ function getActiveMaritimeLanguage() {
   const rawLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : null)))
     || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
     || (typeof getUILanguage === 'function' && getUILanguage()?.startsWith('en') ? 'en' : 'es');
-  return String(rawLang).toLowerCase().startsWith('en') ? 'en' : 'es';
+  const l = String(rawLang).toLowerCase();
+  if (l.startsWith('en')) return 'en';
+  if (l.startsWith('fr')) return 'fr';
+  return 'es';
 }
 
 function trChatText(text) {
@@ -3010,6 +3013,9 @@ function createProactiveGreeting(moduleName) {
   if (normalizedLang === "en") {
     return `Hello! I see you are working in the ${resolvedModuleName} section. Do you want us to analyze if any data is missing, check if everything is correct, or look out for what you should modify according to your commercial strategy?`;
   }
+  if (normalizedLang === "fr") {
+    return `Bonjour ! Je vois que vous travaillez sur la section ${resolvedModuleName}. Souhaitez-vous que nous analysions s'il manque des données, vérifions la cohérence des paramètres ou adaptions votre stratégie commerciale ?`;
+  }
   moduleName = resolvedModuleName || moduleName;
   return `¡Hola! Veo que estás trabajando en la sección de ${moduleName}. ¿Quieres que analicemos si falta algún dato, comprobemos si todo es correcto, o velemos por lo que deberías modificar según tu estrategia comercial?`;
 }
@@ -3030,9 +3036,13 @@ function monitorActiveModule(aiAlertsStore, statusElement) {
         ? getUILanguage()
         : (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang"))) || "es";
       const isEnglish = String(currentLang || "").toLowerCase().startsWith("en");
+      const isFrench = String(currentLang || "").toLowerCase().startsWith("fr");
+      const descName = (typeof window !== 'undefined' && typeof window.tr === 'function')
+        ? window.tr(descriptor.name, isFrench ? 'fr' : (isEnglish ? 'en' : 'es'))
+        : descriptor.name;
       statusElement.textContent = evaluation.alerts > 0
-        ? (isEnglish ? `💡 Suggestion in ${descriptor.name}` : `💡 Sugerencia en ${descriptor.name}`)
-        : (isEnglish ? `Available in ${descriptor.name}` : `Disponible en ${descriptor.name}`);
+        ? (isFrench ? `💡 Suggestion dans ${descName}` : (isEnglish ? `💡 Suggestion in ${descName}` : `💡 Sugerencia en ${descriptor.name}`))
+        : (isFrench ? `Disponible dans ${descName}` : (isEnglish ? `Available in ${descName}` : `Disponible en ${descriptor.name}`));
     }
     if (moduleChanged) {
       window.dispatchEvent(new CustomEvent("seaassistantmodulechange", { detail: evaluation }));

@@ -13284,9 +13284,6 @@
                         applyPreloginScreenLanguage(target);
 
                         if (target === 'en' || target === 'fr') {
-                            if (typeof window.applyStaticEnglishToDom === 'function') {
-                                try { window.applyStaticEnglishToDom(); } catch (_) {}
-                            }
                             if (typeof window.startStaticEnglishObserver === 'function') {
                                 try { window.startStaticEnglishObserver(); } catch (_) {}
                             }
@@ -13531,10 +13528,16 @@
                         if (modal) {
                             modal.classList.remove('hidden');
                         }
-                        try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
+                        try {
+                            const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                            window.applyPreloginScreenLanguage?.(curL);
+                        } catch (_) {}
                         setTimeout(() => {
                             window.resetDirectLoginForm?.();
-                            try { window.applyPreloginScreenLanguage?.(); } catch (_) {}
+                            try {
+                                const curL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.getPreloginLanguage?.() || 'es');
+                                window.applyPreloginScreenLanguage?.(curL);
+                            } catch (_) {}
                             const emailInput = document.getElementById('login-input-email');
                             if (emailInput) {
                                 emailInput.focus();
@@ -23233,6 +23236,39 @@
             "Buscar buque en base de datos": { es: "Buscar buque en base de datos", en: "Search vessel in database" },
             "Buscar buque en Data Bridge / Neon": { es: "Buscar buque en Data Bridge / Neon", en: "Search vessel in Data Bridge / Neon" },
 
+            "Módulos Core": { es: "Módulos Core", en: "Core Modules", fr: "Modules Core" },
+            "MÓDULOS CORE": { es: "MÓDULOS CORE", en: "CORE MODULES", fr: "MODULES CORE" },
+            "Módulos Core & Mercado": { es: "Módulos Core & Mercado", en: "Core & Market Modules", fr: "Modules Core & Marché" },
+            "MÓDULOS CORE & MERCADO": { es: "MÓDULOS CORE & MERCADO", en: "CORE & MARKET MODULES", fr: "MODULES CORE & MARCHÉ" },
+            "MÓDULOS TÉCNICOS": { es: "MÓDULOS TÉCNICOS", en: "TECHNICAL MODULES", fr: "MODULES TECHNIQUES" },
+            "Operativa Armador": { es: "Operativa Armador", en: "Shipowner Operations", fr: "Opérations Armateur" },
+            "OPERATIVA ARMADOR": { es: "OPERATIVA ARMADOR", en: "SHIPOWNER OPERATIONS", fr: "OPÉRATIONS ARMATEUR" },
+            "Torre de Control": { es: "Torre de Control", en: "Control Tower", fr: "Tour de Contrôle" },
+            "Consultas & Vetting": { es: "Consultas & Vetting", en: "Inquiries & Vetting", fr: "Demandes & Vetting" },
+            "Estimador & Viajes": { es: "Estimador & Viajes", en: "Estimator & Voyages", fr: "Estimateur & Voyages" },
+            "Historial de Recaps": { es: "Historial de Recaps", en: "Recaps History", fr: "Historique des Recaps" },
+            "Reporte de Mercado": { es: "Reporte de Mercado", en: "Market Report", fr: "Rapport de Marché" },
+            "Informe Master": { es: "Informe Master", en: "Master Report", fr: "Rapport Master" },
+            "Generar Informe Master": { es: "Generar Informe Master", en: "Generate Master Report", fr: "Générer Rapport Master" },
+            "Nueva Estim.": { es: "Nueva Estim.", en: "New Estim.", fr: "Nouv. Estim." },
+            "Nueva Estimación": { es: "Nueva Estimación", en: "New Estimation", fr: "Nouvelle Estimation" },
+            "Estiba (H18)": { es: "Estiba (H18)", en: "Stowage (H18)", fr: "Arrimage (H18)" },
+            "Estiba 2D/3D": { es: "Estiba 2D/3D", en: "2D/3D Stowage", fr: "Arrimage 2D/3D" },
+            "Estiba & Cargo Plan (H18)": { es: "Estiba & Cargo Plan (H18)", en: "Stowage & Cargo Plan (H18)", fr: "Arrimage & Plan de Chargement (H18)" },
+            "PORTAL ARMADOR": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL", fr: "PORTAIL ARMATEUR" },
+            "PORTAL CARGADOR": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL", fr: "PORTAIL AFFRÉTEUR" },
+            "MESA BRÓKER": { es: "MESA BRÓKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
+            "MESA BROKER": { es: "MESA BROKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
+            "BROKER DESK": { es: "MESA BRÓKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
+            "Draft / Pending": { es: "Borrador / Pendiente", en: "Draft / Pending", fr: "Brouillon / En attente" },
+            "Confirmar Expediente": { es: "Confirmar Expediente", en: "Confirm Dossier", fr: "Confirmer le Dossier" },
+            "Cargando Sistema de Soporte de Decisiones…": { es: "Cargando Sistema de Soporte de Decisiones…", en: "Loading Decision Support System…", fr: "Chargement du Système de Support de Décisions…" },
+            "Sistema de Soporte de Decisiones": { es: "Sistema de Soporte de Decisiones", en: "Decision Support System", fr: "Système de Support de Décisions" },
+            "Esperando datos de ruta": { es: "Esperando datos de ruta", en: "Awaiting route data", fr: "En attente des données d'itinéraire" },
+            "Esperando conexión AIS...": { es: "Esperando conexión AIS...", en: "Awaiting AIS connection...", fr: "En attente de connexion AIS..." },
+            "0 Buques Detectados": { es: "0 Buques Detectados", en: "0 Vessels Detected", fr: "0 Navires Détectés" },
+            "Sincronizando Radar AIS y Base de Datos Maestra (Neon DB)...": { es: "Sincronizando Radar AIS y Base de Datos Maestra (Neon DB)...", en: "Synchronizing AIS Radar & Master Database (Neon DB)...", fr: "Synchronisation du Radar AIS et Base de Données Maîtresse (Neon DB)..." },
+
             // Diccionario local del sidebar para Francés (Fase 1)
             "Configuración": { es: "Configuración", en: "Settings", fr: "Paramètres" },
             "Settings": { es: "Configuración", en: "Settings", fr: "Paramètres" },
@@ -24342,9 +24378,6 @@
                     window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: 'en', rawLang: lang } }));
                 }
 
-                if (typeof window.applyStaticEnglishToDom === 'function') {
-                    window.applyStaticEnglishToDom();
-                }
                 if (typeof renderPrimaryNavigation === 'function') {
                     renderPrimaryNavigation();
                 }
@@ -24386,9 +24419,6 @@
                     window.dispatchEvent(new CustomEvent('language:change', { detail: { lang: 'fr', rawLang: lang } }));
                 }
 
-                if (typeof window.applyStaticEnglishToDom === 'function') {
-                    window.applyStaticEnglishToDom();
-                }
                 if (typeof window.startStaticEnglishObserver === 'function') {
                     try { window.startStaticEnglishObserver(); } catch (_) {}
                 }
@@ -37696,8 +37726,8 @@ function createRouteAnchorElement(type) {
                 }
                 return label;
             }
-            if (effective === 'en' && typeof window !== 'undefined' && typeof window.tr === 'function') {
-                const trVal = window.tr(label);
+            if ((effective === 'en' || effective === 'fr') && typeof window !== 'undefined' && typeof window.tr === 'function') {
+                const trVal = window.tr(label, effective);
                 if (trVal && trVal !== label) return trVal;
             }
             const key = normalizeKey(label);
@@ -38660,6 +38690,12 @@ function createRouteAnchorElement(type) {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
+                }
             }
             if (mobileMenu) {
                 mobileMenu.innerHTML = '';
@@ -39586,6 +39622,12 @@ function createRouteAnchorElement(type) {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
+                }
                 if (typeof window.syncDataBridgeAndNeonOnStateChange === 'function') {
                     window.syncDataBridgeAndNeonOnStateChange('setAccountRoleLock');
                 }
@@ -40202,6 +40244,12 @@ function createRouteAnchorElement(type) {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
+                }
             };
 
             window.openPlanUpgradeModal = function(moduleLabel) {
@@ -40226,6 +40274,12 @@ function createRouteAnchorElement(type) {
             const applyCharterer60Startup = function() {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
+                }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
                 }
                 const hasSession = typeof window.hasActiveRealSession === 'function' ? window.hasActiveRealSession() : false;
                 if (!hasSession) {
@@ -92247,6 +92301,12 @@ window.actualizarGrabCapacityVisibility = function() {
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
                 }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
+                }
             }
 
             function setGlobalViewMode(mode) {
@@ -92292,6 +92352,12 @@ window.actualizarGrabCapacityVisibility = function() {
                 }
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
                     window.applyRoleAndPlanRestrictions();
+                }
+                if (typeof window.applyStaticEnglishToDom === 'function') {
+                    const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+                    if (activeL === 'en' || activeL === 'fr') {
+                        try { window.applyStaticEnglishToDom(tabs); } catch (_) {}
+                    }
                 }
                 window.OwnerPortalBridge?.updateActiveItem();
                 window.ShipperPortalBridge?.updateActiveItem();

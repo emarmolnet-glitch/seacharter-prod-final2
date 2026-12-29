@@ -1897,7 +1897,9 @@ export function GlobalMadreDrawer({
       role: 'assistant',
       text: (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
         ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
-        : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.',
+        : ((typeof getActiveLanguage === 'function' && getActiveLanguage() === 'fr')
+        ? 'Audit Stratégique MADRE actif. Système prêt pour optimisation et fixture recap.'
+        : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.'),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -1937,7 +1939,9 @@ export function GlobalMadreDrawer({
           ...prev[0],
           text: currentLang === 'en'
             ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
-            : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.'
+            : (currentLang === 'fr'
+            ? 'Audit Stratégique MADRE actif. Système prêt pour optimisation et fixture recap.'
+            : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.')
         }];
       }
       return prev;
@@ -2907,7 +2911,7 @@ export function GlobalMadreDrawer({
                 }
               }}
               disabled={isLoading}
-              placeholder={currentLang === 'en' ? 'Ask MADRE...' : 'Consulta a MADRE...'}
+              placeholder={currentLang === 'en' ? 'Ask MADRE...' : (currentLang === 'fr' ? 'Consulter MADRE...' : 'Consulta a MADRE...')}
               aria-label="Consulta a MADRE... (Comenta a MADRE...)"
               data-placeholder-legacy="Comenta a MADRE..."
               className="madre-composer-input bg-white border border-gray-200 text-gray-800 placeholder-gray-400 rounded-lg p-2.5 w-full text-sm sm:text-xs focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all resize-none leading-relaxed"

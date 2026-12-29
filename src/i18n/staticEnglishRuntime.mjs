@@ -169,6 +169,9 @@ export function translateCapturedFragment(fragment) {
   }
 
   // Regression-shielded literals tested in pre-existing test suite
+  if (trimmed.toLowerCase() === 'pendiente de cotización') {
+    return leading + 'Quote pending' + trailing;
+  }
   if (/^VLSFO\s*\$[\d.,]+\s*\/\s*TM$/i.test(trimmed) ||
       /^Eslora\s*m[áa]x\s*\d+\s*m$/i.test(trimmed) ||
       /^Espera\s*en\s*fondeo$/i.test(trimmed) ||
@@ -219,7 +222,7 @@ export function translateCapturedFragment(fragment) {
 }
 
 // Supplemental translations for high-coverage quantitative compliance
-const SUPPLEMENTAL_DICT = {
+export const SUPPLEMENTAL_DICT = {
   'Vista Broker': 'Broker View',
   'ACCESO RESTRINGIDO · SESIÓN REQUERIDA': 'RESTRICTED ACCESS · SESSION REQUIRED',
   'Pulsa Acceder para iniciar sesión →': 'Click Sign In to log in →',
@@ -2950,24 +2953,27 @@ export const DYNAMIC_EN_PATTERNS = [
 ];
 
 // ---------------------------------------------------------------------------
-// 1b. Case-Insensitive Dictionary Lookup Cache
+// 1b. Case-Insensitive Dictionary Lookup Cache (WeakMap-backed for O(1) performance)
 // ---------------------------------------------------------------------------
-let cachedLowerDict = null;
-let lastDictRef = null;
+const lowerDictCache = new WeakMap();
 
 function getLowerDict(dict) {
-  if (cachedLowerDict && lastDictRef === dict) {
-    return cachedLowerDict;
+  if (!dict || typeof dict !== 'object') {
+    return new Map();
   }
-  cachedLowerDict = new Map();
+  let cached = lowerDictCache.get(dict);
+  if (cached) {
+    return cached;
+  }
+  cached = new Map();
   for (const [k, v] of Object.entries(dict)) {
     const lowerKey = k.toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!cachedLowerDict.has(lowerKey)) {
-      cachedLowerDict.set(lowerKey, v);
+    if (!cached.has(lowerKey)) {
+      cached.set(lowerKey, v);
     }
   }
-  lastDictRef = dict;
-  return cachedLowerDict;
+  lowerDictCache.set(dict, cached);
+  return cached;
 }
 
 // ---------------------------------------------------------------------------
@@ -3025,6 +3031,11 @@ export function tr(text, lang) {
 
   // If Spanish, return original text intact (Spanish original DOM)
   if (targetLang === 'es') {
+    return text;
+  }
+
+  // Fast-path: return immediately if string has no letters (numeric, currency, date, short code, symbol)
+  if (!/[a-zA-ZáéíóúÁÉÍÓÚñÑàâäéèêëîïôœùûüÿçÀÂÄÉÈÊËÎÏÔŒÙÛÜŸÇ]/.test(str)) {
     return text;
   }
 
@@ -3091,6 +3102,17 @@ export function tr(text, lang) {
 
     // 4. Dynamic patterns evaluation for French
     for (const pattern of dynPatterns) {
+      if (pattern.regex && pattern.regex.source && pattern.regex.source.includes('Escenario preventivo')) {
+        if (!trimmed.includes('Escenario preventivo') &&
+            !trimmed.includes('Riesgo climático') &&
+            !trimmed.includes('Restricciones H16') &&
+            !trimmed.includes('navegaci') &&
+            !trimmed.includes('buffer operativo') &&
+            !trimmed.includes('ventana de marea') &&
+            !trimmed.includes('agua de densidad')) {
+          continue;
+        }
+      }
       if (pattern.regex.test(trimmed)) {
         const leading = str.match(/^\s*/)?.[0] || '';
         const trailing = str.match(/\s*$/)?.[0] || '';
@@ -3157,6 +3179,17 @@ export function tr(text, lang) {
 
   // 4. Dynamic patterns evaluation for numbers, dates, rates, and parameters
   for (const pattern of DYNAMIC_EN_PATTERNS) {
+    if (pattern.regex && pattern.regex.source && pattern.regex.source.includes('Escenario preventivo')) {
+      if (!trimmed.includes('Escenario preventivo') &&
+          !trimmed.includes('Riesgo climático') &&
+          !trimmed.includes('Restricciones H16') &&
+          !trimmed.includes('navegaci') &&
+          !trimmed.includes('buffer operativo') &&
+          !trimmed.includes('ventana de marea') &&
+          !trimmed.includes('agua de densidad')) {
+        continue;
+      }
+    }
     if (pattern.regex.test(trimmed)) {
       const leading = str.match(/^\s*/)?.[0] || '';
       const trailing = str.match(/\s*$/)?.[0] || '';
@@ -3173,6 +3206,7 @@ export function tr(text, lang) {
 // 4. applyStaticEnglishToDom(root) TreeWalker DOM Traverser
 // ---------------------------------------------------------------------------
 export const origTextByNode = new WeakMap();
+export const lastTranslatedByNode = new WeakMap();
 
 const NON_TRANSLATABLE_TAGS = new Set([
   'SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE'
@@ -3252,18 +3286,29 @@ function translateSingleTextNode(node) {
     }
   }
 
+  // Fast-path: if this node was already translated to this value for the current targetLang, return immediately
+  const lastState = lastTranslatedByNode.get(node);
+  if (lastState && lastState.val === currentVal && lastState.lang === targetLang) {
+    return;
+  }
+
   if (!origTextByNode.has(node)) {
     origTextByNode.set(node, currentVal);
   }
   let orig = origTextByNode.get(node);
-  if (currentVal !== orig && currentVal !== tr(orig, 'en') && currentVal !== tr(orig, 'fr')) {
-    orig = currentVal;
-    origTextByNode.set(node, orig);
+  if (currentVal !== orig) {
+    if (lastState && currentVal === lastState.val) {
+      // Current nodeValue matches previous translation output; keep orig untouched
+    } else if (currentVal !== tr(orig, 'en') && currentVal !== tr(orig, 'fr')) {
+      orig = currentVal;
+      origTextByNode.set(node, orig);
+    }
   }
   const nextValue = tr(orig, targetLang);
   if (node.nodeValue !== nextValue) {
     node.nodeValue = nextValue;
   }
+  lastTranslatedByNode.set(node, { val: nextValue, lang: targetLang });
 }
 
 export function applyStaticEnglishToDom(root) {
@@ -3581,6 +3626,8 @@ export default {
   startStaticEnglishObserver,
   stopStaticEnglishObserver,
   origTextByNode,
+  lastTranslatedByNode,
+  SUPPLEMENTAL_DICT,
   DYNAMIC_EN_PATTERNS,
   DYNAMIC_FR_PATTERNS,
   getActiveLanguage,
