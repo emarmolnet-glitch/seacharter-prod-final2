@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
+import { normalizeLanguageCode, appendLangToUrl, buildClientOfferEmail } from './_shared/email-templates.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -9,12 +10,6 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-user-id, x-organization-id, x-role, x-api-key',
   'Cache-Control': 'no-store, no-cache, must-revalidate',
 };
-
-function appendLangIfEn(url: string, isEn: boolean): string {
-  if (!isEn) return url;
-  if (/[\?&]lang=/i.test(url)) return url;
-  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
-}
 
 export default async (request: Request, _context: Context) => {
   if (request.method === 'OPTIONS') {
@@ -59,9 +54,7 @@ export default async (request: Request, _context: Context) => {
     recipientEmailOverride,
   } = body;
 
-  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
-  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
-  const isEn = lang === 'en';
+  const lang = normalizeLanguageCode(body.lang || body.language || 'es');
 
   if (!fixtureId) {
     return Response.json(
@@ -280,7 +273,7 @@ export default async (request: Request, _context: Context) => {
         dealInviteId = insertInvRes.rows[0].id;
       }
 
-      ctaUrl = appendLangIfEn(`${baseUrl}/deal-invite?token=${rawDealToken}`, isEn);
+      ctaUrl = appendLangToUrl(`${baseUrl}/deal-invite?token=${rawDealToken}`, lang);
     }
 
     // 5. Update broker_fixtures record
@@ -330,121 +323,25 @@ export default async (request: Request, _context: Context) => {
     let emailError: string | null = null;
     let resendMessageId: string | null = null;
 
-    const rateBasisLabel = rateBasis === 'LUMPSUM' ? 'Lumpsum' : (rateBasis === 'TCE_DAY' ? 'Día' : 'MT');
-    const ctaButtonText = isRegistered
-      ? 'Abrir Oferta en SeaCharter Core PRO'
-      : 'Ver Oferta y Cronograma de Operación';
+    const emailData = buildClientOfferEmail({
+      clientName,
+      cargoRef,
+      loadPort,
+      dischargePort,
+      commodity,
+      quantityMt,
+      effectiveLaycan,
+      effectiveTerms,
+      offerRateUsd: numericRate,
+      effectiveRateBasis: rateBasis,
+      validityHours,
+      notes,
+      ctaUrl,
+      brokerContact,
+      lang,
+    });
 
-    // ZERO-LEAK Guarantee: Strictly NO owner name, NO owner email, NO owner IMO/vessel name
-    const emailHtml = `
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Oferta de Flete Marítimo · SeaCharter Core PRO</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <!-- CABECERA EDGE-TO-EDGE -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Chartering Desk · Propuesta Comercial Protegida Zero-Leak
-              </p>
-            </td>
-          </tr>
-
-          <!-- CUERPO PRINCIPAL -->
-          <tr>
-            <td style="padding: 32px 32px 24px;">
-              <p style="font-size: 15px; color: #0F172A; margin: 0 0 14px; font-weight: 600;">
-                Estimado/a ${clientName},
-              </p>
-              <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0 0 22px;">
-                Hemos procesado su requerimiento de transporte marítimo para la carga <strong style="color: #0B1F3A;">${cargoRef}</strong>. A continuación le presentamos la oferta en firme coordinada bajo protocolo de doble ciego por nuestro Chartering Desk:
-              </p>
-
-              <!-- TARJETA DE DETALLES CIEGOS -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 18px 20px; margin-bottom: 24px;">
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Ruta:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 700; text-align: right;">${loadPort} ➔ ${dischargePort}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Mercancía:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${commodity || 'Carga General'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Volumen:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${quantityMt ? Number(quantityMt).toLocaleString() + ' MT' : 'A convenir'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #1E293B; font-weight: 700; text-transform: uppercase;">Flete Ofertado:</td>
-                  <td style="padding: 8px 0 6px; border-top: 1px solid #E2E8F0; font-size: 18px; color: #047857; font-weight: 800; text-align: right; font-family: monospace;">
-                    $${numericRate.toFixed(2)} <span style="font-size: 11px; color: #475569; font-weight: 700;">/ ${rateBasisLabel}</span>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Términos:</td>
-                  <td style="padding: 6px 0; font-size: 13px; color: #0F172A; font-weight: 600; text-align: right;">${terms}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 6px 0; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Validez:</td>
-                  <td style="padding: 6px 0; font-size: 12px; color: #B45309; font-weight: 700; text-align: right;">${validityHours} horas</td>
-                </tr>
-                ${notes ? `
-                <tr>
-                  <td colspan="2" style="padding-top: 12px; border-top: 1px dashed #CBD5E1; font-size: 12px; color: #475569; font-style: italic;">
-                    <strong>Notas del Chartering Desk:</strong> ${notes.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
-                  </td>
-                </tr>` : ''}
-              </table>
-
-              <!-- BOTÓN CTA LIMPIO -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px;">
-                <tr>
-                  <td align="center">
-                    <a href="${ctaUrl}" style="display: inline-block; background-color: #1E40AF; color: #FFFFFF; font-size: 14px; font-weight: 700; text-decoration: none; padding: 14px 28px; border-radius: 8px; box-shadow: 0 4px 12px rgba(30,64,175,0.3); text-align: center;">
-                      ${ctaButtonText} ➔
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              ${!isRegistered ? `
-              <p style="font-size: 11px; color: #64748B; text-align: center; margin: 0 0 16px; background: #F8FAFC; border: 1px solid #E2E8F0; padding: 8px 12px; border-radius: 8px;">
-                Acceso de cortesía: Dispone de <strong>${remainingOpportunities} de ${maxOpportunities}</strong> oportunidades de publicación en SeaCharter Core PRO.
-              </p>` : ''}
-
-              <div style="border-top: 1px solid #E2E8F0; padding-top: 18px;">
-                <p style="font-size: 11px; color: #64748B; line-height: 1.5; margin: 0;">
-                  <strong>Seguridad y Confidencialidad:</strong> Esta oferta se emite bajo el protocolo de doble ciego de SeaCharter. La identidad de las partes y los detalles sensibles del buque se encuentran protegidos bajo Bóveda NDA.
-                </p>
-              </div>
-            </td>
-          </tr>
-
-          <!-- PIE CORPORATIVO -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 16px 32px; text-align: center; border-top: 1px solid #1E293B;">
-              <p style="color: #64748B; font-size: 11px; margin: 0;">
-                © SeaCharter Core PRO · Sistema de Inteligencia y Fletamento Marítimo
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-    `.trim();
+    const emailHtml = emailData.html;
 
     if (resendApiKey) {
       try {
@@ -457,7 +354,7 @@ export default async (request: Request, _context: Context) => {
           body: JSON.stringify({
             from: resendFromEmail,
             to: [clientEmail],
-            subject: `Oferta de Flete Marítimo: ${cargoRef} (${loadPort} ➔ ${dischargePort}) · SeaCharter Core PRO`,
+            subject: emailData.subject,
             html: emailHtml,
           }),
         });

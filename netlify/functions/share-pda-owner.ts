@@ -1,5 +1,6 @@
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
+import { normalizeLanguageCode, buildSharePdaOwnerEmail } from './_shared/email-templates.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -418,6 +419,7 @@ export default async (request: Request, context: Context): Promise<Response> => 
       );
     }
 
+    const lang = normalizeLanguageCode(body.lang || body.language || 'es');
     const {
       fixture_id,
       pda_source_id,
@@ -592,26 +594,26 @@ export default async (request: Request, context: Context): Promise<Response> => 
       let emailSent = false;
       let emailError: string | null = null;
 
-      const emailHtml = buildHtmlEmail({
-        ownerName: owner_name || 'Armador',
+      const emailData = buildSharePdaOwnerEmail({
+        ownerName: owner_name || null,
         fixtureRef,
         portRole: normalizedRole,
         portName: cleanPayload.port_name,
         totalUsd: parsedTotalUsd,
         currency: cleanPayload.currency,
-        turnaroundDays: cleanPayload.estimated_turnaround_days,
+        estimatedTurnaroundDays: cleanPayload.estimated_turnaround_days,
+        visibilityMode: normalizedVisibility,
         breakdown: cleanPayload.breakdown,
         notes: cleanPayload.notes,
-        visibilityMode: normalizedVisibility,
         agencyName: cleanPayload.agency_name,
         agencyEmail: cleanPayload.agency_email,
         contactPhone: cleanPayload.contact_phone,
         hasPdf: cleanPayload.has_pdf,
+        lang,
       });
 
-      const emailSubject = normalizedVisibility === 'FULL_OFFICIAL' && cleanPayload.agency_name
-        ? `[SeaCharter] Proforma Oficial de Escala · ${cleanPayload.port_name} (${normalizedRole}) · ${cleanPayload.agency_name}`
-        : `[SeaCharter] Proforma de Costes Portuarios (PDA) · ${cleanPayload.port_name} (${normalizedRole}) · Ref: ${fixtureRef}`;
+      const emailHtml = emailData.html;
+      const emailSubject = emailData.subject;
 
       if (resendApiKey) {
         try {

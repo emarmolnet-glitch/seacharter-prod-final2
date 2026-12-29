@@ -81,6 +81,8 @@ export default async function handler(request) {
   const body = readField(payload, ["body", "email_body", "text", "message", "cuerpo"]);
   const replyTo = readField(payload, ["replyTo", "reply_to", "email_reply_to"]);
   const ccRecipients = normalizeRecipients(readField(payload, ["cc", "email_cc"]));
+  const rawLang = readField(payload, ["lang", "language", "idioma"]);
+  const lang = (rawLang && (rawLang.toLowerCase().startsWith("fr") ? "fr" : (rawLang.toLowerCase().startsWith("en") ? "en" : "es"))) || "es";
 
   if (recipients.length === 0) return jsonResponse({ ok: false, error: "Falta el destinatario del correo." }, 400);
   if (recipients.length > MAX_RECIPIENTS) {

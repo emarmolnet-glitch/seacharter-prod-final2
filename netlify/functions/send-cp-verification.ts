@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { formatVesselDisplayName, resolveFixtureMandateVerified } from './lib/mandateProofZeroLeak.mjs';
+import { normalizeLanguageCode, appendLangToUrl, buildCpVerificationEmail } from './_shared/email-templates.js';
 import { buildRoleSafeCpDocument, generateCpDraftPdfBuffer } from './lib/cpDocumentBuilder.mjs';
 
 const CORS_HEADERS = {
@@ -39,10 +40,9 @@ function formatSafeIsoDate(d: any): string | null {
   }
 }
 
-function appendLangIfEn(url: string, isEn: boolean): string {
-  if (!isEn) return url;
-  if (/[\?&]lang=/i.test(url)) return url;
-  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+function appendLangIfEn(url: string, isEnOrLang: any): string {
+  const targetLang = typeof isEnOrLang === 'string' ? isEnOrLang : (isEnOrLang ? 'en' : 'es');
+  return appendLangToUrl(url, targetLang);
 }
 
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
@@ -103,8 +103,7 @@ export default async (request: Request, _context: Context) => {
     editorState,
   } = body;
 
-  const rawLang = String(body.lang || body.language || 'es').trim().toLowerCase();
-  const lang: 'en' | 'es' = rawLang === 'en' ? 'en' : 'es';
+  const lang = normalizeLanguageCode(body.lang || body.language || 'es');
   const isEn = lang === 'en';
 
   const incomingCpText = custom_cp_document_text || cpDocumentText;
@@ -444,7 +443,7 @@ export default async (request: Request, _context: Context) => {
         if (invRes.rows && invRes.rows.length > 0) {
           ownerInviteId = invRes.rows[0].id;
         }
-        ownerCtaUrl = appendLangIfEn(`${baseUrl}/recap-invite?token=${rawOwnerToken}`, isEn);
+        ownerCtaUrl = appendLangToUrl(`${baseUrl}/recap-invite?token=${rawOwnerToken}`, lang);
       }
     }
 
@@ -492,7 +491,7 @@ export default async (request: Request, _context: Context) => {
         if (invRes.rows && invRes.rows.length > 0) {
           clientInviteId = invRes.rows[0].id;
         }
-        clientCtaUrl = appendLangIfEn(`${baseUrl}/deal-invite?token=${rawClientToken}`, isEn);
+        clientCtaUrl = appendLangToUrl(`${baseUrl}/deal-invite?token=${rawClientToken}`, lang);
       }
     }
 
@@ -657,124 +656,22 @@ export default async (request: Request, _context: Context) => {
       if (!ownerEmail) {
         ownerEmailError = 'Email de armador no disponible.';
       } else {
-        const ownerEmailHtml = `
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Verificación de Borrador C/P GENCON 94 · Armador</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <!-- CABECERA EDGE-TO-EDGE #0B1F3A -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Chartering Desk · Verificación de Borrador Póliza de Fletamento GENCON 94
-              </p>
-            </td>
-          </tr>
-
-          <!-- CUERPO PRINCIPAL -->
-          <tr>
-            <td style="padding: 32px;">
-              <p style="margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #64748B;">
-                Expediente: <span style="color: #0B1F3A; font-family: monospace; font-size: 15px;">${escapeHtml(contractRef)}</span>
-              </p>
-
-              <h2 style="margin: 0 0 16px; font-size: 17px; font-weight: 700; color: #0B1F3A; line-height: 1.4;">
-                Borrador C/P Emitido para su Verificación y Aprobación
-              </h2>
-
-              <p style="margin: 0 0 20px; font-size: 13px; line-height: 1.6; color: #334155;">
-                Estimado Armador / Operador Naval,<br/><br/>
-                La Mesa de Brókers ha emitido el borrador formal de la Póliza de Fletamento BIMCO GENCON 1994 correspondiente a la operación acordada. Rogamos revise las cláusulas y confirme su conformidad o comunique sus observaciones.
-              </p>
-
-              <div style="margin: 0 0 20px; font-size: 12px; line-height: 1.5; color: #1E293B; background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 14px;">
-                &#128206; <strong>Documento adjunto:</strong> Se adjunta el borrador formal completo en PDF (<strong>Borrador_CP_GENCON94_${escapeHtml(contractRef)}.pdf</strong>). Puede registrar su aprobación formal o comunicar sus observaciones desde el botón de acceso abajo.
-              </div>
-
-              ${ownerAmberBoxHtml}
-
-              <!-- RESUMEN C/P -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; margin-bottom: 24px; font-size: 12px;">
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0; width: 35%;">Contrato / Ref</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 700; font-family: monospace; border-bottom: 1px solid #E2E8F0;">${escapeHtml(contractRef)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Buque Nominado</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 700; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(effectiveVesselName)} ${effectiveVesselImo ? `(IMO: ${escapeHtml(effectiveVesselImo)})` : ''}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Ruta</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(loadPort)} &rarr; ${escapeHtml(dischargePort)}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Mercancía</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(commodity)} ${quantityMt ? `(${quantityMt.toLocaleString()} MT)` : ''}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Ventana Laycan</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(effectiveLaycan)}
-                  </td>
-                </tr>
-                ${ownerRateUsd ? `
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600;">Flete Acordado</td>
-                  <td style="padding: 10px 14px; color: #059669; font-weight: 800; font-size: 13px;">
-                    $${ownerRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${escapeHtml(rateBasisLabel)}
-                  </td>
-                </tr>` : ''}
-              </table>
-
-              ${notes ? `
-              <div style="background-color: #F8FAFC; border-left: 3px solid #2563EB; padding: 10px 14px; margin-bottom: 24px; font-size: 12px; color: #334155;">
-                <strong style="color: #0B1F3A;">Nota del Bróker:</strong> ${escapeHtml(notes)}
-              </div>` : ''}
-
-              <!-- BOTÓN OUTLOOK COMPATIBLE -->
-              <table border="0" cellspacing="0" cellpadding="0" style="margin: 28px auto 20px;">
-                <tr>
-                  <td align="center" bgcolor="#2563EB" style="background-color: #2563EB; border-radius: 8px;">
-                    <a href="${escapeHtml(ownerCtaUrl)}" target="_blank" style="display: inline-block; padding: 14px 28px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 700; color: #FFFFFF; text-decoration: none; border-radius: 8px; background-color: #2563EB;">
-                      Revisar y Verificar Borrador C/P &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- PIE DE CORREO Y BRÓKER ASIGNADO -->
-              <div style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #E2E8F0; font-size: 11px; color: #64748B; line-height: 1.5;">
-                <strong style="color: #0B1F3A;">Chartering Desk SeaCharter Core PRO</strong><br/>
-                ${brokerContact.contactName ? `Bróker a cargo: ${escapeHtml(brokerContact.contactName)}<br/>` : ''}
-                ${brokerContact.email ? `Email directo: ${escapeHtml(brokerContact.email)}<br/>` : ''}
-                ${brokerContact.phone ? `Tel: ${escapeHtml(brokerContact.phone)}<br/>` : ''}
-                <span style="color: #94A3B8;">Acceso seguro con token encriptado SHA-256. Validez de 30 días.</span>
-              </div>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-        `.trim();
+        const ownerEmailData = buildCpVerificationEmail({
+          recipientRole: 'OWNER',
+          recipientName: ownerName,
+          contractRef,
+          vesselName: effectiveVesselName,
+          loadPort,
+          dischargePort,
+          commodity,
+          quantityMt,
+          agreedRateUsd: agreedRateUsdOwner,
+          rateBasis,
+          ctaUrl: ownerCtaUrl,
+          brokerContact,
+          lang,
+        });
+        const ownerEmailHtml = ownerEmailData.html;
 
         if (resendApiKey) {
           try {
@@ -787,7 +684,7 @@ export default async (request: Request, _context: Context) => {
               body: JSON.stringify({
                 from: resendFromEmail,
                 to: [ownerEmail],
-                subject: `Verificación Borrador C/P GENCON 94 · ${contractRef} · ${effectiveVesselName}`,
+                subject: ownerEmailData.subject,
                 html: ownerEmailHtml,
                 ...(ownerPdfBuffer ? {
                   attachments: [
@@ -819,124 +716,22 @@ export default async (request: Request, _context: Context) => {
       if (!clientEmail) {
         clientEmailError = 'Email de cargador no disponible.';
       } else {
-        const clientEmailHtml = `
-<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Verificación de Borrador C/P GENCON 94 · Fletador</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F1F5F9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F1F5F9; padding: 32px 16px;">
-    <tr>
-      <td align="center">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #FFFFFF; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); border: 1px solid #E2E8F0;">
-          <!-- CABECERA EDGE-TO-EDGE #0B1F3A -->
-          <tr>
-            <td style="background-color: #0B1F3A; padding: 26px 32px; text-align: center;">
-              <h1 style="color: #FFFFFF; margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em;">
-                SeaCharter Core <span style="background: #FFFFFF; color: #0B1F3A; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 9999px; vertical-align: middle; text-transform: uppercase;">PRO</span>
-              </h1>
-              <p style="color: #94A3B8; margin: 8px 0 0; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;">
-                Chartering Desk · Verificación de Borrador Póliza de Fletamento GENCON 94
-              </p>
-            </td>
-          </tr>
-
-          <!-- CUERPO PRINCIPAL -->
-          <tr>
-            <td style="padding: 32px;">
-              <p style="margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #64748B;">
-                Expediente: <span style="color: #0B1F3A; font-family: monospace; font-size: 15px;">${escapeHtml(contractRef)}</span>
-              </p>
-
-              <h2 style="margin: 0 0 16px; font-size: 17px; font-weight: 700; color: #0B1F3A; line-height: 1.4;">
-                Borrador C/P Emitido para su Verificación y Aprobación
-              </h2>
-
-              <p style="margin: 0 0 20px; font-size: 13px; line-height: 1.6; color: #334155;">
-                Estimado Cargador / Fletador,<br/><br/>
-                La Mesa de Brókers ha emitido el borrador formal de la Póliza de Fletamento BIMCO GENCON 1994 correspondiente a su embarque. Rogamos revise las cláusulas y confirme su conformidad o comunique sus observaciones.
-              </p>
-
-              <div style="margin: 0 0 20px; font-size: 12px; line-height: 1.5; color: #1E293B; background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 14px;">
-                &#128206; <strong>Documento adjunto:</strong> Se adjunta el borrador formal completo en PDF (<strong>Borrador_CP_GENCON94_${escapeHtml(contractRef)}.pdf</strong>). Puede registrar su aprobación formal o comunicar sus observaciones desde el botón de acceso abajo.
-              </div>
-
-              ${clientAmberBoxHtml}
-
-              <!-- RESUMEN C/P -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; margin-bottom: 24px; font-size: 12px;">
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0; width: 35%;">Contrato / Ref</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 700; font-family: monospace; border-bottom: 1px solid #E2E8F0;">${escapeHtml(contractRef)}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Buque Nominado</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 700; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(effectiveVesselName)} ${effectiveVesselImo ? `(IMO: ${escapeHtml(effectiveVesselImo)})` : ''}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Ruta</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(loadPort)} &rarr; ${escapeHtml(dischargePort)}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Mercancía</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(commodity)} ${quantityMt ? `(${quantityMt.toLocaleString()} MT)` : ''}
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600; border-bottom: 1px solid #E2E8F0;">Ventana Laycan</td>
-                  <td style="padding: 10px 14px; color: #0B1F3A; font-weight: 600; border-bottom: 1px solid #E2E8F0;">
-                    ${escapeHtml(effectiveLaycan)}
-                  </td>
-                </tr>
-                ${clientRateUsd ? `
-                <tr>
-                  <td style="padding: 10px 14px; color: #64748B; font-weight: 600;">Tarifa de Flete</td>
-                  <td style="padding: 10px 14px; color: #059669; font-weight: 800; font-size: 13px;">
-                    $${clientRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${escapeHtml(rateBasisLabel)}
-                  </td>
-                </tr>` : ''}
-              </table>
-
-              ${notes ? `
-              <div style="background-color: #F8FAFC; border-left: 3px solid #2563EB; padding: 10px 14px; margin-bottom: 24px; font-size: 12px; color: #334155;">
-                <strong style="color: #0B1F3A;">Nota del Bróker:</strong> ${escapeHtml(notes)}
-              </div>` : ''}
-
-              <!-- BOTÓN OUTLOOK COMPATIBLE -->
-              <table border="0" cellspacing="0" cellpadding="0" style="margin: 28px auto 20px;">
-                <tr>
-                  <td align="center" bgcolor="#2563EB" style="background-color: #2563EB; border-radius: 8px;">
-                    <a href="${escapeHtml(clientCtaUrl)}" target="_blank" style="display: inline-block; padding: 14px 28px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 700; color: #FFFFFF; text-decoration: none; border-radius: 8px; background-color: #2563EB;">
-                      Revisar y Verificar Borrador C/P &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- PIE DE CORREO Y BRÓKER ASIGNADO -->
-              <div style="margin-top: 28px; padding-top: 20px; border-top: 1px solid #E2E8F0; font-size: 11px; color: #64748B; line-height: 1.5;">
-                <strong style="color: #0B1F3A;">Chartering Desk SeaCharter Core PRO</strong><br/>
-                ${brokerContact.contactName ? `Bróker a cargo: ${escapeHtml(brokerContact.contactName)}<br/>` : ''}
-                ${brokerContact.email ? `Email directo: ${escapeHtml(brokerContact.email)}<br/>` : ''}
-                ${brokerContact.phone ? `Tel: ${escapeHtml(brokerContact.phone)}<br/>` : ''}
-                <span style="color: #94A3B8;">Acceso seguro con token encriptado SHA-256. Validez de 30 días.</span>
-              </div>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-        `.trim();
+        const clientEmailData = buildCpVerificationEmail({
+          recipientRole: 'CHARTERER',
+          recipientName: clientName,
+          contractRef,
+          vesselName: effectiveVesselName,
+          loadPort,
+          dischargePort,
+          commodity,
+          quantityMt,
+          agreedRateUsd: agreedRateUsdClient,
+          rateBasis,
+          ctaUrl: clientCtaUrl,
+          brokerContact,
+          lang,
+        });
+        const clientEmailHtml = clientEmailData.html;
 
         if (resendApiKey) {
           try {
@@ -949,7 +744,7 @@ export default async (request: Request, _context: Context) => {
               body: JSON.stringify({
                 from: resendFromEmail,
                 to: [clientEmail],
-                subject: `Verificación Borrador C/P GENCON 94 · ${contractRef} · ${effectiveVesselName}`,
+                subject: clientEmailData.subject,
                 html: clientEmailHtml,
                 ...(clientPdfBuffer ? {
                   attachments: [

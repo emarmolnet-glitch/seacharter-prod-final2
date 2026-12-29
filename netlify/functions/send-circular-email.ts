@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { ensureCircularOffersTable } from './_shared/circular-offers-db.js';
+import { normalizeLanguageCode, appendLangToUrl } from './_shared/email-templates.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -40,14 +41,13 @@ function normalizeEmail(raw: any): string {
   return match ? match[0].trim().toLowerCase() : '';
 }
 
-function appendLangIfEn(url: string, isEn: boolean): string {
-  if (!isEn) return url;
-  if (/[\?&]lang=/i.test(url)) return url;
-  return url.includes('?') ? `${url}&lang=en` : `${url}?lang=en`;
+function appendLangIfEn(url: string, isEnOrLang: any): string {
+  const targetLang = typeof isEnOrLang === 'string' ? isEnOrLang : (isEnOrLang ? 'en' : 'es');
+  return appendLangToUrl(url, targetLang);
 }
 
 export interface BuildCircularEmailOptions {
-  lang: 'en' | 'es';
+  lang: 'en' | 'es' | 'fr';
   logoUrl: string;
   emailSubject: string;
   ref: string;
@@ -157,12 +157,12 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; margin-bottom: 24px;">
                 <tr>
                   <td colspan="2" style="background-color: #0f172a; padding: 10px 14px; font-size: 13px; font-weight: 800; color: #ffffff; letter-spacing: 0.02em; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Firm Cargo Order / Commercial Terms' : 'Orden de Carga Firme / Términos Comerciales'}
+                    ${lang === 'en' ? 'Firm Cargo Order / Commercial Terms' : (lang === 'fr' ? 'Ordre de Cargaison Ferme / Conditions Commerciales' : 'Orden de Carga Firme / Términos Comerciales')}
                   </td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Reference / Expediente:' : 'Referencia / Expediente:'}
+                    ${lang === 'en' ? 'Reference / Expediente:' : (lang === 'fr' ? 'Référence / Dossier :' : 'Referencia / Expediente:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(ref)}
@@ -170,7 +170,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Route (POL → POD):' : 'Ruta (POL → POD):'}
+                    ${lang === 'en' ? 'Route (POL → POD):' : (lang === 'fr' ? 'Route (POL → POD) :' : 'Ruta (POL → POD):')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(pol)} &rarr; ${escapeHtml(pod)}${corridor ? ' (' + escapeHtml(corridor) + ')' : ''}
@@ -178,7 +178,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Commodity & Packing:' : 'Mercancía y Embalaje:'}
+                    ${lang === 'en' ? 'Commodity & Packing:' : (lang === 'fr' ? 'Marchandise et Emballage :' : 'Mercancía y Embalaje:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(cargo)}
@@ -186,7 +186,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Cargo Quantity:' : 'Volumen de Carga:'}
+                    ${lang === 'en' ? 'Cargo Quantity:' : (lang === 'fr' ? 'Volume de Cargaison :' : 'Volumen de Carga:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(quantityStr)}
@@ -194,7 +194,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Laycan Window:' : 'Ventana Laycan:'}
+                    ${lang === 'en' ? 'Laycan Window:' : (lang === 'fr' ? 'Fenêtre de Laycan :' : 'Ventana Laycan:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(laycan)}
@@ -202,7 +202,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Loading / Discharge Terms:' : 'Términos de Carga / Descarga:'}
+                    ${lang === 'en' ? 'Loading / Discharge Terms:' : (lang === 'fr' ? 'Conditions de Chargement / Déchargement :' : 'Términos de Carga / Descarga:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(terms)}
@@ -210,7 +210,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Load Rate & Laytime POL:' : 'Ritmo Carga y Plancha POL:'}
+                    ${lang === 'en' ? 'Load Rate & Laytime POL:' : (lang === 'fr' ? 'Cadence Chargement et Staries POL :' : 'Ritmo Carga y Plancha POL:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(loadRateStr)}
@@ -218,7 +218,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Discharge Rate & Laytime POD:' : 'Ritmo Descarga y Plancha POD:'}
+                    ${lang === 'en' ? 'Discharge Rate & Laytime POD:' : (lang === 'fr' ? 'Cadence Déchargement et Staries POD :' : 'Ritmo Descarga y Plancha POD:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(dischargeRateStr)}
@@ -226,7 +226,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Freight Indication:' : 'Indicación de Flete:'}
+                    ${lang === 'en' ? 'Freight Indication:' : (lang === 'fr' ? 'Indication de Fret :' : 'Indicación de Flete:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0284c7; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(freightDisplay)}
@@ -234,15 +234,15 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Commission:' : 'Comisión:'}
+                    ${lang === 'en' ? 'Commission:' : (lang === 'fr' ? 'Commission :' : 'Comisión:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 600; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${escapeHtml(commissionPct)}% ${lang === 'en' ? 'Brokerage Commission' : 'Comisión Bróker'}
+                    ${escapeHtml(commissionPct)}% ${lang === 'en' ? 'Brokerage Commission' : (lang === 'fr' ? 'Commission Courtage' : 'Comisión Bróker')}
                   </td>
                 </tr>
                 <tr>
                   <td style="padding: 8px 14px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    ${lang === 'en' ? 'Charterer Account:' : 'Fletador / Cargador:'}
+                    ${lang === 'en' ? 'Charterer Account:' : (lang === 'fr' ? 'Compte Affréteur :' : 'Fletador / Cargador:')}
                   </td>
                   <td style="padding: 8px 14px; font-size: 13px; color: #0f172a; font-weight: 700; text-align: right; border-bottom: 1px solid #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
                     ${escapeHtml(chartererDisplay)}
@@ -251,7 +251,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                 ${notes ? `
                 <tr>
                   <td colspan="2" style="padding: 8px 14px; font-size: 12px; color: #475569; font-style: italic; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
-                    <strong>${lang === 'en' ? 'Additional Instructions:' : 'Instrucciones Adicionales:'}</strong> ${escapeHtml(notes)}
+                    <strong>${lang === 'en' ? 'Additional Instructions:' : (lang === 'fr' ? 'Instructions Complémentaires :' : 'Instrucciones Adicionales:')}</strong> ${escapeHtml(notes)}
                   </td>
                 </tr>` : ''}
               </table>
@@ -264,7 +264,7 @@ export function buildCircularEmailHtml(opts: BuildCircularEmailOptions): string 
                       <tr>
                         <td align="center" bgcolor="#0284c7" style="border-radius: 8px; background-color: #0284c7; padding: 12px 26px;">
                           <a href="${resolvedCtaUrl}" target="_blank" style="background-color: #0284c7; border: 12px solid #0284c7; border-radius: 8px; color: #ffffff !important; font-weight: 800; text-decoration: none; display: inline-block; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02em;">
-                            ${lang === 'en' ? 'SUBMIT VESSEL &amp; BEST FREIGHT RATE &rarr;' : 'ENVIAR BUQUE Y MEJOR FLETE &rarr;'}
+                            ${lang === 'en' ? 'SUBMIT VESSEL &amp; BEST FREIGHT RATE &rarr;' : (lang === 'fr' ? 'PROPOSER NAVIRE ET MEILLEUR FRET &rarr;' : 'ENVIAR BUQUE Y MEJOR FLETE &rarr;')}
                           </a>
                         </td>
                       </tr>
@@ -427,7 +427,7 @@ export default async function handler(req: Request, context: Context): Promise<R
   try {
     const body = await req.json().catch(() => ({}));
 
-    const lang: 'en' | 'es' = String(body.lang || 'en').trim().toLowerCase() === 'es' ? 'es' : 'en';
+    const lang = normalizeLanguageCode(body.lang || 'en');
     const isPreviewOnly = Boolean(body.preview_only || body.previewOnly);
 
     // Ports & Core route
@@ -525,7 +525,7 @@ export default async function handler(req: Request, context: Context): Promise<R
     baseUrl = baseUrl.replace(/\/+$/, '');
 
     const rawDefaultCtaUrl = body.ctaUrl || `${baseUrl}/circular-offer?token=preview`;
-    const defaultCtaUrl = appendLangIfEn(rawDefaultCtaUrl, lang === 'en');
+    const defaultCtaUrl = appendLangToUrl(rawDefaultCtaUrl, lang);
 
     // Strict Zero-Leak commercial snapshot (NO breakEven, NO ownerMargin, NO tce)
     const circularSnapshot = {
@@ -655,7 +655,7 @@ export default async function handler(req: Request, context: Context): Promise<R
     for (const recipient of validRecipients) {
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const offerUrl = appendLangIfEn(`${baseUrl}/circular-offer?token=${rawToken}`, lang === 'en');
+      const offerUrl = appendLangToUrl(`${baseUrl}/circular-offer?token=${rawToken}`, lang);
 
       if (pool) {
         try {
