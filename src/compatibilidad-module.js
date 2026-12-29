@@ -1163,6 +1163,12 @@ class CompatibilityModuleManager {
                 ${this.renderBottomTopMatchHero(activeCandidate)}
             </div>
         `;
+        if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+            const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+            if (activeL === 'en' || activeL === 'fr') {
+                try { window.applyStaticEnglishToDom(this.container); } catch (_) {}
+            }
+        }
     }
 
     async mount(container) {
@@ -1188,6 +1194,12 @@ class CompatibilityModuleManager {
 
         const data = await this.fetchData(true);
         this.renderView(data);
+        if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
+            const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
+            if (activeL === 'en' || activeL === 'fr') {
+                try { window.applyStaticEnglishToDom(container); } catch (_) {}
+            }
+        }
 
         // Listen for store changes to keep header and candidates synchronized in real-time
         if (!this.unsubscribeStore && typeof window !== 'undefined' && window.SeaCharterStore?.subscribe) {

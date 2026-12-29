@@ -179,10 +179,11 @@ test('3. tr() translates static and dynamic patterns accurately in EN, preservin
   assert.equal(tr('Bloqueados (2)', 'es'), 'Bloqueados (2)');
   assert.equal(tr('Hace 5 min', 'es'), 'Hace 5 min');
 
-  // Strict preservation in secondary language ('fr')
-  assert.equal(tr('Portal del Armador', 'fr'), 'Portal del Armador');
-  assert.equal(tr('0.0 días', 'fr'), '0.0 días');
-  assert.equal(tr('$14,200 / día', 'fr'), '$14,200 / día');
+  // Strict preservation in secondary unmapped language ('de') and Phase 2 French
+  assert.equal(tr('Portal del Armador', 'de'), 'Portal del Armador');
+  assert.equal(tr('0.0 días', 'de'), '0.0 días');
+  assert.equal(tr('$14,200 / día', 'de'), '$14,200 / día');
+  assert.equal(tr('Portal del Armador', 'fr'), "Portail de l'Armateur");
 
   // Safety on unregistered / null / undefined strings
   assert.equal(tr(null, 'en'), null);
