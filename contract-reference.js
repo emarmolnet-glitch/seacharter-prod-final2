@@ -30,8 +30,28 @@
     let syncBroadcastChannel = null;
     let coreBridgeBroadcastChannel = null;
 
+    function isPatternOrStateRef(value) {
+        if (!value || typeof value !== 'string') return false;
+        const trimmed = value.trim();
+        if (!trimmed || trimmed === '—' || trimmed === '-' || trimmed === 'UNDEFINED' || trimmed === 'NULL') return false;
+        if (/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)(?::|\s|$)/i.test(trimmed)) return false;
+        return /^RDM\/\d{4}-\d+/i.test(trimmed)
+            || /^RDM\/[A-Z0-9_-]+/i.test(trimmed)
+            || /^CP-[A-Z0-9_-]+/i.test(trimmed)
+            || /^CCP\/[A-Z0-9_-]+/i.test(trimmed)
+            || /^[A-Z]{2,5}\/\d{4}-\d+/i.test(trimmed)
+            || /^[A-Z0-9_-]{3,60}$/i.test(trimmed);
+    }
+
     function normalizeReference(value) {
-        return String(value || '').trim().toUpperCase();
+        if (!value || typeof value !== 'string') return '';
+        const trimmed = value.trim().toUpperCase();
+        if (!trimmed || trimmed === '—' || trimmed === '-' || trimmed === 'UNDEFINED' || trimmed === 'NULL') return '';
+        if (/^(?:EXPEDIENTE|DOSSIER|FILE|BORRADOR|BROUILLON|DRAFT|PENDIENTE|EN ATTENTE|PENDING|CARGANDO|CHARGEMENT|LOADING)(?::|\s|$)/i.test(trimmed)) {
+            const match = trimmed.match(/(?:RDM\/\d{4}-\d+|RDM\/[A-Z0-9_-]+|CP-[A-Z0-9_-]+|CCP\/[A-Z0-9_-]+)/i);
+            return match ? match[0].toUpperCase() : '';
+        }
+        return trimmed;
     }
 
     function getOrCreateCoreBridgeChannel() {
@@ -661,6 +681,7 @@
 
     let fallbackGenerationAttempts = 0;
     const MAX_FALLBACK_ATTEMPTS = 3;
+    let isGeneratingReferenceInFlight = false;
 
     function getActiveContractRef(options = {}) {
         const isUserInitiated = Boolean(typeof options === 'object' && options?.userInitiated);
@@ -668,7 +689,7 @@
             return '';
         }
         const current = getCurrentReference();
-        if (current) {
+        if (current && isPatternOrStateRef(current)) {
             activeCachedReference = current;
             globalObject.currentFixtureRef = current;
             writeSessionReference(current);
@@ -681,22 +702,38 @@
             return '';
         }
 
+        if (isGeneratingReferenceInFlight || globalObject.__inFlightFixtureRefPromise) {
+            return (current && isPatternOrStateRef(current)) ? current : (activeCachedReference || '');
+        }
+
         if (!isUserInitiated && fallbackGenerationAttempts >= 1) {
-            return '';
+            return (current && isPatternOrStateRef(current)) ? current : (activeCachedReference || '');
         }
         fallbackGenerationAttempts++;
-        const generated = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
-        if (generated) {
-            activeCachedReference = generated;
-            return persistReference(generated, false);
+        isGeneratingReferenceInFlight = true;
+        let generated = '';
+        try {
+            generated = generateVoyageRef({ force: true, userInitiated: isUserInitiated });
+            if (generated && isPatternOrStateRef(generated)) {
+                activeCachedReference = generated;
+                return persistReference(generated, false);
+            }
+        } finally {
+            const timerApi = typeof setTimeout === 'function' ? setTimeout : (typeof globalObject.setTimeout === 'function' ? globalObject.setTimeout : null);
+            if (timerApi) {
+                timerApi(() => { isGeneratingReferenceInFlight = false; }, 400);
+            } else {
+                isGeneratingReferenceInFlight = false;
+            }
         }
-        return '';
+        return (activeCachedReference && isPatternOrStateRef(activeCachedReference)) ? activeCachedReference : '';
     }
 
     function setActiveContractRef(reference) {
         const normalized = normalizeReference(reference);
-        if (normalized) {
+        if (normalized && isPatternOrStateRef(normalized)) {
             fallbackGenerationAttempts = 0;
+            isGeneratingReferenceInFlight = false;
         }
         if (!normalized) return getActiveContractRef();
         const currentRef = getCurrentReference();
