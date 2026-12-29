@@ -1608,7 +1608,73 @@ const SUPPLEMENTAL_DICT = {
   'ZONA PÚBLICA': 'PUBLIC ZONE',
   'Zona Fletamento': 'Chartering Zone',
   'NOTAS OPERATIVAS': 'OPERATIONAL NOTES',
-  'Flota real vinculada automáticamente desde SeaCharter DataBridge': 'Real fleet automatically linked from SeaCharter DataBridge'
+  'Flota real vinculada automáticamente desde SeaCharter DataBridge': 'Real fleet automatically linked from SeaCharter DataBridge',
+
+  // Portal Cargador (CHR) — Sidebar y cabecera
+  'Cargador (CHR)': 'Charterer (CHR)',
+  'OPERATIVA CARGADOR': 'CHARTERER OPERATIONS',
+  'Radar de Tonelaje (POL)': 'Tonnage Radar (POL)',
+  'MÓDULOS CORE & MERCADO': 'CORE & MARKET MODULES',
+  'Plan Publicación de Cargas': 'Cargo Posting Plan',
+  'Protocolo Zero-Leak': 'Zero-Leak Protocol',
+
+  // Detalle de Expediente (Cargador)
+  'Pendiente de Cotización': 'Pending Quote',
+  'Esperando cotización de armadores verificados': 'Awaiting quote from verified shipowners',
+  'Custodiado': 'In Custody',
+  'Prueba documental de carga registrada en Bóveda': 'Cargo documentary proof registered in Vault',
+  'Esperando propuesta de flete del armador': 'Awaiting freight proposal from shipowner',
+  'Emisión de propuesta comercial ciega al cargador': 'Blind commercial proposal issued to charterer',
+  'Aceptación formal del flete y apertura de condiciones': 'Formal freight acceptance and terms disclosure',
+  '1. DATOS DE CARGA & PRUEBA DOCUMENTAL': '1. CARGO DATA & DOCUMENTARY PROOF',
+  '2. RESPUESTAS / CONTACTO DIRECTO': '2. RESPONSES / DIRECT CONTACT',
+  '3. SEGUIMIENTO': '3. TRACKING',
+
+  // My KYC Dossier
+  'ESTADO OFICIAL DE CUMPLIMIENTO': 'OFFICIAL COMPLIANCE STATUS',
+  'Sincronizar Estado KYC': 'Sync KYC Status',
+  'Subir / Actualizar Documentación': 'Upload / Update Documentation',
+  'DATOS CORPORATIVOS VERIFICADOS': 'VERIFIED CORPORATE DATA',
+  'RAZÓN SOCIAL': 'COMPANY NAME',
+  'No especificado': 'Not specified',
+  'DOMICILIO FISCAL': 'REGISTERED ADDRESS',
+  'Registrado en expediente': 'Registered in dossier',
+  'EMAIL CORPORATIVO': 'CORPORATE EMAIL',
+  'No informado': 'Not reported',
+  'VIGENCIA DOCUMENTAL': 'DOCUMENT VALIDITY',
+
+  // Historial de Recaps
+  'Historial de Recaps Oficiales': 'Official Recaps History',
+  'Copia formal de términos acordados para tus cargas bajo intermediación de bróker verificado (On Subs & Final Recaps).': 'Formal copy of agreed terms for your cargoes under verified broker intermediation (On Subs & Final Recaps).',
+  'Doble Ciego Activo: Vista confidencial filtrada para el cargador': 'Double Blind Active: Confidential view filtered for charterer',
+  'Copiar': 'Copy',
+  'MERCANCÍA / CANTIDAD': 'CARGO / QUANTITY',
+  'FLETE ACORDADO': 'AGREED FREIGHT',
+  'COPIA OFICIAL (SOLO LECTURA · SIN DATOS SENSIBLES)': 'OFFICIAL COPY (READ ONLY · NO SENSITIVE DATA)',
+
+  // Modal de Upgrade / Plan Cargador Básico (60€)
+  'Cargador Básico (60€)': 'Basic Charterer (60€)',
+  'FUNCIÓN NO INCLUIDA': 'FEATURE NOT INCLUDED',
+  'Mejora tu suscripción a SeaCharter': 'Upgrade your SeaCharter subscription',
+  'TU PLAN ACTUAL': 'YOUR CURRENT PLAN',
+  'Publicación de cargas a armadores': 'Cargo posting to shipowners',
+  'Recepción de ofertas de flete': 'Freight offer reception',
+  'Bóveda KYC y sello en DataBridge': 'KYC Vault & DataBridge seal',
+  'Calculadora de viajes / TCE': 'Voyage / TCE Calculator',
+  'DataBridge Hub y LandCharter': 'DataBridge Hub & LandCharter',
+  'PLANES RECOMENDADOS': 'RECOMMENDED PLANS',
+  'Fletador Básico / PRO': 'Charterer Basic / PRO',
+  'Calculadora de fletes, TCE y bunker': 'Freight, TCE & bunker calculator',
+  'Acceso directo a DataBridge Hub': 'Direct access to DataBridge Hub',
+  'Tránsito terrestre multimodal LandCharter': 'Multimodal inland transit LandCharter',
+  'Simulación de estiba y planos H18': 'Stowage simulation & H18 plans',
+  'Al actualizar tu cuenta, desbloquearás de inmediato todos los motores analíticos de SeaCharter Core PRO.': 'By upgrading your account, you will immediately unlock all SeaCharter Core PRO analytical engines.',
+  'Mejorar mi plan': 'Upgrade my plan',
+
+  // Tabla de cargas (Portal Cargador CHR)
+  'RUTA & MERCANCÍA': 'ROUTE & CARGO',
+  'LAYCAN & CONDICIONES': 'LAYCAN & TERMS',
+  'Prueba Adjunta': 'Proof Attached'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -2718,6 +2784,80 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^([^\w\s]*\s*)SIN AIS$/i,
     replace: '$1NO AIS'
+  },
+
+  // Portal Cargador (CHR) - Reglas con tolerancia a icono
+  {
+    regex: /^([^\w\s]*\s*)Plan Publicación de Cargas$/i,
+    replace: '$1Cargo Posting Plan'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Protocolo Zero-Leak$/i,
+    replace: '$1Zero-Leak Protocol'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Doble Ciego Activo:\s*Vista confidencial filtrada para el cargador$/i,
+    replace: '$1Double Blind Active: Confidential view filtered for charterer'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Copiar$/i,
+    replace: '$1Copy'
+  },
+
+  // Modal de Upgrade / Plan Cargador Básico (60€)
+  {
+    regex: /^El módulo\s+"(.+?)"\s+requiere un plan superior\.?$/i,
+    replace: 'The "$1" module requires a higher plan.'
+  },
+  {
+    regex: /^([^\w\s]*\s*)FUNCIÓN NO INCLUIDA$/i,
+    replace: '$1FEATURE NOT INCLUDED'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Publicación de cargas a armadores$/i,
+    replace: '$1Cargo posting to shipowners'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Recepción de ofertas de flete$/i,
+    replace: '$1Freight offer reception'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Bóveda KYC y sello en DataBridge$/i,
+    replace: '$1KYC Vault & DataBridge seal'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Calculadora de viajes \/ TCE$/i,
+    replace: '$1Voyage / TCE Calculator'
+  },
+  {
+    regex: /^([^\w\s]*\s*)DataBridge Hub y LandCharter$/i,
+    replace: '$1DataBridge Hub & LandCharter'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Calculadora de fletes, TCE y bunker$/i,
+    replace: '$1Freight, TCE & bunker calculator'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Acceso directo a DataBridge Hub$/i,
+    replace: '$1Direct access to DataBridge Hub'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Tránsito terrestre multimodal LandCharter$/i,
+    replace: '$1Multimodal inland transit LandCharter'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Simulación de estiba y planos H18$/i,
+    replace: '$1Stowage simulation & H18 plans'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Mejorar mi plan$/i,
+    replace: '$1Upgrade my plan'
+  },
+
+  // Tabla de cargas (Portal Cargador CHR)
+  {
+    regex: /^([^\w\s]*\s*)Prueba Adjunta$/i,
+    replace: '$1Proof Attached'
   }
 ];
 
