@@ -8,6 +8,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getActiveLanguage as getBaseActiveLanguage } from '../utils/maritimeDialogs.mjs';
 import { EN_DICT } from './enDict.mjs';
+import { FR_DICT } from './frDict.mjs';
+import { SUPPLEMENTAL_FR_DICT, DYNAMIC_FR_PATTERNS } from './frRuntimeData.mjs';
 
 export function getActiveLanguage() {
   if (typeof getBaseActiveLanguage === 'function') {
@@ -707,6 +709,281 @@ export const COMMERCIAL_PORTAL_REVERSE = Object.entries(COMMERCIAL_PORTAL_TRANSL
   return acc;
 }, {});
 
+export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
+  // =========================================================================
+  // 1. OWNER PORTAL WORKSPACE (OwnerPortalWorkspace.jsx) - FRENCH MARITIME
+  // =========================================================================
+  // Header, titles & tabs
+  "Portal del Armador": "Portail Armateur",
+  "Torre de Control": "Tour de Contrôle",
+  "Consultas & Vetting": "Demandes & Vetting",
+  "Estimador & Viajes": "Estimateur & Voyages",
+  "Historial de Recaps": "Historique des Recaps",
+  "Histórico Recaps": "Historique des Recaps",
+  "SOLICITUDES DE CARGA & VETTING MADRE": "DEMANDES DE CARGAISON & VETTING MADRE",
+  "Solicitudes de Carga & Vetting MADRE": "Demandes de Cargaison & Vetting MADRE",
+  "🛡️ Solicitudes de Carga & Vetting MADRE": "🛡️ Demandes de Cargaison & Vetting MADRE",
+  "Operación Armador": "Opération Armateur",
+  "OPERACIÓN ARMADOR": "OPÉRATION ARMATEUR",
+  "Operativa Armador": "Opération Armateur",
+  "OPERATIVA ARMADOR": "OPÉRATION ARMATEUR",
+  "OPÉRATION DE L'EXPÉDITEUR": "OPÉRATION ARMATEUR",
+  "Récapituler l'historique": "Historique des Recaps",
+  "Protection du propriétaire": "Protection Armateur",
+  "Consultas comerciales recibidas de fletadores internacionales. Cada solicitud incluye un informe de Due Diligence automatizado.": "Demandes commerciales reçues d'affréteurs internationaux. Chaque demande inclut un rapport de Due Diligence automatisé.",
+  "+ Alta KYC Cargador / Nueva Carga": "+ Enregistrement KYC Affréteur / Nouvelle Cargaison",
+  "🛡️ + Alta KYC Cargador / Nueva Carga": "🛡️ + Enregistrement KYC Affréteur / Nouvelle Cargaison",
+  "Suscripción Activa": "Abonnement Actif",
+  "Trial Vigente": "Essai en Cours",
+  "Sesión activa": "Session active",
+  "Sin sesión activa": "Aucune session active",
+
+  // Protection Armateur dropdown
+  "Protección Armador": "Protection Armateur",
+  "Protection Armateur": "Protection Armateur",
+  "Mostrar Control y Protección del Armador": "Afficher le Contrôle et la Protection de l'Armateur",
+  "Ocultar Control y Protección del Armador": "Masquer le Contrôle et la Protection de l'Armateur",
+  "Control y Protección del Armador": "Contrôle et Protection de l'Armateur",
+  "CONTROL DE CARGAS REALES": "CONTRÔLE DES CARGAISONS RÉELLES",
+  "CADA SOLICITUD INDICA SI EL CARGADOR ES PRINCIPAL DIRECTO O BROKER CON MANDATO Y SI HA ADJUNTADO PRUEBA DOCUMENTAL.": "CHAQUE DEMANDE INDIQUE SI L'AFFRÉTEUR EST PRINCIPAL DIRECT OU COURTIER AVEC MANDAT ET S'IL A JOINT UN JUSTIFICATIF DOCUMENTAIRE.",
+  "LAS PUBLICACIONES SIN RESPALDO ENTRAN SEÑALADAS CON ALARMA DE PUBLICACIÓN SIN VERIFICAR.": "LES PUBLICATIONS SANS JUSTIFICATIF ENTRENT AVEC UNE ALERTE DE PUBLICATION NON VÉRIFIÉE.",
+  "PROTECCIÓN FRENTE A TANTEOS DE PRECIO": "PROTECTION CONTRE LE TÂTONNEMENT DE PRIX",
+  "PUEDES BLOQUEAR DE FORMA PERMANENTE A CUALQUIER CARGADOR SIN PRUEBA O REINCIDENTE PARA NO VOLVER A VER SUS SOLICITUDES.": "VOUS POUVEZ BLOQUER DÉFINITIVEMENT TOUT AFFRÉTEUR SANS PREUVE OU RÉCIDIVISTE POUR NE PLUS VOIR SES DEMANDES.",
+  "TUS COSTES INTERNOS, OPEX, BREAK-EVEN Y COTIZACIONES OPERAN BAJO AISLAMIENTO ESTRICTO DE CUENTA.": "VOS COÛTS INTERNES, OPEX, BREAK-EVEN ET COTATIONS FONCTIONNENT SOUS ISOLEMENT STRICT DU COMPTE.",
+
+  // Tabs & Pill bar
+  "Radar POL · Armadores": "Radar POL · Armateurs",
+  "Radar POL - Armadores": "Radar POL · Armateurs",
+  "POL Radar · Owners": "Radar POL · Armateurs",
+  "Mi Flota": "Ma Flotte",
+  "My Fleet": "Ma Flotte",
+  "Radar POL:": "Radar POL :",
+  "Radar POL: ": "Radar POL : ",
+  "POL Radar:": "Radar POL :",
+  "Radar GIS Armador:": "Radar SIG Armateur :",
+  "Radar SIG Armateur :": "Radar SIG Armateur :",
+  "Portal": "Portail",
+  "CRM Email": "CRM E-mail",
+  "CRM E-mail": "CRM E-mail",
+  "Sin Email": "Sans E-mail",
+  "Sans E-mail": "Sans E-mail",
+  "No Email": "Sans E-mail",
+  "Sin Vincular": "Non Liés",
+  "Non Liés": "Non Liés",
+  "Unlinked": "Non Liés",
+  "Cargados": "En charge",
+  "En charge": "En charge",
+  "En lastre": "Sur lest",
+  "Sur lest": "Sur lest",
+  "En lest": "Sur lest",
+  "Fondeados": "En rade",
+  "En rade": "En rade",
+  "Atracados": "À quai",
+  "À quai": "À quai",
+  "Sin AIS": "Sans AIS",
+  "Sans AIS": "Sans AIS",
+  "Fondeados / Atracados": "En rade / À quai",
+  "Todos": "Tous",
+  "Operativa": "En opération",
+  "En operación": "En opération",
+
+  // Radar POL Panel
+  "Puerto de Carga (POL) Objetivo": "PORT DE CHARGEMENT (POL) CIBLE",
+  "PORT DE CHARGEMENT (POL) CIBLE": "PORT DE CHARGEMENT (POL) CIBLE",
+  "Target Load Port (POL)": "PORT DE CHARGEMENT (POL) CIBLE",
+  "Buscar puerto POL (ej: Algeciras, Rotterdam)...": "Rechercher port POL (ex : Algésiras, Rotterdam)...",
+  "Rechercher port POL (ex : Algésiras, Rotterdam)...": "Rechercher port POL (ex : Algésiras, Rotterdam)...",
+  "Search POL port (e.g. Algeciras, Rotterdam)...": "Rechercher port POL (ex : Algésiras, Rotterdam)...",
+  "Buscar otro puerto...": "Rechercher un autre port...",
+  "Radio de Proximidad": "RAYON DE PROXIMITÉ",
+  "RAYON DE PROXIMITÉ": "RAYON DE PROXIMITÉ",
+  "Proximity Radius": "RAYON DE PROXIMITÉ",
+  "Ej: 20000": "Ex : 20000",
+  "Ej: 80000": "Ex : 80000",
+  "Ej: 13.5": "Ex : 13.5",
+  "Calado Máx (m)": "Tirant d'eau Max (m)",
+  "Solo fondeados": "Uniquement en rade",
+  "Uniquement en rade": "Uniquement en rade",
+  "Anchored only": "Uniquement en rade",
+  "Solo en lastre": "Uniquement sur lest",
+  "Uniquement sur lest": "Uniquement sur lest",
+  "Ballast only": "Uniquement sur lest",
+  "Actualizar Radar POL": "Actualiser Radar POL",
+  "Refresh POL Radar": "Actualiser Radar POL",
+  "Explorando AIS & Armadores...": "Exploration AIS & Armateurs...",
+  "Scanning AIS & Owners...": "Exploration AIS & Armateurs...",
+  "Calculando distancias y lastres al POL...": "Calcul des distances et lests au POL...",
+  "Pruebe a ampliar el radio a 600 o 1000 NM, o cambiar los filtros de DWT.": "Essayez d'élargir le rayon à 600 ou 1000 NM, ou de modifier les filtres DWT.",
+  "Try increasing radius to 600 or 1000 NM, or adjusting DWT filters.": "Essayez d'élargir le rayon à 600 ou 1000 NM, ou de modifier les filtres DWT.",
+  "navires candidats": "navires candidats",
+  "buques candidatos": "navires candidats",
+  "candidate vessels": "navires candidats",
+
+  // My Fleet Panel & Cards
+  "Buscar buque, IMO, puerto o destino...": "Rechercher navire, IMO, port ou destination...",
+  "Search vessel, IMO, port or destination...": "Rechercher navire, IMO, port ou destination...",
+  "Alta Buque (IMO)": "+ Ajouter Navire (IMO)",
+  "+ Alta Buque (IMO)": "+ Ajouter Navire (IMO)",
+  "+ Ajouter Navire (IMO)": "+ Ajouter Navire (IMO)",
+  "+ Add Vessel (IMO)": "+ Ajouter Navire (IMO)",
+  "No hay buques en esta categoría o filtro.": "Aucun navire dans cette catégorie ou ce filtre.",
+  "EN RUTA": "EN MER",
+  "NAVEGANDO": "EN MER",
+  "Sin confirmar": "NON CONFIRMÉ",
+  "NON CONFIRMÉ": "NON CONFIRMÉ",
+  "Pabellón": "Pavillon",
+  "Pabellón Internacional": "Pavillon International",
+  "Calado AIS": "TIRANT D'EAU AIS",
+  "TIRANT D'EAU AIS": "TIRANT D'EAU AIS",
+  "Calado AIS n/d": "Tirant d'eau AIS n/d",
+  "Tirant d'eau AIS n/d": "Tirant d'eau AIS n/d",
+  "Destino n/d": "Destination n/d",
+  "Destination n/d": "Destination n/d",
+  "Sin AIS reciente": "Sans AIS récent",
+  "Sans AIS récent": "Sans AIS récent",
+  "Disponibilidad: Sin confirmar por armador": "Disponibilité : Non confirmée par l'armateur",
+  "Disponibilité : Non confirmée par l'armateur": "Disponibilité : Non confirmée par l'armateur",
+  "Disponibilidad:": "Disponibilité :",
+  "Sin confirmar por armador": "Non confirmée par l'armateur",
+  "Pendiente confirmación": "En attente de confirmation",
+  "En attente de confirmation": "En attente de confirmation",
+  "Flota real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automatiquement depuis SeaCharter DataBridge",
+  "Fleet real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automatiquement depuis SeaCharter DataBridge",
+  "\"Fleet real vinculada automáticamente desde SeaCharter DataBridge\"": "\"Flotte réelle liée automatiquement depuis SeaCharter DataBridge\"",
+  "\"Flotte royale automatiquement liée depuis SeaCharter DataBridge\"": "\"Flotte réelle liée automatiquement depuis SeaCharter DataBridge\"",
+  "Actualizado:": "Mis à jour :",
+  "Mis à jour :": "Mis à jour :",
+  "Ver en Globo": "Voir sur le Globe",
+  "Voir sur le Globe": "Voir sur le Globe",
+  "Focus on Globe": "Voir sur le Globe",
+  "Edición Rápida": "Édition Rapide",
+  "Édition Rapide": "Édition Rapide",
+  "Quick Edit": "Édition Rapide",
+
+  // Quick Edit Form
+  "Puerto Open": "PORT OPEN",
+  "PORT OPEN": "PORT OPEN",
+  "Fecha Open": "DATE OPEN",
+  "DATE OPEN": "DATE OPEN",
+  "Estado Comercial": "STATUT COMMERCIAL",
+  "STATUT COMMERCIAL": "STATUT COMMERCIAL",
+  "Zona Pública": "ZONE PUBLIQUE",
+  "ZONE PUBLIQUE": "ZONE PUBLIQUE",
+  "Zona Fletamento": "Zone Affrètement",
+  "Zone Affrètement": "Zone Affrètement",
+  "Notas Operativas": "NOTES OPÉRATIONNELLES",
+  "NOTES OPÉRATIONNELLES": "NOTES OPÉRATIONNELLES",
+  "Cancelar": "Annuler",
+  "Annuler": "Annuler",
+  "Guardar Cambios": "Enregistrer",
+  "Guardando…": "Enregistrement...",
+  "Enregistrer": "Enregistrer",
+
+  // Globe Popup
+  "Tipo:": "Type :",
+  "Type :": "Type :",
+  "Calado:": "Tirant d'eau :",
+  "Tirant d'eau :": "Tirant d'eau :",
+  "En lastre (est. AIS)": "Sur lest (est. AIS)",
+  "Sur lest (est. AIS)": "Sur lest (est. AIS)",
+  "In Ballast (AIS est.)": "Sur lest (est. AIS)",
+  "Velocidad:": "Vitesse :",
+  "Vitesse :": "Vitesse :",
+  "Destino:": "Destination :",
+  "Destination :": "Destination :",
+  "Posición:": "Position :",
+  "Position :": "Position :",
+
+  // Notifications Popover
+  "Novedades": "Nouveautés",
+  "Nouveautés": "Nouveautés",
+  "Marcar todo como visto": "Tout marquer comme lu",
+  "Tout marquer comme lu": "Tout marquer comme lu",
+  "Cerrar notificaciones": "Fermer les notifications",
+  "Sin novedades pendientes": "Aucune nouveauté en attente",
+  "Cargador Verificado · Doble Ciego": "Affréteur Vérifié · Double Aveugle",
+  "Affréteur Vérifié · Double Aveugle": "Affréteur Vérifié · Double Aveugle",
+  "Mandato adjuntado": "Mandat joint",
+  "Mandat joint": "Mandat joint",
+  "El cargador adjuntó comprobante de mandato de fletamento": "L'affréteur a joint un justificatif de mandat d'affrètement.",
+  "Oferta aceptada por cargador": "Offre acceptée par l'affréteur",
+  "Offre acceptée par l'affréteur": "Offre acceptée par l'affréteur",
+  "El cargador aceptó las condiciones de cotación. Cierre pendiente de tu confirmación": "L'affréteur a accepté les conditions de cotation. Conclusion en attente de votre confirmation.",
+  "Estado actualizado": "Statut mis à jour",
+  "Statut mis à jour": "Statut mis à jour",
+
+  // Viability & Decision Checklist
+  "Checklist de Viabilidad & Toma de Decisión — Armador": "CHECKLIST DE VIABILITÉ & PRISE DE DÉCISION — ARMATEUR",
+  "CHECKLIST DE VIABILITÉ & PRISE DE DÉCISION — ARMATEUR": "CHECKLIST DE VIABILITÉ & PRISE DE DÉCISION — ARMATEUR",
+  "Panel de Checklist de Viabilidad y Toma de Decisión del Armador": "Panneau de Checklist de Viabilité et Prise de Décision de l'Armateur",
+  "Buque sin asignar": "Navire non assigné",
+  "Navire non assigné": "Navire non assigné",
+  "Actualizar datos desde el Estimador en vivo": "Actualiser les données depuis l'Estimateur en direct",
+  "Sincronizar": "Synchroniser",
+  "Plegar panel": "Replier le panneau",
+  "Checklist de Viabilidad del Armador (7 Controles)": "Checklist de Viabilité de l'Armateur (7 Contrôles)",
+  "Validación operativa, física y económica en vivo": "Validation opérationnelle, physique et économique en direct",
+  "Buque & DWT": "Navire & DWT",
+  "Navire & DWT": "Navire & DWT",
+  "Viabilidad Física (Calado & Carga)": "Viabilité Physique (Tirant d'eau & Cargaison)",
+  "Viabilité Physique (Tirant d'eau & Cargaison)": "Viabilité Physique (Tirant d'eau & Cargaison)",
+  "Ruta & Tramo de Lastre": "Route & Trajet sur Lest",
+  "Route & Trajet sur Lest": "Route & Trajet sur Lest",
+  "Velocidades & Consumos": "Vitesses & Consommations",
+  "Vitesses & Consommations": "Vitesses & Consommations",
+  "Búnkeres & Costes Portuarios (PDAs)": "Soutes (Bunkers) & Frais Portuaires (PDAs)",
+  "Soutes (Bunkers) & Frais Portuaires (PDAs)": "Soutes (Bunkers) & Frais Portuaires (PDAs)",
+  "Laytime & Condiciones de Estiba": "Staries (Laytime) & Conditions d'Arrimage",
+  "Staries (Laytime) & Conditions d'Arrimage": "Staries (Laytime) & Conditions d'Arrimage",
+  "Flete Mínimo / Break-Even & TCE": "Fret Minimum / Break-Even & TCE",
+  "Fret Minimum / Break-Even & TCE": "Fret Minimum / Break-Even & TCE",
+  "Pendiente": "En attente",
+  "En attente": "En attente",
+  "Revisar": "Examiner",
+  "Examiner": "Examiner",
+  "Resumen de Decisión (Enfoque Armador)": "Résumé de Décision (Approche Armateur)",
+  "Résumé de Décision (Approche Armateur)": "Résumé de Décision (Approche Armateur)",
+  "Costes de cobertura, flete armador y exposición al riesgo": "Coûts de couverture, fret armateur et exposition aux risques",
+  "Coûts de couverture, fret armateur et exposition aux risques": "Coûts de couverture, fret armateur et exposition aux risques",
+  "PENDIENTE EVALUACIÓN": "EN ATTENTE D'ÉVALUATION",
+  "EN ATTENTE D'ÉVALUATION": "EN ATTENTE D'ÉVALUATION",
+  "Copiar Resumen": "Copier le Résumé",
+  "Copier le Résumé": "Copier le Résumé",
+  "¡Copiado!": "Copié !",
+  "Copié !": "Copié !",
+  "Break-Even del Viaje": "BREAK-EVEN DU VOYAGE",
+  "BREAK-EVEN DU VOYAGE": "BREAK-EVEN DU VOYAGE",
+  "Coste unitario mínimo de cobertura": "Coût unitaire minimum de couverture",
+  "Coût unitaire minimum de couverture": "Coût unitaire minimum de couverture",
+  "Flete Sugerido / Armador": "FRET SUGGÉRÉ / ARMATEUR",
+  "FRET SUGGÉRÉ / ARMATEUR": "FRET SUGGÉRÉ / ARMATEUR",
+  "Margen:": "Marge :",
+  "Marge :": "Marge :",
+  "TCE Diario Estimado": "TCE JOURNALIER ESTIMÉ",
+  "TCE JOURNALIER ESTIMÉ": "TCE JOURNALIER ESTIMÉ",
+  "Sin cálculo de TCE activo": "Aucun calcul TCE actif",
+  "Aucun calcul TCE actif": "Aucun calcul TCE actif",
+  "Días Totales del Viaje": "JOURS TOTAUX DU VOYAGE",
+  "JOURS TOTAUX DU VOYAGE": "JOURS TOTAUX DU VOYAGE",
+  "Alertas de Riesgo Operacional (Armador)": "ALERTES DE RISQUE OPÉRATIONNEL (ARMATEUR)",
+  "ALERTES DE RISQUE OPÉRATIONNEL (ARMATEUR)": "ALERTES DE RISQUE OPÉRATIONNEL (ARMATEUR)",
+  "Factor Clima": "Facteur Climatique",
+  "Facteur Climatique": "Facteur Climatique",
+  "Demoras en Puerto": "Retards au Port",
+  "Retards au Port": "Retards au Port",
+  "Tramo de Lastre": "Trajet sur Lest",
+  "Trajet sur Lest": "Trajet sur Lest",
+  "Sin penalización climática en la ruta.": "Aucune pénalité climatique sur la route.",
+  "Aucune pénalité climatique sur la route.": "Aucune pénalité climatique sur la route.",
+  "Riesgo de sobrepasar laytime por cadencia de carga/descarga.": "Risque de dépassement des staries en raison des cadences de manutention.",
+  "Risque de dépassement des staries en raison des cadences de manutention.": "Risque de dépassement des staries en raison des cadences de manutention.",
+  "Tiempos portuarios dentro del rango seguro.": "Temps portuaires dans la plage de sécurité.",
+  "Temps portuaires dans la plage de sécurité.": "Temps portuaires dans la plage de sécurité.",
+  "Ruta directa sin reposicionamiento.": "Route directe sans repositionnement.",
+  "Route directe sans repositionnement.": "Route directe sans repositionnement.",
+  "Hoy": "Aujourd'hui"
+};
+
 // Dynamic regex pattern helpers for patterns with variables
 const DYNAMIC_PATTERNS = [
   // +N nuevas / +N new
@@ -857,12 +1134,16 @@ export function tPortal(keyOrText, lang, params) {
   if (!str) return '';
 
   const isExplicitEn = Boolean(lang && String(lang).toLowerCase().startsWith('en'));
-  const isSecondaryOrEs = Boolean(lang && !String(lang).toLowerCase().startsWith('en'));
-  const targetLang = isExplicitEn
-    ? 'en'
-    : isSecondaryOrEs
-    ? 'es'
-    : (getActiveLanguage() === 'en' ? 'en' : 'es');
+  const isExplicitFr = Boolean(lang && String(lang).toLowerCase().startsWith('fr'));
+  const isExplicitEs = Boolean(lang && String(lang).toLowerCase().startsWith('es'));
+  let targetLang = 'es';
+  if (isExplicitEn) targetLang = 'en';
+  else if (isExplicitFr) targetLang = 'fr';
+  else if (isExplicitEs) targetLang = 'es';
+  else {
+    const active = getActiveLanguage();
+    targetLang = (active === 'en' || active === 'fr') ? active : 'es';
+  }
 
   let result = str;
 
@@ -877,6 +1158,60 @@ export function tPortal(keyOrText, lang, params) {
         if (m && typeof rule.translateEs === 'function') {
           result = rule.translateEs(m);
           break;
+        }
+      }
+    }
+  } else if (targetLang === 'fr') {
+    // French mode: check dedicated commercial FR dictionary, global FR_DICT, SUPPLEMENTAL_FR_DICT, and dynamic patterns
+    if (COMMERCIAL_PORTAL_FR_TRANSLATIONS && Object.prototype.hasOwnProperty.call(COMMERCIAL_PORTAL_FR_TRANSLATIONS, str)) {
+      result = COMMERCIAL_PORTAL_FR_TRANSLATIONS[str];
+    } else {
+      const globalFrDict = (typeof window !== 'undefined' && (window.SEACHARTER_FR_DICT || window.__SEACHARTER_FR_DICT__))
+        || (typeof globalThis !== 'undefined' && (globalThis.SEACHARTER_FR_DICT || globalThis.__SEACHARTER_FR_DICT__))
+        || FR_DICT;
+
+      const suppFrDict = (typeof window !== 'undefined' && window.SUPPLEMENTAL_FR_DICT)
+        || (typeof globalThis !== 'undefined' && globalThis.SUPPLEMENTAL_FR_DICT)
+        || SUPPLEMENTAL_FR_DICT;
+
+      if (globalFrDict && Object.prototype.hasOwnProperty.call(globalFrDict, str)) {
+        result = globalFrDict[str];
+      } else if (suppFrDict && Object.prototype.hasOwnProperty.call(suppFrDict, str)) {
+        result = suppFrDict[str];
+      } else {
+        const trimmed = str.trim();
+        const normalized = trimmed.replace(/\s+/g, ' ');
+        if (COMMERCIAL_PORTAL_FR_TRANSLATIONS && Object.prototype.hasOwnProperty.call(COMMERCIAL_PORTAL_FR_TRANSLATIONS, normalized)) {
+          const leading = str.match(/^\s*/)?.[0] || '';
+          const trailing = str.match(/\s*$/)?.[0] || '';
+          result = leading + COMMERCIAL_PORTAL_FR_TRANSLATIONS[normalized] + trailing;
+        } else if (globalFrDict && Object.prototype.hasOwnProperty.call(globalFrDict, normalized)) {
+          const leading = str.match(/^\s*/)?.[0] || '';
+          const trailing = str.match(/\s*$/)?.[0] || '';
+          result = leading + globalFrDict[normalized] + trailing;
+        } else if (suppFrDict && Object.prototype.hasOwnProperty.call(suppFrDict, normalized)) {
+          const leading = str.match(/^\s*/)?.[0] || '';
+          const trailing = str.match(/\s*$/)?.[0] || '';
+          result = leading + suppFrDict[normalized] + trailing;
+        } else {
+          // Dynamic French patterns
+          const dynPatterns = (typeof window !== 'undefined' && window.DYNAMIC_FR_PATTERNS)
+            || (typeof globalThis !== 'undefined' && globalThis.DYNAMIC_FR_PATTERNS)
+            || DYNAMIC_FR_PATTERNS;
+
+          let matched = false;
+          if (Array.isArray(dynPatterns)) {
+            for (const rule of dynPatterns) {
+              if (rule && rule.regex && rule.regex.test(str)) {
+                result = typeof rule.replace === 'function' ? str.replace(rule.regex, rule.replace) : str.replace(rule.regex, rule.replace);
+                matched = true;
+                break;
+              }
+            }
+          }
+          if (!matched) {
+            result = str;
+          }
         }
       }
     }
@@ -950,14 +1285,16 @@ export function useCommercialPortalLang() {
         || (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_lang') : null)
         || getActiveLanguage();
       if (nextLang) {
-        const norm = nextLang.toLowerCase().startsWith('en') ? 'en' : 'es';
+        const l = String(nextLang).toLowerCase().trim();
+        const norm = l.startsWith('en') ? 'en' : (l.startsWith('fr') ? 'fr' : 'es');
         setLang((prev) => (prev !== norm ? norm : prev));
       }
     };
 
     const handleStorage = (event) => {
       if ((event.key === 'seacharter_lang' || event.key === 'rodahmar_lang') && event.newValue) {
-        const norm = event.newValue.toLowerCase().startsWith('en') ? 'en' : 'es';
+        const l = String(event.newValue).toLowerCase().trim();
+        const norm = l.startsWith('en') ? 'en' : (l.startsWith('fr') ? 'fr' : 'es');
         setLang((prev) => (prev !== norm ? norm : prev));
       }
     };
@@ -986,12 +1323,14 @@ export function useCommercialPortalLang() {
 if (typeof window !== 'undefined') {
   window.tPortal = tPortal;
   window.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+  window.COMMERCIAL_PORTAL_FR_TRANSLATIONS = COMMERCIAL_PORTAL_FR_TRANSLATIONS;
   window.getMaritimeApiHeaders = getMaritimeApiHeaders;
 }
 
 if (typeof globalThis !== 'undefined') {
   globalThis.tPortal = tPortal;
   globalThis.COMMERCIAL_PORTAL_TRANSLATIONS = COMMERCIAL_PORTAL_TRANSLATIONS;
+  globalThis.COMMERCIAL_PORTAL_FR_TRANSLATIONS = COMMERCIAL_PORTAL_FR_TRANSLATIONS;
   globalThis.getMaritimeApiHeaders = getMaritimeApiHeaders;
 }
 
@@ -999,6 +1338,7 @@ export default {
   getActiveLanguage,
   getMaritimeApiHeaders,
   COMMERCIAL_PORTAL_TRANSLATIONS,
+  COMMERCIAL_PORTAL_FR_TRANSLATIONS,
   COMMERCIAL_PORTAL_REVERSE,
   tPortal,
   useCommercialPortalLang

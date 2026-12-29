@@ -7,7 +7,10 @@ export function formatFleetOpenDate(dateStr, targetLang = 'es') {
   const str = String(dateStr).trim();
   if (!str) return '';
 
-  const isEs = targetLang === 'es' || targetLang === 'auto';
+  const l = String(targetLang || 'es').toLowerCase();
+  const isEs = l === 'es' || l === 'auto';
+  const isFr = l.startsWith('fr');
+  const isEn = l.startsWith('en');
   const MONTHS_EN_TO_ES = {
     jan: { num: '01', es: 'Ene', en: 'Jan' },
     feb: { num: '02', es: 'Feb', en: 'Feb' },
@@ -63,7 +66,7 @@ export function formatFleetOpenDate(dateStr, targetLang = 'es') {
     parsedDate = new Date(str + 'T12:00:00Z');
   }
   if (!isNaN(parsedDate.getTime())) {
-    const locale = isEs ? 'es-ES' : 'en-US';
+    const locale = isEs ? 'es-ES' : (isFr ? 'fr-FR' : 'en-US');
     try {
       const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(parsedDate);
       const day = new Intl.DateTimeFormat(locale, { day: '2-digit' }).format(parsedDate);
@@ -81,7 +84,9 @@ export function formatFleetOpenDate(dateStr, targetLang = 'es') {
  * E.g., ('2026-12-06', '2026-12-15') -> 'Dom 06 Dic — Mar 15 Dic' (in ES)
  */
 export function formatLaycanRange(startStr, endStr, targetLang = 'es') {
-  const isEs = targetLang === 'es' || targetLang === 'auto';
+  const l = String(targetLang || 'es').toLowerCase();
+  const isEs = l === 'es' || l === 'auto';
+  const isFr = l.startsWith('fr');
   const startFmt = startStr ? formatFleetOpenDate(startStr, targetLang) : '';
   const endFmt = endStr ? formatFleetOpenDate(endStr, targetLang) : '';
 
@@ -89,11 +94,11 @@ export function formatLaycanRange(startStr, endStr, targetLang = 'es') {
     return `${startFmt} — ${endFmt}`;
   }
   if (startFmt) {
-    return `${startFmt} — ${isEs ? 'Abierto' : 'Open'}`;
+    return `${startFmt} — ${isEs ? 'Abierto' : (isFr ? 'Ouvert' : 'Open')}`;
   }
   if (endFmt) {
-    return `${isEs ? 'Inmediato' : 'Prompt'} — ${endFmt}`;
+    return `${isEs ? 'Inmediato' : (isFr ? 'Prompt' : 'Prompt')} — ${endFmt}`;
   }
-  return isEs ? 'Inmediato — Abierto' : 'Prompt — Open';
+  return isEs ? 'Inmediato — Abierto' : (isFr ? 'Prompt — Ouvert' : 'Prompt — Open');
 }
 

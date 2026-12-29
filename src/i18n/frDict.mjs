@@ -490,7 +490,7 @@ export const FR_DICT = {
   "Consultar Baltic / FFA": "Consulter Baltique/FFA",
   "Consultar Radar En Vivo": "Vérifier le radar en direct",
   "Consultar radar": "Vérifier le radar",
-  "Consultas & Vetting": "Consultations et contrôle",
+  "Consultas & Vetting": "Demandes & Vetting",
   "Consultas comerciales recibidas de fletadores internacionales. Cada solicitud incluye un informe de Due Diligence automatizado.": "Demandes commerciales reçues des affréteurs internationaux. Chaque demande comprend un rapport de diligence raisonnable automatisé.",
   "Consumo Auxiliar (Fondeo)": "Consommation Auxiliaire (En rade)",
   "Consumo Fondeo": "Consommation en rade",

@@ -259,7 +259,9 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Objetivo Comercial:": "Objectif Commercial :",
   "Total Teórico:": "Total Théorique :",
   "\"Armadores\"": "\"Affréteurs\"",
-  "\"Fleet real vinculada automáticamente desde SeaCharter DataBridge\"": "\"Flotte royale automatiquement liée depuis SeaCharter DataBridge\"",
+  "\"Fleet real vinculada automáticamente desde SeaCharter DataBridge\"": "\"Flotte réelle liée automatiquement depuis SeaCharter DataBridge\"",
+  "Flota real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automatiquement depuis SeaCharter DataBridge",
+  "Fleet real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automáticamente depuis SeaCharter DataBridge",
   "% Comisión": "% de commissions",
   "% LLENADO BODEGAS": "% DE REMPLISSAGE DE L'ENTREPÔT",
   "(Canal pleamar)": "(Canal à marée haute)",
@@ -614,7 +616,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Consultando ficha oficial DataBridge Hija 16...": "Consultation du fichier officiel DataBridge Fille 16...",
   "Consultando matching en DataBridge...": "Consultation du matching dans DataBridge...",
   "Consultar y enriquecer posición AIS en vivo o caché": "Consulter et enrichir la position AIS en direct ou en cache",
-  "Consultas & Vetting": "Consultations et contrôle",
+  "Consultas & Vetting": "Demandes & Vetting",
   "Consumo Lastre (MT/d)": "Consommation sur lest (MT/j)",
   "Contacto / Email": "Contact / E-mail",
   "Contraoferta del Cliente Recibida": "Contre-offre client reçue",
@@ -951,7 +953,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Haga clic en Mostrar Vista Previa para cargar el correo HTML.": "Cliquez sur Afficher l'aperçu pour charger l'e-mail HTML.",
   "Haz clic en “+ A Pipeline” desde una contraparte o pulsa “Nuevo Fixture” arriba.": "Cliquez sur « + Au Pipeline » depuis une contrepartie ou cliquez sur « Nouveau Fixture » ci-dessus.",
   "Hidrógeno": "Hydrogène",
-  "Historial de Recaps": "Récapituler l'historique",
+  "Historial de Recaps": "Historique des Recaps",
+  "Histórico Recaps": "Historique des Recaps",
   "Historial de Recaps Oficiales": "Historique récapitulatif officiel",
   "Historial de Recaps de Fletamento": "Historique de la Charte",
   "INVITADO · MAGIC LINK": "INVITÉ · LIEN MAGIQUE",
@@ -1138,7 +1141,10 @@ export const SUPPLEMENTAL_FR_DICT = {
   "OPERACIÓN CONSISTENTE": "FONCTIONNEMENT CONSTANT",
   "OPERACIÓN CONSISTENTE · LISTA PARA OFERTAR": "FONCTIONNEMENT CONSTANT · PRÊT À OFFRIR",
   "OPERACIÓN FIJADA · CHARTER PARTY EMITIDA": "OPÉRATION FIXE · CHARTE-PARTIE ÉLIMINÉE",
-  "OPERATIVA ARMADOR": "OPÉRATION DE L'EXPÉDITEUR",
+  "OPERATIVA ARMADOR": "OPÉRATION ARMATEUR",
+  "OPERACIÓN ARMADOR": "OPÉRATION ARMATEUR",
+  "Operativa Armador": "Opération Armateur",
+  "Operación Armador": "Opération Armateur",
   "OPERATIVA CARGADOR": "FONCTIONNEMENT DU CHARGEUR",
   "OPERATIVO OK": "FONCTIONNEMENT OK",
   "OPEX Estimado:": "OPEX Estimé :",
@@ -1258,7 +1264,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Propuesta presentada al fletador bajo doble ciego": "Proposition présentée à l'affréteur en double aveugle",
   "Propuesto Armador:": "Armateur proposé :",
   "Propuesto Fletador:": "Affréteur proposé :",
-  "Protección Armador": "Protection du propriétaire",
+  "Protección Armador": "Protection Armateur",
   "Protección de Nominación de Agencia en CP": "Protection des candidatures des agences CP",
   "Protege el tiempo en puertos islámicos.": "Protégez les intempéries dans les ports islamiques.",
   "Protege la identidad del cliente principal ante armadores durante la fase de indicación.": "Protège l’identité du client principal des armateurs pendant la phase d’indication.",
@@ -2882,6 +2888,34 @@ export const DYNAMIC_FR_PATTERNS = [
   {
     regex: /^VERIFICACIÓN CARGADOR:\s*(.+)$/i,
     replace: 'VÉRIFICATION AFFRÉTEUR : $1'
+  },
+  {
+    regex: /^([^\w\s]*\s*)(?:OPERATIVA|OPERACIÓN)\s+ARMADOR$/i,
+    replace: '$1OPÉRATION ARMATEUR'
+  },
+  {
+    regex: /^([^\w\s]*\s*)(?:Operativa|Operación)\s+Armador$/i,
+    replace: '$1Opération Armateur'
+  },
+  {
+    regex: /^([^\w\s]*\s*)(?:Historial|Histórico)\s+de\s+Recaps$/i,
+    replace: '$1Historique des Recaps'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Histórico\s+Recaps$/i,
+    replace: '$1Historique des Recaps'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Consultas\s*&\s*Vetting$/i,
+    replace: '$1Demandes & Vetting'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Mi\s+Flota\s*\((\d+)\)$/i,
+    replace: '$1Ma Flotte ($2)'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Radar\s+POL\s*[·-]\s*Armadores$/i,
+    replace: '$1Radar POL · Armateurs'
   },
   {
     regex: /^([^\w\s]*\s*)Protección Armador$/i,
