@@ -1048,10 +1048,10 @@ export function cargarEscenario(tipo) {
     actualizarEstiloBotonesEscenario(activeType);
 
     const isEn = typeof window !== 'undefined' && (
-        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-        window.__SEACHARTER_LANG__ === 'en' ||
-        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+        (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+        (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+        window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
     );
     if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
         const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
@@ -1428,10 +1428,10 @@ function renderizarModoComparativaMatricial(baseRaw) {
     renderizarRatioTiempo(all.riesgo.metrics.portDays, all.riesgo.metrics.seaDays);
 
     const isEn = typeof window !== 'undefined' && (
-        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-        window.__SEACHARTER_LANG__ === 'en' ||
-        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+        (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+        (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+        window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
     );
     if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
         const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');
@@ -1571,10 +1571,10 @@ export function renderizarComparativaEscenarios(actualState, optimoState) {
     renderizarDirectivasComerciales(resSim);
 
     const isEn = typeof window !== 'undefined' && (
-        (typeof window.getActiveLanguage === 'function' && window.getActiveLanguage() === 'en') ||
-        (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en') ||
-        window.__SEACHARTER_LANG__ === 'en' ||
-        (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang') === 'en')
+        (typeof window.getActiveLanguage === 'function' && (window.getActiveLanguage() === 'en' || window.getActiveLanguage() === 'fr')) ||
+        (typeof getActiveLanguage === 'function' && (getActiveLanguage() === 'en' || getActiveLanguage() === 'fr')) ||
+        window.__SEACHARTER_LANG__ === 'en' || window.__SEACHARTER_LANG__ === 'fr' ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') === 'en' || localStorage.getItem('seacharter_lang') === 'fr'))
     );
     if (isEn && typeof window.applyStaticEnglishToDom === 'function') {
         const container = document.getElementById('dss-panel-content') || document.getElementById('panel-comparativo-dss') || document.getElementById('view-decisiones');

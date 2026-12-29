@@ -7,6 +7,8 @@
  */
 
 import { EN_DICT } from './enDict.mjs';
+import { FR_DICT } from './frDict.mjs';
+import { SUPPLEMENTAL_FR_DICT, DYNAMIC_FR_PATTERNS } from './frRuntimeData.mjs';
 
 // ---------------------------------------------------------------------------
 // 0. Safe Captured Fragment Translator (Anti-Spanglish Engine)
@@ -2975,12 +2977,14 @@ export function getActiveLanguage() {
   if (typeof window !== 'undefined' && window.__SEACHARTER_LANG__) {
     const l = String(window.__SEACHARTER_LANG__).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
     return l;
   }
   if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) {
     const l = String(document.documentElement.lang).toLowerCase().trim();
     if (l.startsWith('en')) return 'en';
+    if (l.startsWith('fr')) return 'fr';
     if (l.startsWith('es')) return 'es';
     return l;
   }
@@ -2990,6 +2994,7 @@ export function getActiveLanguage() {
       if (s) {
         const l = String(s).toLowerCase().trim();
         if (l.startsWith('en')) return 'en';
+        if (l.startsWith('fr')) return 'fr';
         if (l.startsWith('es')) return 'es';
         return l;
       }
@@ -3006,13 +3011,97 @@ export function tr(text, lang) {
   const str = String(text);
   if (!str) return str;
 
-  const targetLang = (lang && String(lang).toLowerCase().startsWith('en'))
-    ? 'en'
-    : (lang && String(lang).toLowerCase().startsWith('es'))
-    ? 'es'
-    : (lang != null ? String(lang).toLowerCase() : (getActiveLanguage() === 'en' ? 'en' : 'es'));
+  let targetLang;
+  if (lang != null) {
+    const l = String(lang).toLowerCase().trim();
+    if (l.startsWith('en')) targetLang = 'en';
+    else if (l.startsWith('fr')) targetLang = 'fr';
+    else if (l.startsWith('es')) targetLang = 'es';
+    else targetLang = l;
+  } else {
+    const active = getActiveLanguage();
+    targetLang = (active === 'en' || active === 'fr') ? active : 'es';
+  }
 
-  // If not English, return original text intact (Spanish original DOM)
+  // If Spanish, return original text intact (Spanish original DOM)
+  if (targetLang === 'es') {
+    return text;
+  }
+
+  // Mode French: FR_DICT, SUPPLEMENTAL_FR_DICT, and DYNAMIC_FR_PATTERNS
+  if (targetLang === 'fr') {
+    const dict = (typeof window !== 'undefined' && (window.SEACHARTER_FR_DICT || window.__SEACHARTER_FR_DICT__))
+      || (typeof globalThis !== 'undefined' && (globalThis.SEACHARTER_FR_DICT || globalThis.__SEACHARTER_FR_DICT__))
+      || FR_DICT
+      || {};
+
+    const suppDict = (typeof window !== 'undefined' && window.SUPPLEMENTAL_FR_DICT)
+      || (typeof globalThis !== 'undefined' && globalThis.SUPPLEMENTAL_FR_DICT)
+      || SUPPLEMENTAL_FR_DICT
+      || {};
+
+    const dynPatterns = (typeof window !== 'undefined' && window.DYNAMIC_FR_PATTERNS)
+      || (typeof globalThis !== 'undefined' && globalThis.DYNAMIC_FR_PATTERNS)
+      || DYNAMIC_FR_PATTERNS
+      || [];
+
+    // 1. Direct match with exact string
+    if (Object.prototype.hasOwnProperty.call(dict, str)) {
+      return dict[str];
+    }
+    if (Object.prototype.hasOwnProperty.call(suppDict, str)) {
+      return suppDict[str];
+    }
+
+    // 2. Multi-space normalization (preserving leading/trailing spaces)
+    const trimmed = str.trim();
+    const normalized = trimmed.replace(/\s+/g, ' ');
+
+    if (Object.prototype.hasOwnProperty.call(dict, normalized)) {
+      const leading = str.match(/^\s*/)?.[0] || '';
+      const trailing = str.match(/\s*$/)?.[0] || '';
+      return leading + dict[normalized] + trailing;
+    }
+    if (Object.prototype.hasOwnProperty.call(suppDict, normalized)) {
+      const leading = str.match(/^\s*/)?.[0] || '';
+      const trailing = str.match(/\s*$/)?.[0] || '';
+      return leading + suppDict[normalized] + trailing;
+    }
+
+    // 3. Case-insensitive dictionary fallback
+    const lowerNormalized = normalized.toLowerCase();
+    const lowerDict = getLowerDict(dict);
+    if (lowerDict.has(lowerNormalized)) {
+      const matchVal = lowerDict.get(lowerNormalized);
+      const leading = str.match(/^\s*/)?.[0] || '';
+      const trailing = str.match(/\s*$/)?.[0] || '';
+      const isAllUpper = trimmed === trimmed.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(trimmed);
+      const resultVal = isAllUpper ? matchVal.toUpperCase() : matchVal;
+      return leading + resultVal + trailing;
+    }
+    const lowerSuppDict = getLowerDict(suppDict);
+    if (lowerSuppDict.has(lowerNormalized)) {
+      const matchVal = lowerSuppDict.get(lowerNormalized);
+      const leading = str.match(/^\s*/)?.[0] || '';
+      const trailing = str.match(/\s*$/)?.[0] || '';
+      const isAllUpper = trimmed === trimmed.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(trimmed);
+      const resultVal = isAllUpper ? matchVal.toUpperCase() : matchVal;
+      return leading + resultVal + trailing;
+    }
+
+    // 4. Dynamic patterns evaluation for French
+    for (const pattern of dynPatterns) {
+      if (pattern.regex.test(trimmed)) {
+        const leading = str.match(/^\s*/)?.[0] || '';
+        const trailing = str.match(/\s*$/)?.[0] || '';
+        const replaced = trimmed.replace(pattern.regex, pattern.replace);
+        return leading + replaced + trailing;
+      }
+    }
+
+    return text;
+  }
+
   if (targetLang !== 'en') {
     return text;
   }
@@ -3099,6 +3188,8 @@ function isNonTranslatableElement(el) {
 
 function translateElementAttributes(el) {
   if (!el || el.nodeType !== 1) return;
+  if (typeof window !== 'undefined' && getActiveLanguage() === 'es') return;
+  const targetLang = (typeof window !== 'undefined' && getActiveLanguage() === 'fr') ? 'fr' : 'en';
 
   // Translate placeholder (skip INPUT[type="number"])
   if (el.tagName === 'INPUT' && (el.type === 'number' || el.getAttribute('type') === 'number')) {
@@ -3110,9 +3201,9 @@ function translateElementAttributes(el) {
     }
     const orig = el.getAttribute('data-es-orig-placeholder') || '';
     const cleanOrig = orig.trim().replace(/\s+/g, ' ');
-    let nextValue = tr(orig, 'en');
+    let nextValue = tr(orig, targetLang);
     if (nextValue === orig && cleanOrig && cleanOrig !== orig) {
-      nextValue = tr(cleanOrig, 'en');
+      nextValue = tr(cleanOrig, targetLang);
     }
     if (nextValue && el.getAttribute('placeholder') !== nextValue) {
       el.setAttribute('placeholder', nextValue);
@@ -3126,7 +3217,7 @@ function translateElementAttributes(el) {
       el.setAttribute('data-es-orig-title', currentVal);
     }
     const orig = el.getAttribute('data-es-orig-title');
-    const nextValue = tr(orig, 'en');
+    const nextValue = tr(orig, targetLang);
     if (nextValue && el.getAttribute('title') !== nextValue) {
       el.setAttribute('title', nextValue);
     }
@@ -3139,7 +3230,7 @@ function translateElementAttributes(el) {
       el.setAttribute('data-es-orig-aria-label', currentVal);
     }
     const orig = el.getAttribute('data-es-orig-aria-label');
-    const nextValue = tr(orig, 'en');
+    const nextValue = tr(orig, targetLang);
     if (nextValue && el.getAttribute('aria-label') !== nextValue) {
       el.setAttribute('aria-label', nextValue);
     }
@@ -3152,6 +3243,9 @@ function translateSingleTextNode(node) {
   const currentVal = node.nodeValue;
   if (!currentVal || !currentVal.trim()) return;
 
+  if (typeof window !== 'undefined' && getActiveLanguage() === 'es') return;
+  const targetLang = (typeof window !== 'undefined' && getActiveLanguage() === 'fr') ? 'fr' : 'en';
+
   if (parent.tagName === 'OPTION') {
     if (!parent.hasAttribute('value')) {
       parent.setAttribute('value', currentVal);
@@ -3162,11 +3256,11 @@ function translateSingleTextNode(node) {
     origTextByNode.set(node, currentVal);
   }
   let orig = origTextByNode.get(node);
-  if (currentVal !== orig && currentVal !== tr(orig, 'en')) {
+  if (currentVal !== orig && currentVal !== tr(orig, 'en') && currentVal !== tr(orig, 'fr')) {
     orig = currentVal;
     origTextByNode.set(node, orig);
   }
-  const nextValue = tr(orig, 'en');
+  const nextValue = tr(orig, targetLang);
   if (node.nodeValue !== nextValue) {
     node.nodeValue = nextValue;
   }
@@ -3176,7 +3270,7 @@ export function applyStaticEnglishToDom(root) {
   if (typeof document === 'undefined') return;
   if (isApplying) return;
 
-  // Modo Español 100% puro: solo ejecutar cuando el idioma activo es 'en' y no tocar ningún texto cuando es 'es'
+  // Modo Español 100% puro: solo ejecutar cuando el idioma activo es 'en' o 'fr' y nunca cuando es 'es'
   if (typeof window !== 'undefined' && getActiveLanguage() === 'es') {
     return;
   }
@@ -3244,7 +3338,8 @@ export function applyStaticEnglishToDom(root) {
         staticEnglishObserver.takeRecords();
       } catch (_) {}
       const rootEl = typeof document !== 'undefined' ? (document.body || document.documentElement) : null;
-      if (rootEl && getActiveLanguage() === 'en') {
+      const lang = getActiveLanguage();
+      if (rootEl && (lang === 'en' || lang === 'fr')) {
         try {
           staticEnglishObserver.observe(rootEl, OBSERVER_CONFIG);
         } catch (_) {}
@@ -3338,7 +3433,8 @@ const OBSERVER_CONFIG = {
 
 function processPendingMutations() {
   mutationRafId = null;
-  if (getActiveLanguage() !== 'en') {
+  const activeLang = getActiveLanguage();
+  if (activeLang !== 'en' && activeLang !== 'fr') {
     pendingMutationNodes.clear();
     return;
   }
@@ -3354,7 +3450,8 @@ function processPendingMutations() {
 export function startStaticEnglishObserver() {
   if (typeof window === 'undefined' || typeof MutationObserver === 'undefined') return;
   if (staticEnglishObserver) return;
-  if (getActiveLanguage() !== 'en') return;
+  const activeLang = getActiveLanguage();
+  if (activeLang !== 'en' && activeLang !== 'fr') return;
 
   staticEnglishObserver = new MutationObserver((mutations) => {
     if (isApplying) return;
@@ -3441,7 +3538,7 @@ if (typeof window !== 'undefined') {
   // React to language switch
   window.addEventListener('language:change', (e) => {
     const newLang = e?.detail?.lang || getActiveLanguage();
-    if (newLang === 'en') {
+    if (newLang === 'en' || newLang === 'fr') {
       applyStaticEnglishToDom();
       startStaticEnglishObserver();
     } else {
@@ -3452,8 +3549,9 @@ if (typeof window !== 'undefined') {
     }
   });
 
-  // Auto-apply static English on initial startup if active language is 'en'
-  if (getActiveLanguage() === 'en') {
+  // Auto-apply static translation on initial startup if active language is 'en' or 'fr'
+  const initialLang = getActiveLanguage();
+  if (initialLang === 'en' || initialLang === 'fr') {
     startStaticEnglishObserver();
     if (typeof document !== 'undefined') {
       if (document.body) {
@@ -3484,6 +3582,7 @@ export default {
   stopStaticEnglishObserver,
   origTextByNode,
   DYNAMIC_EN_PATTERNS,
+  DYNAMIC_FR_PATTERNS,
   getActiveLanguage,
   translateCapturedFragment
 };

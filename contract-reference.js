@@ -850,7 +850,9 @@
             const activeLang = typeof globalObject.getActiveLanguage === 'function'
                 ? globalObject.getActiveLanguage()
                 : (typeof globalObject.localStorage !== 'undefined' ? (globalObject.localStorage.getItem('seacharter_lang') || globalObject.localStorage.getItem('rodahmar_lang') || 'es') : 'es');
-            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                ? 'en'
+                : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
             const sep = targetUrl.includes('?') ? '&' : '?';
             finalUrl = targetUrl.includes('lang=') ? targetUrl.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${targetUrl}${sep}lang=${normalizedLang}`;
         } catch (_) {}
@@ -881,7 +883,9 @@
                 const activeLang = typeof globalObject.getActiveLanguage === 'function'
                     ? globalObject.getActiveLanguage()
                     : (typeof globalObject.localStorage !== 'undefined' ? (globalObject.localStorage.getItem('seacharter_lang') || globalObject.localStorage.getItem('rodahmar_lang') || 'es') : 'es');
-                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en')
+                    ? 'en'
+                    : (String(activeLang || '').toLowerCase().startsWith('fr') ? 'fr' : 'es');
                 const sep = lcBase.includes('?') ? '&' : '?';
                 const finalLc = lcBase.includes('lang=') ? lcBase.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${lcBase}${sep}lang=${normalizedLang}`;
                 landCharterLink.setAttribute('href', finalLc);

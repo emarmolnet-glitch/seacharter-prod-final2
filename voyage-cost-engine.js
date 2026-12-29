@@ -1698,7 +1698,7 @@
         const activeLang = typeof root.getActiveLanguage === 'function'
             ? root.getActiveLanguage()
             : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef?.documentElement && documentRef.documentElement.lang) || 'es');
-        if (activeLang === 'en' && typeof root.applyStaticEnglishToDom === 'function') {
+        if ((activeLang === 'en' || activeLang === 'fr') && typeof root.applyStaticEnglishToDom === 'function') {
             root.applyStaticEnglishToDom(panel);
         }
     }
@@ -2231,7 +2231,7 @@
         const activeLang = typeof root.getActiveLanguage === 'function'
             ? root.getActiveLanguage()
             : (root.__SEACHARTER_LANG__ || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_lang')) || (documentRef.documentElement && documentRef.documentElement.lang) || 'es');
-        if (activeLang === 'en' && typeof root.applyStaticEnglishToDom === 'function') {
+        if ((activeLang === 'en' || activeLang === 'fr') && typeof root.applyStaticEnglishToDom === 'function') {
             const sensitivityPanel = documentRef.getElementById('stress-test-panel');
             if (sensitivityPanel) {
                 root.applyStaticEnglishToDom(sensitivityPanel);
