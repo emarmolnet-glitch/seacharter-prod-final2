@@ -1827,7 +1827,7 @@ export default function BrokerDeskWorkspace() {
     if (typeof document === 'undefined') return;
     const frameId = window.requestAnimationFrame(() => {
       if (!workspaceRef.current) return;
-      if (lang === 'en') {
+      if (lang === 'en' || lang === 'fr') {
         applyStaticEnglishToDom(workspaceRef.current);
         startStaticEnglishObserver();
       } else {

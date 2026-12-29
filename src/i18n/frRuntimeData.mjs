@@ -258,7 +258,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Estiba Realista:": "Arrimage Réaliste :",
   "Objetivo Comercial:": "Objectif Commercial :",
   "Total Teórico:": "Total Théorique :",
-  "\"Armadores\"": "\"Affréteurs\"",
+  "\"Armadores\"": "« Armateurs »",
+  "“Armadores”": "« Armateurs »",
   "\"Fleet real vinculada automáticamente desde SeaCharter DataBridge\"": "\"Flotte réelle liée automatiquement depuis SeaCharter DataBridge\"",
   "Flota real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automatiquement depuis SeaCharter DataBridge",
   "Fleet real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle liée automáticamente depuis SeaCharter DataBridge",
@@ -270,9 +271,9 @@ export const SUPPLEMENTAL_FR_DICT = {
   "(MODO SIMULACIÓN)": "(MODE SIMULATION)",
   "(Modo solo vista previa mientras falte la confirmación)": "(Mode Aperçu uniquement alors que la confirmation est manquante)",
   "(Muelle)": "(Quai)",
-  "+ A Pipeline": "+ Vers le pipeline",
+  "+ A Pipeline": "+ Pipeline",
   "+ Alta Buque (IMO)": "+ Immatriculation des navires (OMI)",
-  "+ Nuevo Contacto": "+ Nouveau contact",
+  "+ Nuevo Contacto": "+ Nouveau Contact",
   "+ Oferta Manual": "+ Offre manuelle",
   "+10% ritmo carga/descarga · -5% bunker": "+10% taux de chargement/déchargement · -5% bunker",
   ". Puedes copiar el texto o ingresar la dirección directamente en tu gestor de correo.": ". Vous pouvez copier le texte ou saisir l'adresse directement dans votre gestionnaire de messagerie.",
@@ -361,7 +362,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Archivadas": "Archivé",
   "Archivados": "Archivé",
   "Archivar": "Archiver",
-  "Archivar cerrados / expirados": "Archive fermée/expirée",
+  "Archivar cerrados / expirados": "Archiver clôturés / expirés",
   "Archivar de golpe cargas con fecha cancelling pasada o estado cerrado/fijado": "Archiver soudainement les chargements avec une date d'annulation passée ou un statut fermé/corrigé",
   "Archivar en bloque fixtures fijados (FIXED), fallidos (FAILED) o expirados": "Archiver les appareils corrigés (FIXED), en échec (FAILED) ou expirés dans le bloc",
   "Archivar este expediente": "Archiver ce dossier",
@@ -376,12 +377,14 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Armador / Empresa *": "Armateur / Entreprise *",
   "Armador / Operador": "Propriétaire / Exploitant",
   "Armador / Operador Flota": "Armateur / Opérateur de Flotte",
-  "Armador Confirmado": "Armateur confirmé",
+  "Armador Confirmado": "ARMATEUR CONFIRMÉ",
+  "ARMADOR CONFIRMADO": "ARMATEUR CONFIRMÉ",
   "Armador Confirmó Recap y Nominó Buque": "Récapitulatif confirmé de l’armateur et navire désigné",
   "Armador Seleccionado": "Propriétaire sélectionné",
   "Armador Solicitó Enmiendas al Borrador de Recap": "Le propriétaire du navire a demandé des modifications au projet de récapitulation",
-  "Armador Vinculado": "Armateur lié",
-  "Armador Vinculado:": "Propriétaire lié :",
+  "Armador Vinculado": "ARMATEUR LIÉ",
+  "ARMADOR VINCULADO": "ARMATEUR LIÉ",
+  "Armador Vinculado:": "ARMATEUR LIÉ :",
   "Armador confirmado.": "Propriétaire confirmé.",
   "Armador cotizó tarifa y condiciones de flete": "Tarif et conditions de fret indiqués par l'armateur",
   "Astillas de Madera (Wood Chips) · SF 2.80": "Copeaux de bois · SF 2,80",
@@ -549,7 +552,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Cargando ofertas del embarque...": "Chargement des offres d'embarquement...",
   "Cargando...": "Chargement...",
   "Cargas": "Charges",
-  "Cargas Disponibles": "Charges disponibles",
+  "Cargas Disponibles": "CARGAISONS DISPONIBLES",
+  "CARGAS DISPONIBLES": "CARGAISONS DISPONIBLES",
   "Cargas Sensibles:": "Charges sensibles :",
   "Cargas del Portal Cargador con verificación KYC": "Cargaisons du Portail Affréteur avec vérification KYC",
   "Cargas y órdenes archivadas / descartadas de mi mesa": "Chargements et commandes archivées/rejetées de ma table",
@@ -679,7 +683,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "DIRECTO · KYC OK": "EN DIRECT · KYC OK",
   "DISCHARGING (Descarga)": "DÉCHARGE",
   "DISTANCIA ESTIMADA": "DISTANCE ESTIMÉE",
-  "DOBLE CIEGO ACTIVO — Identidad del cargador confidencial hasta aceptación y confirmación mutua": "DOUBLE AVEUGLE ACTIF — Identité de l’affréteur confidentielle jusqu’à acceptation et confirmation mutuelles",
+  "DOBLE CIEGO ACTIVO — Identidad del cargador confidencial hasta aceptación y confirmación mutua": "DOUBLE AVEUGLE ACTIF · Identité de l'affréteur confidentielle jusqu'à acceptation et confirmation mutuelles..",
+  "DOBLE CIEGO ACTIVO · Identidad del cargador confidencial hasta aceptación y confirmación mutua": "DOUBLE AVEUGLE ACTIF · Identité de l'affréteur confidentielle jusqu'à acceptation et confirmation mutuelles..",
   "DOBLE CIEGO DESBLOQUEADO · EN SUBS": "DOUBLE AVEUGLE DÉBLOQUÉ · DANS LES SUBS",
   "DOMICILIO FISCAL": "ADRESSE FISCALE",
   "DWT & Calado Aprobados": "DWT & Tirant d'eau approuvés",
@@ -893,7 +898,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Filtros de Mercado": "Filtres de marché",
   "Firmar C/P (Charter Party)": "Signer C/P (Charte-partie)",
   "Firmar CP (Charter Party)": "Signer C/P (Charte-partie)",
-  "Fixed": "Corrigé",
+  "Fixed": "Fermée",
+  "1 Fixed": "1 Fermée",
   "Fixture Recap Definitivo Confirmado por el Cargador (Clean Fixture)": "Récapitulatif définitif des appareils confirmé par l'affréteur (appareil propre)",
   "Fleet real vinculada automáticamente desde SeaCharter DataBridge": "Flotte réelle automatiquement liée depuis SeaCharter DataBridge",
   "Fletador Básico / PRO": "Affréteur Basic / PRO",
@@ -1001,7 +1007,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Libre de carga/descarga. Riesgo de demoras por terceros.": "Libre de chargement/déchargement. Risque de retards de la part de tiers.",
   "Limpiar Búsqueda": "Effacer la recherche",
   "Limpiar Filtros": "Nettoyer les filtres",
-  "Limpiar caducadas": "Effacer expiré",
+  "Limpiar caducadas": "Effacer les expirées",
+  "Limpiar expiradas": "Effacer les expirées",
   "Llenado Bodegas:": "Remplissage de l'entrepôt :",
   "Llenado:": "Remplissage :",
   "Localizar": "Localiser",
@@ -1011,7 +1018,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "LÍNEA BASE": "LIGNE DE BASE",
   "LÍNEA BASE CONTRACTUAL": "RÉFÉRENCE CONTRACTUELLE",
   "Líneas de Position List": "Lignes de liste de positions",
-  "MANDATO ADJUNTO": "MANDAT CI-JOINT",
+  "MANDATO ADJUNTO": "MANDAT JOINT",
+  "Mandato Adjunto": "MANDAT JOINT",
   "MANDATO DE CARGA VERIFICADO · CARGA REAL (ZERO-LEAK)": "COMMANDE DE CHARGE VÉRIFIÉE · CHARGE RÉELLE (ZÉRO FUITE)",
   "MANGA MÁXIMA (BEAM)": "MANCHON MAXIMUM (POUTRE)",
   "MARGEN INSUFICIENTE": "MARGE INSUFFISANTE",
@@ -1092,7 +1100,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Nivel de Visibilidad y Confidencialidad *": "Niveau de visibilité et de confidentialité *",
   "No Revisado": "Non révisé",
   "No especificado": "Non précisé",
-  "No hay barcos open que coincidan": "Il n'y a pas de bateaux open correspondant",
+  "No hay barcos open que coincidan": "Aucun navire open correspondant",
   "No hay contactos registrados con este filtro. Pulsa \"+ Nuevo Contacto\" para registrar armadores, cargadores o agentes.": "Aucun contact n'est enregistré avec ce filtre. Appuyez sur « + Nouveau contact » pour enregistrer les armateurs, les affréteurs ou les agents.",
   "No hay contratos registrados para esta organización.": "Il n'y a aucun contrat enregistré pour cette organisation.",
   "No hay cotizaciones de PDA archivadas para este tramo.": "Il n'y a pas de cotations PDA enregistrées pour cette tranche.",
@@ -1132,7 +1140,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "OFAC (EE. UU.)": "OFAC (États-Unis)",
   "OFERTA ACEPTADA POR CARGADOR · Acción Requerida": "OFFRE ACCEPTÉE PAR L'EXPÉDITEUR · Action requise",
   "OFERTA DECLINADA POR CLIENTE": "OFFRE REFUSÉE PAR LE CLIENT",
-  "OFERTA ENVIADA (Pendiente de Cargador)": "OFFRE ENVOYÉE (Affréteur En Attente)",
+  "OFERTA ENVIADA (Pendiente de Cargador)": "OFFRE ENVOYÉE (EN ATTENTE AFFRÉTEUR)",
+  "OFERTA ENVIADA (PENDIENTE CARGADOR)": "OFFRE ENVOYÉE (EN ATTENTE AFFRÉTEUR)",
   "OFERTA RECIBIDA DEL ARMADOR": "OFFRE REÇUE DE L'ARMATEUR DU NAVIRE",
   "OFERTAS DE ARMADORES DEL EMBARQUE": "OFFRES DES EXPÉDITEURS MARITIMES",
   "OFICIAL BIMCO 1994": "BIMCO OFFICIEL 1994",
@@ -1227,7 +1236,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "País POD (ISO)": "Pays du POD (ISO)",
   "País POL (ISO)": "Pays POL (ISO)",
   "Pega el texto de tus circulares recibidas por email, WhatsApp o chat de brokers (una línea por buque).": "Collez le texte de vos circulaires reçues par email, WhatsApp ou chat courtier (une ligne par navire).",
-  "Pegar List": "Coller la liste",
+  "Pegar List": "Coller la Liste",
+  "Pegar Lista": "Coller la Liste",
   "Pellets de Madera (Biomasa) · SF 1.52": "Granulés de bois (biomasse) · SF 1,52",
   "Penalización activa": "Pénalité active",
   "Pendiente": "En attente",
@@ -1243,14 +1253,17 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Pestaña de Trabajo 1: Mercado & Matching (2 Columnas Holgadas)": "Onglet de travail 1 : Marché et correspondance (2 colonnes libres)",
   "Pestaña de Trabajo 2: Pipeline de Fixtures": "Onglet de Travail 2 : Pipeline de Fixtures",
   "Petición formal de proforma de gastos y restricciones operativas al agente consignatario": "Demande formelle de dépenses pro forma et de restrictions opérationnelles à l'agent destinataire",
-  "Pipeline Fixtures": "Accessoires de pipeline",
+  "Pipeline Fixtures": "Pipeline de Fixtures",
+  "Pipeline de Fixtures": "Pipeline de Fixtures",
   "Pipeline de Fixtures y Negociaciones": "Calendrier et pipeline de négociations",
   "Plan Publicación de Cargas": "Plan de Publication des Cargaisons",
   "Planta": "Plan",
   "Plantilla técnica de granel / forestal": "Modèle technique vrac/foresterie",
   "Política de Desbloqueo:": "Politique de déverrouillage :",
   "Popa": "Arrière",
-  "Por Caducar (<24h):": "En raison de l'expiration (<24h) :",
+  "Por Caducar (<24h):": "EXPIRATION (<24H) :",
+  "Por Caducar (<24h)": "EXPIRATION (<24H)",
+  "POR CADUCAR (<24H):": "EXPIRATION (<24H) :",
   "Posicionamiento Óptimo": "Positionnement optimal",
   "Posición & Laycan Garantizado": "Position et Laycan garantis",
   "Posición actual frente al coste máximo proyectado": "Position actuelle par rapport au coût maximum projeté",
@@ -1333,7 +1346,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Reduce exposición a congestión, esperas no controlables y pago anticipado.": "Réduit l’exposition aux embouteillages, aux attentes incontrôlables et au prépaiement.",
   "Referencia contractual premium": "Référence contractuelle premium",
   "Referencia interna para negociación (no se incluye al copiar)": "Référence interne pour la négociation (non incluse lors de la copie)",
-  "Refrescar": "actualiser",
+  "Refrescar": "Actualiser",
+  "Actualizar": "Actualiser",
   "Refrescar contactos": "Actualiser les contacts",
   "Registrado en expediente": "Inscrit au dossier",
   "Registrar Oferta de Armador (Manual)": "Enregistrer l'offre de l'armateur (manuel)",
@@ -1419,6 +1433,8 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Sin Mandato / Vínculo": "Aucun mandat/lien",
   "Sin archivo adjunto": "Aucune pièce jointe",
   "Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN. Puedes seleccionar un buque en la pestaña": "Aucun navire sélectionné. La PDA s'ouvrira avec les données du dossier / TBN. Vous pouvez sélectionner un navire dans l'onglet",
+  "Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN. Puedes seleccionar un buque en la pestaña “Armadores”.": "Aucun navire sélectionné. La PDA s'ouvrira avec les données du dossier / TBN. Vous pouvez sélectionner un navire dans l'onglet « Armateurs ».",
+  "Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN. Puedes seleccionar un buque en la pestaña \"Armadores\".": "Aucun navire sélectionné. La PDA s'ouvrira avec les données du dossier / TBN. Vous pouvez sélectionner un navire dans l'onglet « Armateurs ».",
   "Sin confirmar por armador": "Non confirmé par le propriétaire",
   "Sin contactos en esta vista": "Aucun contact dans cette vue",
   "Sin correo directo": "Pas de publipostage",
@@ -1447,13 +1463,17 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Solicitada": "Demandé",
   "Solicitar Consignatario (Enviar PDA)": "Demander un destinataire (envoyer un PDA)",
   "Solicitar Cotización al Armador (Doble Ciego)": "Demander un devis à l'armateur (double aveugle)",
-  "Solicitar PDA": "Demander un PDA",
+  "Solicitar PDA": "Demander PDA",
+  "Demander PDA": "Demander PDA",
+  "Solicitar PDA (BCC)": "Demander PDA (BCC)",
   "Solicitar PDA (Consignatario)": "Demander un PDA (destinataire)",
   "Solicitar PDA Consignatario": "Demander un destinataire PDA",
   "Solicitud de Bróker · Doble Ciego": "Demande de courtier · Double aveugle",
   "Solicitud de PDA (Costes Portuarios)": "Demande de PDA (coûts portuaires)",
   "Solicitud de PDA a Consignatario (Portal Seguro Zero-Leak)": "Demande de PDA au destinataire (portail sécurisé zéro fuite)",
-  "Solo Activas": "Uniquement actif",
+  "Solo Activas": "Actives uniquement",
+  "Solo activas": "Actives únicamente",
+  "Activas únicamente": "Actives uniquement",
   "Solo Armador": "Propriétaire uniquement",
   "Sondeo de Mercado / Co-Brokering": "Etude de marché / Co-courtage",
   "Subir / Actualizar Documentación": "Télécharger/mettre à jour la documentation",
@@ -1494,7 +1514,23 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Tipo de vínculo comercial": "Type de lien commercial",
   "Toda la información técnica y fotográfica ha sido auditada sin revelar la identidad corporativa hasta confirmación de oferta firme.": "Toutes les informations techniques et photographiques ont été auditées sans révéler l'identité visuelle jusqu'à confirmation d'une offre ferme.",
   "Todos": "tout",
-  "Todos los Corredores": "Tous les coureurs",
+  "Todos los Corredores": "Tous les Corridors",
+  "Todos los brokers": "Tous les courtiers",
+  "Todos los brókers": "Tous les courtiers",
+  "Todos los Brokers": "Tous les courtiers",
+  "Tous les courtiers": "Tous les courtiers",
+  "Tous les Corridors": "Tous les Corridors",
+  "Flota sugerida:": "FLOTTE SUGGÉRÉE :",
+  "Flota sugerida": "FLOTTE SUGGÉRÉE",
+  "FLOTA SUGERIDA:": "FLOTTE SUGGÉRÉE :",
+  "FLOTA SUGERIDA": "FLOTTE SUGGÉRÉE",
+  "FLOTTE SUGGÉRÉE": "FLOTTE SUGGÉRÉE",
+  "FLOTTE SUGGÉRÉE :": "FLOTTE SUGGÉRÉE :",
+  "buques compatibles": "navires compatibles",
+  "buque compatible": "navire compatible",
+  "Generar una circular": "Générer une circulaire",
+  "9 OFERTAS RECIBIDAS · DESDE $5.00/MT · VER TODAS →": "9 OFFRES REÇUES · DÈS $5.00/MT · TOUT VOIR →",
+  "9 ofertas recibidas · Desde $5.00/MT · Ver todas →": "9 OFFRES REÇUES · DÈS $5.00/MT · TOUT VOIR →",
   "Torre de Control": "Tour de contrôle",
   "Total Carga / Volumen:": "Charge totale/Volume :",
   "Total Port Days Simulados:": "Total des jours de port simulés :",
@@ -2490,10 +2526,23 @@ export const DYNAMIC_FR_PATTERNS = [
     replace: (_m, rest) => `Chantier/Restrictions : ${translateCapturedFragment(rest)}`
   },
 
-  // ^Cargas Disponibles \((\d+)\)$ ➔ Cargaisons Disponibles ($1)
+  // ^Cargas Disponibles \((\d+)\)$ ➔ CARGAISONS DISPONIBLES ($1)
   {
     regex: /^Cargas Disponibles \((\d+)\)$/i,
-    replace: (_m, count) => `Cargaisons Disponibles (${count})`
+    replace: (_m, count) => `CARGAISONS DISPONIBLES (${count})`
+  },
+  // ^Limpiar caducadas\s*(?:\((\d+)\))?$
+  {
+    regex: /^Limpiar caducadas\s*(?:\((\d+)\))?$/i,
+    replace: (_m, count) => count ? `Effacer les expirées (${count})` : 'Effacer les expirées'
+  },
+  // ^(\d+)\s+Fixed$ ➔ $1 Fermée(s)
+  {
+    regex: /^(\d+)\s+Fixed$/i,
+    replace: (_m, count) => {
+      const n = parseInt(count, 10);
+      return `${count} ${n > 1 ? 'Fermées' : 'Fermée'}`;
+    }
   },
   // ^Invitado:\s*(.+)$ ➔ Guest: $1
   {
@@ -2508,9 +2557,15 @@ export const DYNAMIC_FR_PATTERNS = [
   // ^(\d+)\s+oferta(s)?\s+recibida(s)?\s*·\s*Desde\s+(.+?)\s*·\s*Ver todas\s*→$ ➔ $1 offer(s) received · From $4 · View all →
   {
     regex: /^(\d+)\s+oferta(s)?\s+recibida(s)?\s*·\s*Desde\s+(.+?)\s*·\s*Ver todas\s*→$/i,
-    replace: (_m, count, _s1, _s2, from) => {
+    replace: (fullMatch, count, _s1, _s2, from) => {
+      const isUpper = fullMatch === fullMatch.toUpperCase();
       const n = parseInt(count, 10);
-      const offerWord = n === 1 ? 'offre reçue' : 'offres reçues'; return `${count} ${offerWord} · De ${from} · Tout voir →`;
+      if (isUpper) {
+        const offerWord = n === 1 ? 'OFFRE REÇUE' : 'OFFRES REÇUES';
+        return `${count} ${offerWord} · DÈS ${from} · TOUT VOIR →`;
+      }
+      const offerWord = n === 1 ? 'offre reçue' : 'offres reçues';
+      return `${count} ${offerWord} · Dès ${from} · Tout voir →`;
     }
   },
   // ^(\d+)\s+buques?\s+compatibles?\s*·\s*(.+)$ ➔ $1 compatible vessel(s) · $2
