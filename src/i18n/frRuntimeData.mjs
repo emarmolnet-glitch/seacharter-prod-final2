@@ -296,7 +296,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Alta rápida de Barco Open": "Inscription rapide du Barco Open",
   "Américas (AMERICAS)": "Amériques (AMÉRIQUES)",
   "Análisis cara a cara de desviaciones operativas, financieras y de plancha.": "Analyse en face-à-face des écarts opérationnels, financiers et planifiés.",
-  "Análisis operacional de demoras y riesgo de demurrage en fondeadero y muelles.": "Analyse opérationnelle des retards et des risques de surestaries au mouillage et à quai.",
+  "Análisis operacional de demoras y riesgo de demurrage en fondeadero y muelles.": "Analyse opérationnelle des retards et du risque de surestaries en rade et à quai.",
   "Apertura estimada": "Ouverture estimée",
   "Aplicada": "Appliqué",
   "Aplicar Escenario": "Appliquer le scénario",
@@ -554,7 +554,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Confirmar Fixture y fijar operación": "Confirmer le Fixture et fixer l'opération",
   "Confirmar emisión definitiva bajo responsabilidad de Bróker (force_issue)": "Confirmer l'émission finale sous la responsabilité du Courtier (force_issue)",
   "Confirmar formalmente oferta con el armador": "Confirmer formellement l'offre avec l'armateur",
-  "Congestionado": "Encombré",
+  "Congestionado": "Congestionné",
   "Consolidar y Enviar Fixture Recap Definitivo al Cargador": "Consolider et envoyer le récapitulatif final du montage à l'affréteur",
   "Consulta AIS de solo lectura para predicción de disponibilidad y cálculo de flete justo.": "Requête AIS en lecture seule pour la prévision de la disponibilité et le calcul du fret équitable.",
   "Consulta Enviada al Armador": "Demande envoyée à l'armateur",
@@ -635,8 +635,9 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Dashboard Ejecutivo & Laytime": "Tableau de bord exécutif et staries (laytime)",
   "DataBridge Hub y LandCharter": "DataBridge Hub et LandCharter",
   "Datos de la Proforma a Compartir": "Données pro forma à partager",
-  "Demora Significativa": "Retard important",
-  "Demora Total Proyectada:": "Retard total prévu :",
+  "Demora Moderada": "Retard Modéré",
+  "Demora Significativa": "Retard Significatif",
+  "Demora Total Proyectada:": "Retard Total Projeté :",
   "Demoras ($/día)": "Retards ($/jour)",
   "Demoras en Puerto": "Retards au port",
   "Densidad (MT/m³)": "Densité (MT/m³)",
@@ -777,15 +778,15 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Esperando propuesta de flete del armador": "En attente d'une proposition de fret de l'armateur",
   "Esperando respuesta o aceptación del cargador": "En attente de réponse ou d'acceptation du transporteur",
   "Estado actual:": "Statut actuel :",
-  "Estado de Estiba:": "Statut de rangement :",
+  "Estado de Estiba:": "Statut d'arrimage :",
   "Estado de Verificación C/P": "Statut de vérification C/P",
   "Estado operativo:": "Statut opérationnel :",
   "Estancia Est. (días)": "Est. Séjour (jours)",
   "Estiba": "Arrimage",
-  "Estiba (H18)": "Rangement (H18)",
-  "Estiba 2D/3D": "Rangement 2D/3D",
-  "Estiba Máxima buque:": "Rangement maximal du navire :",
-  "Estiba:": "Rangement :",
+  "Estiba (H18)": "Arrimage (H18)",
+  "Estiba 2D/3D": "Arrimage 2D/3D",
+  "Estiba Máxima buque:": "Arrimage maximal du navire :",
+  "Estiba:": "Arrimage :",
   "Estimación algorítmica activa": "Estimation algorithmique active",
   "Estimado IA": "Cher IA",
   "Estimador & Viajes": "Estimateur & Voyages",
@@ -863,7 +864,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Fondeados / Atracados": "Ancré / Amarré",
   "Formalización legal y nominación de flota en SeaCharter": "Formalisation juridique et nomination de la flotte dans SeaCharter",
   "Formato: Nombre Buque · DWT · Puerto Open · Fechas": "Format : Nom du navire · DWT · Port ouvert · Dates",
-  "Fotos / Estiba H18": "Photos / Rangement H18",
+  "Fotos / Estiba H18": "Photos / Arrimage H18",
   "GENERADOR DE CLÁUSULAS · FIXTURE RECAP": "GÉNÉRATEUR DE CLAUSES · FIXTURE RECAP",
   "GIS disponible": "SIG disponible",
   "GT pendiente de auditoría": "GT en attente d'audit",
@@ -1341,7 +1342,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Seleccione una carga en el Mercado o un expediente en el Pipeline para visualizar el estado exacto de la negociación comercial en tiempo real.": "Sélectionnez une cargaison sur le Marché ou un dossier dans le Pipeline pour visualiser l'état exact de la négociation commerciale en temps réel.",
   "Shipowner Portal": "Portail des armateurs",
   "Simulación de estiba y planos H18": "Simulation d'arrimage et plans H18",
-  "Simulación operativa · no sustituye parte meteorológico": "La simulation opérationnelle ne remplace pas le bulletin météo",
+  "Simulación operativa · no sustituye parte meteorológico": "Simulation opérationnelle · ne remplace pas le bulletin météo",
   "Simulador multi-variable de velocidad, clima y bunker sobre el break-even oficial": "Simulateur multivariable de vitesse, de météo et de bunker sur le seuil de rentabilité officiel",
   "Simular": "Simuler",
   "Simular Viaje": "Simuler un voyage",
@@ -1868,7 +1869,7 @@ export const DYNAMIC_FR_PATTERNS = [
   // ^Laycan en\s+(.+)$ ➔ Laycan in $1
   {
     regex: /^Laycan en\s+(.+)$/i,
-    replace: (_m, detail) => `Laycan dans ${detail}`
+    replace: (_m, detail) => `Laycan dans ${detail.replace(/\s*d(?:ías)?\b/gi, ' j')}`
   },
   // ^([^\w\s]*\s*)Motor de Recomendaciones Comerciales (Algoritmo DSS)$
   {
@@ -1930,7 +1931,7 @@ export const DYNAMIC_FR_PATTERNS = [
   // ^Espera estimada:\s*(.+)$ ➔ Estimated wait: $1
   {
     regex: /^Espera estimada:\s*(.+)$/i,
-    replace: (_m, wait) => `Attente estimée : ${wait}`
+    replace: (_m, wait) => `Attente estimée : ${wait.replace(/\s*d\b/gi, ' j')}`
   },
   // ^Estado operativo:\s*(.+)$ ➔ Operational status: translateCapturedFragment(rest)
   {

@@ -93,8 +93,35 @@ function WeatherIcon({ mode }) {
   );
 }
 
-function WeatherCard({ weather, role, mode, daysUntilLaycan }) {
+function WeatherCard({ weather, role, mode, daysUntilLaycan, lang }) {
   const isShortTerm = mode === "short-term";
+  const isFr = lang === "fr";
+  const isEn = lang === "en";
+
+  const modeLabel = isShortTerm
+    ? (isFr ? "Prévisions à Court Terme" : (isEn ? "Short-Term Forecast" : "Previsión a Corto Plazo"))
+    : (isFr ? "Climatologie Saisonnière" : (isEn ? "Seasonal Climatology" : "Climatología Estacional"));
+
+  const laycanLabel = isShortTerm && daysUntilLaycan !== null
+    ? (isFr ? `Laycan dans ${daysUntilLaycan} j` : (isEn ? `Laycan in ${daysUntilLaycan} d` : `Laycan en ${daysUntilLaycan} d`))
+    : (isFr ? "Moyennes historiques" : (isEn ? "Historical averages" : "Promedios históricos"));
+
+  const tempLabel = isFr ? "Température" : (isEn ? "Temperature" : "Temperatura");
+  const windLabel = isFr ? "Vent" : (isEn ? "Wind" : "Viento");
+  const statusLabel = isFr ? "Statut opérationnel" : (isEn ? "Operational status" : "Estado operativo");
+
+  const opStatus = weather.operationalStatus === "Precaución"
+    ? (isFr ? "Prudence" : (isEn ? "Caution" : "Precaución"))
+    : weather.operationalStatus === "Promedio operativo"
+      ? (isFr ? "Moyenne opérationnelle" : (isEn ? "Operational average" : "Promedio operativo"))
+      : (isFr ? "Normal" : (isEn ? "Normal" : "Normal"));
+
+  const condition = weather.condition === "Viento fresco"
+    ? (isFr ? "Vent frais" : (isEn ? "Fresh breeze" : "Viento fresco"))
+    : weather.condition === "Brisa moderada"
+      ? (isFr ? "Brise modérée" : (isEn ? "Moderate breeze" : "Brisa moderada"))
+      : (isFr ? "Fenêtre stable" : (isEn ? "Stable window" : "Ventana estable"));
+
   return (
     <article className={`maritime-weather-card maritime-weather-card--${role.toLowerCase()}`}>
       <div className="maritime-weather-card__rail" aria-hidden="true" />
@@ -107,21 +134,17 @@ function WeatherCard({ weather, role, mode, daysUntilLaycan }) {
       </header>
 
       <div className="maritime-weather-card__mode">
-        <span>{isShortTerm ? "Previsión a Corto Plazo" : "Climatología Estacional"}</span>
-        <small>
-          {isShortTerm && daysUntilLaycan !== null
-            ? `Laycan en ${daysUntilLaycan} d`
-            : "Promedios históricos"}
-        </small>
+        <span>{modeLabel}</span>
+        <small>{laycanLabel}</small>
       </div>
 
       <dl className="maritime-weather-card__metrics">
         <div>
-          <dt>Temperatura</dt>
+          <dt>{tempLabel}</dt>
           <dd>{weather.temperatureC}°<span>C</span></dd>
         </div>
         <div>
-          <dt>Viento</dt>
+          <dt>{windLabel}</dt>
           <dd>{weather.windKnots}<span> kn</span></dd>
         </div>
       </dl>
@@ -129,10 +152,10 @@ function WeatherCard({ weather, role, mode, daysUntilLaycan }) {
       <footer className="maritime-weather-card__status">
         <span className={`maritime-weather-card__signal ${weather.operationalStatus === "Precaución" ? "is-caution" : ""}`} />
         <div>
-          <small>Estado operativo</small>
-          <strong>{weather.operationalStatus}</strong>
+          <small>{statusLabel}</small>
+          <strong>{opStatus}</strong>
         </div>
-        <em>{weather.condition}</em>
+        <em>{condition}</em>
       </footer>
     </article>
   );
@@ -184,12 +207,43 @@ export default function MaritimeWeatherPanel({ pol, pod, laydays, cancelling, is
     };
   }, [isGeoPanelOpen, propIsOpen]);
 
+  const [currentLang, setCurrentLang] = useState(() => {
+    return (typeof window !== "undefined" && typeof window.getActiveLanguage === "function")
+      ? window.getActiveLanguage()
+      : (typeof window !== "undefined" ? window.__SEACHARTER_LANG__ : "es") || "es";
+  });
+
+  useEffect(() => {
+    const handleLangChange = (e) => {
+      const target = e?.detail?.lang
+        || (typeof window !== "undefined" && typeof window.getActiveLanguage === "function" ? window.getActiveLanguage() : "es");
+      setCurrentLang(target);
+    };
+    window.addEventListener("language:change", handleLangChange);
+    window.addEventListener("seacharter:language-changed", handleLangChange);
+    return () => {
+      window.removeEventListener("language:change", handleLangChange);
+      window.removeEventListener("seacharter:language-changed", handleLangChange);
+    };
+  }, []);
+
+  const panelRef = React.useRef(null);
+  useEffect(() => {
+    if (panelRef.current && typeof window !== "undefined" && typeof window.applyStaticEnglishToDom === "function" && (currentLang === "fr" || currentLang === "en")) {
+      try { window.applyStaticEnglishToDom(panelRef.current); } catch (_) {}
+    }
+  });
+
+  const isFr = currentLang === "fr";
+  const isEn = currentLang === "en";
+
   if (!snapshot) return null;
 
   return (
     <aside
+      ref={panelRef}
       className={`maritime-weather-panel ${isOpen ? "is-open" : "is-collapsed"}`}
-      aria-label="Previsión marítima de puertos"
+      aria-label={isFr ? "Prévisions maritimes des ports" : (isEn ? "Maritime port forecast" : "Previsión marítima de puertos")}
       aria-hidden={!isOpen}
     >
       {snapshot.ports.pol && (
@@ -198,6 +252,7 @@ export default function MaritimeWeatherPanel({ pol, pod, laydays, cancelling, is
           role="POL"
           mode={snapshot.mode}
           daysUntilLaycan={snapshot.daysUntilLaycan}
+          lang={currentLang}
         />
       )}
       {snapshot.ports.pod && (
@@ -206,9 +261,16 @@ export default function MaritimeWeatherPanel({ pol, pod, laydays, cancelling, is
           role="POD"
           mode={snapshot.mode}
           daysUntilLaycan={snapshot.daysUntilLaycan}
+          lang={currentLang}
         />
       )}
-      <p className="maritime-weather-panel__disclaimer">Simulación operativa · no sustituye parte meteorológico</p>
+      <p className="maritime-weather-panel__disclaimer">
+        {isFr
+          ? "Simulation opérationnelle · ne remplace pas le bulletin météo"
+          : (isEn
+            ? "Operational simulation · does not replace weather report"
+            : "Simulación operativa · no sustituye parte meteorológico")}
+      </p>
     </aside>
   );
 }

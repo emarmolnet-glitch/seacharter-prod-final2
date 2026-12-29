@@ -419,7 +419,7 @@ test('12. Automated code guard: zero tr() calls, zero broken backticks, zero Eng
     'voiture', 'postuler', "filtres d'audit flottants", 'densité du tableau de bord',
     'jours de repos', 'capacité de saisie', 'entrées et sorties gratuites',
     'pont de données', 'gestionnaire de fichiers', "attendre l'ancrage",
-    "temps d'attente de l'ancre", "temps d'attente d'ancrage"
+    "temps d'attente de l'ancre", "temps d'attente d'ancrage", 'rangement (h18)'
   ];
 
   for (const filePath of filesToCheck) {
@@ -530,5 +530,62 @@ test('13. Performance benchmark: translating 2,000 mixed strings in fr mode fini
     `Expected translation of 2,000 strings to take less than 250 ms, but took ${duration.toFixed(2)} ms`
   );
 });
+
+// ---------------------------------------------------------------------------
+// 14. Bloque 1A: Surgical FR Parity for Header, Sidebar, Map, and Assistants
+// ---------------------------------------------------------------------------
+test('14. Bloque 1A: Header, Sidebar, Map, Cerebro.ia and MADRE French translations verify accurately', () => {
+  // 1. Sidebar Core Modules
+  assert.equal(FR_DICT['Calculadora'], 'Calculateur');
+  assert.equal(FR_DICT['Calculator'], 'Calculateur');
+  assert.equal(FR_DICT['Dossiers'], 'Dossiers');
+  assert.equal(FR_DICT['Expedientes'], 'Dossiers');
+  assert.equal(FR_DICT['Auditoría'], 'Audit');
+  assert.equal(FR_DICT['Audit'], 'Audit');
+  assert.equal(FR_DICT['Informe Master'], 'Rapport Master');
+  assert.equal(FR_DICT['Master Report'], 'Rapport Master');
+  assert.equal(tr('Estiba (H18)', 'fr'), 'Arrimage (H18)');
+
+  // 2. Cerebro.ia chat placeholder
+  assert.equal(FR_DICT['Analizando con Data Bridge. Describe la carga...'], 'Analyse avec DataBridge. Décrivez la cargaison...');
+
+  // 3. Predictive Congestion Shield & Map
+  assert.equal(
+    tr('Análisis operacional de demoras y riesgo de demurrage en fondeadero y muelles.', 'fr'),
+    'Analyse opérationnelle des retards et du risque de surestaries en rade et à quai.'
+  );
+  assert.equal(tr('Congestionado', 'fr'), 'Congestionné');
+  assert.equal(tr('Demora Moderada', 'fr'), 'Retard Modéré');
+  assert.equal(tr('Demora Significativa', 'fr'), 'Retard Significatif');
+  assert.equal(tr('Demora Total Proyectada:', 'fr'), 'Retard Total Projeté :');
+  assert.equal(tr('Espera estimada: 1.8 d', 'fr'), 'Attente estimée : 1.8 j');
+  assert.equal(tr('Estado operativo: Demora Significativa', 'fr'), 'Statut opérationnel : Retard Significatif');
+  assert.equal(tr('Estado operativo: Demora Moderada', 'fr'), 'Statut opérationnel : Retard Modéré');
+  assert.equal(tr('Riesgo Demurrage: $27,000', 'fr'), 'Risque de Surestaries : $27,000');
+  assert.equal(tr('Tráfico en zona: 8 buques', 'fr'), 'Trafic dans la zone : 8 navires');
+  assert.equal(tr('Tráfico en zona: 1 buque', 'fr'), 'Trafic dans la zone : 1 navire');
+  assert.equal(tr('2.3 días', 'fr'), '2.3 jours');
+
+  // 4. POL/POD Weather Cards
+  assert.equal(tr('PREVISIÓN A CORTO PLAZO', 'fr'), 'PRÉVISIONS À COURT TERME');
+  assert.equal(tr('Previsión a corto plazo', 'fr'), 'Prévisions à court terme');
+  assert.equal(tr('Laycan en 5 d', 'fr'), 'Laycan dans 5 j');
+  assert.equal(tr('Temperatura', 'fr'), 'Température');
+  assert.equal(tr('TEMPERATURA', 'fr'), 'TEMPÉRATURE');
+  assert.equal(tr('Viento', 'fr'), 'Vent');
+  assert.equal(tr('VIENTO', 'fr'), 'VENT');
+  assert.equal(tr('Estado operativo', 'fr'), 'Statut opérationnel');
+  assert.equal(tr('ESTADO OPERATIVO', 'fr'), 'STATUT OPÉRATIONNEL');
+  assert.equal(tr('Ventana estable', 'fr'), 'Fenêtre stable');
+  assert.equal(tr('Brisa moderada', 'fr'), 'Brise modérée');
+  assert.equal(
+    tr('Simulación operativa · no sustituye parte meteorológico', 'fr'),
+    'Simulation opérationnelle · ne remplace pas le bulletin météo'
+  );
+
+  // 5. Header Fixture status
+  assert.equal(tr('Draft / Pending', 'fr'), 'Brouillon / En attente');
+});
+
 
 

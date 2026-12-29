@@ -55,7 +55,33 @@ const MODULE_LABELS = {
     fcl: "Multimodal Quotation",
     cbam: "CBAM",
   },
+  fr: {
+    map: "Carte",
+    estimator: "Calculateur",
+    decisiones: "Décisions",
+    tracking: "Tracking",
+    ais: "Densité",
+    matching: "Correspondance",
+    gencon: "Éditeur",
+    asbatankvoy: "ÉDITEUR ASBATANKVOY",
+    auditor: "Audit",
+    multimodal: "Cotateur Multimodal",
+    fcl: "Cotateur Multimodal",
+    cbam: "CBAM",
+  },
 };
+
+function resolveActiveAssistantLang(explicitLang) {
+  const candidate = explicitLang
+    || (typeof window !== "undefined" && typeof window.getActiveLanguage === "function" && window.getActiveLanguage())
+    || (typeof window !== "undefined" && window.__SEACHARTER_LANG__)
+    || (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang")))
+    || (typeof getUILanguage === "function" ? getUILanguage() : "es");
+  const str = String(candidate || "").toLowerCase();
+  if (str.startsWith("fr")) return "fr";
+  if (str.startsWith("en")) return "en";
+  return "es";
+}
 Object.assign(MODULE_LABELS, MODULE_LABELS.es);
 
 const icons = {
@@ -2685,17 +2711,14 @@ function collectMarketData() {
 }
 
 function getActiveModuleDescriptor() {
-  const currentLang = typeof getUILanguage === "function"
-    ? getUILanguage()
-    : (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang"))) || "es";
-  const normalizedLang = String(currentLang || "").toLowerCase().startsWith("en") ? "en" : "es";
+  const normalizedLang = resolveActiveAssistantLang();
   const dict = MODULE_LABELS[normalizedLang] || MODULE_LABELS.es;
 
   if (document.getElementById("tracking-live-overlay")?.classList.contains("is-open")) {
     return { id: "tracking", name: dict.tracking || "Tracking" };
   }
   if (document.getElementById("dual-mode-overlay")) {
-    return { id: "dual", name: normalizedLang === "en" ? "DUAL MODE" : "MODO DUAL" };
+    return { id: "dual", name: normalizedLang === "en" ? "DUAL MODE" : (normalizedLang === "fr" ? "MODE DUAL" : "MODO DUAL") };
   }
 
   const activeView = document.querySelector(".view-section.active-block, .view-section.active-flex");
@@ -2976,10 +2999,7 @@ function createAiAlertsStore(toggleButton) {
     },
     evaluateCurrentContext: () => store.evaluateBasicRisks(collectBasicRiskContext()),
     evaluateModule: (moduleId = getActiveModuleDescriptor().id) => {
-      const currentLang = typeof getUILanguage === "function"
-        ? getUILanguage()
-        : (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang"))) || "es";
-      const normalizedLang = String(currentLang || "").toLowerCase().startsWith("en") ? "en" : "es";
+      const normalizedLang = resolveActiveAssistantLang();
       const moduleName = MODULE_LABELS[normalizedLang]?.[moduleId] || MODULE_LABELS.es?.[moduleId] || moduleId.toUpperCase();
       const data = collectModuleScreenContext(moduleId);
       const result = evaluateModuleSuggestions(moduleId, data);
@@ -2996,16 +3016,15 @@ function createAiAlertsStore(toggleButton) {
   return store;
 }
 
-function createProactiveGreeting(moduleName) {
-  const lang = arguments.length > 1 ? arguments[1] : (typeof getUILanguage === "function" ? getUILanguage() : "es");
-  const normalizedLang = String(lang || "").toLowerCase().startsWith("en") ? "en" : "es";
+function createProactiveGreeting(moduleName, lang) {
+  const normalizedLang = resolveActiveAssistantLang(lang);
   const dict = MODULE_LABELS[normalizedLang] || MODULE_LABELS.es;
   const esDict = MODULE_LABELS.es;
 
   let resolvedModuleName = dict[moduleName];
   if (!resolvedModuleName) {
     const foundKey = Object.keys(esDict).find(
-      (k) => esDict[k] === moduleName || MODULE_LABELS.en?.[k] === moduleName
+      (k) => esDict[k] === moduleName || MODULE_LABELS.en?.[k] === moduleName || MODULE_LABELS.fr?.[k] === moduleName
     );
     resolvedModuleName = foundKey ? dict[foundKey] : (dict[moduleName] || esDict[moduleName] || moduleName);
   }
@@ -3557,10 +3576,9 @@ const fileInput = root.querySelector("#sca-file-input");
       minimizeButton.innerHTML = icons.minimize;
       resetDesktopPosition();
 
-      const currentLang = typeof getUILanguage === "function"
-        ? getUILanguage()
-        : (typeof localStorage !== "undefined" && (localStorage.getItem("seacharter_lang") || localStorage.getItem("rodahmar_lang"))) || "es";
-      const isEnglish = String(currentLang || "").toLowerCase().startsWith("en");
+      const currentLang = resolveActiveAssistantLang();
+      const isEnglish = currentLang === "en";
+      const isFrench = currentLang === "fr";
 
       if (aiAlertsStore.getAlerts() > 0) {
         const evaluation = aiAlertsStore.getCurrentEvaluation();
@@ -3568,9 +3586,12 @@ const fileInput = root.querySelector("#sca-file-input");
         appendMessage(createMessage("assistant", createProactiveGreeting(moduleKey, currentLang), { meta: formatTime() }));
         aiAlertsStore.resetAlerts();
       } else if (!history.querySelector(".sca-message")) {
-        const defaultGreeting = isEnglish
-          ? "Hello. I am the SeaCharter Assistant. I can help you with queries about maritime logistics, chartering, and routes."
-          : "Hola. Soy el Asistente SeaCharter. Puedo ayudarte con consultas sobre logística marítima, fletamentos y rutas.";
+        const activeMod = getActiveModuleDescriptor();
+        const defaultGreeting = isFrench
+          ? createProactiveGreeting(activeMod.id || "map", "fr")
+          : (isEnglish
+            ? "Hello. I am the SeaCharter Assistant. I can help you with queries about maritime logistics, chartering, and routes."
+            : "Hola. Soy el Asistente SeaCharter. Puedo ayudarte con consultas sobre logística marítima, fletamentos y rutas.");
 
         appendMessage(createMessage("assistant", defaultGreeting));
       }

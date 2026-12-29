@@ -1610,8 +1610,11 @@ function hasActiveDocumentOrAudit(payload) {
  * Copia en doble formato: text/html con estilos inline (compatible con Outlook)
  * y text/plain limpio (sin ###, ** ni backticks) para texto plano / WhatsApp.
  */
-function CopyReportButton({ text }) {
+function CopyReportButton({ text, lang }) {
   const [copied, setCopied] = useState(false);
+  const activeLang = lang || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es');
+  const isFr = activeLang === 'fr';
+  const isEn = activeLang === 'en';
 
   const handleCopy = async () => {
     try {
@@ -1622,14 +1625,20 @@ function CopyReportButton({ text }) {
     } catch (_) {}
   };
 
+  const copiedText = isFr ? '✓ Copié' : (isEn ? '✓ Copied' : '✓ Copiado');
+  const buttonText = isFr ? '📋 Copier le Rapport' : (isEn ? '📋 Copy Report' : '📋 Copiar Informe');
+  const buttonTitle = isFr
+    ? 'Copier le rapport dans le presse-papiers (format Outlook)'
+    : (isEn ? 'Copy report to clipboard (Outlook format)' : 'Copiar informe al portapapeles (formato Outlook)');
+
   return (
     <button
       type="button"
       onClick={handleCopy}
       className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:text-teal-900 hover:bg-teal-50 px-2 py-0.5 rounded transition-all cursor-pointer"
-      title="Copiar informe al portapapeles (formato Outlook)"
+      title={buttonTitle}
     >
-      <span>{copied ? '✓ Copiado' : '📋 Copiar informe'}</span>
+      <span>{copied ? copiedText : buttonText}</span>
     </button>
   );
 }
@@ -1883,7 +1892,10 @@ export function GlobalMadreDrawer({
   onReset,
 }) {
   const [currentLang, setCurrentLang] = useState(() => {
-    return typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
+    const l = typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
+    return String(l).toLowerCase().startsWith('fr')
+      ? 'fr'
+      : (String(l).toLowerCase().startsWith('en') ? 'en' : 'es');
   });
   const [isMadreOpen, setIsMadreOpen] = useState(isOpen);
   const [isExpanded, setIsExpanded] = useState(true);
@@ -1898,7 +1910,7 @@ export function GlobalMadreDrawer({
       text: (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
         ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
         : ((typeof getActiveLanguage === 'function' && getActiveLanguage() === 'fr')
-        ? 'Audit Stratégique MADRE actif. Système prêt pour optimisation et fixture recap.'
+        ? "Audit Stratégique MADRE actif. Système prêt pour l'optimisation et le fixture recap."
         : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.'),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
@@ -1907,11 +1919,23 @@ export function GlobalMadreDrawer({
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
+    if (isOpen) {
+      const activeL = typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
+      const norm = String(activeL).toLowerCase().startsWith('fr')
+        ? 'fr'
+        : (String(activeL).toLowerCase().startsWith('en') ? 'en' : 'es');
+      setCurrentLang(norm);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
     const handleLanguageChange = (e) => {
       const l = e?.detail?.lang
         || (typeof localStorage !== 'undefined' ? (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')) : null)
         || (typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es');
-      const norm = String(l).toLowerCase().startsWith('en') ? 'en' : 'es';
+      const norm = String(l).toLowerCase().startsWith('fr')
+        ? 'fr'
+        : (String(l).toLowerCase().startsWith('en') ? 'en' : 'es');
       setCurrentLang((prev) => (prev !== norm ? norm : prev));
     };
 
@@ -1920,7 +1944,9 @@ export function GlobalMadreDrawer({
       window.addEventListener('storage', handleLanguageChange);
       const interval = setInterval(() => {
         const l = typeof getActiveLanguage === 'function' ? getActiveLanguage() : 'es';
-        const norm = String(l).toLowerCase().startsWith('en') ? 'en' : 'es';
+        const norm = String(l).toLowerCase().startsWith('fr')
+          ? 'fr'
+          : (String(l).toLowerCase().startsWith('en') ? 'en' : 'es');
         setCurrentLang((prev) => (prev !== norm ? norm : prev));
       }, 800);
 
@@ -1940,7 +1966,7 @@ export function GlobalMadreDrawer({
           text: currentLang === 'en'
             ? 'MADRE Strategic Audit active. System ready for optimization and fixture recap.'
             : (currentLang === 'fr'
-            ? 'Audit Stratégique MADRE actif. Système prêt pour optimisation et fixture recap.'
+            ? "Audit Stratégique MADRE actif. Système prêt pour l'optimisation et le fixture recap."
             : 'Auditoría Estratégica MADRE activa. Sistema listo para optimización y fixture recap.')
         }];
       }
@@ -2774,17 +2800,19 @@ export function GlobalMadreDrawer({
           <div className="flex flex-row items-center gap-2 shrink-0">
             <img src="/MADRE.png" alt="MADRE" className="w-6 h-6 rounded-full shadow-sm shrink-0" />
             <span className="font-bold text-sm text-gray-800 whitespace-nowrap shrink-0">MADRE</span>
-            <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-full hidden sm:inline-block whitespace-nowrap shrink-0">Cerebro Central</span>
+            <span className="text-[10px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-full hidden sm:inline-block whitespace-nowrap shrink-0">
+              {currentLang === 'fr' ? 'Cerveau Central' : (currentLang === 'en' ? 'Central Brain' : 'Cerebro Central')}
+            </span>
             <button 
               type="button" 
               id="btn-madre-scan-screen"
               onClick={handleScan} 
               className="text-gray-600 hover:bg-gray-100 border border-gray-200 rounded-md px-2.5 py-1 text-xs font-semibold flex flex-row items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ml-1"
-              title="Escanear Pantalla"
-              aria-label="Escanear Pantalla"
+              title={currentLang === 'fr' ? "Scanner l'Écran" : (currentLang === 'en' ? 'Scan Screen' : 'Escanear Pantalla')}
+              aria-label={currentLang === 'fr' ? "Scanner l'Écran" : (currentLang === 'en' ? 'Scan Screen' : 'Escanear Pantalla')}
             >
               <span className="text-emerald-600 font-bold text-sm">⚡</span>
-              <span className="whitespace-nowrap">Escanear</span>
+              <span className="whitespace-nowrap">{currentLang === 'fr' ? 'Scanner' : (currentLang === 'en' ? 'Scan' : 'Escanear')}</span>
             </button>
           </div>
 
@@ -2861,7 +2889,7 @@ export function GlobalMadreDrawer({
                     <MarkdownMessage content={m.text} />
                     <div className="mt-2 pt-1 border-t border-gray-100 flex flex-wrap justify-end gap-1">
                       <CopyCounterproposalEmailButton text={m.text} />
-                      <CopyReportButton text={m.text} />
+                      <CopyReportButton text={m.text} lang={currentLang} />
                     </div>
                   </>
                 ) : (
@@ -2923,10 +2951,10 @@ export function GlobalMadreDrawer({
               onClick={handleAudioUnlock}
               disabled={isLoading || !inputValue.trim()}
               className="px-4 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 shrink-0 cursor-pointer h-9 sm:h-auto flex items-center justify-center"
-              title="Enviar"
-              aria-label="Enviar"
+              title={currentLang === 'fr' ? 'Envoyer' : (currentLang === 'en' ? 'Send' : 'Enviar')}
+              aria-label={currentLang === 'fr' ? 'Envoyer' : (currentLang === 'en' ? 'Send' : 'Enviar')}
             >
-              Enviar
+              {currentLang === 'fr' ? 'Envoyer' : (currentLang === 'en' ? 'Send' : 'Enviar')}
             </button>
           </form>
         </div>

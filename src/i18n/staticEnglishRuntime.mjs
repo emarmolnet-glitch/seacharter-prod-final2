@@ -1021,6 +1021,7 @@ export const SUPPLEMENTAL_DICT = {
   'Análisis operacional de demoras y riesgo de demurrage en fondeadero y muelles.': 'Operational analysis of delays and demurrage risk at anchorage and berths.',
   'Congestionado': 'Congested',
   'Moderado': 'Moderate',
+  'Demora Moderada': 'Moderate Delay',
   'Demora Significativa': 'Significant Delay',
   'Operativo': 'Operational',
   'Demora Total Proyectada:': 'Total Projected Delay:',
