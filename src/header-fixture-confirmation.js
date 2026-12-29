@@ -262,12 +262,39 @@ export function updateHeaderSemaphoreUI() {
   const state = evaluateFixtureState();
   lastRenderedStatus = state.status;
 
+  const currentLang = (typeof window !== "undefined" && typeof window.getActiveLanguage === "function")
+    ? window.getActiveLanguage()
+    : (typeof window !== "undefined" ? (window.__SEACHARTER_LANG__ || (typeof localStorage !== "undefined" && localStorage.getItem("seacharter_lang"))) : "es") || "es";
+
+  let displayLabel = state.label;
+  let displayMessage = state.message;
+  if (currentLang === "fr") {
+    if (state.status === "draft" || state.label === "Draft / Pending") {
+      displayLabel = "Brouillon / En attente";
+      displayMessage = state.missing?.length
+        ? `Données minimales manquantes pour confirmer le dossier : ${state.missing.join(", ")}.`
+        : "Données minimales manquantes pour confirmer le dossier.";
+    } else if (state.status === "invalid_dwt" || state.label === "Invalid DWT") {
+      displayLabel = "DWT Invalide";
+      displayMessage = `Incompatibilité critique : La cargaison (${state.cargo?.toLocaleString?.() || state.cargo} MT) dépasse la capacité DWT (${state.dwt?.toLocaleString?.() || state.dwt} MT) du navire.`;
+    } else if (state.status === "amber" || state.label === "Confirm w/ Draft Risk") {
+      displayLabel = "Confirmer av. Risque Tirant d'eau";
+      displayMessage = `Restriction de tirant d'eau portuaire WPI détectée : ${state.draftRiskDetails || ""}. Confirmation autorisée sous réserve de risque (part cargo / marée).`;
+    } else if (state.status === "green" || state.label === "Confirm Fixture") {
+      displayLabel = "Confirmer le Fixture";
+      displayMessage = "Dossier prêt pour confirmation officielle et enregistrement dans Neon.";
+    } else if (state.status === "confirmed" || state.label === "Fixture Confirmed") {
+      displayLabel = "Fixture Confirmé";
+      displayMessage = `Le dossier ${state.contractRef || ""} est déjà enregistré et confirmé dans Neon. Suivi et GENCON actifs.`;
+    }
+  }
+
   // Reset color classes
   button.className = `relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer mr-1 ${state.colorClass}`;
-  button.title = state.message;
-  button.setAttribute("aria-label", `${state.label}: ${state.message}`);
+  button.title = displayMessage;
+  button.setAttribute("aria-label", `${displayLabel}: ${displayMessage}`);
 
-  label.textContent = state.label;
+  label.textContent = displayLabel;
 
   if (state.status === "confirmed") {
     if (dot) dot.className = "hidden";
@@ -779,6 +806,8 @@ function bindFixtureSemaphoreListeners() {
     "vessel:due-diligence-hydrated",
     "vessel:updated",
     "seacharter:sync-complete",
+    "language:change",
+    "seacharter:language-changed",
   ];
 
   reactiveEvents.forEach((eventName) => {
