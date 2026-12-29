@@ -38215,6 +38215,14 @@ function createRouteAnchorElement(type) {
                     tabs.appendChild(techNav);
 
                     window.OwnerPortalBridge?.updateActiveItem();
+
+                    const isEnRoleNav = (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
+                        || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__currentActiveLang === 'en'))
+                        || (typeof document !== 'undefined' && document.documentElement?.lang === 'en');
+                    const sidebar = document.getElementById('app-navigation-sidebar') || document.getElementById('sidebar') || tabs;
+                    if (isEnRoleNav && typeof window.applyStaticEnglishToDom === 'function') {
+                        window.applyStaticEnglishToDom(sidebar);
+                    }
                 } else if (isChartererRole) {
                     // =================================================================
                     // BLOQUE 1 — OPERATIVA CARGADOR (4 ÍTEMS CON data-allow-charterer-60="true")
@@ -38612,6 +38620,14 @@ function createRouteAnchorElement(type) {
                 mobileMenu.appendChild(mobileBrokerItem);
             }
             updateMobileModuleNavLabel(activeNavigationModuleId);
+
+            const isEnNavActive = (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en')
+                || (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || window.__currentActiveLang === 'en'))
+                || (typeof document !== 'undefined' && document.documentElement?.lang === 'en');
+            if (isEnNavActive && typeof window.applyStaticEnglishToDom === 'function') {
+                const navSidebar = document.getElementById('app-navigation-sidebar') || document.getElementById('sidebar') || tabs;
+                window.applyStaticEnglishToDom(navSidebar);
+            }
         }
 
         function updateMobileModuleNavLabel(tabId) {
