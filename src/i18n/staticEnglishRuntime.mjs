@@ -1485,7 +1485,130 @@ const SUPPLEMENTAL_DICT = {
   'Penalización activa': 'Active penalty',
   'Sin datos meteorológicos POL/POD en el DraftVoyage.': 'No POL/POD weather data in DraftVoyage.',
   'Valide las especificaciones para generar los escenarios de sensibilidad.': 'Validate specifications to generate sensitivity scenarios.',
-  'Simulador multi-variable de velocidad, clima y bunker sobre el break-even oficial': 'Multi-variable speed, weather, and bunker simulator over official break-even'
+  'Simulador multi-variable de velocidad, clima y bunker sobre el break-even oficial': 'Multi-variable speed, weather, and bunker simulator over official break-even',
+
+  // Portal Armador — Sidebar y cabecera
+  'OPERATIVA ARMADOR': 'SHIPOWNER OPERATIONS',
+  'Torre de Control': 'Control Tower',
+  'Consultas & Vetting': 'Inquiries & Vetting',
+  'Estimador & Viajes': 'Estimator & Voyages',
+  'Historial de Recaps': 'Recap History',
+  'MÓDULOS TÉCNICOS': 'TECHNICAL MODULES',
+  'Estiba 2D/3D': 'Stowage 2D/3D',
+  'Protección Armador': 'Shipowner Protection',
+
+  // Cargo Inquiries & MADRE Vetting (Tabla)
+  'CARGADOR & VETTING': 'CHARTERER & VETTING',
+  'RUTA & CARGA': 'ROUTE & CARGO',
+  'BUQUE COMPATIBLE': 'COMPATIBLE VESSEL',
+  'Cargador Verificado · Doble Ciego': 'Verified Charterer · Double Blind',
+  'Solicitud de Bróker · Doble Ciego': 'Broker Request · Double Blind',
+  'KYC L2 (Auditado)': 'KYC L2 (Audited)',
+  'Verificado · Doble Ciego': 'Verified · Double Blind',
+  '✓ Verificado · Doble Ciego': '✓ Verified · Double Blind',
+  'ACEPTADA': 'ACCEPTED',
+  'Ver detalle →': 'View details →',
+  'Ver detalle': 'View details',
+
+  // Detalle de Expediente & Dossier Progress
+  '← Volver a la lista': '← Back to list',
+  'Volver a la lista': 'Back to list',
+  'C/P Definitiva Cerrada (Fixed)': 'Final C/P Fixed',
+  'CERRADO · FIXED': 'CLOSED · FIXED',
+  '✓ CERRADO · FIXED': '✓ CLOSED · FIXED',
+  'Operación cerrada y formalizada bajo Charter Party definitiva.': 'Operation closed and formalized under final Charter Party.',
+  '1. Acreditación de Mandato (Zero-Leak)': '1. Mandate Verification (Zero-Leak)',
+  'Verificado': 'Verified',
+  'Mandato de carga verificado en custodia Zero-Leak': 'Cargo mandate verified in Zero-Leak custody',
+  'Cotización formal de flete remitida al bróker': 'Formal freight quote submitted to broker',
+  'Propuesta presentada al fletador bajo doble ciego': 'Proposal submitted to charterer under double blind',
+  'Desbloqueado': 'Unlocked',
+  'Fletador aceptó propuesta comercial · Sujeto a recap': 'Charterer accepted commercial proposal · Subject to recap',
+  'Cerrado': 'Closed',
+  'Términos de recap acordados y buque nominado en C/P': 'Recap terms agreed and vessel nominated in C/P',
+  '6. C/P Definitiva & Mandato Desbloqueado': '6. Final C/P & Mandate Unlocked',
+  'C/P Definitiva Cerrada · Mandato Original Desbloqueado': 'Final C/P Closed · Original Mandate Unlocked',
+
+  // Operativa, Vetting y Circuito Cerrado C/P
+  '1. OPERATIVA Y BUQUE': '1. OPERATIONS & VESSEL',
+  'Buque de la Flota:': 'Fleet Vessel:',
+  '3. CONTACTO DIRECTO DEL CARGADOR': '3. DIRECT CHARTERER CONTACT',
+  'El contacto directo se desbloqueará una vez que ambas partes acepten la cotización.': 'Direct contact will be unlocked once both parties accept the quote.',
+  'CIRCUITO CERRADO: NOMINACIÓN DE BUQUE & CHARTER PARTY': 'CLOSED LOOP: VESSEL NOMINATION & CHARTER PARTY',
+  'Formalización legal y nominación de flota en SeaCharter': 'Legal formalization and fleet nomination in SeaCharter',
+  'FIXED · CHARTER PARTY DEFINITIVA': 'FIXED · FINAL CHARTER PARTY',
+  'OPERACIÓN CERRADA': 'OPERATION CLOSED',
+  'Prueba Documental / Mandato de Carga Original (Desbloqueado tras Recap)': 'Documentary Proof / Original Cargo Mandate (Unlocked after Recap)',
+  'Ver / Descargar Mandato Original': 'View / Download Original Mandate',
+  'SELLO DIGITAL DE CONFORMIDAD · FIXTURE & CHARTER PARTY FIXED': 'DIGITAL COMPLIANCE SEAL · FIXTURE & CHARTER PARTY FIXED',
+  'OFICIAL BIMCO 1994': 'OFFICIAL BIMCO 1994',
+  'PDF / Imprimir': 'PDF / Print',
+  'Enviar copia por Email': 'Send copy by Email',
+
+  // Columna derecha (Vetting & PDAs)
+  '2. VETTING MADRE & EVALUACIÓN': '2. MADRE VETTING & EVALUATION',
+  'MANDATO DE CARGA VERIFICADO · CARGA REAL (ZERO-LEAK)': 'VERIFIED CARGO MANDATE · REAL CARGO (ZERO-LEAK)',
+  'COSTES PORTUARIOS / PDAS COMPARTIDAS POR EL BRÓKER': 'PORT COSTS / PDAS SHARED BY BROKER',
+  'Proformas oficiales o estimaciones Zero-Leak compartidas directamente desde el Broker Desk': 'Official proformas or Zero-Leak estimates shared directly from Broker Desk',
+  'No hay proformas de PDA compartidas por el Bróker para este expediente todavía.': 'No PDA proformas shared by the Broker for this dossier yet.',
+  'CONTROLES Y ACCIONES': 'CONTROLS & ACTIONS',
+
+  // Etiquetas partidas en Sello Digital C/P
+  'REFERENCIA C/P:': 'C/P REFERENCE:',
+  'FECHA EMISIÓN:': 'ISSUE DATE:',
+  'VERIFICACIÓN ARMADOR:': 'SHIPOWNER VERIFICATION:',
+  'VERIFICACIÓN CARGADOR:': 'CHARTERER VERIFICATION:',
+  'Acreditación de Mandato (Zero-Leak)': 'Mandate Verification (Zero-Leak)',
+  'C/P Definitiva & Mandato Desbloqueado': 'Final C/P & Mandate Unlocked',
+
+  // Voyage Dossiers & Laytime Tracking (Estimador & Viajes)
+  'CONTRATO / REF': 'CONTRACT / REF',
+  'BUQUE / IMO': 'VESSEL / IMO',
+  'RUTA (POL → POD)': 'ROUTE (POL → POD)',
+  'MERCANCÍA (MT)': 'CARGO (MT)',
+  'PROGRESO': 'PROGRESS',
+  'No hay contratos registrados para esta organización.': 'No contracts registered for this organization.',
+
+  // Historial de Recaps de Fletamento (Armador)
+  'Historial de Recaps de Fletamento': 'Chartering Recaps History',
+  'Copia oficial de términos acordados para tus buques bajo intermediación de bróker (On Subs & Final Recaps).': 'Official copy of agreed terms for your vessels under broker intermediation (On Subs & Final Recaps).',
+  'Zero-Leak: Vista confidencial filtrada para el armador': 'Zero-Leak: Confidential view filtered for shipowner',
+  'No hay recapitulativos registrados todavía': 'No recaps registered yet',
+  'Cuando el bróker formalice un Fixture Recap (On Subs) o un Final Recap (Clean) asociado a tus buques, se archivará aquí de forma automática.': 'When the broker formalizes a Fixture Recap (On Subs) or a Final Recap (Clean) associated with your vessels, it will be archived here automatically.',
+
+  // Owner GIS Radar & My Fleet (Portal Armador)
+  'Buscar buque, IMO, puerto o destino...': 'Search vessel, IMO, port or destination...',
+  '+ Alta Buque (IMO)': '+ Add Vessel (IMO)',
+  'Alta Buque (IMO)': 'Add Vessel (IMO)',
+  'Cargados': 'Laden',
+  'En lastre': 'In ballast',
+  'Atracados': 'Berthed',
+  'Fondeados / Atracados': 'Anchored / Berthed',
+  'Sin AIS': 'No AIS',
+  'SIN AIS': 'NO AIS',
+  'NAVEGANDO': 'UNDERWAY',
+  '• NAVEGANDO': '• UNDERWAY',
+  'SIN CONFIRMAR': 'UNCONFIRMED',
+  'CALADO AIS': 'AIS DRAFT',
+  'Calado AIS n/d': 'AIS Draft n/a',
+  'Destino n/d': 'Destination n/a',
+  'Sin AIS reciente': 'No recent AIS',
+  'Disponibilidad:': 'Availability:',
+  'Sin confirmar por armador': 'Unconfirmed by shipowner',
+  'Disponibilidad: Sin confirmar por armador': 'Availability: Unconfirmed by shipowner',
+  'Pendiente confirmación': 'Pending confirmation',
+  '"Fleet real vinculada automáticamente desde SeaCharter DataBridge"': '"Real fleet automatically linked from SeaCharter DataBridge"',
+  'Fleet real vinculada automáticamente desde SeaCharter DataBridge': 'Real fleet automatically linked from SeaCharter DataBridge',
+  'Ver en Globo': 'View on Globe',
+  'Edición Rápida': 'Quick Edit',
+
+  // Edición Rápida de Buque (My Fleet)
+  'FECHA OPEN': 'OPEN DATE',
+  'ESTADO COMERCIAL': 'COMMERCIAL STATUS',
+  'ZONA PÚBLICA': 'PUBLIC ZONE',
+  'Zona Fletamento': 'Chartering Zone',
+  'NOTAS OPERATIVAS': 'OPERATIONAL NOTES',
+  'Flota real vinculada automáticamente desde SeaCharter DataBridge': 'Real fleet automatically linked from SeaCharter DataBridge'
 };
 
 const SUPPLEMENTAL_LOWER_DICT = new Map();
@@ -2497,6 +2620,104 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^Riesgo climático detectado en\s+(.+?),\s*con oleaje previsto de hasta\s+(.+?)\.\s*Sugerencia:\s*añadir cláusula WWD \(Weather Working Days\) estricta, protección WIPON\/WIBON y BAF para absorber la variación del bunker\.?$/i,
     replace: (_m, p1, p2) => `Weather risk detected at ${p1}, with forecast swell up to ${p2}. Suggestion: add strict WWD (Weather Working Days) clause, WIPON/WIBON protection, and BAF to absorb bunker variation.`
+  },
+
+  // Portal Armador (OWN) Dynamic Patterns
+  {
+    regex: /^(\d+)\s+de\s+(\d+)\s+milestones completed$/i,
+    replace: '$1 of $2 milestones completed'
+  },
+  {
+    regex: /^Alcance:\s*(.+)$/i,
+    replace: 'Scope: $1'
+  },
+  {
+    regex: /^Fecha:\s*(.+)$/i,
+    replace: 'Date: $1'
+  },
+  {
+    regex: /^REFERENCIA C\/P:\s*(.+)$/i,
+    replace: 'C/P REFERENCE: $1'
+  },
+  {
+    regex: /^FECHA EMISIÓN:\s*(.+)$/i,
+    replace: 'ISSUE DATE: $1'
+  },
+  {
+    regex: /^VERIFICACIÓN ARMADOR:\s*(.+)$/i,
+    replace: 'SHIPOWNER VERIFICATION: $1'
+  },
+  {
+    regex: /^VERIFICACIÓN CARGADOR:\s*(.+)$/i,
+    replace: 'CHARTERER VERIFICATION: $1'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Protección Armador$/i,
+    replace: '$1Shipowner Protection'
+  },
+  {
+    regex: /^([^\w\s]*\s*)CERRADO\s*·\s*FIXED$/i,
+    replace: '$1CLOSED · FIXED'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Enviar copia por Email$/i,
+    replace: '$1Send copy by Email'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Zero-Leak:\s*Vista confidencial filtrada para el armador$/i,
+    replace: '$1Zero-Leak: Confidential view filtered for shipowner'
+  },
+  {
+    regex: /^de\s+(\d+)\s+milestones completed$/i,
+    replace: 'of $1 milestones completed'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Cargados\s*\((\d+)\)$/i,
+    replace: '$1Laden ($2)'
+  },
+  {
+    regex: /^([^\w\s]*\s*)En lastre\s*\((\d+)\)$/i,
+    replace: '$1In ballast ($2)'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Atracados\s*\((\d+)\)$/i,
+    replace: '$1Berthed ($2)'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Sin AIS\s*\((\d+)\)$/i,
+    replace: '$1No AIS ($2)'
+  },
+  {
+    regex: /^Operativa\s*\((\d+)\)$/i,
+    replace: 'Operating ($1)'
+  },
+  {
+    regex: /^Actualizado:\s*(.+)$/i,
+    replace: 'Updated: $1'
+  },
+  {
+    regex: /^(.+?)\s*·\s*Pabellón\s+(.+)$/i,
+    replace: '$1 · Flag $2'
+  },
+  {
+    regex: /^Pabellón\s+(.+)$/i,
+    replace: 'Flag $1'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Ver en Globo$/i,
+    replace: '$1View on Globe'
+  },
+  {
+    regex: /^([^\w\s]*\s*)Edición Rápida$/i,
+    replace: '$1Quick Edit'
+  },
+  {
+    regex: /^([^\w\s]*\s*)NAVEGANDO$/i,
+    replace: '$1UNDERWAY'
+  },
+  {
+    regex: /^([^\w\s]*\s*)SIN AIS$/i,
+    replace: '$1NO AIS'
   }
 ];
 
