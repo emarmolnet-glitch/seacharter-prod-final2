@@ -740,3 +740,104 @@ test('16. Surgical polish: map inputs, sidebar, dossier, laydays, ballast and ch
   }
 });
 
+// ---------------------------------------------------------------------------
+// 17. DSS, 360° Diagnostics and Hija 16 translations and dynamic patterns
+// ---------------------------------------------------------------------------
+test('17. DSS, 360° Diagnostics and Hija 16 translations and dynamic patterns translate accurately and preserve Spanish', () => {
+  // Decision Support System (DSS) — Escenarios y Matriz 4x4
+  assert.equal(tr('SITUACIÓN ACTUAL (BASE)', 'en'), 'CURRENT SITUATION (BASE)');
+  assert.equal(tr('SITUACIÓN ACTUAL', 'en'), 'CURRENT SITUATION');
+  assert.equal(tr('ESCENARIO ALERTA', 'en'), 'ALERT SCENARIO');
+  assert.equal(tr('ESCENARIO RIESGO', 'en'), 'RISK SCENARIO');
+  assert.equal(tr('ESCENARIO ÓPTIMO', 'en'), 'OPTIMAL SCENARIO');
+  assert.equal(tr('POSICIONAMIENTO ÓPTIMO', 'en'), 'OPTIMAL POSITIONING');
+  assert.equal(tr('Margen Ajustado / Presión Operativa', 'en'), 'Tight Margin / Operational Pressure');
+  assert.equal(tr('Matriz de Escenarios 4×4', 'en'), '4×4 Scenario Matrix');
+  assert.equal(tr('Matriz de Escenarios 4x4', 'en'), '4x4 Scenario Matrix');
+  assert.equal(tr('MÉTRICA OPERATIVA / FINANCIERA', 'en'), 'OPERATIONAL / FINANCIAL METRIC');
+  assert.equal(tr('Beneficio Neto Estimado', 'en'), 'Estimated Net Profit');
+  assert.equal(tr('TCE Neto Diario', 'en'), 'Daily Net TCE');
+  assert.equal(tr('Flete de Venta ($/MT)', 'en'), 'Selling Freight ($/MT)');
+  assert.equal(tr('Margen Neto Comercial (%)', 'en'), 'Commercial Net Margin (%)');
+  assert.equal(tr('Tiempo Total de Viaje', 'en'), 'Total Voyage Time');
+  assert.equal(tr('Buffer de Laycan (días)', 'en'), 'Laycan Buffer (days)');
+  assert.equal(tr('Flete de Seguridad Sugerido', 'en'), 'Suggested Safety Freight');
+
+  // Commercial Recommendations Engine (DSS Algorithm)
+  assert.equal(tr('Sin Exposición a Demurrage', 'en'), 'No Demurrage Exposure');
+  assert.equal(tr('Ventana de Laycan Protegida', 'en'), 'Protected Laycan Window');
+  assert.equal(tr('Operativa Portuaria Agilizada', 'en'), 'Streamlined Port Operations');
+  assert.equal(tr('Salud Financiera Validada', 'en'), 'Validated Financial Health');
+  assert.equal(tr('Confirmar ETA y N.O.R.', 'en'), 'Confirm ETA & N.O.R.');
+  assert.equal(tr('Validar Términos FIOST / SHINC', 'en'), 'Validate FIOST / SHINC Terms');
+  assert.equal(tr('Firmar C/P (Charter Party)', 'en'), 'Sign C/P (Charter Party)');
+
+  // 360° Diagnostics & Hija 16
+  assert.equal(tr('360° DIAGNOSTICS · REVISAR ANTES DE OFERTAR', 'en'), '360° DIAGNOSTICS · REVIEW BEFORE QUOTING');
+  assert.equal(tr('REVISAR ANTES DE OFERTAR', 'en'), 'REVIEW BEFORE QUOTING');
+  assert.equal(tr('CANAL (BAJAMAR - PLEAMAR)', 'en'), 'CHANNEL (LOW - HIGH TIDE)');
+  assert.equal(tr('Permitida', 'en'), 'Permitted');
+  assert.equal(tr('No permitida', 'en'), 'Not permitted');
+  assert.equal(tr('Consultando ficha oficial DataBridge Hija 16...', 'en'), 'Querying official DataBridge Hija 16 sheet...');
+
+  // Dynamic regex patterns
+  assert.equal(tr('Flete de Seguridad Mínimo: $28.50/MT', 'en'), 'Minimum Safety Freight: $28.50/MT');
+  assert.equal(tr('🎯 Confirmar ETA y N.O.R.', 'en'), '🎯 Confirm ETA & N.O.R.');
+  assert.equal(tr('⚠️ Validar Términos FIOST / SHINC', 'en'), '⚠️ Validate FIOST / SHINC Terms');
+  assert.equal(tr('📝 Firmar C/P (Charter Party)', 'en'), '📝 Sign C/P (Charter Party)');
+  assert.equal(tr('Verificado: 2026-12-29', 'en'), 'Verified: 2026-12-29');
+  assert.equal(tr('Fuente: DataBridge Hija 16 V2.0', 'en'), 'Source: DataBridge Hija 16 V2.0');
+  assert.equal(
+    tr('Atención: Exposición portuaria elevada (72.5%). Riesgo de demoras.', 'en'),
+    'Warning: High port exposure (72.5%). Riesgo de demoras.'
+  );
+
+  // Port restrictions split nodes & cost warning
+  assert.equal(tr('(Canal pleamar) · bajamar 10.50 m', 'en'), '(High tide channel) · low tide 10.50 m');
+  assert.equal(tr('+0.50 días', 'en'), '+0.50 days');
+  assert.equal(tr('2 días', 'en'), '2 days');
+  assert.equal(
+    tr('Consumo de combustible supera el 25% del total de gastos (31.2%). Puedes continuar y generar el informe.', 'en'),
+    'Fuel consumption exceeds 25% of total expenses (31.2%). You may proceed and generate the report.'
+  );
+
+  // Compound Clause Generator & Fixture Recap paragraph
+  const compoundEs = 'Escenario preventivo para POD (Sousse): reservar +2 días por demora portuaria y +5% de bunker. Sugerencia: incorporar BAF y definir WWD/WIPON-WIBON antes de cerrar el Fixture Recap. Restricciones H16: POD Sousse: sin navegación nocturna. Prever pérdida de turno de practicaje y NOR WIBON/WIPON. POD Sousse: buffer operativo de +0.50 días incluido en el escenario base y de estrés. POD Sousse: ventana de marea obligatoria. Incluir "time lost waiting for tide to count as laytime" (o excluirlo si el riesgo es del armador). POD Sousse: agua de densidad 1.025 t/m³ — declarar calado de llegada corregido por FWA.';
+  const compoundEnExpected = 'Preventive scenario for POD (Sousse): reserve +2 days for port delay and +5% bunker. Suggestion: include BAF and define WWD/WIPON-WIBON before closing the Fixture Recap. H16 Restrictions: POD Sousse: no night navigation. Expect loss of pilotage turn and WIBON/WIPON NOR. POD Sousse: operational buffer of +0.50 days included in base and stress scenarios. POD Sousse: mandatory tidal window. Include "time lost waiting for tide to count as laytime" (or exclude it if risk is for owners\' account). POD Sousse: water density 1.025 t/m³ — declare arrival draft corrected for FWA.';
+  assert.equal(tr(compoundEs, 'en'), compoundEnExpected);
+
+  // Specific port exposure pattern precedence over generic fallback
+  const fullExposureEs = 'Atención: Exposición portuaria elevada (71.4%). El buque pasa más tiempo en puerto que navegando, aumentando costes operativos y riesgo de congestión.';
+  assert.equal(
+    tr(fullExposureEs, 'en'),
+    'Warning: High port exposure (71.4%). Vessel spends more time in port than sailing, increasing operating costs and congestion risk.'
+  );
+
+  // Preserve Spanish intact
+  const spanishChecks = [
+    'SITUACIÓN ACTUAL (BASE)',
+    'ESCENARIO ÓPTIMO',
+    'Margen Ajustado / Presión Operativa',
+    'Matriz de Escenarios 4x4',
+    'TCE Neto Diario',
+    'Ventana de Laycan Protegida',
+    'Confirmar ETA y N.O.R.',
+    'Validar Términos FIOST / SHINC',
+    'Firmar C/P (Charter Party)',
+    '360° DIAGNOSTICS · REVISAR ANTES DE OFERTAR',
+    'REVISAR ANTES DE OFERTAR',
+    'Permitida',
+    'Consultando ficha oficial DataBridge Hija 16...',
+    'Flete de Seguridad Mínimo: $28.50/MT',
+    'Atención: Exposición portuaria elevada (72.5%). Riesgo de demoras.',
+    '(Canal pleamar) · bajamar 10.50 m',
+    '+0.50 días',
+    'Consumo de combustible supera el 25% del total de gastos (31.2%). Puedes continuar y generar el informe.',
+    compoundEs
+  ];
+  for (const esStr of spanishChecks) {
+    assert.equal(tr(esStr, 'es'), esStr, `Spanish mode must preserve "${esStr}" intact`);
+  }
+});
+
+

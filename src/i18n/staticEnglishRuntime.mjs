@@ -1048,18 +1048,24 @@ const SUPPLEMENTAL_DICT = {
   'POSICIONAMIENTO ÓPTIMO': 'OPTIMAL POSITIONING',
   'ESCENARIO RIESGO': 'RISK SCENARIO',
   'ESCENARIO ALERTA': 'ALERT SCENARIO',
+  'ESCENARIO ÓPTIMO': 'OPTIMAL SCENARIO',
   'Margen Ajustado / Tensión Operativa': 'Tight Margin / Operational Tension',
+  'Margen Ajustado / Presión Operativa': 'Tight Margin / Operational Pressure',
   'Beneficio Neto': 'Net Profit',
   'TCE ($/día)': 'TCE ($/day)',
+  'TCE Neto Diario': 'Daily Net TCE',
   'Flete de Venta': 'Selling Freight',
+  'Flete de Venta ($/MT)': 'Selling Freight ($/MT)',
   'Margen Neto': 'Net Margin',
   'Tiempo en Puerto': 'Port Time',
+  'Tiempo Total de Viaje': 'Total Voyage Time',
   'Buffer Laycan': 'Laycan Buffer',
   'Coste Búnker': 'Bunker Cost',
 
   // DSS — Comparativa y Matriz 4×4
   'Comparativa de Escenarios: Situación Actual vs': 'Scenario Comparison: Current Situation vs',
   'Matriz de Escenarios 4×4': '4×4 Scenario Matrix',
+  'Matriz de Escenarios 4x4': '4x4 Scenario Matrix',
   'FRENTE A FRENTE': 'HEAD TO HEAD',
   'MATRIZ COMPLETA': 'FULL MATRIX',
   'Análisis cara a cara de desviaciones operativas, financieras y de plancha.': 'Side-by-side analysis of operational, financial, and laytime deviations.',
@@ -1099,6 +1105,7 @@ const SUPPLEMENTAL_DICT = {
   'Días en Puerto (Port Days)': 'Port Days',
   'Buffer de Laycan (días)': 'Laycan Buffer (days)',
   'Flete de Seguridad Requerido': 'Required Safety Freight',
+  'Flete de Seguridad Sugerido': 'Suggested Safety Freight',
 
   // DSS — Motor de Recomendaciones y Distribución de Tiempo
   'Motor de Recomendaciones Comerciales (Algoritmo DSS)': 'Commercial Recommendations Engine (DSS Algorithm)',
@@ -1111,10 +1118,14 @@ const SUPPLEMENTAL_DICT = {
   'CLÁUSULA RECOMENDADA': 'RECOMMENDED CLAUSE',
   'COMERCIAL': 'COMMERCIAL',
   'Ventana de Laycan con Margen Moderado': 'Laycan Window with Moderate Margin',
+  'Ventana de Laycan Protegida': 'Protected Laycan Window',
+  'Confirmar ETA y N.O.R.': 'Confirm ETA & N.O.R.',
+  'Validar Términos FIOST / SHINC': 'Validate FIOST / SHINC Terms',
+  'Firmar C/P (Charter Party)': 'Sign C/P (Charter Party)',
   'Seguimiento de ETA y Avisos N.O.R.': 'ETA Tracking & N.O.R. Notices',
   'Riesgo de Demora y Congestión Portuaria': 'Port Delay & Congestion Risk',
   'Aumentar Ritmo bajo FIOST / SSHINC': 'Increase Rate under FIOST / SSHINC',
-  'Salud Financiera Validada': 'Financial Health Validated',
+  'Salud Financiera Validada': 'Validated Financial Health',
   'Firmar CP (Charter Party)': 'Sign CP (Charter Party)',
   'Distribución de Tiempo Operativo (Puerto vs Navegación)': 'Operational Time Distribution (Port vs Sailing)',
   'Exposición portuaria (Port Days) frente a días efectivos de navegación (Sea Days).': 'Port exposure (Port Days) vs effective sailing days (Sea Days).',
@@ -1153,6 +1164,8 @@ const SUPPLEMENTAL_DICT = {
   // Diagnóstico 360° — Titular y Nodos Partidos
   'DIAGNÓSTICO 360° · RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': '360° DIAGNOSTICS · LOSS RISK · FIX BEFORE QUOTING',
   'DIAGNÓSTICO 360º · RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': '360° DIAGNOSTICS · LOSS RISK · FIX BEFORE QUOTING',
+  '360° DIAGNOSTICS · REVISAR ANTES DE OFERTAR': '360° DIAGNOSTICS · REVIEW BEFORE QUOTING',
+  'REVISAR ANTES DE OFERTAR': 'REVIEW BEFORE QUOTING',
   'RIESGO DE PÉRDIDA · CORREGIR ANTES DE OFERTAR': 'LOSS RISK · FIX BEFORE QUOTING',
   'DIAGNÓSTICO 360° ·': '360° DIAGNOSTICS ·',
   'DIAGNÓSTICO 360º ·': '360° DIAGNOSTICS ·',
@@ -1423,7 +1436,10 @@ const SUPPLEMENTAL_DICT = {
   'DENSIDAD DE AGUA': 'WATER DENSITY',
   'UKC MÍNIMO': 'MIN UKC',
   'NAVEGACIÓN NOCTURNA': 'NIGHT NAVIGATION',
+  'Permitida': 'Permitted',
   'No permitida': 'Not permitted',
+  'Consultando ficha oficial DataBridge Hija 16...': 'Querying official DataBridge Hija 16 sheet...',
+  'Restricciones H16:': 'H16 Restrictions:',
   'REQUERIMIENTO DE GRÚAS': 'CRANE REQUIREMENTS',
   'No requiere grúas propias (Gearless admitido)': 'No ship cranes required (Gearless accepted)',
   'Calado:': 'Draft:',
@@ -1928,10 +1944,25 @@ export const DYNAMIC_EN_PATTERNS = [
     regex: /^([^\w\s]*\s*)Seguimiento de ETA y Avisos N\.O\.R\.$/i,
     replace: (_m, prefix) => `${prefix}ETA Tracking & N.O.R. Notices`
   },
+  // ^([^\w\s]*\s*)Confirmar ETA y N.O.R.$
+  {
+    regex: /^([^\w\s]*\s*)Confirmar ETA y N\.O\.R\.$/i,
+    replace: (_m, prefix) => `${prefix}Confirm ETA & N.O.R.`
+  },
+  // ^([^\w\s]*\s*)Validar Términos FIOST / SHINC$
+  {
+    regex: /^([^\w\s]*\s*)Validar Términos FIOST \/ SHINC$/i,
+    replace: (_m, prefix) => `${prefix}Validate FIOST / SHINC Terms`
+  },
   // ^([^\w\s]*\s*)Aumentar Ritmo bajo FIOST / SSHINC$
   {
     regex: /^([^\w\s]*\s*)Aumentar Ritmo bajo FIOST \/ SSHINC$/i,
     replace: (_m, prefix) => `${prefix}Increase Rate under FIOST / SSHINC`
+  },
+  // ^([^\w\s]*\s*)Firmar C/P (Charter Party)$
+  {
+    regex: /^([^\w\s]*\s*)Firmar C\/P \(Charter Party\)$/i,
+    replace: (_m, prefix) => `${prefix}Sign C/P (Charter Party)`
   },
   // ^([^\w\s]*\s*)Firmar CP (Charter Party)$
   {
@@ -1949,6 +1980,11 @@ export const DYNAMIC_EN_PATTERNS = [
     replace: (_m, hasAtencion, pct) => hasAtencion
       ? `Warning: High port exposure (${pct}). Vessel spends more time in port than sailing, increasing operating costs and congestion risk.`
       : `High port exposure (${pct}). Vessel spends more time in port than sailing, increasing operating costs and congestion risk.`
+  },
+  // ^Atención:\s*Exposición portuaria elevada\s*\((.+?)\)\.\s*(.+)$
+  {
+    regex: /^Atención:\s*Exposición portuaria elevada\s*\((.+?)\)\.\s*(.+)$/i,
+    replace: (_m, p1, p2) => `Warning: High port exposure (${p1}). ${p2}`
   },
   // ^Espera estimada:\s*(.+)$ ➔ Estimated wait: $1
   {
@@ -2686,6 +2722,56 @@ export const DYNAMIC_EN_PATTERNS = [
   {
     regex: /^Riesgo climático detectado en\s+(.+?),\s*con oleaje previsto de hasta\s+(.+?)\.\s*Sugerencia:\s*añadir cláusula WWD \(Weather Working Days\) estricta, protección WIPON\/WIBON y BAF para absorber la variación del bunker\.?$/i,
     replace: (_m, p1, p2) => `Weather risk detected at ${p1}, with forecast swell up to ${p2}. Suggestion: add strict WWD (Weather Working Days) clause, WIPON/WIBON protection, and BAF to absorb bunker variation.`
+  },
+
+  // Nodos partidos de Port Restrictions:
+  {
+    regex: /^\(Canal pleamar\)\s*·\s*bajamar\s+(.+)$/i,
+    replace: '(High tide channel) · low tide $1'
+  },
+  {
+    regex: /^([+-]?[\d.,]+)\s+días$/i,
+    replace: '$1 days'
+  },
+
+  // Aviso de peso de combustible (COST WARNING: HIGH BUNKER WEIGHT):
+  {
+    regex: /^([^\w\s]*\s*)Consumo de combustible supera el\s+([\d.,]+%)\s+del total de gastos\s*\(([\d.,]+%)\)\.\s*Puedes continuar y generar el informe\.?$/i,
+    replace: '$1Fuel consumption exceeds $2 of total expenses ($3). You may proceed and generate the report.'
+  },
+
+  // Párrafo compuesto de CLAUSE GENERATOR · FIXTURE RECAP (escenario preventivo / climático + Restricciones H16:)
+  {
+    regex: /^([\s\S]*?(?:Escenario preventivo para|Riesgo climático detectado en|Restricciones H16:|sin navegaci[oó]n nocturna|buffer operativo de\s+[+-]?[\d.,]+\s+días incluido|ventana de marea obligatoria|agua de densidad\s+[\d.,]+\s*t\/m)[\s\S]*)$/i,
+    replace: (text) => {
+      let res = text;
+      res = res.replace(
+        /Escenario preventivo para\s+(.+?):\s*reservar\s+([+-]?[\d.,]+)\s+días por demora portuaria y\s+([+-]?[\d.,]+%)\s+de bunker\.\s*Sugerencia:\s*incorporar BAF y definir WWD\/WIPON-WIBON antes de cerrar el Fixture Recap\.?/gi,
+        (_m, p, d, b) => `Preventive scenario for ${p}: reserve ${d.startsWith('+') ? d : '+' + d} days for port delay and ${b.startsWith('+') ? b : '+' + b} bunker. Suggestion: include BAF and define WWD/WIPON-WIBON before closing the Fixture Recap.`
+      );
+      res = res.replace(
+        /Riesgo climático detectado en\s+(.+?)(?:,\s*con oleaje previsto de hasta\s+([\d.,]+\s*m))?\.\s*Sugerencia:\s*añadir cláusula WWD \(Weather Working Days\) estricta, protección WIPON\/WIBON y BAF para absorber la variación del bunker\.?/gi,
+        (_m, p, w) => `Weather risk detected at ${p}${w ? `, with forecast swell up to ${w}` : ''}. Suggestion: add strict WWD (Weather Working Days) clause, WIPON/WIBON protection, and BAF to absorb bunker variation.`
+      );
+      res = res.replace(/\bRestricciones H16:/gi, 'H16 Restrictions:');
+      res = res.replace(
+        /sin navegaci[oó]n nocturna\.\s*Prever p[eé]rdida de turno de practicaje y NOR WIBON\/WIPON\.?/gi,
+        'no night navigation. Expect loss of pilotage turn and WIBON/WIPON NOR.'
+      );
+      res = res.replace(
+        /buffer operativo de\s+([+-]?[\d.,]+)\s+días incluido en el escenario base y de estr[eé]s\.?/gi,
+        (_m, days) => `operational buffer of ${days} days included in base and stress scenarios.`
+      );
+      res = res.replace(
+        /ventana de marea obligatoria\.\s*Incluir\s*"time lost waiting for tide to count as laytime"\s*\(o excluirlo si el riesgo es del armador\)\.?/gi,
+        'mandatory tidal window. Include "time lost waiting for tide to count as laytime" (or exclude it if risk is for owners\' account).'
+      );
+      res = res.replace(
+        /agua de densidad\s+([\d.,]+)\s*t\/m[³3]\s*—\s*declarar calado de llegada corregido por FWA\.?/gi,
+        (_m, dens) => `water density ${dens} t/m³ — declare arrival draft corrected for FWA.`
+      );
+      return res;
+    }
   },
 
   // Portal Armador (OWN) Dynamic Patterns

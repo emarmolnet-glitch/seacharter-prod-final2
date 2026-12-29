@@ -845,9 +845,18 @@
         }
         const currentReference = extractCurrentVoyageReference();
         const targetUrl = buildEcosystemUrl(baseUrl, currentReference);
+        let finalUrl = targetUrl;
+        try {
+            const activeLang = typeof globalObject.getActiveLanguage === 'function'
+                ? globalObject.getActiveLanguage()
+                : (typeof globalObject.localStorage !== 'undefined' ? (globalObject.localStorage.getItem('seacharter_lang') || globalObject.localStorage.getItem('rodahmar_lang') || 'es') : 'es');
+            const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+            const sep = targetUrl.includes('?') ? '&' : '?';
+            finalUrl = targetUrl.includes('lang=') ? targetUrl.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${targetUrl}${sep}lang=${normalizedLang}`;
+        } catch (_) {}
         if (event?.currentTarget) {
-            event.currentTarget.setAttribute('href', targetUrl);
-            event.currentTarget.href = targetUrl;
+            event.currentTarget.setAttribute('href', finalUrl);
+            event.currentTarget.href = finalUrl;
         }
         if (typeof globalObject.closeMobileSessionMenu === 'function') {
             setTimeout(globalObject.closeMobileSessionMenu, 0);
@@ -867,7 +876,18 @@
             }
         }
         if (landCharterLink) {
-            landCharterLink.setAttribute('href', buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef));
+            const lcBase = buildEcosystemUrl('https://landchartercorepro.netlify.app/', currentRef);
+            try {
+                const activeLang = typeof globalObject.getActiveLanguage === 'function'
+                    ? globalObject.getActiveLanguage()
+                    : (typeof globalObject.localStorage !== 'undefined' ? (globalObject.localStorage.getItem('seacharter_lang') || globalObject.localStorage.getItem('rodahmar_lang') || 'es') : 'es');
+                const normalizedLang = String(activeLang || '').toLowerCase().startsWith('en') ? 'en' : 'es';
+                const sep = lcBase.includes('?') ? '&' : '?';
+                const finalLc = lcBase.includes('lang=') ? lcBase.replace(/([?&]lang=)[^&#]*/i, `$1${normalizedLang}`) : `${lcBase}${sep}lang=${normalizedLang}`;
+                landCharterLink.setAttribute('href', finalLc);
+            } catch (_) {
+                landCharterLink.setAttribute('href', lcBase);
+            }
         }
     }
 
