@@ -38172,7 +38172,10 @@ function createRouteAnchorElement(type) {
                 const bInq = document.getElementById('owner-badge-vetting');
                 if (bInq) {
                     if (this.badges.unreadInquiriesCount > 0) {
-                        bInq.textContent = `+${this.badges.unreadInquiriesCount} ${this.badges.unreadInquiriesCount === 1 ? 'nueva' : 'nuevas'}`;
+                        const isEn = typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en'));
+                        const isFr = typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'fr' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'fr'));
+                        const suffix = isFr ? 'nouvelles' : (isEn ? 'new' : (this.badges.unreadInquiriesCount === 1 ? 'nueva' : 'nuevas'));
+                        bInq.textContent = `+${this.badges.unreadInquiriesCount} ${suffix}`;
                         bInq.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0';
                         bInq.style.setProperty('display', 'inline-flex');
                         bInq.classList.remove('hidden');
@@ -38533,7 +38536,10 @@ function createRouteAnchorElement(type) {
                             const unread = window.OwnerPortalBridge?.badges?.unreadInquiriesCount || 0;
                             const pending = window.OwnerPortalBridge?.badges?.pendingInquiriesCount || 0;
                             if (unread > 0) {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0" style="display:inline-flex;">+${unread} ${unread === 1 ? 'nueva' : 'nuevas'}</span>`;
+                                const isEn = typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'en' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'en'));
+                                const isFr = typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ === 'fr' || (typeof getActiveLanguage === 'function' && getActiveLanguage() === 'fr'));
+                                const suffix = isFr ? 'nouvelles' : (isEn ? 'new' : (unread === 1 ? 'nueva' : 'nuevas'));
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0" style="display:inline-flex;">+${unread} ${suffix}</span>`;
                             } else if (pending > 0) {
                                 badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0" style="display:inline-flex;">${pending}</span>`;
                             } else {
