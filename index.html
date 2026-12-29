@@ -23410,6 +23410,13 @@
             "Estiba & Cargo Plan (H18)": { es: "Estiba & Cargo Plan (H18)", en: "Stowage & Cargo Plan (H18)", fr: "Arrimage & Plan de Chargement (H18)" },
             "PORTAL ARMADOR": { es: "PORTAL ARMADOR", en: "SHIPOWNER PORTAL", fr: "PORTAIL ARMATEUR" },
             "PORTAL CARGADOR": { es: "PORTAL CARGADOR", en: "CHARTERER PORTAL", fr: "PORTAIL AFFRÉTEUR" },
+            "OPERATIVA CARGADOR": { es: "OPERATIVA CARGADOR", en: "CHARTERER OPERATIONS", fr: "OPÉRATION AFFRÉTEUR" },
+            "Operativa Cargador": { es: "Operativa Cargador", en: "Charterer Operations", fr: "Opération Affréteur" },
+            "FONCTIONNEMENT DU CHARGEUR": { es: "OPERATIVA CARGADOR", en: "CHARTERER OPERATIONS", fr: "OPÉRATION AFFRÉTEUR" },
+            "Mi Expediente KYC": { es: "Mi Expediente KYC", en: "My KYC Dossier", fr: "Mon Dossier KYC" },
+            "Mis Cargas & Respuestas": { es: "Mis Cargas & Respuestas", en: "My Cargoes & Quotes", fr: "Mes Cargaisons & Réponses" },
+            "Radar de Tonelaje (POL)": { es: "Radar de Tonelaje (POL)", en: "Tonnage Radar (POL)", fr: "Radar de tonnage (POL)" },
+            "Récapituler l'historique": { es: "Historial de Recaps", en: "Recaps History", fr: "Historique des Recaps" },
             "MESA BRÓKER": { es: "MESA BRÓKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
             "MESA BROKER": { es: "MESA BROKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
             "BROKER DESK": { es: "MESA BRÓKER", en: "BROKER DESK", fr: "BUREAU COURTIER" },
@@ -38280,7 +38287,8 @@ function createRouteAnchorElement(type) {
                         bKyc.style.display = 'inline-flex';
                         bKyc.classList.remove('hidden');
                     } else {
-                        bKyc.textContent = 'Pendiente';
+                        const curL = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' && getActiveLanguage()))) || 'es';
+                        bKyc.textContent = curL === 'fr' ? 'En attente' : (curL === 'en' ? 'Pending' : 'Pendiente');
                         bKyc.className = 'sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0';
                         bKyc.style.display = 'inline-flex';
                         bKyc.classList.remove('hidden');
@@ -38595,7 +38603,7 @@ function createRouteAnchorElement(type) {
                     // =================================================================
                     const opHeader = document.createElement('div');
                     opHeader.className = 'sidebar-section-kicker px-2 pt-1.5 pb-1 text-[10px] font-black uppercase text-slate-400 tracking-wider select-none';
-                    opHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">Operativa Cargador</span>`;
+                    opHeader.innerHTML = `<span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'}">${getLocalizedModuleLabel('Operativa Cargador')}</span>`;
                     tabs.appendChild(opHeader);
 
                     const opNav = document.createElement('div');
@@ -38656,7 +38664,9 @@ function createRouteAnchorElement(type) {
                             } else if (lvl === 1) {
                                 badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300 shrink-0">Nivel 1</span>`;
                             } else {
-                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">Pendiente</span>`;
+                                const curL = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof getActiveLanguage === 'function' && getActiveLanguage()))) || 'es';
+                                const kycPendingText = curL === 'fr' ? 'En attente' : (curL === 'en' ? 'Pending' : 'Pendiente');
+                                badgeMarkup = `<span id="${item.badgeId}" class="sidebar-badge ml-auto px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">${kycPendingText}</span>`;
                             }
                         } else if (item.id === 'radar') {
                             badgeMarkup = '';

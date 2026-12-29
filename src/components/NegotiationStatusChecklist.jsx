@@ -6,6 +6,7 @@
 
 import React, { useMemo } from 'react';
 import { buildNegotiationChecklist } from '../utils/negotiationChecklist.mjs';
+import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 
 /**
  * Resolves a clean commercial reference for the dossier header.
@@ -30,6 +31,8 @@ export default function NegotiationStatusChecklist({
   onDownloadMandate = null,
   className = '',
 }) {
+  const { lang } = useCommercialPortalLang();
+
   // Compute checklist state deterministically
   const checklist = useMemo(() => {
     return buildNegotiationChecklist({
@@ -83,7 +86,7 @@ export default function NegotiationStatusChecklist({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-black uppercase tracking-wider text-indigo-900 bg-indigo-100/80 px-2 py-0.5 rounded-md border border-indigo-200">
-                  Paso {currentStepNumber}/{totalSteps}
+                  {lang === 'fr' ? `ÉTAPE ${currentStepNumber}/${totalSteps}` : `${tPortal('Paso', lang)} ${currentStepNumber}/${totalSteps}`}
                 </span>
                 {reference && (
                   <span className="font-mono text-[11px] font-black text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-300">
@@ -92,7 +95,7 @@ export default function NegotiationStatusChecklist({
                 )}
               </div>
               <h4 className={`font-black text-slate-900 truncate mt-0.5 ${compact ? 'text-xs' : 'text-sm'}`}>
-                {currentStageLabel}
+                {tPortal(currentStageLabel, lang)}
               </h4>
             </div>
           </div>
@@ -105,7 +108,7 @@ export default function NegotiationStatusChecklist({
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black bg-emerald-700 text-white shadow-xs border border-emerald-800 animate-pulse"
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-300 animate-ping"></span>
-                <span>TU TURNO</span>
+                <span>{tPortal('TU TURNO', lang)}</span>
               </span>
             ) : isClosedFixed ? (
               <span
@@ -113,7 +116,7 @@ export default function NegotiationStatusChecklist({
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black bg-emerald-700 text-white shadow-xs border border-emerald-800"
               >
                 <i className="fa-solid fa-check-double text-emerald-200 text-[10px]"></i>
-                <span>CERRADO · FIXED</span>
+                <span>{tPortal('CERRADO · FIXED', lang)}</span>
               </span>
             ) : (
               <span
@@ -121,7 +124,7 @@ export default function NegotiationStatusChecklist({
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-200 text-slate-800 border border-slate-300"
               >
                 <i className="fa-regular fa-clock text-slate-500 text-[10px]"></i>
-                <span>ESPERANDO CONTRAPARTE</span>
+                <span>{tPortal('ESPERANDO CONTRAPARTE', lang)}</span>
               </span>
             )}
           </div>
@@ -130,8 +133,8 @@ export default function NegotiationStatusChecklist({
         {/* Barra de Progreso Visual */}
         <div className="mt-3 space-y-1">
           <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
-            <span>Progreso del Expediente</span>
-            <span>{completedCount} de {totalSteps} hitos completados</span>
+            <span>{tPortal('Progreso del Expediente', lang)}</span>
+            <span>{lang === 'fr' ? `${completedCount} sur ${totalSteps} jalons complétés` : `${completedCount} de ${totalSteps} hitos completados`}</span>
           </div>
           <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
             <div
@@ -152,8 +155,8 @@ export default function NegotiationStatusChecklist({
           <div className="mt-2.5 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200/90 flex items-start gap-2 text-xs">
             <i className="fa-solid fa-arrow-right text-indigo-700 mt-0.5 shrink-0 text-[11px]"></i>
             <div className="min-w-0 flex-1">
-              <strong className="text-indigo-950 font-black mr-1">Próxima Acción:</strong>
-              <span className="text-indigo-900 font-medium">{nextActionLabel}</span>
+              <strong className="text-indigo-950 font-black mr-1">{tPortal('Próxima Acción:', lang)}</strong>
+              <span className="text-indigo-900 font-medium">{tPortal(nextActionLabel, lang)}</span>
             </div>
           </div>
         )}
@@ -224,7 +227,7 @@ export default function NegotiationStatusChecklist({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-black text-slate-900">
-                      {step.id}. {step.label}
+                      {step.id}. {tPortal(step.label, lang)}
                     </span>
                     {step.badge && (
                       <span
@@ -240,12 +243,12 @@ export default function NegotiationStatusChecklist({
                             : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}
                       >
-                        {step.badge}
+                        {tPortal(step.badge, lang)}
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug truncate" title={step.detail}>
-                    {step.detail}
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug truncate" title={tPortal(step.detail, lang)}>
+                    {tPortal(step.detail, lang)}
                   </p>
                 </div>
               </div>

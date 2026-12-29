@@ -4447,7 +4447,7 @@ Departamento de Fletamentos
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Estado Oficial de Cumplimiento
+                      {tPortal('Estado Oficial de Cumplimiento', lang)}
                     </span>
                     <h2 className="text-base font-bold text-slate-900 mt-1">
                       {tPortal('Bóveda KYC & Verificación DataBridge', lang)}
@@ -4466,7 +4466,7 @@ Departamento de Fletamentos
                       className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <span className={isSyncingKyc ? 'animate-spin' : ''}>🔄</span>
-                      <span>Sincronizar Estado KYC</span>
+                      <span>{tPortal('Sincronizar Estado KYC', lang)}</span>
                     </button>
 
                     <button
@@ -4476,7 +4476,7 @@ Departamento de Fletamentos
                       className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <span>📄</span>
-                      <span>Subir / Actualizar Documentación</span>
+                      <span>{tPortal('Subir / Actualizar Documentación', lang)}</span>
                     </button>
                   </div>
                 </div>
@@ -4506,7 +4506,7 @@ Departamento de Fletamentos
               {/* Ficha Mercantil Registrada */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4">
-                  Datos Corporativos Verificados
+                  {tPortal('Datos Corporativos Verificados', lang)}
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
@@ -4517,7 +4517,7 @@ Departamento de Fletamentos
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                     <span className="block text-[10px] font-bold text-slate-500 uppercase">NIF / CIF / VAT</span>
-                    <strong className="block text-slate-900 font-mono font-bold mt-1">{company.taxIdVat || 'No especificado'}</strong>
+                    <strong className="block text-slate-900 font-mono font-bold mt-1">{company.taxIdVat || tPortal('No especificado', lang)}</strong>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
@@ -4527,17 +4527,17 @@ Departamento de Fletamentos
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                     <span className="block text-[10px] font-bold text-slate-500 uppercase">Domicilio Fiscal</span>
-                    <span className="block text-slate-700 mt-1">{company.fiscalAddress || 'Registrado en expediente'}</span>
+                    <span className="block text-slate-700 mt-1">{company.fiscalAddress || tPortal('Registrado en expediente', lang)}</span>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                     <span className="block text-[10px] font-bold text-slate-500 uppercase">Email Corporativo</span>
-                    <span className="block text-slate-700 mt-1">{company.contactEmail || 'No informado'}</span>
+                    <span className="block text-slate-700 mt-1">{company.contactEmail || tPortal('No informado', lang)}</span>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                     <span className="block text-[10px] font-bold text-slate-500 uppercase">Vigencia Documental</span>
-                    <span className="block text-slate-700 mt-1">{company.kycValidUntil || 'Pendiente de auditoría'}</span>
+                    <span className="block text-slate-700 mt-1">{company.kycValidUntil || tPortal('Pendiente de auditoría', lang)}</span>
                   </div>
                 </div>
               </div>
