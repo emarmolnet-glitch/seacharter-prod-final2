@@ -91,6 +91,11 @@ import {
   formatUnifiedOffersBadge,
   isOfferActiveOnFixture,
 } from '../utils/cargoOfferMatchingHelper.mjs';
+import {
+  notifiedEventIds,
+  registrarEventoNotificado,
+  lanzarAlertaProactivaMadre,
+} from '../utils/madreProactiveBridge.js';
 export {
   resolveMaritimeLegGeometry,
   normalizeCargoRef,
@@ -898,7 +903,87 @@ export function updateFixturePdaStatus(fixtureId, leg, status, meta = {}, userId
   return all[fixKey];
 }
 
-export function getFixturePdaStatus(fixtureId, leg, userId) {
+export function extractBackendPdasFromFixture(f, brokerUserId = '') {
+  if (!f) return { pdas: [], count: 0, polPdas: [], podPdas: [], minAmount: 0, maxAmount: 0, latestPdaTs: 0, latestAmount: 0, latestPda: null };
+
+  let timelineEvents = [];
+  try {
+    timelineEvents = Array.isArray(f.timeline_events_json)
+      ? f.timeline_events_json
+      : (typeof f.timeline_events_json === 'string' ? JSON.parse(f.timeline_events_json || '[]') : []);
+  } catch (_) {}
+
+  const pdas = timelineEvents.filter((ev) => ev && (ev.type === 'PDA_QUOTE_SUBMITTED' || ev.event_type === 'PDA_QUOTE_SUBMITTED'));
+
+  // Incorporar también PDAs recibidas guardadas localmente para este fixture
+  if (brokerUserId && f.id) {
+    try {
+      const localData = getPdasForFixture(f.id, brokerUserId);
+      if (Array.isArray(localData?.pdas)) {
+        for (const lp of localData.pdas) {
+          const lpAmt = Number(lp.amount || lp.amountUsd || 0);
+          if (lpAmt > 0) {
+            const alreadyIn = pdas.some((p) => {
+              const pAmt = Number(p.total_pda_usd || p.amount || 0);
+              return Math.abs(pAmt - lpAmt) < 0.01;
+            });
+            if (!alreadyIn) {
+              pdas.push({
+                type: 'PDA_QUOTE_SUBMITTED',
+                total_pda_usd: lpAmt,
+                amount: lpAmt,
+                port_role: lp.leg === 'ORIGIN' ? 'POL' : 'POD',
+                port: lp.leg === 'ORIGIN' ? (f.load_port || 'POL') : (f.discharge_port || 'POD'),
+                agency_name: lp.agentName || 'Agente Portuario',
+                submitted_at: lp.submitted_at || lp.created_at || lp.date || new Date().toISOString(),
+              });
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const polPdas = pdas.filter((p) => {
+    const role = String(p.port_role || p.leg || '').toUpperCase();
+    return role === 'POL' || role === 'ORIGIN' || role === 'LOAD';
+  });
+  const podPdas = pdas.filter((p) => {
+    const role = String(p.port_role || p.leg || '').toUpperCase();
+    return role === 'POD' || role === 'DESTINATION' || role === 'DISCHARGE';
+  });
+
+  const amounts = pdas.map((p) => Number(p.total_pda_usd || p.amount || p.amount_usd || 0)).filter((n) => n > 0);
+  const minAmount = amounts.length > 0 ? Math.min(...amounts) : 0;
+  const maxAmount = amounts.length > 0 ? Math.max(...amounts) : 0;
+
+  let latestPdaTs = 0;
+  let latestAmount = 0;
+  let latestPda = null;
+
+  for (const p of pdas) {
+    const ts = new Date(p.submitted_at || p.at || p.created_at || 0).getTime();
+    if (ts > latestPdaTs) {
+      latestPdaTs = ts;
+      latestAmount = Number(p.total_pda_usd || p.amount || p.amount_usd || 0);
+      latestPda = p;
+    }
+  }
+
+  return {
+    pdas,
+    count: pdas.length,
+    polPdas,
+    podPdas,
+    minAmount,
+    maxAmount,
+    latestPdaTs,
+    latestAmount,
+    latestPda,
+  };
+}
+
+export function getFixturePdaStatus(fixtureId, leg, userId, pdaSummary = null) {
   const all = loadAllFixturePdas(userId);
   const fixKey = String(fixtureId);
   const fixtureData = all[fixKey] || { pdas: [], overrides: {} };
@@ -909,6 +994,12 @@ export function getFixturePdaStatus(fixtureId, leg, userId) {
   }
   if (fixtureData.pdas?.some((p) => p.leg === leg)) {
     return 'RECEIVED';
+  }
+  if (pdaSummary) {
+    const legPdas = leg === 'ORIGIN' ? pdaSummary.polPdas : pdaSummary.podPdas;
+    if (Array.isArray(legPdas) && legPdas.length > 0) {
+      return 'RECEIVED';
+    }
   }
   const explicitStatus = fixtureData.tracking?.[leg]?.status || fixtureData.status?.[leg];
   if (explicitStatus === 'REQUESTED') {
@@ -938,7 +1029,7 @@ export function saveBrokerFixtureLastOpened(map) {
   } catch (_) {}
 }
 
-export function computeFixtureUnreadStatus(f = {}, lastOpenedMap = {}, radarEventsMap = {}, brokerUserId = '') {
+export function computeFixtureUnreadStatus(f = {}, lastOpenedMap = {}, radarEventsMap = {}, brokerUserId = '', pdaSummary = null) {
   if (!f || !f.id) return { isUnread: false, timestamp: 0, badgeLabel: '' };
 
   const fixKey = String(f.id);
@@ -988,6 +1079,27 @@ export function computeFixtureUnreadStatus(f = {}, lastOpenedMap = {}, radarEven
   let latestPdaTs = 0;
   let latestPdaAmount = 0;
 
+  // 2.A. PDAs del backend (desde pdaSummary o f.timeline_events_json)
+  const backendPdas = pdaSummary?.pdas || (() => {
+    try {
+      const timelineEvents = Array.isArray(f.timeline_events_json)
+        ? f.timeline_events_json
+        : (typeof f.timeline_events_json === 'string' ? JSON.parse(f.timeline_events_json || '[]') : []);
+      return timelineEvents.filter((ev) => ev && (ev.type === 'PDA_QUOTE_SUBMITTED' || ev.event_type === 'PDA_QUOTE_SUBMITTED'));
+    } catch (_) {
+      return [];
+    }
+  })();
+
+  for (const p of backendPdas) {
+    const ts = new Date(p.submitted_at || p.at || p.created_at || 0).getTime();
+    if (ts > latestPdaTs) {
+      latestPdaTs = ts;
+      latestPdaAmount = Number(p.total_pda_usd || p.amount || p.amount_usd || 0);
+    }
+  }
+
+  // 2.B. PDAs de localStorage
   try {
     const pdaBundle = getPdasForFixture(f.id, brokerUserId);
     const pdasList = Array.isArray(pdaBundle?.pdas) ? pdaBundle.pdas : [];
@@ -2132,15 +2244,26 @@ export default function BrokerDeskWorkspace() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionNotice, setActionNotice] = useState(null);
 
-  // Sincronizar window.brokerUserId de inmediato para que el radar de MADRE lo recoja
-  useEffect(() => {
-    if (typeof window !== 'undefined' && brokerUserId) {
-      window.brokerUserId = brokerUserId;
-      if (typeof window.ejecutarCicloRadarMadre === 'function') {
-        window.ejecutarCicloRadarMadre().catch(() => {});
-      }
-    }
-  }, [brokerUserId]);
+  // Flash notice helper
+  const showNotice = useCallback((text, type = 'success') => {
+    setActionNotice({ text, type });
+    const cleanText = String(text ?? '');
+    notifyApp({
+      type,
+      message: cleanText,
+      title:
+        type === 'error'
+          ? 'Error en Mesa Bróker'
+          : type === 'warning'
+          ? 'Aviso Bróker'
+          : type === 'info'
+          ? 'Información Bróker'
+          : 'Operación Bróker'
+    });
+    setTimeout(() => {
+      setActionNotice(null);
+    }, 4500);
+  }, []);
 
   // State: KPIs & Fixtures
   const [kpis, setKpis] = useState({
@@ -2152,7 +2275,17 @@ export default function BrokerDeskWorkspace() {
   });
   const [fixtures, setFixtures] = useState([]);
   const [archivedFixtureIds, setArchivedFixtureIds] = useState(() => getBrokerArchivedFixtureIds(getActiveBrokerUserId()));
+
+  // Helper para determinar si un fixture está archivado (declarado estrictamente antes de unreadFixturesCount y filteredFixtures)
+  const isFixtureArchived = useCallback((f) => {
+    if (!f) return false;
+    const strId = String(f.id);
+    return archivedFixtureIds.includes(strId) || Boolean(f.archived);
+  }, [archivedFixtureIds]);
+
   const liveKpis = useMemo(() => computeKpisFromFixtures(fixtures, archivedFixtureIds), [fixtures, archivedFixtureIds]);
+  const [backendPdasByFixture, setBackendPdasByFixture] = useState({});
+  const sessionStartTsRef = useRef(Date.now());
   const [fixtureStatusFilter, setFixtureStatusFilter] = useState('ALL');
   const [isLoadingFixtures, setIsLoadingFixtures] = useState(false);
   const pdaVesselHydrationCache = useRef(new Map());
@@ -2407,6 +2540,12 @@ export default function BrokerDeskWorkspace() {
   const [drawerNotes, setDrawerNotes] = useState('');
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
 
+  // Fixture activo en el Drawer derecho
+  const drawerFixture = useMemo(() => {
+    if (!drawerFixtureId) return null;
+    return fixtures.find((f) => String(f.id) === String(drawerFixtureId)) || null;
+  }, [drawerFixtureId, fixtures]);
+
   // Novedades no leídas en fixtures y radar en tiempo real
   const [lastOpenedByFixture, setLastOpenedByFixture] = useState(() => loadBrokerFixtureLastOpened());
   const [radarUnreadEvents, setRadarUnreadEvents] = useState({});
@@ -2443,6 +2582,15 @@ export default function BrokerDeskWorkspace() {
       try {
         const events = e.detail?.events;
         if (!Array.isArray(events) || events.length === 0) return;
+
+        // Si algún evento recibido atañe a PDAs o cotizaciones, refrescar fixtures para cargar las nuevas proformas
+        const hasPdaEvent = events.some((ev) => {
+          const t = String(ev?.tipo || ev?.type || '').toLowerCase();
+          return t.includes('pda') || t.includes('proforma') || t.includes('quote');
+        });
+        if (hasPdaEvent) {
+          loadFixturesData();
+        }
 
         setRadarUnreadEvents((prev) => {
           const next = { ...prev };
@@ -2486,10 +2634,16 @@ export default function BrokerDeskWorkspace() {
     const map = {};
     for (const f of fixtures) {
       if (!f || !f.id) continue;
-      map[String(f.id)] = computeFixtureUnreadStatus(f, lastOpenedByFixture, radarUnreadEvents, brokerUserId);
+      map[String(f.id)] = computeFixtureUnreadStatus(
+        f,
+        lastOpenedByFixture,
+        radarUnreadEvents,
+        brokerUserId,
+        backendPdasByFixture[String(f.id)]
+      );
     }
     return map;
-  }, [fixtures, lastOpenedByFixture, radarUnreadEvents, brokerUserId]);
+  }, [fixtures, lastOpenedByFixture, radarUnreadEvents, brokerUserId, backendPdasByFixture]);
 
   const unreadFixturesCount = useMemo(() => {
     let count = 0;
@@ -2501,6 +2655,58 @@ export default function BrokerDeskWorkspace() {
     }
     return count;
   }, [fixtures, isFixtureArchived, unreadByFixture]);
+
+  // Filtered Fixtures (con novedades no leídas y ofertas aceptadas por cargador arriba del todo)
+  const filteredFixtures = useMemo(() => {
+    let list = fixtures;
+    if (fixtureStatusFilter === 'ARCHIVED') {
+      list = fixtures.filter((f) => isFixtureArchived(f));
+    } else {
+      // En 'ALL' y en fases activas, excluir los fixtures archivados
+      list = fixtures.filter((f) => !isFixtureArchived(f));
+
+      if (fixtureStatusFilter !== 'ALL') {
+        list = list.filter((f) => {
+          if (fixtureStatusFilter === 'ON_SUBS' && f.blind_status === 'broker_identified_unlocked') return true;
+          if (fixtureStatusFilter === 'FIRM_OFFER' && (f.blind_status === 'sent_blind' || f.blind_status === 'accepted_by_charterer')) return true;
+          return f.status === fixtureStatusFilter;
+        });
+      }
+    }
+
+    // Filtro rápido: "Solo con novedades"
+    if (onlyUnreadFilter) {
+      list = list.filter((f) => unreadByFixture[String(f.id)]?.isUnread);
+    }
+
+    return [...list].sort((a, b) => {
+      // 1. Novedades sin leer suben arriba del todo
+      const aUnread = unreadByFixture[String(a.id)]?.isUnread ? 1 : 0;
+      const bUnread = unreadByFixture[String(b.id)]?.isUnread ? 1 : 0;
+      if (aUnread !== bUnread) return bUnread - aUnread;
+
+      // 2. Ofertas aceptadas por cargador
+      const aAccepted = a.blind_status === 'accepted_by_charterer' ? 1 : 0;
+      const bAccepted = b.blind_status === 'accepted_by_charterer' ? 1 : 0;
+      if (aAccepted !== bAccepted) return bAccepted - aAccepted;
+
+      // 3. Orden cronológico descendente
+      return (new Date(b.created_at || b.updated_at || 0).getTime()) - (new Date(a.created_at || a.updated_at || 0).getTime());
+    });
+  }, [fixtures, fixtureStatusFilter, isFixtureArchived, onlyUnreadFilter, unreadByFixture]);
+
+  // Sincronizar window.brokerUserId de inmediato para que el radar de MADRE lo recoja
+  useEffect(() => {
+    if (typeof window !== 'undefined' && brokerUserId) {
+      window.brokerUserId = brokerUserId;
+      if (!window.globalViewMode || window.globalViewMode === 'default' || window.globalViewMode === 'unknown') {
+        window.globalViewMode = 'broker';
+      }
+      if (typeof window.ejecutarCicloRadarMadre === 'function') {
+        window.ejecutarCicloRadarMadre().catch(() => {});
+      }
+    }
+  }, [brokerUserId]);
 
   // Salto directo a la oferta en Pipeline Fixtures con foco visual temporal y apertura del Drawer
   const handleJumpToOffers = useCallback((targetOffers) => {
@@ -2527,11 +2733,7 @@ export default function BrokerDeskWorkspace() {
     }, 3200);
   }, []);
 
-  // Fixture activo en el Drawer derecho
-  const drawerFixture = useMemo(() => {
-    if (!drawerFixtureId) return null;
-    return fixtures.find((f) => String(f.id) === String(drawerFixtureId)) || null;
-  }, [drawerFixtureId, fixtures]);
+
 
   // Sincronizar notas y marcar como leído cuando cambia el fixture en el Drawer
   useEffect(() => {
@@ -3818,26 +4020,7 @@ export default function BrokerDeskWorkspace() {
     is_favorite: false,
   });
 
-  // Flash notice helper
-  const showNotice = useCallback((text, type = 'success') => {
-    setActionNotice({ text, type });
-    const cleanText = String(text ?? '');
-    notifyApp({
-      type,
-      message: cleanText,
-      title:
-        type === 'error'
-          ? 'Error en Mesa Bróker'
-          : type === 'warning'
-          ? 'Aviso Bróker'
-          : type === 'info'
-          ? 'Información Bróker'
-          : 'Operación Bróker'
-    });
-    setTimeout(() => {
-      setActionNotice(null);
-    }, 4500);
-  }, []);
+  // Flash notice helper ya declarado arriba cerca de actionNotice
 
   // Fetch Fixtures & KPIs
   const loadFixturesData = useCallback(async (userIdOverride) => {
@@ -3869,6 +4052,36 @@ export default function BrokerDeskWorkspace() {
 
       setFixtures(loadedFixtures);
       setKpis(computeKpisFromFixtures(loadedFixtures));
+
+      // Extraer mapa de PDAs reales del backend y avisar proactivamente a MADRE si hay proformas nuevas
+      const nextPdasMap = {};
+      for (const f of loadedFixtures) {
+        if (!f || !f.id) continue;
+        const pdaInfo = extractBackendPdasFromFixture(f, effectiveUserId);
+        nextPdasMap[String(f.id)] = pdaInfo;
+
+        if (pdaInfo.count > 0 && pdaInfo.latestPda && pdaInfo.latestPdaTs > (sessionStartTsRef.current - 120000)) {
+          const pdaKey = `pda_quote_${f.id}_${pdaInfo.latestPda.invite_id || pdaInfo.latestPda.submitted_at || pdaInfo.latestPda.at || pdaInfo.latestPdaTs}`;
+          if (!notifiedEventIds.has(pdaKey)) {
+            registrarEventoNotificado(pdaKey);
+            const alertType = pdaInfo.count >= 2 ? 'comparativa_pdas' : 'pda_recibida';
+            lanzarAlertaProactivaMadre(alertType, {
+              fixtureId: f.id,
+              expedienteRef: f.reference || f.quick_ref || f.contract_reference || '',
+              pdas: pdaInfo.pdas,
+              total_pda_usd: pdaInfo.latestAmount,
+              port: pdaInfo.latestPda.port || f.load_port,
+              port_role: pdaInfo.latestPda.port_role || 'POL',
+              agency_name: pdaInfo.latestPda.agency_name,
+              comparativa: {
+                pdas: pdaInfo.pdas,
+                count: pdaInfo.count,
+              },
+            }).catch(() => {});
+          }
+        }
+      }
+      setBackendPdasByFixture(nextPdasMap);
     } catch (err) {
       console.warn('[BrokerDesk] Notice fetching fixtures:', err);
     } finally {
@@ -4474,12 +4687,7 @@ export default function BrokerDeskWorkspace() {
     return 'TBN';
   }, []);
 
-  // Helper para determinar si un fixture está archivado
-  const isFixtureArchived = useCallback((f) => {
-    if (!f) return false;
-    const strId = String(f.id);
-    return archivedFixtureIds.includes(strId) || Boolean(f.archived);
-  }, [archivedFixtureIds]);
+
 
   // Handlers para Archivar y Restaurar Fixtures
   const handleArchiveFixture = useCallback((fixtureId, e) => {
@@ -4525,44 +4733,7 @@ export default function BrokerDeskWorkspace() {
     showNotice(`${candidatesToArchive.length} expedientes archivados correctamente`);
   }, [fixtures, isFixtureArchived, archivedFixtureIds, brokerUserId, drawerFixtureId]);
 
-  // Filtered Fixtures (con novedades no leídas y ofertas aceptadas por cargador arriba del todo)
-  const filteredFixtures = useMemo(() => {
-    let list = fixtures;
-    if (fixtureStatusFilter === 'ARCHIVED') {
-      list = fixtures.filter((f) => isFixtureArchived(f));
-    } else {
-      // En 'ALL' y en fases activas, excluir los fixtures archivados
-      list = fixtures.filter((f) => !isFixtureArchived(f));
 
-      if (fixtureStatusFilter !== 'ALL') {
-        list = list.filter((f) => {
-          if (fixtureStatusFilter === 'ON_SUBS' && f.blind_status === 'broker_identified_unlocked') return true;
-          if (fixtureStatusFilter === 'FIRM_OFFER' && (f.blind_status === 'sent_blind' || f.blind_status === 'accepted_by_charterer')) return true;
-          return f.status === fixtureStatusFilter;
-        });
-      }
-    }
-
-    // Filtro rápido: "Solo con novedades"
-    if (onlyUnreadFilter) {
-      list = list.filter((f) => unreadByFixture[String(f.id)]?.isUnread);
-    }
-
-    return [...list].sort((a, b) => {
-      // 1. Novedades sin leer suben arriba del todo
-      const aUnread = unreadByFixture[String(a.id)]?.isUnread ? 1 : 0;
-      const bUnread = unreadByFixture[String(b.id)]?.isUnread ? 1 : 0;
-      if (aUnread !== bUnread) return bUnread - aUnread;
-
-      // 2. Ofertas aceptadas por cargador
-      const aAccepted = a.blind_status === 'accepted_by_charterer' ? 1 : 0;
-      const bAccepted = b.blind_status === 'accepted_by_charterer' ? 1 : 0;
-      if (aAccepted !== bAccepted) return bAccepted - aAccepted;
-
-      // 3. Orden cronológico descendente
-      return (new Date(b.created_at || b.updated_at || 0).getTime()) - (new Date(a.created_at || a.updated_at || 0).getTime());
-    });
-  }, [fixtures, fixtureStatusFilter, isFixtureArchived, onlyUnreadFilter, unreadByFixture]);
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
   const handleSelectCargo = useCallback((cargo, forceSelect = false) => {
@@ -12133,6 +12304,41 @@ export default function BrokerDeskWorkspace() {
                                   <span>ARCHIVADA</span>
                                 </span>
                               )}
+                              {/* Badge de PDAs recibidas del backend para la carga activa */}
+                              {(() => {
+                                const matchingFixtures = fixtures.filter((fx) => isCargoMatchingFixture(cargo, fx));
+                                let cargoPdaCount = 0;
+                                let cargoHasUnreadPda = false;
+
+                                for (const fx of matchingFixtures) {
+                                  const pInfo = backendPdasByFixture[String(fx.id)];
+                                  if (pInfo && pInfo.count > 0) {
+                                    cargoPdaCount += pInfo.count;
+                                    const lastOpened = Number(lastOpenedByFixture[String(fx.id)] || lastOpenedByFixture[fx.id] || 0);
+                                    if (pInfo.latestPdaTs > lastOpened) {
+                                      cargoHasUnreadPda = true;
+                                    }
+                                  }
+                                }
+
+                                if (cargoPdaCount === 0) return null;
+
+                                return (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[9px] font-bold flex items-center gap-1 shadow-2xs"
+                                    title={`${cargoPdaCount} Proforma(s) de Escala (PDA) recibida(s) para este expediente`}
+                                  >
+                                    {cargoHasUnreadPda && (
+                                      <span className="relative flex h-2 w-2">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
+                                      </span>
+                                    )}
+                                    <i className="fa-solid fa-file-invoice-dollar text-[8px] text-emerald-700"></i>
+                                    <span>{cargoPdaCount} {cargoPdaCount === 1 ? 'PDA recibida' : 'PDAs recibidas'}</span>
+                                  </span>
+                                );
+                              })()}
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
@@ -14276,8 +14482,9 @@ export default function BrokerDeskWorkspace() {
                         const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
 
                         const currentWorkflow = pipelineWorkflowsMap[f.id];
-                        const polPdaStatus = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId);
-                        const podPdaStatus = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId);
+                        const pdaSummary = backendPdasByFixture[String(f.id)] || null;
+                        const polPdaStatus = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId, pdaSummary);
+                        const podPdaStatus = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId, pdaSummary);
                         const nextAction = computeRecommendedNextAction(f, polPdaStatus, podPdaStatus, currentWorkflow);
 
                         const resolvedVessel = resolveFixtureVesselName(f, currentWorkflow);
@@ -14346,32 +14553,48 @@ export default function BrokerDeskWorkspace() {
                               <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                                 Flete: ${rate} {f.rate_basis || 'USD/MT'}
                               </div>
-                              {/* Badges de Seguimiento PDA POL / POD */}
+                              {/* Badges de Seguimiento PDA POL / POD con soporte para cotizaciones reales del backend */}
                               <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                                 {(() => {
-                                  const polStatus = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId);
-                                  const podStatus = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId);
-                                  const getBadgeConfig = (status, label) => {
-                                    if (status === 'REQUESTED') {
-                                      return { style: 'bg-amber-100 text-amber-800 border-amber-300', text: 'Solicitada', icon: 'fa-paper-plane' };
+                                  const getBadgeConfig = (leg, label) => {
+                                    const status = leg === 'ORIGIN' ? polPdaStatus : podPdaStatus;
+                                    const legPdas = leg === 'ORIGIN' ? pdaSummary?.polPdas : pdaSummary?.podPdas;
+
+                                    if (status === 'APPLIED') {
+                                      return { style: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold', text: 'Aplicada', icon: 'fa-circle-check' };
                                     }
                                     if (status === 'RECEIVED') {
-                                      return { style: 'bg-sky-100 text-sky-800 border-sky-300', text: 'Recibida', icon: 'fa-file-invoice-dollar' };
+                                      if (Array.isArray(legPdas) && legPdas.length > 0) {
+                                        const count = legPdas.length;
+                                        const amounts = legPdas.map((p) => Number(p.total_pda_usd || p.amount || p.amount_usd || 0)).filter((n) => n > 0);
+                                        const min = amounts.length > 0 ? Math.min(...amounts) : 0;
+                                        const max = amounts.length > 0 ? Math.max(...amounts) : 0;
+                                        const formatAmt = (num) => '$' + Math.round(num).toLocaleString('es-ES');
+                                        let rangeStr = '';
+                                        if (min > 0 && max > 0) {
+                                          rangeStr = min === max ? formatAmt(min) : `${formatAmt(min)}–${formatAmt(max)}`;
+                                        }
+                                        const text = `${count} PDA${count > 1 ? 's' : ''}${rangeStr ? ' · ' + rangeStr : ''}`;
+                                        return { style: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold', text, icon: 'fa-file-invoice-dollar' };
+                                      }
+                                      return { style: 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold', text: 'Recibida', icon: 'fa-file-invoice-dollar' };
                                     }
-                                    if (status === 'APPLIED') {
-                                      return { style: 'bg-emerald-100 text-emerald-800 border-emerald-300', text: 'Aplicada', icon: 'fa-circle-check' };
+                                    if (status === 'REQUESTED') {
+                                      return { style: 'bg-amber-100 text-amber-800 border-amber-300 font-bold', text: 'Solicitada', icon: 'fa-paper-plane' };
                                     }
                                     return { style: 'bg-slate-100 text-slate-500 border-slate-200', text: 'Pendiente', icon: 'fa-clock' };
                                   };
-                                  const polCfg = getBadgeConfig(polStatus, 'POL');
-                                  const podCfg = getBadgeConfig(podStatus, 'POD');
+
+                                  const polCfg = getBadgeConfig('ORIGIN', 'POL');
+                                  const podCfg = getBadgeConfig('DESTINATION', 'POD');
+
                                   return (
                                     <>
-                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border ${polCfg.style}`} title={`PDA POL: ${polCfg.text}`}>
+                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${polCfg.style}`} title={`PDA POL: ${polCfg.text}`}>
                                         <i className={`fa-solid ${polCfg.icon} text-[7px]`}></i>
                                         <span>POL: {polCfg.text}</span>
                                       </span>
-                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border ${podCfg.style}`} title={`PDA POD: ${podCfg.text}`}>
+                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] border ${podCfg.style}`} title={`PDA POD: ${podCfg.text}`}>
                                         <i className={`fa-solid ${podCfg.icon} text-[7px]`}></i>
                                         <span>POD: {podCfg.text}</span>
                                       </span>

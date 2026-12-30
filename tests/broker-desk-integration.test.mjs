@@ -4594,6 +4594,212 @@ test('57. Chivatos reactivos, filtro Solo con novedades y etiqueta Siguiente acc
   );
 });
 
+test('58. Prevención de Temporal Dead Zone (TDZ) y Render Seguro de BrokerDeskWorkspace', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Verificación léxica de orden de declaraciones dentro de BrokerDeskWorkspace
+  const brokerUserIdIndex = brokerDeskSource.indexOf('const [brokerUserId, setBrokerUserId]');
+  const fixturesIndex = brokerDeskSource.indexOf('const [fixtures, setFixtures]');
+  const isFixtureArchivedIndex = brokerDeskSource.indexOf('const isFixtureArchived = useCallback(');
+  const drawerFixtureIndex = brokerDeskSource.indexOf('const drawerFixture = useMemo(');
+  const onRadarEventsIndex = brokerDeskSource.indexOf("window.addEventListener('madre:radar-events'");
+  const unreadByFixtureIndex = brokerDeskSource.indexOf('const unreadByFixture = useMemo(');
+  const unreadFixturesCountIndex = brokerDeskSource.indexOf('const unreadFixturesCount = useMemo(');
+  const filteredFixturesIndex = brokerDeskSource.indexOf('const filteredFixtures = useMemo(');
+  const syncBrokerUserEffectIndex = brokerDeskSource.indexOf('window.brokerUserId = brokerUserId;');
+
+  assert.ok(brokerUserIdIndex > 0, 'brokerUserId debe estar declarado');
+  assert.ok(fixturesIndex > 0, 'fixtures debe estar declarado');
+  assert.ok(isFixtureArchivedIndex > 0, 'isFixtureArchived debe estar declarado');
+  assert.ok(drawerFixtureIndex > 0, 'drawerFixture debe estar declarado');
+  assert.ok(unreadByFixtureIndex > 0, 'unreadByFixture debe estar declarado');
+  assert.ok(unreadFixturesCountIndex > 0, 'unreadFixturesCount debe estar declarado');
+  assert.ok(filteredFixturesIndex > 0, 'filteredFixtures debe estar declarado');
+
+  // A. isFixtureArchived debe estar declarado estrictamente antes de unreadFixturesCount y filteredFixtures
+  assert.ok(
+    isFixtureArchivedIndex < unreadFixturesCountIndex,
+    'isFixtureArchived debe estar declarado estrictamente ANTES de unreadFixturesCount'
+  );
+  assert.ok(
+    isFixtureArchivedIndex < filteredFixturesIndex,
+    'isFixtureArchived debe estar declarado estrictamente ANTES de filteredFixtures'
+  );
+
+  // B. fixtures y brokerUserId deben estar declarados antes de onRadarEvents y unreadByFixture
+  assert.ok(
+    brokerUserIdIndex < unreadByFixtureIndex,
+    'brokerUserId debe estar declarado estrictamente ANTES de unreadByFixture'
+  );
+  assert.ok(
+    fixturesIndex < onRadarEventsIndex,
+    'fixtures debe estar declarado estrictamente ANTES de onRadarEvents'
+  );
+  assert.ok(
+    fixturesIndex < unreadByFixtureIndex,
+    'fixtures debe estar declarado estrictamente ANTES de unreadByFixture'
+  );
+
+  // C. unreadByFixture antes de unreadFixturesCount y filteredFixtures
+  assert.ok(
+    unreadByFixtureIndex < unreadFixturesCountIndex,
+    'unreadByFixture debe estar declarado estrictamente ANTES de unreadFixturesCount'
+  );
+  assert.ok(
+    unreadByFixtureIndex < filteredFixturesIndex,
+    'unreadByFixture debe estar declarado estrictamente ANTES de filteredFixtures'
+  );
+
+  // D. Sincronización de window.brokerUserId después de los hooks de fixtures y radar
+  assert.ok(
+    syncBrokerUserEffectIndex > unreadFixturesCountIndex,
+    'useEffect de window.brokerUserId debe estar después de unreadFixturesCount'
+  );
+
+  // 2. Comprobación en ejecución: Invocación/renderizado de BrokerDeskWorkspace sin lanzar ReferenceError
+  const React = (await import('react')).default;
+
+  const mockDispatcher = {
+    useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useRef: (initial) => ({ current: initial }),
+    useContext: () => ({ lang: 'es' }),
+  };
+
+  if (React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = mockDispatcher;
+  }
+  if (React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED) {
+    React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher = { current: mockDispatcher };
+  }
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevStorage = globalThis.sessionStorage;
+
+  try {
+    globalThis.window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      requestAnimationFrame: (cb) => setTimeout(cb, 0),
+      cancelAnimationFrame: () => {},
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      localStorage: { getItem: () => null, setItem: () => {} },
+    };
+    globalThis.document = {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ setAttribute: () => {}, style: {}, appendChild: () => {} }),
+      body: { appendChild: () => {} },
+    };
+    globalThis.sessionStorage = globalThis.window.sessionStorage;
+    globalThis.localStorage = globalThis.window.localStorage;
+
+    const mod = await import('../src/components/BrokerDeskWorkspace.jsx');
+    const BrokerDeskWorkspace = mod.default;
+
+    let renderedElement = null;
+    assert.doesNotThrow(() => {
+      renderedElement = BrokerDeskWorkspace();
+    }, ReferenceError, 'BrokerDeskWorkspace no debe lanzar ReferenceError al invocarse/montarse');
+
+    assert.ok(renderedElement !== null && typeof renderedElement === 'object', 'BrokerDeskWorkspace debe devolver un elemento React');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.sessionStorage = prevStorage;
+  }
+});
+
+test('59. Sincronización de PDAs Reales del Backend y Disparo Fiable del Radar MADRE', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const bridgeSource = await readFile(new URL('../src/utils/madreProactiveBridge.js', import.meta.url), 'utf8');
+
+  // 1. Verificación en código fuente de backendPdasByFixture y badges
+  assert.match(
+    brokerDeskSource,
+    /backendPdasByFixture,\s*setBackendPdasByFixture\]\s*=\s*useState/,
+    'BrokerDeskWorkspace debe declarar el estado backendPdasByFixture'
+  );
+  assert.match(
+    brokerDeskSource,
+    /window\.globalViewMode\s*=\s*['"]broker['"]/,
+    'BrokerDeskWorkspace debe asegurar window.globalViewMode = "broker" para el radar'
+  );
+  assert.match(
+    brokerDeskSource,
+    /PDA recibida|PDAs recibidas/,
+    'Mercado & Matching debe renderizar badge de PDAs recibidas en la tarjeta'
+  );
+  assert.match(
+    bridgeSource,
+    /console\.debug\(\s*['"]\[MADRE Radar\]/,
+    'madreProactiveBridge.js debe emitir console.debug discreto para trazabilidad del radar'
+  );
+
+  // 2. Funcionalidad pura de extractBackendPdasFromFixture
+  const {
+    extractBackendPdasFromFixture,
+    getFixturePdaStatus,
+    computeFixtureUnreadStatus,
+    computeRecommendedNextAction
+  } = await import('../src/components/BrokerDeskWorkspace.jsx');
+
+  const fixWithPdas = {
+    id: 'fx-pda-live-101',
+    reference: 'RDM/2026-LIVE-101',
+    load_port: 'Barcelona',
+    discharge_port: 'Casablanca',
+    timeline_events_json: [
+      {
+        type: 'PDA_QUOTE_SUBMITTED',
+        at: '2026-12-30T14:00:00Z',
+        submitted_at: '2026-12-30T14:00:00Z',
+        port: 'Barcelona',
+        port_role: 'POL',
+        total_pda_usd: 13000,
+        agency_name: 'Agencia Portuaria BCN',
+      },
+      {
+        type: 'PDA_QUOTE_SUBMITTED',
+        at: '2026-12-30T15:30:00Z',
+        submitted_at: '2026-12-30T15:30:00Z',
+        port: 'Barcelona',
+        port_role: 'POL',
+        total_pda_usd: 20000,
+        agency_name: 'Consignaciones Marítimas',
+      },
+    ],
+  };
+
+  const summary = extractBackendPdasFromFixture(fixWithPdas);
+  assert.equal(summary.count, 2, 'Debe contabilizar 2 PDAs recibidas');
+  assert.equal(summary.polPdas.length, 2, 'Ambas PDAs corresponden a POL');
+  assert.equal(summary.minAmount, 13000, 'minAmount debe ser 13000');
+  assert.equal(summary.maxAmount, 20000, 'maxAmount debe ser 20000');
+  assert.equal(summary.latestAmount, 20000, 'latestAmount debe ser 20000');
+
+  // 3. getFixturePdaStatus reconoce el estado RECEIVED alimentado por backendPdas
+  const polStatus = getFixturePdaStatus(fixWithPdas.id, 'ORIGIN', 'test-broker', summary);
+  assert.equal(polStatus, 'RECEIVED', 'getFixturePdaStatus con summary del backend debe retornar RECEIVED');
+
+  // 4. computeRecommendedNextAction genera Enviar PDA al Armador
+  const nextAct = computeRecommendedNextAction(fixWithPdas, polStatus, 'PENDING');
+  assert.equal(nextAct.label, 'Enviar PDA al Armador');
+
+  // 5. computeFixtureUnreadStatus activa chivato con Nueva PDA · $20,000
+  const lastOpened = { 'fx-pda-live-101': new Date('2026-12-30T14:30:00Z').getTime() };
+  const unreadState = computeFixtureUnreadStatus(fixWithPdas, lastOpened, {}, 'test-broker', summary);
+  assert.equal(unreadState.isUnread, true, 'Debe marcarse como no leído al ser la última PDA posterior a lastOpened');
+  assert.match(unreadState.badgeLabel, /Nueva PDA\s*·\s*\$20[,.]000/);
+});
+
 
 
 
