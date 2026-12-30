@@ -939,12 +939,14 @@ export async function ejecutarCicloRadarMadre() {
   try {
     // 1. Comprobar visibilidad de la pestaña
     if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') {
+      console.debug('[MADRE Radar] Salto de ciclo: pestaña oculta (visibilityState !== visible)');
       return;
     }
 
     // 2. Comprobar sesión y rol activo con identificador real
     const sesion = obtenerSesionRolActivo();
     if (!sesion || !sesion.role || !sesion.id) {
+      console.debug('[MADRE Radar] Salto de ciclo: sin rol activo identificable o sin ID de sesión', sesion);
       return;
     }
 
@@ -952,6 +954,12 @@ export async function ejecutarCicloRadarMadre() {
     if (!radarLastCheckedAt) {
       radarLastCheckedAt = new Date().toISOString();
     }
+
+    console.debug('[MADRE Radar] Ejecutando consulta de radar comercial:', {
+      role: sesion.role,
+      id: sesion.id,
+      since: radarLastCheckedAt,
+    });
 
     // 4. Construir dinámicamente query params
     const query = new URLSearchParams();
@@ -993,17 +1001,28 @@ export async function ejecutarCicloRadarMadre() {
       }).catch(() => null);
     }
 
-    if (!res || !res.ok) return;
+    if (!res || !res.ok) {
+      console.debug('[MADRE Radar] Salto de ciclo: error en respuesta de endpoint primario y fallback', res?.status);
+      return;
+    }
 
     const data = await res.json().catch(() => null);
-    if (!data) return;
+    if (!data) {
+      console.debug('[MADRE Radar] Salto de ciclo: respuesta vacía o no JSON');
+      return;
+    }
 
     if (data.checkedAt) {
       radarLastCheckedAt = data.checkedAt;
     }
 
     const events = Array.isArray(data.events) ? data.events : (Array.isArray(data.data) ? data.data : []);
-    if (events.length === 0) return;
+    if (events.length === 0) {
+      console.debug('[MADRE Radar] Ciclo completado: 0 eventos nuevos desde', radarLastCheckedAt);
+      return;
+    }
+
+    console.debug(`[MADRE Radar] ${events.length} evento(s) recibidos:`, events);
 
     // Disparar evento local en tiempo real para chivatos y actualización reactiva en la UI
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
