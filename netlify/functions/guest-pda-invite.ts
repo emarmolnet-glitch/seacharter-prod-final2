@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
+import { enrichVesselSpecsFromMaster } from './_shared/vessel-pda-specs.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -171,22 +172,53 @@ export default async (request: Request, _context: Context) => {
           };
 
       // Technical vessel specs (ZERO-LEAK: technical properties only)
-      const rawVesselName = (fixture.vessel_name || fixture.linked_vessel_name || '').trim();
-      const isNominated = Boolean(
-        rawVesselName &&
-        !/^TBN$/i.test(rawVesselName) &&
-        !/M\/V TBN/i.test(rawVesselName)
-      );
+      const inviteSpecs = inviteEv.vessel_specs || inviteEv.technicalSpecs || inviteEv.technical_specs || {};
+
+      const rawVesselName = (
+        inviteSpecs.vesselName ||
+        inviteSpecs.vessel_name ||
+        fixture.vessel_name ||
+        fixture.linked_vessel_name ||
+        ''
+      ).trim();
+
+      const rawVesselImo = (
+        inviteSpecs.vesselImo ||
+        inviteSpecs.vessel_imo ||
+        fixture.vessel_imo ||
+        fixture.linked_vessel_imo ||
+        ''
+      ).trim();
+
+      const rawDwt = inviteSpecs.dwt || fixture.vessel_dwt || fixture.dwt || null;
+      const rawGt = inviteSpecs.gt || fixture.vessel_gt || fixture.gt || null;
+      const rawNrt = inviteSpecs.nrt || inviteSpecs.nt || fixture.vessel_nrt || fixture.nrt || null;
+      const rawLoa = inviteSpecs.loa || fixture.vessel_loa || fixture.loa || null;
+      const rawBeam = inviteSpecs.beam || fixture.vessel_beam || fixture.beam || null;
+      const rawDraft = inviteSpecs.draft || fixture.vessel_draft || fixture.draft || null;
+
+      const enrichedSpecs = await enrichVesselSpecsFromMaster(pool, {
+        vesselName: rawVesselName,
+        vesselImo: rawVesselImo,
+        dwt: rawDwt,
+        gt: rawGt,
+        nt: rawNrt,
+        nrt: rawNrt,
+        loa: rawLoa,
+        beam: rawBeam,
+        draft: rawDraft,
+      });
 
       const vesselSpecs = {
-        vessel_name: isNominated ? rawVesselName : 'M/V TBN',
-        vessel_imo: isNominated ? (fixture.vessel_imo || fixture.linked_vessel_imo || null) : null,
-        dwt: fixture.vessel_dwt || fixture.dwt || fixture.quantity_mt || null,
-        gt: fixture.vessel_gt || fixture.gt || null,
-        nrt: fixture.vessel_nrt || fixture.nrt || null,
-        loa: fixture.vessel_loa || fixture.loa || null,
-        beam: fixture.vessel_beam || fixture.beam || null,
-        draft: fixture.vessel_draft || fixture.draft || null,
+        vessel_name: enrichedSpecs.vesselName,
+        vessel_imo: enrichedSpecs.vesselImo,
+        dwt: enrichedSpecs.dwt,
+        gt: enrichedSpecs.gt,
+        nrt: enrichedSpecs.nt,
+        nt: enrichedSpecs.nt,
+        loa: enrichedSpecs.loa,
+        beam: enrichedSpecs.beam,
+        draft: enrichedSpecs.draft,
       };
 
       // STRICT ZERO-LEAK: NEVER expose owner_quoted_rate_usd, client_offer_rate_usd, freight_rate_usd,

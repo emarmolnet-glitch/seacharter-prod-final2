@@ -2120,5 +2120,167 @@ test('21. POST /api/send-pda-invite prioriza laycan de body sobre fixture o fall
   assert.ok(!dataNoFix.email_html.includes('TBN / Prompt'), 'HTML sin fixtureId no debe mostrar TBN / Prompt cuando laycan está presente');
 });
 
+// -----------------------------------------------------------------------------
+// TEST 22: Invitación PDA con IMO: 9163697 (DONGEBORG) hidrata y devuelve dwt, gt, loa y draft
+// -----------------------------------------------------------------------------
+test('22. Invitación PDA con IMO: 9163697 (DONGEBORG) hidrata y devuelve dwt, gt, loa y draft desde vessels_master (sin sobrescribir dwt con quantity_mt)', async () => {
+  const db = await setupTestDb();
+
+  // Crear tabla vessels_master para el test
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS vessels_master (
+      id serial PRIMARY KEY,
+      imo_number text,
+      vessel_name text,
+      dwt double precision,
+      draft_meters double precision,
+      gross_tonnage numeric,
+      net_tonnage numeric,
+      loa_meters numeric,
+      beam_meters numeric,
+      source_payload jsonb DEFAULT '{}'::jsonb
+    );
+  `);
+
+  // Insertar DONGEBORG (IMO: 9163697) con particulares reales
+  await db.query(`
+    INSERT INTO vessels_master (
+      imo_number, vessel_name, dwt, gross_tonnage, net_tonnage, loa_meters, beam_meters, draft_meters
+    ) VALUES (
+      '9163697', 'DONGEBORG', 9140, 5998, 3210, 132.2, 15.87, 7.3
+    );
+  `);
+
+  // Fixture con 4.200 MT de carga (quantity_mt no debe contaminar el DWT del buque)
+  await db.query(`
+    INSERT INTO broker_fixtures (
+      id, broker_user_id, counterparty_name, counterparty_email,
+      vessel_name, vessel_imo, load_port, discharge_port, cargo_type, quantity_mt,
+      laycan_start, laycan_end
+    ) VALUES (
+      999, 'broker_dongeborg_test', 'Wagenborg Shipping', 'chartering@wagenborg.nl',
+      'DONGEBORG', '9163697', 'Castellón', 'Genoa', 'Arcilla en grano', 4200,
+      '2027-01-10', '2027-01-15'
+    );
+  `);
+
+  // 1. Envío de invitación PDA sin pasar vesselSpecs explícito (debe hidratar desde vessels_master)
+  const sendReq = new Request('http://localhost/api/send-pda-invite', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'BROKER',
+    },
+    body: JSON.stringify({
+      fixtureId: 999,
+      portRole: 'POL',
+      portName: 'Castellón',
+      agencyName: 'Agencia Portuaria Castellón S.L.',
+      agencyEmail: 'pda@consignaciones-castellon.es',
+      send_email: false,
+      lang: 'en',
+    }),
+  });
+
+  const sendRes = await sendPdaInviteHandler(sendReq, {});
+  const sendData = await sendRes.json();
+
+  assert.equal(sendRes.status, 200);
+  assert.equal(sendData.ok, true);
+
+  // Verificar que el correo generado contiene los particulares técnicos hidratados de DONGEBORG
+  assert.ok(sendData.email_html.includes('DONGEBORG (IMO: 9163697)'), 'Debe incluir nombre e IMO');
+  assert.ok(sendData.email_html.includes('9,140 MT'), 'Debe incluir DWT real del buque (9,140 MT)');
+  assert.ok(sendData.email_html.includes('Summer DWT:'), 'Debe incluir la fila de Summer DWT');
+  // La fila de Summer DWT debe mostrar 9,140 MT y no 4,200 MT (que es la carga)
+  const dwtRowMatch = sendData.email_html.match(/Summer DWT:[\s\S]*?(\d[\d,.]*\s*MT)/i);
+  assert.ok(dwtRowMatch, 'Debe encontrarse la celda de Summer DWT en el correo');
+  assert.equal(dwtRowMatch[1].trim(), '9,140 MT', 'La celda de Summer DWT debe ser 9,140 MT y no 4,200 MT');
+  assert.ok(sendData.email_html.includes('5,998'), 'Debe incluir Gross Tonnage (GT: 5,998)');
+  assert.ok(sendData.email_html.includes('3,210'), 'Debe incluir Net Tonnage (NRT/NT: 3,210)');
+  assert.ok(sendData.email_html.includes('132.2 m'), 'Debe incluir LOA (132.2 m)');
+  assert.ok(sendData.email_html.includes('7.3 m'), 'Debe incluir Draft (7.3 m)');
+
+  // 2. Extraer token y consultar GET /api/guest-pda-invite?token=...
+  const rawToken = new URL(sendData.pda_cta_url).searchParams.get('token');
+  assert.ok(rawToken, 'Debe haber un token en la URL de invitación');
+
+  const getReq = new Request(`http://localhost/api/guest-pda-invite?token=${rawToken}`, {
+    method: 'GET',
+  });
+
+  const getRes = await guestPdaInviteHandler(getReq, {});
+  const scaleData = await getRes.json();
+
+  assert.equal(getRes.status, 200);
+  assert.equal(scaleData.ok, true);
+
+  // Comprobar que vessel_specs está completamente poblado con los datos de vessels_master
+  assert.equal(scaleData.vessel_specs.vessel_name, 'DONGEBORG');
+  assert.equal(scaleData.vessel_specs.vessel_imo, '9163697');
+  assert.equal(scaleData.vessel_specs.dwt, 9140, 'DWT debe ser 9140 del buque');
+  assert.notEqual(scaleData.vessel_specs.dwt, 4200, 'DWT NO debe ser 4200 de la carga');
+  assert.equal(scaleData.quantity_mt, 4200, 'quantity_mt debe mantener 4200');
+  assert.equal(scaleData.vessel_specs.gt, 5998, 'GT debe ser 5998');
+  assert.equal(scaleData.vessel_specs.nt, 3210, 'NT debe ser 3210');
+  assert.equal(scaleData.vessel_specs.loa, 132.2, 'LOA debe ser 132.2');
+  assert.equal(scaleData.vessel_specs.draft, 7.3, 'Draft debe ser 7.3');
+
+  // 3. Caso de fallback automático para invitaciones ya creadas en el pasado sin vessel_specs en el timeline
+  const legacyToken = 'legacy_test_token_dongeborg_123';
+  const legacyHash = sha256(legacyToken);
+
+  await db.query(`
+    INSERT INTO guest_invites (
+      token_hash, invite_type, expediente_id, invited_role, invited_email,
+      company_name, status, expires_at
+    ) VALUES (
+      $1, 'PDA_REQUEST', '999', 'AGENT', 'legacy@agency.es',
+      'Legacy Port Agency', 'SENT', NOW() + INTERVAL '10 days'
+    );
+  `, [legacyHash]);
+
+  const legacyGetReq = new Request(`http://localhost/api/guest-pda-invite?token=${legacyToken}`, {
+    method: 'GET',
+  });
+
+  const legacyGetRes = await guestPdaInviteHandler(legacyGetReq, {});
+  const legacyData = await legacyGetRes.json();
+
+  assert.equal(legacyGetRes.status, 200);
+  assert.equal(legacyData.ok, true);
+  assert.equal(legacyData.vessel_specs.vessel_name, 'DONGEBORG');
+  assert.equal(legacyData.vessel_specs.vessel_imo, '9163697');
+  assert.equal(legacyData.vessel_specs.dwt, 9140, 'Fallback debe recuperar DWT real');
+  assert.notEqual(legacyData.vessel_specs.dwt, 4200, 'Fallback NO debe tomar quantity_mt como DWT');
+  assert.equal(legacyData.vessel_specs.gt, 5998, 'Fallback debe recuperar GT');
+  assert.equal(legacyData.vessel_specs.loa, 132.2, 'Fallback debe recuperar LOA');
+  assert.equal(legacyData.vessel_specs.draft, 7.3, 'Fallback debe recuperar Draft');
+});
+
+// -----------------------------------------------------------------------------
+// TEST 23: Portal Consignatario pda-invite.html contiene cabeceras técnicas y renderizado
+// -----------------------------------------------------------------------------
+test('23. Portal Consignatario pda-invite.html contiene LENGTH OVERALL (LOA), MAX DRAFT y formato GT / NT con fallback TBN / On request', async () => {
+  const htmlContent = readFileSync(path.resolve('pda-invite.html'), 'utf8');
+
+  // Cabeceras de especificaciones técnicas
+  assert.ok(htmlContent.includes('LENGTH OVERALL (LOA)'), 'Debe incluir cabecera LENGTH OVERALL (LOA)');
+  assert.ok(htmlContent.includes('MAX DRAFT'), 'Debe incluir cabecera MAX DRAFT');
+  assert.ok(htmlContent.includes('id="spec-dwt"'), 'Debe existir contenedor id="spec-dwt"');
+  assert.ok(htmlContent.includes('id="spec-gt"'), 'Debe existir contenedor id="spec-gt"');
+  assert.ok(htmlContent.includes('id="spec-loa"'), 'Debe existir contenedor id="spec-loa"');
+  assert.ok(htmlContent.includes('id="spec-draft"'), 'Debe existir contenedor id="spec-draft"');
+
+  // Lógica de formateo y fallback
+  assert.ok(htmlContent.includes('TBN / On request'), 'Debe usar fallback TBN / On request');
+  assert.ok(htmlContent.includes("'GT ' + formattedGt"), 'Debe formatear GT si falta NT');
+  assert.ok(htmlContent.includes("formattedGt + ' / ' + formattedNt"), 'Debe formatear GT / NT con barra');
+  assert.ok(htmlContent.includes("+ ' MT'"), 'Debe agregar unidad MT a DWT');
+  assert.ok(htmlContent.includes("+ ' m'"), 'Debe agregar unidad m a LOA y Draft');
+});
+
+
+
 
 
