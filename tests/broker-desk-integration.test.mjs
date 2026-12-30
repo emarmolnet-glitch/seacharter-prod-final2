@@ -4882,6 +4882,296 @@ test('60. Simplificación Visual de Mercado & Matching: Filtro Con actividad, Re
   }
 });
 
+test('61. Fase 2 Broker Desk: Cabecera Alineada, 5 Pestañas en Gestionar Fixture, Resumen del Expediente y Marcar Todo Leído', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Verificación en código fuente de la existencia de las 5 pestañas del Drawer
+  assert.match(
+    brokerDeskSource,
+    /Armadores & Magic Links/,
+    'Gestionar Fixture debe incluir la pestaña "Armadores & Magic Links"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Oferta Ciega al Cargador/,
+    'Gestionar Fixture debe incluir la pestaña "Oferta Ciega al Cargador"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /PDAs/,
+    'Gestionar Fixture debe incluir la pestaña "PDAs"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Recap & C\/P/,
+    'Gestionar Fixture debe incluir la pestaña "Recap & C/P"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Ficha & Notas/,
+    'Gestionar Fixture debe incluir la pestaña "Ficha & Notas"'
+  );
+
+  // 2. Verificación de la tarjeta "Resumen del Expediente" fija a la derecha
+  assert.match(
+    brokerDeskSource,
+    /Resumen del Expediente/,
+    'Gestionar Fixture debe incluir la tarjeta fija "Resumen del Expediente"'
+  );
+
+  // 3. Verificación del botón "Marcar todo como leído" en Pipeline Fixtures
+  assert.match(
+    brokerDeskSource,
+    /data-action=['"]mark-all-read['"]/,
+    'Pipeline Fixtures debe incluir el botón con data-action="mark-all-read"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Marcar todo como leído/,
+    'Pipeline Fixtures debe incluir el texto "Marcar todo como leído"'
+  );
+
+  // 4. Verificación de Cabecera en una sola fila alineada
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /<h1[^>]*>Broker Desk<\/h1>/,
+    'La cabecera superior no debe renderizar el título visible h1 "Broker Desk" para evitar desalinear los botones'
+  );
+  assert.match(
+    brokerDeskSource,
+    /aria-label=['"][^'"]*Broker Desk/,
+    'La cabecera debe conservar "Broker Desk" en aria-label para accesibilidad'
+  );
+
+  // 5. Carga y verificación lógica de computeInitialFixtureStep y resolveFixtureDisplayRoute
+  try {
+    const { register } = await import('node:module');
+    register(new URL('./jsx-loader.mjs', import.meta.url));
+  } catch (_) {}
+
+  const {
+    computeInitialFixtureStep,
+    resolveFixtureDisplayRoute,
+  } = await import('../src/components/BrokerDeskWorkspace.jsx');
+
+  // A. Aceptado por cargador / ON_SUBS / FIXED -> 'recap'
+  assert.equal(
+    computeInitialFixtureStep({ status: 'ON_SUBS' }),
+    'recap',
+    'computeInitialFixtureStep debe retornar "recap" si status es ON_SUBS'
+  );
+  assert.equal(
+    computeInitialFixtureStep({ blind_status: 'accepted_by_charterer' }),
+    'recap',
+    'computeInitialFixtureStep debe retornar "recap" si blind_status es accepted_by_charterer'
+  );
+  assert.equal(
+    computeInitialFixtureStep({ status: 'FIXED' }),
+    'recap',
+    'computeInitialFixtureStep debe retornar "recap" si status es FIXED'
+  );
+
+  // B. FAILED -> 'details'
+  assert.equal(
+    computeInitialFixtureStep({ status: 'FAILED' }),
+    'details',
+    'computeInitialFixtureStep debe retornar "details" si status es FAILED'
+  );
+
+  // C. PDA recibida -> 'pdas'
+  assert.equal(
+    computeInitialFixtureStep({ status: 'FIRM_OFFER' }, 'RECEIVED', 'PENDING'),
+    'pdas',
+    'computeInitialFixtureStep debe retornar "pdas" si polPdaStatus es RECEIVED'
+  );
+  assert.equal(
+    computeInitialFixtureStep({ status: 'FIRM_OFFER' }, 'PENDING', 'RECEIVED'),
+    'pdas',
+    'computeInitialFixtureStep debe retornar "pdas" si podPdaStatus es RECEIVED'
+  );
+
+  // D. Armador ya cotizó sin oferta ciega enviada -> 'blind_offer'
+  assert.equal(
+    computeInitialFixtureStep({
+      status: 'QUOTED_TO_BROKER',
+      blind_status: 'owner_quoted',
+      owner_quoted_rate_usd: 28.5,
+    }),
+    'blind_offer',
+    'computeInitialFixtureStep debe retornar "blind_offer" si el armador cotizó y no se ha enviado oferta ciega'
+  );
+
+  // E. Esperando cotización de armadores -> 'owners'
+  assert.equal(
+    computeInitialFixtureStep({
+      status: 'INDICATION',
+      blind_status: 'awaiting_owner_quote',
+    }),
+    'owners',
+    'computeInitialFixtureStep debe retornar "owners" cuando está esperando cotización'
+  );
+
+  // F. resolveFixtureDisplayRoute resuelve puerto real desde openCargoes / brokerOrders
+  const fixWithTbn = {
+    id: 'fx-tbn-1',
+    load_port: 'Santander',
+    discharge_port: 'TBN',
+  };
+  const mockCargoes = [
+    {
+      broker_fixture_id: 'fx-tbn-1',
+      load_port: 'Santander',
+      discharge_port: 'Rotterdam',
+    }
+  ];
+  const resolvedRoute = resolveFixtureDisplayRoute(fixWithTbn, mockCargoes, []);
+  assert.equal(resolvedRoute.loadPort, 'Santander');
+  assert.equal(resolvedRoute.dischargePort, 'Rotterdam', 'Debe resolver "Rotterdam" desde la carga vinculada en lugar de "TBN"');
+  assert.equal(resolvedRoute.displayRoute, 'Santander ➔ Rotterdam');
+
+  // F.2. Conservar TBN si no existe carga vinculada
+  const fixNoMatch = {
+    id: 'fx-tbn-no-match',
+    load_port: 'Santander',
+    discharge_port: 'TBN',
+  };
+  const routeNoMatch = resolveFixtureDisplayRoute(fixNoMatch, [], []);
+  assert.equal(routeNoMatch.loadPort, 'Santander');
+  assert.equal(routeNoMatch.dischargePort, 'TBN', 'resolveFixtureDisplayRoute debe conservar "TBN" si no hay match en cargas');
+  assert.equal(routeNoMatch.displayRoute, 'Santander ➔ TBN');
+
+  // F.3. Segundo intento: resolver destino real por POL conocido + cantidad + mercancía (incluyendo cargoProduct)
+  const fixBySpecs = {
+    id: 'fx-specs-match',
+    load_port: 'Barcelona',
+    discharge_port: 'TBN',
+    quantity_mt: 8000,
+    cargo_type: 'Trigo a granel',
+  };
+  const mockCargoesSpecs = [
+    {
+      id: 'cg-wheat-101',
+      load_port: 'Barcelona',
+      discharge_port: 'Casablanca',
+      quantity_mt: 8000,
+      cargo_type: 'Trigo a granel',
+    }
+  ];
+  const routeBySpecs = resolveFixtureDisplayRoute(fixBySpecs, mockCargoesSpecs, []);
+  assert.equal(routeBySpecs.loadPort, 'Barcelona');
+  assert.equal(routeBySpecs.dischargePort, 'Casablanca', 'Debe resolver "Casablanca" por coincidencia de POL + cantidad + mercancía');
+  assert.equal(routeBySpecs.displayRoute, 'Barcelona ➔ Casablanca');
+
+  const fixByProduct = {
+    id: 'fx-product-match',
+    load_port: 'Valencia',
+    discharge_port: 'TBN',
+    quantity_mt: 5000,
+    cargoProduct: 'Clinker cementero',
+  };
+  const mockCargoesProduct = [
+    {
+      id: 'cg-clinker-202',
+      load_port: 'Valencia',
+      discharge_port: 'Argel',
+      quantity_mt: 5000,
+      cargoProduct: 'Clinker cementero',
+    }
+  ];
+  const routeByProduct = resolveFixtureDisplayRoute(fixByProduct, mockCargoesProduct, []);
+  assert.equal(routeByProduct.loadPort, 'Valencia');
+  assert.equal(routeByProduct.dischargePort, 'Argel', 'Debe resolver "Argel" distinguiendo por cargoProduct');
+  assert.equal(routeByProduct.displayRoute, 'Valencia ➔ Argel');
+
+  // G. Verificación de que isChecklistExpanded existe y empieza en false
+  assert.match(
+    brokerDeskSource,
+    /const\s*\[isChecklistExpanded,\s*setIsChecklistExpanded\]\s*=\s*useState\(false\)/,
+    'isChecklistExpanded debe existir y empezar en false para mantener colapsado el checklist por defecto'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Ver progreso completo ▼/,
+    'Debe existir el botón "Ver progreso completo ▼" para desplegar el checklist'
+  );
+
+  // H. Verificación de cero referencias a handlers de PDA inexistentes
+  assert.doesNotMatch(
+    brokerDeskSource,
+    /handlePdaFileSelect|handleSaveManualPdaFromDrawer/,
+    'No debe haber referencias a handlers inexistentes handlePdaFileSelect ni handleSaveManualPdaFromDrawer'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleFileChangeForPda/,
+    'El input de archivo en el formulario de PDA debe invocar handleFileChangeForPda'
+  );
+  assert.match(
+    brokerDeskSource,
+    /handleSavePdaFromDrawer/,
+    'El botón de guardar proforma en el formulario de PDA debe invocar handleSavePdaFromDrawer'
+  );
+
+  // 6. Verificación de renderizado seguro de BrokerDeskWorkspace sin Temporal Dead Zone (TDZ)
+  const React = (await import('react')).default;
+
+  const mockDispatcher = {
+    useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useRef: (initial) => ({ current: initial }),
+    useContext: () => ({ lang: 'es' }),
+  };
+
+  if (React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = mockDispatcher;
+  }
+  if (React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED) {
+    React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher = { current: mockDispatcher };
+  }
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevStorage = globalThis.sessionStorage;
+
+  try {
+    globalThis.window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      requestAnimationFrame: (cb) => setTimeout(cb, 0),
+      cancelAnimationFrame: () => {},
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      localStorage: { getItem: () => null, setItem: () => {} },
+    };
+    globalThis.document = {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ setAttribute: () => {}, style: {}, appendChild: () => {} }),
+      body: { appendChild: () => {} },
+    };
+    globalThis.sessionStorage = globalThis.window.sessionStorage;
+    globalThis.localStorage = globalThis.window.localStorage;
+
+    const mod = await import('../src/components/BrokerDeskWorkspace.jsx');
+    const BrokerDeskWorkspace = mod.default;
+
+    let renderedElement = null;
+    assert.doesNotThrow(() => {
+      renderedElement = BrokerDeskWorkspace();
+    }, ReferenceError, 'BrokerDeskWorkspace no debe lanzar ReferenceError al invocarse/montarse');
+
+    assert.ok(renderedElement !== null && typeof renderedElement === 'object', 'BrokerDeskWorkspace debe devolver un elemento React');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.sessionStorage = prevStorage;
+  }
+});
+
 
 
 
