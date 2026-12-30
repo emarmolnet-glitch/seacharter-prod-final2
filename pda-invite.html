@@ -232,11 +232,11 @@
             <span id="spec-gt" class="font-bold text-slate-800">--</span>
           </div>
           <div class="p-2 rounded bg-white border border-slate-200">
-            <span id="lbl-spec-loa" class="block text-[9px] uppercase text-slate-400 font-sans font-bold">Eslora (LOA)</span>
+            <span id="lbl-spec-loa" class="block text-[9px] uppercase text-slate-400 font-sans font-bold">LENGTH OVERALL (LOA)</span>
             <span id="spec-loa" class="font-bold text-slate-800">--</span>
           </div>
           <div class="p-2 rounded bg-white border border-slate-200">
-            <span id="lbl-spec-draft" class="block text-[9px] uppercase text-slate-400 font-sans font-bold">Calado Máx</span>
+            <span id="lbl-spec-draft" class="block text-[9px] uppercase text-slate-400 font-sans font-bold">MAX DRAFT</span>
             <span id="spec-draft" class="font-bold text-slate-800">--</span>
           </div>
         </div>
@@ -505,8 +505,8 @@
           lblScaleRef: 'Referencia',
           protectNomination: '<strong class="font-bold">Protección de Nominación Activa:</strong> Esta solicitud cuenta con reserva de nominación contractual preferente para su agencia en el Fixture Recap y Charter Party.',
           lblVesselSpecsTitle: 'Buque Designado y Características Técnicas',
-          lblSpecLoa: 'Eslora (LOA)',
-          lblSpecDraft: 'Calado Máx',
+          lblSpecLoa: 'LENGTH OVERALL (LOA)',
+          lblSpecDraft: 'MAX DRAFT',
           sec1Title: '1. Datos de la Agencia Consignataria',
           lblAgencyName: 'Nombre de la Agencia *',
           placeholderAgencyName: 'ej. Marítima Portuaria S.L.',
@@ -1019,13 +1019,48 @@
             document.getElementById('protect-nomination-banner').classList.remove('hidden');
           }
 
-          // Especificaciones del buque
+          // Especificaciones técnicas del buque (GT, NT, LOA, DRAFT y DWT real)
           var vSpecs = scale.vessel_specs || {};
-          document.getElementById('vessel-name-display').textContent = (vSpecs.vessel_name || 'M/V TBN') + (vSpecs.vessel_imo ? ' (IMO: ' + vSpecs.vessel_imo + ')' : '');
-          document.getElementById('spec-dwt').textContent = vSpecs.dwt ? (Number(vSpecs.dwt).toLocaleString() + ' MT') : '--';
-          document.getElementById('spec-gt').textContent = vSpecs.gt ? (Number(vSpecs.gt).toLocaleString() + (vSpecs.nrt ? ' / ' + Number(vSpecs.nrt).toLocaleString() : '')) : '--';
-          document.getElementById('spec-loa').textContent = vSpecs.loa ? (vSpecs.loa + ' m') : '--';
-          document.getElementById('spec-draft').textContent = vSpecs.draft ? (vSpecs.draft + ' m') : '--';
+          var fallbackSpec = 'TBN / On request';
+
+          function formatIntThousands(val) {
+            if (val == null || val === '' || isNaN(Number(val)) || Number(val) <= 0) return null;
+            return Math.round(Number(val)).toLocaleString('de-DE');
+          }
+
+          function formatMetersDecimal(val) {
+            if (val == null || val === '' || isNaN(Number(val)) || Number(val) <= 0) return null;
+            var num = Number(val);
+            return num.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' m';
+          }
+
+          document.getElementById('vessel-name-display').textContent =
+            (vSpecs.vessel_name || 'M/V TBN') + (vSpecs.vessel_imo ? ' (IMO: ' + vSpecs.vessel_imo + ')' : '');
+
+          // 1. DWT real del buque (nunca toneladas de carga)
+          var formattedDwt = formatIntThousands(vSpecs.dwt);
+          document.getElementById('spec-dwt').textContent = formattedDwt ? (formattedDwt + ' MT') : fallbackSpec;
+
+          // 2. GT / NT (ej. 5.998 / 3.210, o GT 5.998 si falta NT)
+          var formattedGt = formatIntThousands(vSpecs.gt);
+          var formattedNt = formatIntThousands(vSpecs.nt || vSpecs.nrt);
+          var gtNtText = fallbackSpec;
+          if (formattedGt && formattedNt) {
+            gtNtText = formattedGt + ' / ' + formattedNt;
+          } else if (formattedGt) {
+            gtNtText = 'GT ' + formattedGt;
+          } else if (formattedNt) {
+            gtNtText = 'NT ' + formattedNt;
+          }
+          document.getElementById('spec-gt').textContent = gtNtText;
+
+          // 3. LENGTH OVERALL (LOA) (en metros, ej. 132,2 m)
+          var formattedLoa = formatMetersDecimal(vSpecs.loa);
+          document.getElementById('spec-loa').textContent = formattedLoa ? formattedLoa : fallbackSpec;
+
+          // 4. MAX DRAFT (en metros, ej. 7,3 m)
+          var formattedDraft = formatMetersDecimal(vSpecs.draft);
+          document.getElementById('spec-draft').textContent = formattedDraft ? formattedDraft : fallbackSpec;
 
           // Pre-rellenar agencia y preconfigurar enlace CTA de captación
           if (scale.invited_company) {

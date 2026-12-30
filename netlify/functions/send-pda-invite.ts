@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
 import { normalizeLanguageCode, appendLangToUrl } from './_shared/email-templates.js';
+import { enrichVesselSpecsFromMaster } from './_shared/vessel-pda-specs.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -718,21 +719,22 @@ export default async (request: Request, _context: Context) => {
 
     const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || null;
     const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
-    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
+    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || effectiveVesselSpecs.nt || null;
     const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
     const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
     const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
 
-    const technicalSpecs = {
-      vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
-      vesselImo: isNominated && effectiveImo ? effectiveImo : null,
-      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
-      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
-      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
-      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
-      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
-      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
-    };
+    const technicalSpecs = await enrichVesselSpecsFromMaster(pool, {
+      vesselName: effectiveVesselName,
+      vesselImo: effectiveImo,
+      dwt: rawDwt,
+      gt: rawGt,
+      nt: rawNrt,
+      nrt: rawNrt,
+      loa: rawLoa,
+      beam: rawBeam,
+      draft: rawDraft,
+    });
 
     let baseUrl = '';
     const magicLinkBase = (process.env.MAGIC_LINK_BASE_URL || '').trim();
@@ -951,41 +953,41 @@ export default async (request: Request, _context: Context) => {
     const effectiveVesselName = (
       effectiveVesselSpecs.vesselName ||
       effectiveVesselSpecs.vessel_name ||
+      body.vessel_name ||
+      body.vesselName ||
       fixture.vessel_name ||
       fixture.linked_vessel_name ||
       ''
     ).trim();
-    const isNominated = Boolean(
-      effectiveVesselName &&
-      !/^TBN$/i.test(effectiveVesselName) &&
-      !/M\/V TBN/i.test(effectiveVesselName)
-    );
 
     const effectiveImo = (
       effectiveVesselSpecs.vesselImo ||
       effectiveVesselSpecs.vessel_imo ||
+      body.vessel_imo ||
+      body.vesselImo ||
       fixture.vessel_imo ||
       fixture.linked_vessel_imo ||
       ''
     ).trim();
 
-    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || fixture.quantity_mt || null;
-    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || null;
-    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || null;
-    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || null;
-    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || null;
-    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || null;
+    const rawDwt = effectiveVesselSpecs.dwt || effectiveVesselSpecs.vesselDwt || fixture.vessel_dwt || fixture.dwt || null;
+    const rawGt = effectiveVesselSpecs.gt || effectiveVesselSpecs.vesselGt || fixture.vessel_gt || fixture.gt || null;
+    const rawNrt = effectiveVesselSpecs.nrt || effectiveVesselSpecs.vesselNrt || effectiveVesselSpecs.nt || fixture.vessel_nrt || fixture.nrt || null;
+    const rawLoa = effectiveVesselSpecs.loa || effectiveVesselSpecs.vesselLoa || fixture.vessel_loa || fixture.loa || null;
+    const rawBeam = effectiveVesselSpecs.beam || effectiveVesselSpecs.vesselBeam || fixture.vessel_beam || fixture.beam || null;
+    const rawDraft = effectiveVesselSpecs.draft || effectiveVesselSpecs.vesselDraft || fixture.vessel_draft || fixture.draft || null;
 
-    const technicalSpecs = {
-      vesselName: isNominated ? effectiveVesselName : 'M/V TBN',
-      vesselImo: isNominated && effectiveImo ? effectiveImo : null,
-      dwt: rawDwt && Number(rawDwt) > 0 ? rawDwt : null,
-      gt: rawGt && Number(rawGt) > 0 ? rawGt : null,
-      nrt: rawNrt && Number(rawNrt) > 0 ? rawNrt : null,
-      loa: rawLoa && Number(rawLoa) > 0 ? rawLoa : null,
-      beam: rawBeam && Number(rawBeam) > 0 ? rawBeam : null,
-      draft: rawDraft && Number(rawDraft) > 0 ? rawDraft : null,
-    };
+    const technicalSpecs = await enrichVesselSpecsFromMaster(pool, {
+      vesselName: effectiveVesselName,
+      vesselImo: effectiveImo,
+      dwt: rawDwt,
+      gt: rawGt,
+      nt: rawNrt,
+      nrt: rawNrt,
+      loa: rawLoa,
+      beam: rawBeam,
+      draft: rawDraft,
+    });
 
     // 4. Base URL Resolution (Prioritize MAGIC_LINK_BASE_URL if starting with https://)
     let baseUrl = '';
@@ -1133,6 +1135,7 @@ export default async (request: Request, _context: Context) => {
         invite_id: inviteId,
         protect_agency_nomination: effectiveProtectAgencyNomination,
         notes: notes || null,
+        vessel_specs: technicalSpecs,
       };
 
       await pool.query(
@@ -1349,6 +1352,7 @@ export default async (request: Request, _context: Context) => {
           invite_id: inviteId,
           protect_agency_nomination: effectiveProtectAgencyNomination,
           notes: notes || null,
+          vessel_specs: technicalSpecs,
         });
       }
 
@@ -1457,6 +1461,7 @@ export default async (request: Request, _context: Context) => {
       invite_id: inviteId,
       protect_agency_nomination: effectiveProtectAgencyNomination,
       notes: notes || null,
+      vessel_specs: technicalSpecs,
     };
 
     await pool.query(

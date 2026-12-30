@@ -8001,6 +8001,20 @@ export default function BrokerDeskWorkspace() {
     setPdaInviteResultMap((prev) => ({ ...prev, [fixId]: null }));
 
     try {
+      const selVessel = selectedVesselByCargo?.[fixId] || (fixture.cargo_route_id ? selectedVesselByCargo?.[fixture.cargo_route_id] : null);
+      const vesselName = selVessel?.vesselName || selVessel?.name || fixture.vessel_name || fixture.linked_vessel_name || '';
+      const vesselImo = selVessel?.vesselImo || selVessel?.imo || fixture.vessel_imo || fixture.linked_vessel_imo || '';
+      const vesselSpecs = {
+        vesselName,
+        vesselImo,
+        dwt: selVessel?.dwt || fixture.dwt || fixture.vessel_dwt || null,
+        gt: selVessel?.gt || fixture.gt || fixture.vessel_gt || null,
+        nrt: selVessel?.nrt || selVessel?.nt || fixture.nrt || fixture.vessel_nrt || null,
+        loa: selVessel?.loa || fixture.loa || fixture.vessel_loa || null,
+        beam: selVessel?.beam || fixture.beam || fixture.vessel_beam || null,
+        draft: selVessel?.draft || fixture.draft || fixture.vessel_draft || null,
+      };
+
       const res = await fetch('/api/send-pda-invite', {
         method: 'POST',
         headers: {
@@ -8024,6 +8038,11 @@ export default function BrokerDeskWorkspace() {
           protectAgencyNomination,
           protect_agency_nomination: protectAgencyNomination,
           lang,
+          vessel_name: vesselName || undefined,
+          vessel_imo: vesselImo || undefined,
+          vesselName: vesselName || undefined,
+          vesselImo: vesselImo || undefined,
+          vessel_specs: vesselSpecs,
         }),
       });
 
