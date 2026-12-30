@@ -10,6 +10,10 @@ import {
   BROKER_MODE_ACTIVATED_MESSAGE,
   BROKER_MODE_APPLIED_FEEDBACK,
 } from "./utils/brokerModeManager.js";
+import {
+  desbloquearAudioProactivoMadre,
+  evaluarAlertaProactivaMadre,
+} from "./utils/madreProactiveBridge.js";
 
 export { getUILanguage, selectBestVoice, initSpeechVoices, mapLanguageToBcp47, getSpeechRecognitionLanguage, SPEECH_LANG_MAP };
 
@@ -2484,6 +2488,9 @@ function createVoyageActionCard(scenario) {
   const button = card.querySelector(".sca-voyage-action__button");
   const status = card.querySelector(".sca-voyage-action__status");
   button.addEventListener("click", async () => {
+    try {
+      desbloquearAudioProactivoMadre();
+    } catch (_) {}
     if (typeof window.injectVoyageScenario !== "function" || typeof window.finalizeAssistantVoyageInjection !== "function") {
       status.textContent = "El motor de viaje todavía no está disponible.";
       card.classList.add("is-error");
@@ -2501,6 +2508,9 @@ function createVoyageActionCard(scenario) {
       };
       const injectionResult = window.injectVoyageScenario(validatedScenario, { deferFinalActions: true });
       await window.finalizeAssistantVoyageInjection(injectionResult, { forceRouteCalculation: true });
+      try {
+        evaluarAlertaProactivaMadre(null, window.State);
+      } catch (_) {}
       const result = injectionResult;
       card.classList.add("is-injected");
       button.textContent = result?.requiresPortSelection
@@ -3766,6 +3776,9 @@ const fileInput = root.querySelector("#sca-file-input");
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    try {
+      desbloquearAudioProactivoMadre();
+    } catch (_) {}
     const userText = input.value;
     if (!userText.trim() && pendingFiles.length === 0) return;
     if (pending) return;
@@ -3941,6 +3954,11 @@ const fileInput = root.querySelector("#sca-file-input");
             aiType: "local",
           });
         }
+
+        // TAREA 2: Evaluación proactiva de MADRE tras recibir el cálculo de cerebro-ia.js
+        try {
+          evaluarAlertaProactivaMadre(response, window.State);
+        } catch (_) {}
       }
     } catch (error) {
       console.error("❌ [Cerebro.ia/Chat] Error procesando la respuesta del asistente", error);

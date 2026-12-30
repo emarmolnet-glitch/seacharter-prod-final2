@@ -409,14 +409,18 @@ async function playNeuralMotherVoice(textToSpeak, playback = {}) {
 
     const arrayBuffer = await response.arrayBuffer();
     const AudioContext = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AudioContext();
+    audioCtx = (typeof window !== 'undefined' && window.__madreAudioContext && window.__madreAudioContext.state !== 'closed')
+      ? window.__madreAudioContext
+      : new AudioContext();
     if (audioCtx && audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
       try { await audioCtx.resume(); } catch (_) {}
     }
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
     
     if (playback.shouldPlay && !playback.shouldPlay()) {
-      await audioCtx.close();
+      if (typeof window === 'undefined' || audioCtx !== window.__madreAudioContext) {
+        await audioCtx.close();
+      }
       return null;
     }
     
@@ -426,7 +430,9 @@ async function playNeuralMotherVoice(textToSpeak, playback = {}) {
     
     source.onended = () => {
       source.disconnect();
-      void audioCtx.close().catch(() => {});
+      if (typeof window === 'undefined' || audioCtx !== window.__madreAudioContext) {
+        void audioCtx.close().catch(() => {});
+      }
       playback.onEnded?.(source);
     };
     
@@ -434,7 +440,9 @@ async function playNeuralMotherVoice(textToSpeak, playback = {}) {
     
     if (playback.shouldPlay && !playback.shouldPlay()) {
       source.disconnect();
-      await audioCtx.close();
+      if (typeof window === 'undefined' || audioCtx !== window.__madreAudioContext) {
+        await audioCtx.close();
+      }
       playback.onEnded?.(source);
       return null;
     }
@@ -447,7 +455,7 @@ async function playNeuralMotherVoice(textToSpeak, playback = {}) {
     return source;
     
   } catch (error) {
-    if (audioCtx) void audioCtx.close().catch(() => {});
+    if (audioCtx && (typeof window === 'undefined' || audioCtx !== window.__madreAudioContext)) void audioCtx.close().catch(() => {});
     console.error("Fallo al invocar a Madre neuronal en DataBridge:", error);
     return null;
   }
@@ -699,8 +707,82 @@ export function getCoreProUIContext() {
     ? (window.State?.portRestrictions || window.SeaCharterPortH16)
     : { pol: { name: cleanPol }, pod: { name: cleanPod } };
 
+  const getSelectedText = (sel) => {
+    if (typeof document === 'undefined') return '';
+    try {
+      const el = document.querySelector(sel);
+      if (!el) return '';
+      if (el.tagName === 'SELECT' && el.selectedOptions && el.selectedOptions.length > 0) {
+        return (el.selectedOptions[0].text || '').trim();
+      }
+      return (el.value || el.textContent || '').trim();
+    } catch (_) {}
+    return '';
+  };
+
+  const activePolPillText = typeof document !== 'undefined'
+    ? (document.querySelector('#pills_metodo_carga button.is-active, #pills_metodo_carga button.active, #pills_metodo_carga [data-selected="true"]')?.textContent?.trim() || '')
+    : '';
+  const activePodPillText = typeof document !== 'undefined'
+    ? (document.querySelector('#pills_metodo_descarga button.is-active, #pills_metodo_descarga button.active, #pills_metodo_descarga [data-selected="true"]')?.textContent?.trim() || '')
+    : '';
+
+  const cleanCategoriaCarga = String(
+    (typeof window !== 'undefined' ? (window.State?.categoria_carga || window.State?.cargoCategory || window.State?.categoria) : '') ||
+    escaneoCompacto?.bloques?.bloque_2_buque_carga_limpieza?.categoria_carga ||
+    getSelectedText('#cargo-category') ||
+    getSelectedText('#cargo-type') ||
+    'Granel Sólido'
+  ).trim();
+
+  const cleanProductoEspecifico = String(
+    (typeof window !== 'undefined' ? (window.State?.producto_especifico || window.State?.cargoProduct || window.State?.commodity || window.State?.producto) : '') ||
+    escaneoCompacto?.bloques?.bloque_2_buque_carga_limpieza?.commodity ||
+    getSelectedText('#cargo-product') ||
+    cleanCommodity ||
+    ''
+  ).trim();
+
+  const cleanPackaging = String(
+    (typeof window !== 'undefined' ? (window.State?.packaging || window.State?.cargoPackaging) : '') ||
+    getSafeVal('#packaging') ||
+    getSafeVal('#cargo-packaging') ||
+    cleanProductoEspecifico ||
+    ''
+  ).trim();
+
+  const cleanMetodoCargaPol = String(
+    activePolPillText ||
+    getSelectedText('#metodo_carga') ||
+    (typeof window !== 'undefined' ? (window.State?.metodo_carga_pol || window.State?.metodo_carga || window.State?.loadMethod) : '') ||
+    'Grúa Barco'
+  ).trim();
+
+  const cleanMetodoDescargaPod = String(
+    activePodPillText ||
+    getSelectedText('#metodo_descarga_pod') ||
+    (typeof window !== 'undefined' ? (window.State?.metodo_descarga_pod || window.State?.metodo_descarga || window.State?.dischargeMethod) : '') ||
+    'Grúa Barco'
+  ).trim();
+
+  const esCargaEnvasada = [cleanCategoriaCarga, cleanProductoEspecifico, cleanPackaging, cleanMetodoCargaPol, cleanMetodoDescargaPod]
+    .filter(Boolean)
+    .some((txt) => {
+      const s = String(txt).toLowerCase();
+      return s.includes('big bag') || s.includes('big_bag') || s.includes('envasad') || s.includes('unitizad') || s.includes('saco');
+    });
+
+  if (hasLiveDomElements || (typeof window !== 'undefined' && window.State && (window.State.cargoProduct || window.State.categoria_carga || window.State.metodo_carga_pol))) {
+    params.categoria_carga = cleanCategoriaCarga;
+    params.producto_especifico = cleanProductoEspecifico;
+    params.packaging = cleanPackaging;
+    params.metodo_carga_pol = cleanMetodoCargaPol;
+    params.metodo_descarga_pod = cleanMetodoDescargaPod;
+    params.es_carga_envasada = esCargaEnvasada;
+  }
+
   // Se lo enviamos TODO a MADRE
-  return {
+  const contextResult = {
     suite: "SeaCharter Core PRO",
     modulo_actual: moduloActual,
     current_module: "core_pro",
@@ -723,6 +805,12 @@ export function getCoreProUIContext() {
     cargo_qty: cleanCargo,
     commodity: cleanCommodity,
     cargoType: cleanCommodity,
+    categoria_carga: cleanCategoriaCarga,
+    producto_especifico: cleanProductoEspecifico,
+    packaging: cleanPackaging,
+    metodo_carga_pol: cleanMetodoCargaPol,
+    metodo_descarga_pod: cleanMetodoDescargaPod,
+    es_carga_envasada: esCargaEnvasada,
     vesselType: cleanVesselType,
     freightTerms: cleanFreightTerms,
     ballastDays: Number(cleanBallastDays.toFixed(2)),
@@ -744,6 +832,64 @@ export function getCoreProUIContext() {
     ritmo_descarga_tpd: cleanDischargeRate,
     tceDiario: validatedTceUsdDay
   };
+
+  // TAREA 5: Contexto de Vetting al abrir MADRE
+  let isVettingActive = false;
+  if (typeof window !== 'undefined') {
+    const tab = window.activeTab || window.currentTab || window.activeOwnerTab;
+    if (tab === 'vetting') isVettingActive = true;
+  }
+  if (typeof document !== 'undefined' && !isVettingActive) {
+    try {
+      const vEl = document.querySelector('#owner-badge-vetting, [data-tab="vetting"], #owner-tab-vetting, #databridge-dossier-vetting, #view-vetting, .vetting-view');
+      if (vEl) {
+        const isSelected = vEl.closest('.active, .sc-tab-active, [aria-selected="true"]') || vEl.classList.contains('active');
+        if (isSelected || (document.body && document.body.innerText && document.body.innerText.includes('SOLICITUDES DE CARGA & VETTING'))) {
+          isVettingActive = true;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (isVettingActive) {
+    contextResult.vista_activa = "Core PRO - Vetting Operativo";
+    contextResult.modulo_actual = "vetting";
+    contextResult.current_module = "vetting";
+
+    let estadosFinancieros = false;
+    let estadoDoc = "PENDING";
+    let estadoVetting = "PENDING";
+    let kycLvl = 0;
+
+    try {
+      const selectedInq = (typeof window !== 'undefined' && (window.__SELECTED_INQUIRY__ || window.selectedInquiry || window.activeInquiry)) || null;
+      if (selectedInq) {
+        kycLvl = Number(selectedInq.kycLevel ?? selectedInq.kyc_level ?? selectedInq.vettingSnapshot?.kycLevel ?? 0);
+        estadoDoc = selectedInq.kycStatus || selectedInq.vettingSnapshot?.kycStatus || (kycLvl > 0 ? "VERIFIED" : "PENDING");
+        estadoVetting = selectedInq.vettingStatus || selectedInq.vetting_status || selectedInq.status || "PENDING";
+        estadosFinancieros = kycLvl >= 2 || Boolean(selectedInq.hasFinancials || selectedInq.hasFinancialStatements || selectedInq.vettingSnapshot?.hasFinancialStatements || selectedInq.vettingSnapshot?.documents?.AUDITED_FINANCIALS);
+      } else if (typeof document !== 'undefined') {
+        const textBody = document.body ? (document.body.innerText || '') : '';
+        estadosFinancieros = textBody.includes('Nivel 2 (Auditado)') || textBody.includes('Estados Financieros Auditados') || textBody.includes('VERIFIED_L2');
+        if (textBody.includes('Cargador Verificado') || textBody.includes('VERIFIED')) estadoDoc = "VERIFIED";
+        if (textBody.includes('BLOQUEADO')) estadoVetting = "BLOCKED";
+        else if (textBody.includes('Verificado')) estadoVetting = "VERIFIED";
+      }
+    } catch (_) {}
+
+    contextResult.vetting = {
+      estados_financieros_subidos: estadosFinancieros,
+      estado_documentacion: estadoDoc,
+      estado_vetting: estadoVetting,
+      kyc_level: kycLvl
+    };
+    contextResult.estados_financieros_subidos = estadosFinancieros;
+    contextResult.estado_documentacion = estadoDoc;
+    contextResult.estado_vetting = estadoVetting;
+    contextResult.kyc_level = kycLvl;
+  }
+
+  return contextResult;
 }
 
 /**
@@ -1988,6 +2134,9 @@ export function GlobalMadreDrawer({
   const scanFocusQuestionRef = useRef(null);
   const isMuted = controlledIsMuted !== undefined ? controlledIsMuted : internalIsMuted;
   voiceStateRef.current = { muted: isMuted, open: isMadreOpen };
+  if (typeof window !== 'undefined') {
+    window.__madreIsMuted = isMuted;
+  }
 
   const stopCurrentAudio = () => {
     playbackVersionRef.current += 1;
@@ -2013,7 +2162,34 @@ export function GlobalMadreDrawer({
 
   useEffect(() => {
     if (isMuted || !isMadreOpen) stopCurrentAudio();
+    if (typeof window !== 'undefined') {
+      window.__madreIsMuted = isMuted;
+    }
   }, [isMuted, isMadreOpen]);
+
+  // TAREA 4: Mostrar aviso proactivo más reciente al abrir MADRE
+  useEffect(() => {
+    if (isMadreOpen && typeof window !== 'undefined' && window.__ultimoAvisoProactivoMadre) {
+      const aviso = window.__ultimoAvisoProactivoMadre;
+      setMessages((prev) => {
+        const yaExiste = prev.some((m) => m.isProactive && m.text === aviso);
+        if (yaExiste) return prev;
+        return [
+          ...prev,
+          {
+            id: `proactive-${Date.now()}`,
+            sender: 'madre',
+            text: aviso,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isProactive: true,
+          }
+        ];
+      });
+      if (typeof window.ocultarAvisoCabeceraMadre === 'function') {
+        window.ocultarAvisoCabeceraMadre();
+      }
+    }
+  }, [isMadreOpen]);
 
   useEffect(() => {
     if (isMadreOpen && messagesEndRef.current) {
@@ -2367,7 +2543,7 @@ export function GlobalMadreDrawer({
 
     // Clean the history to satisfy Gemini API requirements
     let cleanHistory = messages
-      .filter(m => m.text && !m.isError && !m.text.includes("Indica error provocado"))
+      .filter(m => m.text && !m.isError && !m.isProactive && !m.text.includes("Indica error provocado"))
       .map(m => ({
         role: m.sender === 'user' ? 'user' : 'model', // CRITICAL: Gemini requires 'model'
         content: m.text
@@ -2396,6 +2572,9 @@ export function GlobalMadreDrawer({
       lang: currentLang,
       userLanguage: currentLang,
       history: cleanHistory,
+      ...(typeof window !== 'undefined' && window.__ultimoAvisoProactivoMadre ? {
+        ultimoAvisoProactivo: window.__ultimoAvisoProactivoMadre
+      } : {}),
       modo: "manual",
       tipo: "texto",
       tipo_interaccion: "manual",
@@ -2663,6 +2842,12 @@ export function GlobalMadreDrawer({
     if (SCAN_COMMAND_REGEX.test(queryText) && !/(?:mercado|market|spot)/i.test(queryText)) {
       let finalReply = buildMotherExecutiveScript(stateForVoice);
       void finalReply;
+    }
+
+    // TAREA 4: Limpiar el último aviso proactivo una vez transmitido en el primer turno del usuario
+    if (typeof window !== 'undefined' && window.__ultimoAvisoProactivoMadre) {
+      payload.ultimoAvisoProactivo = window.__ultimoAvisoProactivoMadre;
+      window.__ultimoAvisoProactivoMadre = null;
     }
 
     try {

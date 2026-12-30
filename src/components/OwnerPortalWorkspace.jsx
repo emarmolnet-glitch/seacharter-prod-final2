@@ -4016,6 +4016,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         uiLanguage: 'es-ES'
       };
 
+      // TAREA 1: Desbloqueo de audio en el gesto del usuario
+      try {
+        if (typeof window !== 'undefined' && typeof window.desbloquearAudioProactivoMadre === 'function') {
+          window.desbloquearAudioProactivoMadre();
+        }
+      } catch (_) {}
+
       // Prioritize local proxy /.netlify/functions/cerebro-ia (same origin = 0 CORS errors in previews or domains)
       const remoteDataBridgeOrigin = (typeof window !== 'undefined' && (window.DATA_BRIDGE_API_URL || window.SeaCharterDataBridgeAIEndpoint))
         || (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_DATA_BRIDGE_API_URL || import.meta.env.DATA_BRIDGE_API_URL))
@@ -4199,6 +4206,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         if (typeof window.updateChartererNegotiationSimulator === 'function') {
           window.updateChartererNegotiationSimulator();
         }
+
+        // TAREA 2: Evaluador local ligero proactivo tras terminar calculateVoyageRouteService (seaDays y portDays actualizados)
+        try {
+          if (typeof window !== 'undefined' && typeof window.evaluarAlertaProactivaMadre === 'function') {
+            window.evaluarAlertaProactivaMadre(cerebroData, window.State);
+          }
+        } catch (_) {}
       }
 
       const st = (typeof window !== 'undefined' && window.State) || {};

@@ -5170,6 +5170,13 @@ export default function BrokerDeskWorkspace() {
 
   // Action: Simular Viaje (Loads into Estimator, resolves real DataBridge ports, triggers route & Cerebro.ia)
   const handleSimularViaje = async (targetData = {}) => {
+    // Desbloqueo síncrono inmediato de audio dentro del gesto de usuario (antes de cualquier await/setTimeout)
+    try {
+      if (typeof window !== 'undefined' && typeof window.desbloquearAudioProactivoMadre === 'function') {
+        window.desbloquearAudioProactivoMadre();
+      }
+    } catch (_) {}
+
     // 1. Cambia primero a la pestaña del estimador mediante window.switchTab('estimator')
     if (typeof window !== 'undefined' && typeof window.switchTab === 'function') {
       window.switchTab('estimator');
@@ -6390,6 +6397,12 @@ export default function BrokerDeskWorkspace() {
         if (actionToExecute && typeof window !== 'undefined' && typeof window.executeActionableAiAction === 'function') {
           await window.executeActionableAiAction(actionToExecute);
         }
+        // TAREA 2: Evaluador local ligero tras recibir el cálculo de cerebro-ia.js
+        try {
+          if (typeof window !== 'undefined' && typeof window.evaluarAlertaProactivaMadre === 'function') {
+            window.evaluarAlertaProactivaMadre(cerebroData, window.State);
+          }
+        } catch (_) {}
       }
     } catch (calcError) {
       console.warn('[BrokerDesk] Aviso en ejecución de cálculo oficial y cerebro-ia:', calcError);
