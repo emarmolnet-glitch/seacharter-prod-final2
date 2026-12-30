@@ -1439,6 +1439,7 @@
     <script type="module" src="./src/dry-bulk-clause-matrix.js"></script>
     <script type="module" src="./dual-mode-overlay.js"></script>
     <script type="module" src="./src/madre-drawer-entry.jsx"></script>
+    <script type="module" src="./src/utils/madreProactiveBridge.js"></script>
     <script type="module" src="./src/cargo-visual-module.js"></script>
     <script type="module" src="./src/counter-offer-generator.js"></script>
     <script type="module" src="./src/utils/maritimeTranslateGuard.mjs"></script>
@@ -12057,7 +12058,7 @@
             style="background: transparent; border: none; padding: 0;"
             aria-label="Abrir panel MADRE"
             title="MADRE"
-            onclick="if(window.toggleMadreDrawer) window.toggleMadreDrawer(); else window.dispatchEvent(new CustomEvent('madre:toggle'));"
+            onclick="if(window.ocultarAvisoCabeceraMadre) window.ocultarAvisoCabeceraMadre(); if(window.toggleMadreDrawer) window.toggleMadreDrawer(); else window.dispatchEvent(new CustomEvent('madre:toggle'));"
           >
             <div
               id="madre-topbar-glow"
@@ -16472,7 +16473,7 @@
                             <button id="btn-comparison" onclick="openComparisonModal()" class="w-full min-h-12 bg-white hover:bg-slate-50 border border-slate-300 text-[#1E3A8A] text-xs font-bold px-4 py-3 rounded-lg shadow-sm transition">
                                 <i class="fa-solid fa-scale-balanced mr-1"></i> Comparar Buques
                             </button>
-                            <button id="btn-viability-ai" onclick="analyzeViabilityAI()" class="w-full min-h-12 bg-[#1E3A8A] hover:bg-[#172554] border border-[#1E3A8A] text-white text-xs font-bold px-4 py-3 rounded-lg shadow transition">
+                            <button id="btn-viability-ai" onclick="if(window.desbloquearAudioProactivoMadre) window.desbloquearAudioProactivoMadre(); analyzeViabilityAI()" class="w-full min-h-12 bg-[#1E3A8A] hover:bg-[#172554] border border-[#1E3A8A] text-white text-xs font-bold px-4 py-3 rounded-lg shadow transition">
                                 <i class="fa-solid fa-brain mr-1"></i> Analizar Viabilidad (IA)
                             </button>
                             <div class="col-span-1 sm:col-span-2 flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
