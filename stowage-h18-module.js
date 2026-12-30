@@ -632,9 +632,12 @@ class StowageH18Manager {
 
     const isTbn = !vessel?.isLoaded || !vessel?.vessel_name || /tbn/i.test(vessel.vessel_name) || !vessel?.imo_number || vessel?.imo_number === '-';
     const buqueCargadoReal = Boolean(vessel?.isLoaded && !isTbn);
+    const vesselDwt = Number(vessel?.dwt || 0);
     const buqueReferencia = buqueCargadoReal
       ? `${vessel.vessel_name} (IMO ${vessel.imo_number || 'N/A'} · DWT ${vessel.dwt || 0} MT)`
-      : 'TBN · Handysize referencia 32.000 DWT';
+      : (vesselDwt > 0
+          ? `TBN · Buque referencia ${Math.round(vesselDwt).toLocaleString('de-DE')} DWT`
+          : 'TBN · Handysize referencia 32.000 DWT');
 
     const perfilOperativo = (tmpl.mode === 'cement_carrier' || (isCementCarrier && tmpl.mode !== 'dry_bulk_general'))
       ? 'Neumático / Cement Carrier'
@@ -1240,14 +1243,24 @@ class StowageH18Manager {
     try {
       const isTbn = !vessel?.isLoaded || !vessel?.vessel_name || /tbn/i.test(vessel.vessel_name) || !vessel?.imo_number || vessel?.imo_number === '-';
       const buqueCargadoReal = Boolean(vessel?.isLoaded && !isTbn);
+      const vesselDwt = Number(vessel?.dwt || 0);
       const buqueReferencia = buqueCargadoReal
         ? `${vessel.vessel_name} (IMO ${vessel.imo_number || 'N/A'} · DWT ${vessel.dwt || 0} MT)`
-        : 'TBN · Handysize referencia 32.000 DWT';
+        : (vesselDwt > 0
+            ? `TBN · Buque referencia ${Math.round(vesselDwt).toLocaleString('de-DE')} DWT`
+            : 'TBN · Handysize referencia 32.000 DWT');
 
       const bodegasUsadas = Array.isArray(result.holdsDetail)
         ? result.holdsDetail.length
         : (Array.isArray(result.holds) ? result.holds.length : Number(vessel.holds_count || 2));
-      const tonsEstibadas = Number(result.results?.realistic?.weightMT || result.finalMT || inputData.targetCargoMT || 0);
+      const totalTeoricoMT = Math.round(Number(result.results?.theoretical?.weightMT || 0));
+      const estibaRealistaMT = Math.round(Number(result.results?.realistic?.weightMT || 0));
+      const targetCargoMT = Number(inputData.targetCargoMT || 0);
+      const margenVsObjetivoMT = Math.round(estibaRealistaMT - targetCargoMT);
+      const margenVsObjetivoPct = targetCargoMT > 0
+        ? Number((((estibaRealistaMT - targetCargoMT) / targetCargoMT) * 100).toFixed(1))
+        : 0;
+      const tonsEstibadas = estibaRealistaMT > 0 ? estibaRealistaMT : Number(result.finalMT || targetCargoMT || 0);
       const pctOcupacion = Number(result.holdVolumeUtilizationPct || result.fillPercentage || 0);
       const alertas = Array.isArray(result.alerts)
         ? result.alerts.map(a => a.title || a.message || String(a)).slice(0, 5)
@@ -1260,10 +1273,14 @@ class StowageH18Manager {
         mercancia: result.package?.cargoName || inputData.cargoName || 'Mercancía General',
         perfilOperativo: 'Carga General / Breakbulk Multibodega',
         plantillaSeleccionada: inputData.cargoName || 'Big Bags 1.5 MT',
-        objetivoMT: inputData.targetCargoMT || 0,
+        objetivoMT: targetCargoMT,
         brokenStowagePct: inputData.brokenStowagePct || 0,
         volumenRequeridoM3: Number((result.volumetricRealisticMT ? result.volumetricRealisticMT * 1.3 : 0).toFixed(1)),
-        toneladasMaximasCargablesMT: Number(result.results?.theoretical?.weightMT || result.geometry?.dwccEstimatedMT || 0),
+        totalTeoricoMT,
+        estibaRealistaMT,
+        toneladasMaximasCargablesMT: estibaRealistaMT,
+        margenVsObjetivoMT,
+        margenVsObjetivoPct,
         bodegasUsadas,
         toneladasEstibadas: Math.round(tonsEstibadas),
         ocupacionVolumetricaPct: Math.round(pctOcupacion * 10) / 10,
