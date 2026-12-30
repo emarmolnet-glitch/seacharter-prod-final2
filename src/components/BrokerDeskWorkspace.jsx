@@ -4509,6 +4509,20 @@ export default function BrokerDeskWorkspace() {
     }
   }, [brokerUserId]);
 
+  // Helper reactivo para verificar si una carga tiene actividad real (ofertas o PDAs recibidas)
+  const isCargoWithActivity = useCallback((cargo) => {
+    if (!cargo) return false;
+    const mergedCargoOffers = mergeAllOffersForCargo(cargo, fixtures, allCircularOffers);
+    if (mergedCargoOffers && mergedCargoOffers.length > 0) return true;
+    const matchingFixtures = (fixtures || []).filter((fx) => isCargoMatchingFixture(cargo, fx));
+    for (const fx of matchingFixtures) {
+      const pInfo = backendPdasByFixture[String(fx.id)];
+      if (pInfo && pInfo.count > 0) return true;
+      if (fx.pda_amount_usd || fx.pda_submitted_at) return true;
+    }
+    return false;
+  }, [fixtures, allCircularOffers, backendPdasByFixture]);
+
   // Cargas Combinadas y Filtradas con Ordenación Prioritaria PRO
   const combinedCargoes = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -4557,6 +4571,8 @@ export default function BrokerDeskWorkspace() {
         sourceList = directList;
       } else if (cargoQuickFilter === 'PRIVATE') {
         sourceList = privateList;
+      } else if (cargoQuickFilter === 'ACTIVITY' || cargoQuickFilter === 'WITH_ACTIVITY') {
+        sourceList = [...directList, ...privateList].filter(isCargoWithActivity);
       } else {
         sourceList = [...directList, ...privateList];
       }
@@ -4579,7 +4595,7 @@ export default function BrokerDeskWorkspace() {
       const bDate = new Date(b.created_at || b.laydaysStartAt || 0).getTime();
       return bDate - aDate;
     });
-  }, [openCargoes, brokerOrders, cargoQuickFilter, archivedCargoIds, hideTerminalCargoes]);
+  }, [openCargoes, brokerOrders, cargoQuickFilter, archivedCargoIds, hideTerminalCargoes, isCargoWithActivity]);
 
   // Ofertas consolidadas y apiladas para el fixture activo en el Drawer (broker_fixtures + circular_offers + cruce de cargas)
   const drawerStackedOffers = useMemo(() => {
@@ -4650,6 +4666,7 @@ export default function BrokerDeskWorkspace() {
     const activeDirect = directList.filter((c) => !isCargoArchived(c) && (!hideTerminalCargoes || !isCargoTerminal(c)));
     const activePrivate = privateList.filter((c) => !isCargoArchived(c) && (!hideTerminalCargoes || !isCargoTerminal(c)));
     const allActive = activeDirect.length + activePrivate.length;
+    const activeWithActivity = [...activeDirect, ...activePrivate].filter(isCargoWithActivity);
 
     const archivedDirect = directList.filter(isCargoArchived);
     const archivedPrivate = privateList.filter(isCargoArchived);
@@ -4661,12 +4678,13 @@ export default function BrokerDeskWorkspace() {
 
     return {
       all: allActive,
+      activity: activeWithActivity.length,
       direct: activeDirect.length,
       private: activePrivate.length,
       archived: allArchived,
       expired: expiredCandidates.length,
     };
-  }, [openCargoes, brokerOrders, archivedCargoIds, hideTerminalCargoes]);
+  }, [openCargoes, brokerOrders, archivedCargoIds, hideTerminalCargoes, isCargoWithActivity]);
 
   // Helper para resolver buque real priorizando fuentes confirmadas antes de caer a M/V TBN
   const resolveFixtureVesselName = useCallback((f, currentWorkflow) => {
@@ -11843,18 +11861,18 @@ export default function BrokerDeskWorkspace() {
       )}
 
       {/* =========================================================================
-          PESTAÑA 1: MERCADO & MATCHING (LAYOUT HÍBRIDO AUTO: ESTADO A 42%/58% Y ESTADO B CARTERA 100%)
+          PESTAÑA 1: MERCADO & MATCHING (LAYOUT OPTIMIZADO: ESTADO A ~35%/65% Y ESTADO B CARTERA 100%)
           ========================================================================= */}
       {workspaceTab === 'market_matching' && (
         <main
           className={`flex-1 min-h-[680px] lg:min-h-[720px] gap-3 p-3 overflow-hidden w-full ${
             col1ActiveTab === 'contacts'
               ? 'flex flex-col'
-              : 'grid grid-cols-1 lg:grid-cols-[42%_minmax(0,1fr)]'
+              : 'grid grid-cols-1 lg:grid-cols-[35%_minmax(0,1fr)]'
           }`}
         >
           {/* -----------------------------------------------------------------------
-              COLUMNA 1 (IZQUIERDA, lg:w-[360px] xl:w-[390px] shrink-0 migrado a lg:grid-cols-[42%_minmax(0,1fr)] y 100% en Mi Cartera): MERCADO & CARGAS O MI CARTERA
+              COLUMNA 1 (IZQUIERDA, lg:w-[360px] xl:w-[390px] shrink-0 migrado a lg:grid-cols-[35%_minmax(0,1fr)] y 100% en Mi Cartera): MERCADO & CARGAS O MI CARTERA
               ----------------------------------------------------------------------- */}
           <section
             className={`w-full min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0 ${
@@ -11862,65 +11880,80 @@ export default function BrokerDeskWorkspace() {
             }`}
             aria-label="Cargas, Filtros y Cartera de Contactos"
           >
-          {/* Pestañas Superiores de Columna 1 */}
-          <div className="flex border-b border-slate-200 bg-slate-50 shrink-0">
-            <button
-              type="button"
-              onClick={() => setCol1ActiveTab('market')}
-              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
-                col1ActiveTab === 'market'
-                  ? 'border-sky-600 text-sky-800 bg-white'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <i className="fa-solid fa-boxes-stacked text-[11px] text-sky-700"></i>
-              <span>Mercado & Cargas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCol1ActiveTab('open_positions')}
-              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
-                col1ActiveTab === 'open_positions'
-                  ? 'border-teal-600 text-teal-800 bg-white'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <i className="fa-solid fa-ship text-[11px] text-teal-700"></i>
-              <span>Barcos Open</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  col1ActiveTab === 'open_positions' ? 'bg-teal-100 text-teal-900 border border-teal-300' : 'bg-slate-200 text-slate-700'
+          {/* Pestañas Superiores de Columna 1: Cargas, Barcos Open, Mi Cartera + Botón Nueva Orden a la derecha */}
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 shrink-0 px-2.5 py-1.5 gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+              <button
+                type="button"
+                onClick={() => setCol1ActiveTab('market')}
+                className={`py-1.5 px-2 text-center text-xs font-bold transition rounded-lg cursor-pointer flex items-center gap-1 shrink-0 ${
+                  col1ActiveTab === 'market'
+                    ? 'bg-white text-sky-800 shadow-2xs border border-slate-200 font-black'
+                    : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                }`}
+                title="Mercado & Cargas"
+              >
+                <i className="fa-solid fa-boxes-stacked text-[11px] text-sky-700"></i>
+                <span>Cargas</span>
+                <span className="sr-only">Mercado & Cargas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCol1ActiveTab('open_positions')}
+                className={`py-1.5 px-2 text-center text-xs font-bold transition rounded-lg cursor-pointer flex items-center gap-1 shrink-0 ${
+                  col1ActiveTab === 'open_positions'
+                    ? 'bg-white text-teal-800 shadow-2xs border border-slate-200 font-black'
+                    : 'text-slate-600 hover:text-slate-900 border border-transparent'
                 }`}
               >
-                {openPositions.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setCol1ActiveTab('contacts')}
-              className={`flex-1 py-2 px-1.5 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1 ${
-                col1ActiveTab === 'contacts'
-                  ? 'border-sky-600 text-sky-800 bg-white'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <i className="fa-solid fa-address-book text-[11px] text-indigo-700"></i>
-              <span>Mi Cartera</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  col1ActiveTab === 'contacts' ? 'bg-sky-100 text-sky-900 border border-sky-300' : 'bg-slate-200 text-slate-700'
+                <i className="fa-solid fa-ship text-[11px] text-teal-700"></i>
+                <span>Barcos Open</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    col1ActiveTab === 'open_positions' ? 'bg-teal-100 text-teal-900 border border-teal-300' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {openPositions.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCol1ActiveTab('contacts')}
+                className={`py-1.5 px-2 text-center text-xs font-bold transition rounded-lg cursor-pointer flex items-center gap-1 shrink-0 ${
+                  col1ActiveTab === 'contacts'
+                    ? 'bg-white text-sky-800 shadow-2xs border border-slate-200 font-black'
+                    : 'text-slate-600 hover:text-slate-900 border border-transparent'
                 }`}
               >
-                {contactsCounts.total}
-              </span>
+                <i className="fa-solid fa-address-book text-[11px] text-indigo-700"></i>
+                <span>Mi Cartera</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    col1ActiveTab === 'contacts' ? 'bg-sky-100 text-sky-900 border border-sky-300' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {contactsCounts.total}
+                </span>
+              </button>
+            </div>
+
+            {/* Nueva Orden Visible en el extremo derecho */}
+            <button
+              type="button"
+              onClick={handleOpenNewBrokerOrderModal}
+              className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
+              title="Registrar nueva orden privada de cliente"
+            >
+              <i className="fa-solid fa-plus text-[10px]"></i>
+              <span>Nueva Orden</span>
             </button>
           </div>
 
           {/* VISTA 1A: MERCADO & CARGAS ABIERTAS */}
           {col1ActiveTab === 'market' && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* Barra Superior de Mercado: Buscador, Desplegable Filtros y + Nueva Orden */}
-              <div className="p-2.5 border-b border-slate-200 bg-white shrink-0 space-y-2">
+              {/* Barra Superior de Mercado: Buscador limpio y Desplegable Filtros */}
+              <div className="p-2 border-b border-slate-200 bg-white shrink-0 space-y-2">
                 <div className="flex items-center gap-1.5">
                   {/* Buscador Visible */}
                   <div className="relative flex-1">
@@ -11930,7 +11963,7 @@ export default function BrokerDeskWorkspace() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && triggerBrokerMatch()}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 font-medium"
+                      className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-7 pr-2 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 font-medium"
                     />
                     <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-slate-400 text-[10px]"></i>
                   </div>
@@ -11966,17 +11999,6 @@ export default function BrokerDeskWorkspace() {
                         isMarketFiltersDropdownOpen ? 'up' : 'down'
                       } text-[8px] text-slate-400`}
                     ></i>
-                  </button>
-
-                  {/* Nueva Orden Visible */}
-                  <button
-                    type="button"
-                    onClick={handleOpenNewBrokerOrderModal}
-                    className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1 shrink-0"
-                    title="Registrar nueva orden privada de cliente"
-                  >
-                    <i className="fa-solid fa-plus text-[10px]"></i>
-                    <span>Nueva Orden</span>
                   </button>
                 </div>
 
@@ -12058,7 +12080,7 @@ export default function BrokerDeskWorkspace() {
                 )}
               </div>
 
-              {/* Pestañas de Filtro Rápido: Todas | Cargadores Directos | Mis Órdenes | Archivadas */}
+              {/* Pestañas de Filtro Rápido: Todas | Con actividad | Directos | Mis Órdenes | Archivadas */}
               <div className="flex border-b border-slate-200 bg-slate-50/80 shrink-0 px-2.5 pt-1.5 gap-1 text-[11px] font-bold overflow-x-auto">
                 <button
                   type="button"
@@ -12077,6 +12099,26 @@ export default function BrokerDeskWorkspace() {
 
                 <button
                   type="button"
+                  data-action="filter-active-cargoes"
+                  onClick={() => setCargoQuickFilter('ACTIVITY')}
+                  className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                    cargoQuickFilter === 'ACTIVITY'
+                      ? 'border-amber-500 text-amber-800 bg-white shadow-2xs font-black'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Cargas con ofertas de armadores o PDAs recibidas"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  <span>Con actividad</span>
+                  {cargoCounts.activity > 0 && (
+                    <span className="px-1 py-0.2 rounded text-[9px] bg-amber-100 text-amber-800 font-mono font-bold">
+                      {cargoCounts.activity}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setCargoQuickFilter('DIRECT')}
                   className={`px-2 py-1.5 rounded-t-lg transition border-b-2 flex items-center gap-1 cursor-pointer shrink-0 ${
                     cargoQuickFilter === 'DIRECT'
@@ -12086,7 +12128,7 @@ export default function BrokerDeskWorkspace() {
                   title="Cargas del Portal Cargador con verificación KYC"
                 >
                   <i className="fa-solid fa-shield-check text-[10px] text-emerald-600"></i>
-                  <span>Cargadores Directos</span>
+                  <span>Directos</span>
                   <span className="px-1 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 font-mono font-bold">
                     {cargoCounts.direct}
                   </span>
@@ -12216,371 +12258,270 @@ export default function BrokerDeskWorkspace() {
                         <div
                           key={cargo.id || `${cargo.polName}-${cargo.podName}-${Math.random()}`}
                           onClick={() => handleSelectCargo(cargo)}
-                          className={`p-2.5 rounded-xl border transition cursor-pointer ${
+                          className={`p-3 rounded-xl border transition-all cursor-pointer relative group ${
                             isSelected
-                              ? 'border-indigo-500 bg-indigo-50/80 ring-1 ring-indigo-400 shadow-xs'
-                              : isPro
-                              ? 'border-amber-300 bg-amber-50/20 hover:border-amber-400 hover:bg-amber-50/40 shadow-2xs'
-                              : isGuest
-                              ? 'border-violet-200 bg-violet-50/20 hover:border-violet-300 hover:bg-violet-50/40'
-                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                              ? 'bg-blue-50/50 border-l-4 border-l-blue-600 border-slate-200 shadow-xs'
+                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 shadow-2xs'
                           }`}
                         >
-                          {/* Micro-Línea con Chapa y Mini-Indicadores */}
-                          <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {isGuest ? (
-                                <>
-                                  <span
-                                    className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-violet-100 text-violet-800 border border-violet-300 flex items-center gap-1 shadow-2xs"
-                                    title="Carga de Invitado mediante Magic Link (GUEST_INVITE) · Aislamiento BROKERS_ONLY"
-                                  >
-                                    <i className="fa-solid fa-wand-magic-sparkles text-[8px] text-violet-600"></i>
-                                    <span>Invitado · Magic Link</span>
-                                  </span>
-                                  {cargo.protect_agency_nomination && (
-                                    <span
-                                      className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-300 flex items-center gap-1 shadow-2xs"
-                                      title="Nominación de Agencia Marítima Protegida"
-                                    >
-                                      <i className="fa-solid fa-anchor text-[8px] text-indigo-600"></i>
-                                      <span>Agencia Protegida</span>
-                                    </span>
-                                  )}
-                                </>
-                              ) : isDirect ? (
-                                isPro ? (
-                                  <>
-                                    <span
-                                      className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs"
-                                      title="Cargador Verificado Nivel PRO — Máxima Prioridad de Asignación"
-                                    >
-                                      <i className="fa-solid fa-crown text-[8px] text-amber-700"></i>
-                                      <span>CARGADOR PRO · PRIORITARIA</span>
-                                    </span>
-                                    {hasPhotos && (
-                                      <span
-                                        className="px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[8px] font-bold flex items-center gap-0.5"
-                                        title="Inspección visual / Fotos adjuntas en expediente"
-                                      >
-                                        <i className="fa-solid fa-camera text-[7px]"></i>
-                                        <span>Fotos</span>
-                                      </span>
-                                    )}
-                                    {hasStowageH18 && (
-                                      <span
-                                        className="px-1 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[8px] font-bold flex items-center gap-0.5"
-                                        title="Cálculo técnico y plano Estiba H18 validado"
-                                      >
-                                        <i className="fa-solid fa-cubes-stacked text-[7px]"></i>
-                                        <span>Estiba H18</span>
-                                      </span>
-                                    )}
-                                  </>
-                                ) : (
-                                  <span
-                                    className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs"
-                                    title="Cargador Directo con Verificación KYC Completada"
-                                  >
-                                    <i className="fa-solid fa-shield-check text-[8px] text-emerald-600"></i>
-                                    <span>CARGADOR DIRECTO · KYC OK</span>
-                                  </span>
-                                )
-                              ) : (
-                                <span
-                                  className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300 flex items-center gap-1"
-                                  title="Orden Privada registrada por el Bróker"
-                                >
-                                  <i className="fa-solid fa-lock text-[8px] text-slate-500"></i>
-                                  <span>ORDEN PRIVADA</span>
-                                </span>
-                              )}
-                              {cargo?.mandateProof?.hasMandate ? (
-                                cargo.mandateProof.status === 'VERIFIED_BY_BROKER' ? (
-                                  <span
-                                    className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[8px] font-black uppercase flex items-center gap-0.5"
-                                    title={`Mandato Verificado para Armadores · Hash: ${cargo.mandateProof.custodyHash || ''}`}
-                                  >
-                                    <i className="fa-solid fa-stamp text-[7px] text-emerald-700"></i>
-                                    <span>Mandato Validado</span>
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="px-1.5 py-0.2 rounded bg-blue-100 text-blue-900 border border-blue-300 text-[8px] font-black uppercase flex items-center gap-0.5"
-                                    title="Mandato de Carga Adjunto · Pendiente de validación"
-                                  >
-                                    <i className="fa-solid fa-file-shield text-[7px] text-blue-700"></i>
-                                    <span>Mandato Adjunto</span>
-                                  </span>
-                                )
-                              ) : null}
-                              {cargoQuickFilter === 'ARCHIVED' && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1"
-                                  title="Carga u orden archivada / descartada de la mesa"
-                                >
-                                  <i className="fa-solid fa-box-archive text-[8px] text-amber-700"></i>
-                                  <span>ARCHIVADA</span>
-                                </span>
-                              )}
-                              {/* Badge de PDAs recibidas del backend para la carga activa */}
-                              {(() => {
-                                const matchingFixtures = fixtures.filter((fx) => isCargoMatchingFixture(cargo, fx));
-                                let cargoPdaCount = 0;
-                                let cargoHasUnreadPda = false;
-
-                                for (const fx of matchingFixtures) {
-                                  const pInfo = backendPdasByFixture[String(fx.id)];
-                                  if (pInfo && pInfo.count > 0) {
-                                    cargoPdaCount += pInfo.count;
-                                    const lastOpened = Number(lastOpenedByFixture[String(fx.id)] || lastOpenedByFixture[fx.id] || 0);
-                                    if (pInfo.latestPdaTs > lastOpened) {
-                                      cargoHasUnreadPda = true;
-                                    }
-                                  }
-                                }
-
-                                if (cargoPdaCount === 0) return null;
-
-                                return (
-                                  <span
-                                    className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300 text-[9px] font-bold flex items-center gap-1 shadow-2xs"
-                                    title={`${cargoPdaCount} Proforma(s) de Escala (PDA) recibida(s) para este expediente`}
-                                  >
-                                    {cargoHasUnreadPda && (
-                                      <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
-                                      </span>
-                                    )}
-                                    <i className="fa-solid fa-file-invoice-dollar text-[8px] text-emerald-700"></i>
-                                    <span>{cargoPdaCount} {cargoPdaCount === 1 ? 'PDA recibida' : 'PDAs recibidas'}</span>
-                                  </span>
-                                );
-                              })()}
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
+                          {/* Línea 1: Ruta en negrita (POL → POD) a la izquierda + tonelaje alineado a la derecha + acciones */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-extrabold text-xs text-slate-900 truncate flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{cargo.polName || cargo.loadPort || 'POL'} &rarr; {cargo.podName || cargo.dischargePort || 'POD'}</span>
                               {isSelected && (
-                                <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black uppercase">
+                                <span className="px-1.5 py-0.2 rounded bg-blue-600 text-white text-[9px] font-black uppercase shrink-0">
                                   Activa
                                 </span>
                               )}
-                              {cargoQuickFilter === 'ARCHIVED' ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleRestoreCargo(cargo);
-                                    }}
-                                    className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
-                                    title="Restaurar a Cargas Disponibles"
-                                  >
-                                    <i className="fa-solid fa-rotate-left text-[9px]"></i>
-                                    <span>Restaurar</span>
-                                  </button>
-                                  {!isDirect && (
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-black text-xs text-slate-900 font-mono">
+                                {Number(cargo.cargoQtyMt || cargo.quantity_mt || 0).toLocaleString()} MT
+                              </span>
+
+                              {/* Botones de acción discretos en cabecera */}
+                              <div className="flex items-center gap-0.5 ml-0.5" onClick={(e) => e.stopPropagation()}>
+                                {cargoQuickFilter === 'ARCHIVED' ? (
+                                  <>
                                     <button
                                       type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleDeleteBrokerOrder(cargo);
-                                      }}
-                                      className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                      title="Eliminar orden privada"
+                                      onClick={() => handleRestoreCargo(cargo)}
+                                      className="px-1.5 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[9px] font-bold shadow-xs transition cursor-pointer flex items-center gap-0.5"
+                                      title="Restaurar a Cargas Disponibles"
                                     >
-                                      <i className="fa-solid fa-trash-can text-[11px]"></i>
+                                      <i className="fa-solid fa-rotate-left text-[8px]"></i>
+                                      <span>Restaurar</span>
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleSimularViaje(cargo);
-                                    }}
-                                    className={isSelected
-                                      ? "px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
-                                      : "p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100 transition cursor-pointer"
-                                    }
-                                    title="Simular viaje en el Estimador"
-                                  >
-                                    <i className="fa-solid fa-play text-[9px]"></i>
-                                    {isSelected && <span>Simular</span>}
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  {(isPro || cargo?.mandateProof?.hasMandate) && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenDossierModal(cargo);
-                                      }}
-                                      className={isSelected
-                                        ? "px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[9px] font-bold transition flex items-center gap-0.5 cursor-pointer"
-                                        : "p-1 text-amber-600 hover:text-amber-800 rounded hover:bg-amber-50 transition cursor-pointer"
-                                      }
-                                      title={cargo?.mandateProof?.hasMandate ? "Ver expediente y mandato de carga" : "Ver expediente del cargador PRO (Fotos / Estiba H18)"}
-                                    >
-                                      <i className="fa-solid fa-folder-open text-[8px]"></i>
-                                      {isSelected && <span>{cargo?.mandateProof?.hasMandate ? "Expediente / Mandato" : "Expediente"}</span>}
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const order = cargo;
-                                      handleSimularViaje(order);
-                                    }}
-                                    className={isSelected
-                                      ? "px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-xs transition cursor-pointer flex items-center gap-1"
-                                      : "p-1 text-slate-400 hover:text-emerald-700 rounded hover:bg-slate-100 transition cursor-pointer"
-                                    }
-                                    title="Simular viaje en el Estimador"
-                                  >
-                                    <i className="fa-solid fa-play text-[9px]"></i>
-                                    {isSelected && <span>Simular</span>}
-                                  </button>
-                                  {isDirect ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleArchiveCargo(cargo);
-                                      }}
-                                      className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                      title="Ocultar / Archivar de mi mesa"
-                                    >
-                                      <i className="fa-solid fa-box-archive text-[11px]"></i>
-                                    </button>
-                                  ) : (
-                                    <>
+                                    {!isDirect && (
                                       <button
                                         type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleArchiveCargo(cargo);
-                                        }}
-                                        className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                        title="Archivar orden privada"
-                                      >
-                                        <i className="fa-solid fa-box-archive text-[11px]"></i>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleOpenEditBrokerOrder(cargo);
-                                        }}
-                                        className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
-                                        title="Editar orden privada"
-                                      >
-                                        <i className="fa-regular fa-pen-to-square text-[11px]"></i>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleDeleteBrokerOrder(cargo);
-                                        }}
+                                        onClick={() => handleDeleteBrokerOrder(cargo)}
                                         className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
                                         title="Eliminar orden privada"
                                       >
-                                        <i className="fa-solid fa-trash-can text-[11px]"></i>
+                                        <i className="fa-solid fa-trash-can text-[10px]"></i>
                                       </button>
-                                    </>
-                                  )}
-                                </>
-                              )}
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    {(isPro || cargo?.mandateProof?.hasMandate) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenDossierModal(cargo)}
+                                        className="p-1 text-amber-600 hover:text-amber-800 rounded hover:bg-amber-50 transition cursor-pointer"
+                                        title={cargo?.mandateProof?.hasMandate ? "Ver expediente y mandato de carga" : "Ver expediente del cargador PRO (Fotos / Estiba H18)"}
+                                      >
+                                        <i className="fa-solid fa-folder-open text-[10px]"></i>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const order = cargo;
+                                        handleSimularViaje(order);
+                                      }}
+                                      className="p-1 text-slate-400 hover:text-emerald-700 rounded hover:bg-slate-100 transition cursor-pointer"
+                                      title="Simular viaje en el Estimador"
+                                    >
+                                      <i className="fa-solid fa-play text-[9px]"></i>
+                                    </button>
+                                    {isDirect ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleArchiveCargo(cargo)}
+                                        className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                        title="Ocultar / Archivar de mi mesa"
+                                      >
+                                        <i className="fa-solid fa-box-archive text-[10px]"></i>
+                                      </button>
+                                    ) : (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenEditBrokerOrder(cargo)}
+                                          className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                          title="Editar orden privada"
+                                        >
+                                          <i className="fa-regular fa-pen-to-square text-[10px]"></i>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleArchiveCargo(cargo)}
+                                          className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                          title="Archivar orden privada"
+                                        >
+                                          <i className="fa-solid fa-box-archive text-[10px]"></i>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteBrokerOrder(cargo)}
+                                          className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 transition cursor-pointer"
+                                          title="Eliminar orden privada"
+                                        >
+                                          <i className="fa-solid fa-trash-can text-[10px]"></i>
+                                        </button>
+                                      </>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </div>
 
-                          {/* Ruta y Producto */}
-                          <div className="font-black text-xs text-slate-900 leading-snug">
-                            {cargo.polName || cargo.loadPort || 'POL'} &rarr; {cargo.podName || cargo.dischargePort || 'POD'}
-                          </div>
-
-                          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-600">
-                            <span className="font-semibold truncate max-w-[140px] text-slate-700">
-                              {cargo.cargoProduct || cargo.cargoType || 'Granel'}
-                            </span>
-                            <span className="font-bold text-indigo-800 font-mono">
-                              {Number(cargo.cargoQtyMt || cargo.quantity_mt || 0).toLocaleString()} MT
-                            </span>
-                          </div>
-
-                          {cargo.laydaysStartAt && (
-                            <div className="mt-1 text-[10px] text-slate-500 flex items-center gap-1">
-                              <i className="fa-regular fa-calendar text-[9px]"></i>
-                              <span>
-                                {cargo.laydaysStartAt.slice(0, 10)} &rarr; {cargo.cancellingAt?.slice(0, 10) || 'Prompt'}
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Cliente solo si es orden privada o invitado */}
-                          {isGuest && cargo.chartererName && (
-                            <div className="mt-1 text-[10px] text-violet-700 truncate" title={cargo.chartererName}>
-                              <span className="font-semibold text-violet-800">Invitado:</span> {cargo.chartererName}
-                            </div>
-                          )}
-                          {!isDirect && cargo.chartererName && (
-                            <div className="mt-1 text-[10px] text-slate-500 truncate" title={cargo.chartererName}>
-                              <span className="font-semibold text-slate-600">Cliente:</span> {cargo.chartererName}
-                            </div>
-                          )}
-
-                          {/* Plancha si existe */}
+                          {/* Línea 2: Mercancía y ritmo compacto en gris suave (ej. Trigo a granel · 1500/2000 SHINC) */}
                           {(() => {
                             const lr = Number(cargo.loadRateMtDay) || 0;
                             const dr = Number(cargo.dischargeRateMtDay) || 0;
+                            let laytimeText = '';
                             if (lr > 0 || dr > 0) {
-                              const qty = Number(cargo.cargoQtyMt) || 0;
-                              let estDaysStr = '';
-                              if (qty > 0 && lr > 0 && dr > 0) {
-                                const estDays = (qty / lr) + (qty / dr);
-                                estDaysStr = ` · ${estDays.toFixed(2).replace('.', ',')} d`;
-                              }
                               const lrDisplay = lr > 0 ? lr.toLocaleString('es-ES') : '-';
                               const drDisplay = dr > 0 ? dr.toLocaleString('es-ES') : '-';
                               const lPol = cargo.laytimePol || 'SHINC';
                               const lPod = cargo.laytimePod || 'SHINC';
-                              return (
-                                <div className="mt-1 text-[10px] font-medium text-indigo-700 bg-indigo-50/70 border border-indigo-100 rounded px-1.5 py-0.5 flex items-center justify-between">
-                                  <span>{lrDisplay} / {drDisplay} MT/d · {lPol}/{lPod}{estDaysStr}</span>
-                                  <span className="text-[9px] text-indigo-400 uppercase font-bold">Plancha</span>
-                                </div>
-                              );
+                              laytimeText = `${lrDisplay}/${drDisplay} ${lPol}/${lPod}`;
                             }
-                            return null;
+                            const secondaryTooltip = [
+                              cargo.laydaysStartAt ? `Laycan: ${cargo.laydaysStartAt.slice(0, 10)} → ${cargo.cancellingAt?.slice(0, 10) || 'Prompt'}` : null,
+                              isGuest && cargo.chartererName ? `Invitado: ${cargo.chartererName}` : (!isDirect && cargo.chartererName ? `Cliente: ${cargo.chartererName}` : null),
+                              laytimeText ? `Ritmo / Plancha: ${laytimeText}` : null
+                            ].filter(Boolean).join(' · ');
+
+                            return (
+                              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 truncate" title={secondaryTooltip}>
+                                <div className="truncate flex items-center gap-1.5">
+                                  <span className="font-medium text-slate-700 truncate">
+                                    {cargo.cargoProduct || cargo.cargoType || 'Granel'}
+                                  </span>
+                                  {laytimeText && (
+                                    <>
+                                      <span className="text-slate-300">·</span>
+                                      <span className="text-slate-500 font-mono text-[10px] truncate">{laytimeText}</span>
+                                    </>
+                                  )}
+                                </div>
+                                {cargo.laydaysStartAt && (
+                                  <span className="text-[10px] text-slate-400 shrink-0 ml-1">
+                                    {cargo.laydaysStartAt.slice(0, 10)} &rarr; {cargo.cancellingAt?.slice(0, 10) || 'Prompt'}
+                                  </span>
+                                )}
+                              </div>
+                            );
                           })()}
 
-                          {/* Pastilla / Aviso Clicable de Ofertas Recibidas en broker_fixtures y circulares */}
+                          {/* Línea 3: Indicadores realmente accionables (máx 2-3 badges compactos) */}
                           {(() => {
+                            const matchingFixtures = fixtures.filter((fx) => isCargoMatchingFixture(cargo, fx));
+                            let cargoPdaCount = 0;
+                            let cargoHasUnreadPda = false;
+                            let latestPdaAmount = 0;
+
+                            for (const fx of matchingFixtures) {
+                              const pInfo = backendPdasByFixture[String(fx.id)];
+                              if (pInfo && pInfo.count > 0) {
+                                cargoPdaCount += pInfo.count;
+                                if (pInfo.latestAmount > 0) latestPdaAmount = pInfo.latestAmount;
+                                const lastOpened = Number(lastOpenedByFixture[String(fx.id)] || lastOpenedByFixture[fx.id] || 0);
+                                if (pInfo.latestPdaTs > lastOpened) {
+                                  cargoHasUnreadPda = true;
+                                }
+                              } else if (fx.pda_amount_usd) {
+                                cargoPdaCount += 1;
+                                latestPdaAmount = Number(fx.pda_amount_usd);
+                              }
+                            }
+
                             const mergedCargoOffers = mergeAllOffersForCargo(cargo, fixtures, allCircularOffers);
                             const badgeLabel = formatUnifiedOffersBadge(mergedCargoOffers);
-                            if (!badgeLabel) return null;
                             const fixOffers = getOffersForCargo(cargo, fixtures);
+
+                            let statusBadge = null;
+                            if (cargoQuickFilter === 'ARCHIVED') {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                  ARCHIVADA
+                                </span>
+                              );
+                            } else if (!isDirect) {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200" title="Orden PRIVADA">
+                                  PRIVADA
+                                </span>
+                              );
+                            } else if (isPro) {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  PRO · KYC OK
+                                </span>
+                              );
+                            } else if (cargo?.mandateProof?.hasMandate) {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-200" title="Mandato de Carga Validado">
+                                  Mandato OK
+                                </span>
+                              );
+                            } else if (isDirect) {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  KYC OK
+                                </span>
+                              );
+                            } else {
+                              statusBadge = (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                                  En negociación
+                                </span>
+                              );
+                            }
+
                             return (
-                              <div className="mt-2 pt-1.5 border-t border-emerald-100/80">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setCargoOffersModalCargo(cargo);
-                                  }}
-                                  className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] shadow-xs hover:shadow-sm transition flex items-center justify-between gap-1.5 cursor-pointer group"
-                                  title="Ver comparativa apilada de ofertas recibidas"
-                                >
-                                  <span className="flex items-center gap-1.5 truncate">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
-                                    <span className="truncate">{badgeLabel}</span>
-                                  </span>
-                                  <i className="fa-solid fa-arrow-right text-[10px] opacity-80 group-hover:translate-x-0.5 transition-transform shrink-0"></i>
-                                </button>
+                              <div className="mt-2 flex items-center justify-between gap-1 flex-wrap pt-1.5 border-t border-slate-100/80">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {/* Badge PDAs recibidas del backend */}
+                                  {cargoPdaCount > 0 && (
+                                    <span
+                                      className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-300 text-[10px] font-bold flex items-center gap-1 shadow-2xs"
+                                      title={`${cargoPdaCount} ${cargoPdaCount === 1 ? 'PDA recibida' : 'PDAs recibidas'}`}
+                                    >
+                                      {cargoHasUnreadPda ? (
+                                        <span className="relative flex h-2 w-2">
+                                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
+                                        </span>
+                                      ) : (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                      )}
+                                      <span>
+                                        {cargoPdaCount} {cargoPdaCount === 1 ? 'PDA' : 'PDAs'}
+                                        {latestPdaAmount > 0 ? ` · $${Math.round(latestPdaAmount).toLocaleString()}` : ''}
+                                      </span>
+                                    </span>
+                                  )}
+
+                                  {/* Badge Ofertas Recibidas con salto directo */}
+                                  {badgeLabel && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (fixOffers && fixOffers.length > 0) {
+                                          handleJumpToOffers(fixOffers);
+                                        } else {
+                                          setCargoOffersModalCargo(cargo);
+                                        }
+                                      }}
+                                      className="px-2 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] shadow-2xs transition flex items-center gap-1 cursor-pointer"
+                                      title="Abrir ofertas recibidas en Pipeline"
+                                    >
+                                      <i className="fa-solid fa-tag text-[9px]"></i>
+                                      <span>{badgeLabel.replace(' · Ver todas →', '')}</span>
+                                    </button>
+                                  )}
+
+                                  {/* Indicador discreto de estado */}
+                                  {statusBadge}
+                                </div>
                               </div>
                             );
                           })()}
@@ -13323,52 +13264,41 @@ export default function BrokerDeskWorkspace() {
         </section>
 
         {/* -----------------------------------------------------------------------
-            COLUMNA 2 (DERECHA, ~58% minmax(0,1fr)): MOTOR DE MATCHING & ACCIONES
+            COLUMNA 2 (DERECHA, ~65% minmax(0,1fr)): MOTOR DE MATCHING & ACCIONES
             ----------------------------------------------------------------------- */}
         {col1ActiveTab !== 'contacts' && (
           <section
             className="w-full min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden min-h-0"
             aria-label="Motor de Matching y Acciones Rápidas"
           >
-          {/* Header Columna 2 */}
+          {/* Header Columna 2: Una Sola Tarjeta Resumen Superior Unificada */}
           <div className="p-3 border-b border-slate-200 bg-slate-50/70 shrink-0">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <i className="fa-solid fa-radar text-emerald-700"></i>
-                <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Motor de Matching</h2>
-              </div>
-              <span className="text-[10px] text-slate-500 font-medium">
-                {corridor !== 'ALL' ? `Corredor: ${corridor}` : 'Todos los Corredores'}
-                {loadCountry ? ` · POL: ${loadCountry}` : ''}
-                {dischargeCountry ? ` · POD: ${dischargeCountry}` : ''}
-              </span>
-            </div>
-
-            {/* Subtítulo compacto con el criterio aplicado (matchMeta o flota objetivo de carga activa) */}
-            {matchingSubtitle && (
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600 font-medium">
-                <i className="fa-solid fa-crosshairs text-[10px] text-emerald-600 shrink-0"></i>
-                <span className="truncate">{matchingSubtitle}</span>
-              </div>
-            )}
-
-            {/* Banner si hay carga seleccionada */}
-            {selectedCargo && (() => {
+            {selectedCargo ? (() => {
               const isPortalCargo = selectedCargo.cargo_source === 'charterer_portal' || (!selectedCargo.isPrivateOrder && !selectedCargo.is_private && !selectedCargo.chartererName);
               const isProCargo = isPortalCargo && (selectedCargo.shipper_plan_tier === 'pro' || selectedCargo.is_pro || selectedCargo.plan_tier === 'pro');
               const activeMergedOffers = mergeAllOffersForCargo(selectedCargo, fixtures, allCircularOffers);
               const activeCargoBadgeLabel = formatUnifiedOffersBadge(activeMergedOffers);
-              const activeFixOffers = getOffersForCargo(selectedCargo, fixtures);
+              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+              const linkedFixture = (fixtures || []).find((fx) => isCargoMatchingFixture(selectedCargo, fx));
+
               return (
-                <div className="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200 flex flex-col gap-1.5 text-[11px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-sky-500 animate-ping shrink-0"></span>
-                      <span className="font-bold text-sky-900 truncate">
-                        Carga Activa: {selectedCargo.polName || selectedCargo.loadPort || 'POL'} &rarr; {selectedCargo.podName || selectedCargo.dischargePort || 'POD'} (
-                        {Number(selectedCargo.cargoQtyMt || selectedCargo.quantity_mt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || selectedCargo.cargoType || ''})
+                <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs space-y-2">
+                  {/* Cabecera: Ruta de la carga activa + píldora candado Doble Ciego + botones derecha */}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="font-black text-sm text-slate-900 tracking-tight">
+                        {selectedCargo.polName || selectedCargo.loadPort || 'POL'} &rarr; {selectedCargo.podName || selectedCargo.dischargePort || 'POD'}
                       </span>
+                      {isPortalCargo && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 shadow-2xs">
+                          <i className="fa-solid fa-lock text-[9px] text-amber-600"></i>
+                          <span>Doble Ciego Activo</span>
+                        </span>
+                      )}
                     </div>
+
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                       {activeCargoBadgeLabel && (
                         <button
@@ -13377,112 +13307,215 @@ export default function BrokerDeskWorkspace() {
                             e.stopPropagation();
                             setCargoOffersModalCargo(selectedCargo);
                           }}
-                          className="px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1 cursor-pointer"
                           title="Abrir comparativa apilada de ofertas de esta carga"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-200 animate-ping shrink-0"></span>
-                          <span>{activeCargoBadgeLabel}</span>
+                          <span>{activeCargoBadgeLabel.replace(' · Ver todas →', '')}</span>
                         </button>
                       )}
                       {isProCargo && (
                         <button
                           type="button"
                           onClick={() => handleOpenDossierModal(selectedCargo)}
-                          className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] transition shadow-2xs flex items-center gap-1 cursor-pointer"
-                          title="Acceso rápido al expediente técnico: Fotos de muestreo y cálculo de Estiba H18"
+                          className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1 cursor-pointer"
+                          title="Acceso al expediente técnico: Fotos y Estiba H18"
                         >
-                          <i className="fa-solid fa-folder-open text-[9px]"></i>
-                          <span>Fotos / Estiba H18</span>
+                          <i className="fa-solid fa-folder-open text-[10px]"></i>
+                          <span>Fotos / H18</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => handleSimularViaje()}
-                        className="px-2 py-0.5 rounded bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
                         title="Calcular en Estimador"
                       >
-                        Simular Viaje &rarr;
+                        <i className="fa-solid fa-calculator text-slate-500 text-[10px]"></i>
+                        <span>Simular Viaje</span>
                       </button>
+                      {linkedFixture && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWorkspaceTab('pipeline');
+                            setDrawerFixtureId(linkedFixture.id);
+                            markFixtureAsRead(linkedFixture.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                          title="Abrir este fixture vinculado en Pipeline y Drawer"
+                        >
+                          <i className="fa-solid fa-folder-open text-[10px]"></i>
+                          <span>Abrir Fixture #{linkedFixture.reference || linkedFixture.id} &rarr;</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* Aviso Compacto de Doble Ciego si es del Portal Cargador */}
-                  {isPortalCargo && (
-                    <div className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-[10px] text-amber-900 flex items-center gap-1.5 font-semibold">
-                      <i className="fa-solid fa-user-secret text-amber-700 text-[11px] shrink-0"></i>
-                      <span>DOBLE CIEGO ACTIVO — Identidad del cargador confidencial hasta aceptación y confirmación mutua</span>
+                  {/* Línea única de metadatos en texto gris claro */}
+                  <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-slate-700">
+                      {Number(selectedCargo.cargoQtyMt || selectedCargo.quantity_mt || 0).toLocaleString()} MT {selectedCargo.cargoProduct || selectedCargo.cargoType || 'Granel'}
+                    </span>
+                    <span className="text-slate-300">·</span>
+                    <span>
+                      Objetivo flota: {minDwt && maxDwt ? `${Number(minDwt).toLocaleString('de-DE')}–${Number(maxDwt).toLocaleString('de-DE')} DWT` : (matchingSubtitle || 'Flota estándar')}
+                    </span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-slate-500">
+                      {corridor !== 'ALL' ? `Corredor: ${corridor}` : 'Todos los Corredores'}
+                      {loadCountry ? ` · POL: ${loadCountry}` : ''}
+                      {dischargeCountry ? ` · POD: ${dischargeCountry}` : ''}
+                    </span>
+                  </div>
+
+                  {/* Franja verde suave limpia en el pie si hay buque seleccionado */}
+                  {currentCargoSelectedVessel && (
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs bg-emerald-50/70 -mx-3 -mb-3 px-3 py-2 rounded-b-xl border-t border-emerald-200">
+                      <div className="flex items-center gap-2 text-emerald-950 flex-wrap min-w-0">
+                        <span className="bg-emerald-600 text-white text-[9px] font-black uppercase px-1.5 py-0.2 rounded-full shrink-0">
+                          Buque seleccionado
+                        </span>
+                        <span className="font-black text-xs text-emerald-900 truncate">
+                          {currentCargoSelectedVessel.vesselName || currentCargoSelectedVessel.name || 'Buque'}
+                        </span>
+                        <span className="text-[11px] text-emerald-800 font-medium truncate">
+                          {[
+                            (currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo) ? `IMO ${currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo}` : null,
+                            (currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt) ? `${Number(currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt).toLocaleString('de-DE')} DWT` : null,
+                            (currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa) ? `LOA ${currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa}m` : null,
+                            (currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft) ? `Calado ${currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft}m` : null,
+                          ].filter(Boolean).join(' · ')}
+                        </span>
+                        {currentCargoSelectedVessel.ownerName && (
+                          <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100/80 border border-emerald-300 px-1.5 py-0.2 rounded">
+                            {currentCargoSelectedVessel.ownerName}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedVesselByCargo((prev) => ({
+                            ...prev,
+                            [activeCargoId]: null
+                          }));
+                        }}
+                        className="text-[11px] text-emerald-700 hover:text-emerald-900 font-bold px-2 py-0.5 rounded hover:bg-emerald-100 transition cursor-pointer flex items-center gap-1 shrink-0"
+                        title="Quitar buque seleccionado de esta carga"
+                      >
+                        <span>&times; Cambiar</span>
+                      </button>
                     </div>
                   )}
                 </div>
               );
-            })()}
+            })() : (
+              <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <i className="fa-solid fa-radar text-sky-700"></i>
+                  <div>
+                    <h2 className="font-black text-xs text-slate-900 uppercase tracking-wider">Motor de Matching</h2>
+                    <p className="text-[11px] text-slate-500">Selecciona una carga para ver armadores y agentes idóneos</p>
+                  </div>
+                </div>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  {corridor !== 'ALL' ? `Corredor: ${corridor}` : 'Todos los Corredores'}
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Sub-Pestañas: Armadores / Agentes Origen / Agentes Destino */}
-          <div className="flex border-b border-slate-200 bg-white shrink-0">
-            <button
-              type="button"
-              onClick={() => setMatchingActiveSubTab('shipowners')}
-              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
-                matchingActiveSubTab === 'shipowners'
-                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Armadores</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  matchingActiveSubTab === 'shipowners'
-                    ? 'bg-sky-200 text-sky-900'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {matchingResults.counts?.shipowners ?? matchingResults.shipowners.length}
-              </span>
-            </button>
+          {/* Sub-Pestañas limpias con subrayado: Armadores / Agentes Origen · POL / Agentes Destino · POD */}
+          {(() => {
+            const activeMatchingFixtures = selectedCargo ? (fixtures || []).filter((fx) => isCargoMatchingFixture(selectedCargo, fx)) : [];
+            let polPdaCount = 0;
+            let podPdaCount = 0;
+            for (const fx of activeMatchingFixtures) {
+              const pInfo = backendPdasByFixture[String(fx.id)];
+              if (pInfo) {
+                if (Array.isArray(pInfo.polPdas)) polPdaCount += pInfo.polPdas.length;
+                if (Array.isArray(pInfo.podPdas)) podPdaCount += pInfo.podPdas.length;
+              }
+            }
 
-            <button
-              type="button"
-              onClick={() => setMatchingActiveSubTab('loadAgents')}
-              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
-                matchingActiveSubTab === 'loadAgents'
-                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Agentes Origen</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  matchingActiveSubTab === 'loadAgents'
-                    ? 'bg-sky-200 text-sky-900'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {matchingResults.counts?.loadAgents ?? matchingResults.loadAgents.length}
-              </span>
-            </button>
+            return (
+              <div className="flex border-b border-slate-200 bg-white shrink-0 px-2">
+                <button
+                  type="button"
+                  onClick={() => setMatchingActiveSubTab('shipowners')}
+                  className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                    matchingActiveSubTab === 'shipowners'
+                      ? 'border-sky-600 text-sky-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Armadores</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      matchingActiveSubTab === 'shipowners'
+                        ? 'bg-sky-100 text-sky-900 border border-sky-300'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {matchingResults.counts?.shipowners ?? matchingResults.shipowners.length}
+                  </span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setMatchingActiveSubTab('dischargeAgents')}
-              className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
-                matchingActiveSubTab === 'dischargeAgents'
-                  ? 'border-sky-600 text-sky-700 bg-sky-50/40'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Agentes Destino</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  matchingActiveSubTab === 'dischargeAgents'
-                    ? 'bg-sky-200 text-sky-900'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {matchingResults.counts?.dischargeAgents ?? matchingResults.dischargeAgents.length}
-              </span>
-            </button>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setMatchingActiveSubTab('loadAgents')}
+                  className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                    matchingActiveSubTab === 'loadAgents'
+                      ? 'border-sky-600 text-sky-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Agentes Origen · POL</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      matchingActiveSubTab === 'loadAgents'
+                        ? 'bg-sky-100 text-sky-900 border border-sky-300'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {matchingResults.counts?.loadAgents ?? matchingResults.loadAgents.length}
+                  </span>
+                  {polPdaCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-0.5" title={`${polPdaCount} PDA(s) recibidas en POL`}>
+                      <span>{polPdaCount} PDA ✓</span>
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMatchingActiveSubTab('dischargeAgents')}
+                  className={`flex-1 py-2.5 px-3 text-center text-xs font-bold transition border-b-2 cursor-pointer flex items-center justify-center gap-1.5 ${
+                    matchingActiveSubTab === 'dischargeAgents'
+                      ? 'border-sky-600 text-sky-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  <span>Agentes Destino · POD</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      matchingActiveSubTab === 'dischargeAgents'
+                        ? 'bg-sky-100 text-sky-900 border border-sky-300'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {matchingResults.counts?.dischargeAgents ?? matchingResults.dischargeAgents.length}
+                  </span>
+                  {podPdaCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-0.5" title={`${podPdaCount} PDA(s) recibidas en POD`}>
+                      <span>{podPdaCount} PDA ✓</span>
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Barra Compacta de Selección Múltiple (BCC) */}
           {selectedMatchingParties.length >= 1 && (
@@ -13511,58 +13544,8 @@ export default function BrokerDeskWorkspace() {
             </div>
           )}
 
-          {/* Contenido de la Sub-Pestaña Activa */}
-          <div className="flex-1 min-h-0 p-3 overflow-y-auto space-y-2.5">
-            {/* Banner Visible del Buque Seleccionado en Agentes Origen (POL) y Agentes Destino (POD) */}
-            {isAgentSubTab && (
-              currentCargoSelectedVessel ? (
-                <div className="bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-2xs">
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <span className="bg-emerald-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0">
-                      SELECCIONADO
-                    </span>
-                    <span className="font-bold text-xs text-emerald-900 truncate">
-                      {currentCargoSelectedVessel.vesselName || currentCargoSelectedVessel.name || 'Buque'}
-                    </span>
-                    <span className="text-[11px] text-emerald-800 font-medium">
-                      {[
-                        (currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo) ? `IMO ${currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo}` : null,
-                        (currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt) ? `${Number(currentCargoSelectedVessel.dwt || currentCargoSelectedVessel.vesselDwt).toLocaleString('de-DE')} DWT` : null,
-                        (currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa) ? `LOA ${currentCargoSelectedVessel.loa || currentCargoSelectedVessel.vesselLoa}m` : null,
-                        (currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft) ? `Calado ${currentCargoSelectedVessel.draft || currentCargoSelectedVessel.vesselDraft}m` : null,
-                      ].filter(Boolean).join(' · ')}
-                    </span>
-                    {currentCargoSelectedVessel.ownerName && (
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 border border-emerald-200 px-1.5 py-0.5 rounded">
-                        {currentCargoSelectedVessel.ownerName}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedVesselByCargo((prev) => ({
-                        ...prev,
-                        [activeCargoId]: null
-                      }));
-                    }}
-                    className="text-[11px] text-emerald-700 hover:text-emerald-900 font-bold px-1.5 py-0.5 rounded hover:bg-emerald-100/60 transition cursor-pointer flex items-center gap-1 shrink-0"
-                    title="Quitar buque seleccionado de esta carga"
-                  >
-                    <span>&times; Quitar</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                  <div className="flex items-center gap-2">
-                    <i className="fa-solid fa-circle-info text-slate-400 text-xs shrink-0"></i>
-                    <span>
-                      Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN. Puedes seleccionar un buque en la pestaña <button type="button" onClick={() => setMatchingActiveSubTab('shipowners')} className="text-sky-700 font-bold underline hover:text-sky-900 cursor-pointer">&ldquo;Armadores&rdquo;</button>.
-                    </span>
-                  </div>
-                </div>
-              )
-            )}
+          {/* Contenido de la Sub-Pestaña Activa: Filas Aireadas (py-3 px-4) en Lista Limpia */}
+          <div className="flex-1 min-h-0 p-3 overflow-y-auto">
             {isLoadingMatching ? (
               <div className="p-8 text-center text-slate-500">
                 <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-sky-600"></i>
@@ -13583,507 +13566,540 @@ export default function BrokerDeskWorkspace() {
                   );
                 }
 
-                return currentList.map((item, idx) => {
-                  const isDesk = (item.email_tier || item.tier || '').toUpperCase() === 'DESK';
-                  const isSelectedForBcc = selectedMatchingParties.some(
-                    (p) => (p.company_id && p.company_id === item.company_id) || p.company_name === item.company_name
-                  );
-                  // Estrella sincronizada en Agentes Origen/Destino y Armadores con respaldo en favoriteCompanyIds
-                  const isFavorite = Boolean(
-                    item.is_favorite || (item.company_id != null && favoriteCompanyIds.has(Number(item.company_id)))
-                  );
+                return (
+                  <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
+                    {currentList.map((item, idx) => {
+                      const isDesk = (item.email_tier || item.tier || '').toUpperCase() === 'DESK';
+                      const isSelectedForBcc = selectedMatchingParties.some(
+                        (p) => (p.company_id && p.company_id === item.company_id) || p.company_name === item.company_name
+                      );
+                      // Estrella sincronizada en Agentes Origen/Destino y Armadores con respaldo en favoriteCompanyIds
+                      const isFavorite = Boolean(
+                        item.is_favorite || (item.company_id != null && favoriteCompanyIds.has(Number(item.company_id)))
+                      );
 
-                  return (
-                    <div
-                      key={item.company_id || item.id || idx}
-                      className="p-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 shadow-2xs transition-all flex flex-col justify-between gap-2.5"
-                    >
-                      {/* Fila Superior: Checkbox BCC, Nombre, País, Insignia y Botón Estrella */}
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-                          {/* Checkbox discreto para multi-selección (BCC) */}
-                          <input
-                            type="checkbox"
-                            checked={isSelectedForBcc}
-                            onChange={() => handleTogglePartySelection(item)}
-                            disabled={!item.effective_email}
-                            title={item.effective_email ? 'Seleccionar para circular múltiple (BCC)' : 'Sin correo registrado'}
-                            className="w-3.5 h-3.5 rounded text-sky-600 border-slate-300 cursor-pointer disabled:opacity-30 shrink-0"
-                          />
-
-                          <h3 className="font-black text-xs text-slate-900 leading-snug">
-                            {item.company_name}
-                          </h3>
-
-                          {/* Insignia de afinidad {owner.match_score}% Match */}
-                          {matchingActiveSubTab === 'shipowners' && item.match_score != null && (
-                            <span
-                              className={`px-1.5 py-0.2 rounded text-[10px] font-black tracking-tight border ${
-                                Number(item.match_score) >= 75
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                  : Number(item.match_score) >= 50
-                                  ? 'bg-sky-50 text-sky-800 border-sky-300'
-                                  : 'bg-slate-100 text-slate-600 border-slate-300'
-                              }`}
-                            >
-                              {item.match_score}% Match
-                            </span>
-                          )}
-
-                          {/* Insignia Barco Open en Zona (Prioriza shipowner.open_vessels del backend con fallback a openPositions) */}
-                          {matchingActiveSubTab === 'shipowners' && (() => {
-                            let backendOpen = null;
-                            if (Array.isArray(item.open_vessels) && item.open_vessels.length > 0) {
-                              backendOpen = item.open_vessels[0];
-                            } else if (item.open_vessels && !Array.isArray(item.open_vessels) && typeof item.open_vessels === 'object') {
-                              backendOpen = item.open_vessels;
-                            }
-
-                            const matchedFallback = (!backendOpen && (item.open_position || openPositions.find((op) => {
-                              const opOwner = (op.shipowner_name || op.shipownerName || '').toLowerCase().trim();
-                              const cName = (item.company_name || item.name || '').toLowerCase().trim();
-                              return opOwner && cName && (opOwner.includes(cName) || cName.includes(opOwner));
-                            }))) || null;
-
-                            const activeOpen = backendOpen || matchedFallback;
-                            const hasOpen = Boolean(activeOpen || item.has_open_position || item.open_position_text);
-                            if (!hasOpen) return null;
-
-                            const vName = activeOpen?.vessel_name || activeOpen?.vesselName || activeOpen?.name || '';
-                            const oPort = activeOpen?.open_port || activeOpen?.openPort || activeOpen?.port || item.open_port || '';
-                            const rawODate = activeOpen?.open_date_from || activeOpen?.openDateFrom || activeOpen?.open_date || activeOpen?.openDate || activeOpen?.open_dates || item.open_date || '';
-
-                            const formatCompactDate = (dStr) => {
-                              if (!dStr) return '';
-                              const str = String(dStr).trim();
-                              if (/^[A-Za-z]{3,}$/i.test(str) || /^\d{1,2}\s+[A-Za-z]{3,}/i.test(str)) return str;
-                              try {
-                                const d = new Date(str.includes('T') ? str : `${str.slice(0, 10)}T12:00:00Z`);
-                                if (!isNaN(d.getTime())) {
-                                  const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-                                  return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`;
-                                }
-                              } catch (_) {}
-                              return str.slice(0, 10);
-                            };
-
-                            const oDate = formatCompactDate(rawODate);
-                            const labelText = item.open_position_text || (
-                              oPort || oDate
-                                ? `Open ${oPort || 'en zona'}${oDate ? ` · ${oDate}` : ''}`
-                                : 'Barco Open en zona'
-                            );
-
-                            return (
-                              <span
-                                className="px-1.5 py-0.2 rounded text-[10px] font-black uppercase tracking-tight bg-teal-50 text-teal-800 border border-teal-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
-                                title={vName ? `Buque: ${vName}` : (item.open_position_text || 'Buque Open en la zona')}
-                              >
-                                <i className="fa-solid fa-anchor text-[9px] text-teal-600"></i>
-                                <span>{labelText}</span>
-                              </span>
-                            );
-                          })()}
-
-                          {/* Insignia Proximidad AIS (Discreta, tema claro, buque y distancia o Rumbo a POL con tooltip last_seen_at) */}
-                          {matchingActiveSubTab === 'shipowners' && (() => {
-                            const aisVessel = item.ais_nearest_vessel;
-                            if (!aisVessel || typeof aisVessel !== 'object') return null;
-
-                            const vName = aisVessel.vessel_name || aisVessel.vesselName || aisVessel.name || '';
-                            const distNm = aisVessel.distance_nm ?? aisVessel.distanceNm ?? aisVessel.distance;
-                            const activeOrder = selectedCargo || brokerOrders[0] || null;
-                            const polClean = String(activeOrder?.polName || activeOrder?.load_port || '').trim().toUpperCase();
-
-                            const isHeadingToPol = Boolean(
-                              aisVessel.destination_matches_pol ||
-                              aisVessel.heading_to_pol ||
-                              aisVessel.is_heading_to_pol ||
-                              (aisVessel.destination && polClean && String(aisVessel.destination).toUpperCase().includes(polClean))
-                            );
-
-                            let distLabel = '';
-                            if (distNm != null && !isNaN(Number(distNm))) {
-                              distLabel = `${Math.round(Number(distNm))} NM`;
-                            } else if (isHeadingToPol) {
-                              distLabel = 'Rumbo a POL';
-                            } else if (aisVessel.status || aisVessel.navigational_status) {
-                              distLabel = String(aisVessel.status || aisVessel.navigational_status);
-                            } else {
-                              distLabel = 'En zona';
-                            }
-
-                            const aisLabel = `AIS: ${vName ? `${vName} · ` : ''}${distLabel}`;
-                            const lastSeenRaw = aisVessel.last_seen_at || aisVessel.lastSeenAt || aisVessel.updated_at || '';
-                            const relTime = formatAisRelativeTime(lastSeenRaw);
-                            let aisTooltip = `Posición AIS: ${vName || 'Buque cercano'}`;
-                            if (distLabel) aisTooltip += ` · ${distLabel}`;
-                            if (relTime) aisTooltip += ` · Visto ${relTime}`;
-                            if (lastSeenRaw && !isNaN(new Date(lastSeenRaw).getTime())) {
-                              aisTooltip += ` (${new Date(lastSeenRaw).toISOString().replace('T', ' ').slice(0, 16)} UTC)`;
-                            }
-
-                            return (
-                              <span
-                                className="px-1.5 py-0.2 rounded text-[10px] font-bold tracking-tight bg-sky-50 text-sky-800 border border-sky-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
-                                title={aisTooltip}
-                              >
-                                <i className="fa-solid fa-satellite-dish text-[9px] text-sky-600"></i>
-                                <span>{aisLabel}</span>
-                              </span>
-                            );
-                          })()}
-
-                          {item.country_code && (
-                            <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
-                              {item.country_code}
-                            </span>
-                          )}
-
-                          {isDesk ? (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                              <span>DESK</span>
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
-                              FALLBACK
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Botón Estrella Interactivo (Toggle Favorite sincronizado) */}
-                        <button
-                          type="button"
-                          disabled={pendingIds.has(String(item.company_id || item.id || item.company_name))}
-                          aria-busy={pendingIds.has(String(item.company_id || item.id || item.company_name)) ? 'true' : undefined}
-                          onClick={() => handleToggleFavoriteMatching({ ...item, is_favorite: isFavorite })}
-                          className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
-                            pendingIds.has(String(item.company_id || item.id || item.company_name))
-                              ? 'opacity-50 cursor-not-allowed'
-                              : 'cursor-pointer'
-                          }`}
-                          title={isFavorite ? 'Quitar de Favoritos' : 'Marcar como Favorito (añade a Mi Cartera)'}
-                        >
-                          <i
-                            className={`${
-                              isFavorite
-                                ? 'fa-solid fa-star text-amber-500'
-                                : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
-                            } text-xs transition-colors`}
-                          ></i>
-                        </button>
-                      </div>
-
-                      {/* Contacto: Email & Web */}
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 flex-wrap gap-2">
-                        {item.effective_email ? (
-                          <a
-                            href={`mailto:${item.effective_email}`}
-                            className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate max-w-[210px]"
-                            title={item.effective_email}
-                          >
-                            <i className="fa-regular fa-envelope text-[10px]"></i>
-                            <span className="truncate">{item.effective_email}</span>
-                          </a>
-                        ) : (
-                          <span className="text-slate-400 italic">Sin correo directo</span>
-                        )}
-
-                        {item.website_url && (
-                          <a
-                            href={item.website_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-slate-500 hover:text-slate-800 flex items-center gap-1 text-[10px]"
-                          >
-                            <i className="fa-solid fa-globe"></i>
-                            <span>Web</span>
-                          </a>
-                        )}
-                      </div>
-
-                      {/* Notas Privadas si existen en resultado */}
-                      {item.private_notes && (
-                        <div
-                          className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-2 py-0.5 truncate"
-                          title={item.private_notes}
-                        >
-                          <i className="fa-regular fa-note-sticky text-amber-600 shrink-0"></i>
-                          <span className="truncate italic">&ldquo;{item.private_notes}&rdquo;</span>
-                        </div>
-                      )}
-
-                      {/* Flota Compatible, Match Reasons y Buques Ejemplo (Armadores) */}
-                      {matchingActiveSubTab === 'shipowners' && (() => {
-                        const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                        const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                        const aisV = item.ais_nearest_vessel;
-
-                        const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                        const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                        const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                        const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-
-                        // Flota sugerida con corte estricto [minDwt, maxDwt] y ordenación DWT óptimo + AIS
-                        const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                          [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                          {
-                            cargoQtyMt: activeQ,
-                            minDwt,
-                            maxDwt,
-                            idealDwt,
-                          }
-                        );
-
-                        // Sincronizar buque activo: el primer buque compatible / AIS o el seleccionado explícitamente
-                        const activeSelectedVessel = (
-                          selectedVesselByOwner[ownerKey] &&
-                          selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                        ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                          ...aisV,
-                          name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                          vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                          imo: aisV.imo || aisV.imo_number || '',
-                          dwt: aisV.dwt || 0,
-                          has_ais: true,
-                          lat: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
-                          lng: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
-                          lon: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
-                          latitude: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
-                          longitude: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
-                        } : null));
-
-                        if (selectableVessels.length === 0 && Number(item.matching_vessels_count) <= 0) {
-                          return null;
-                        }
-
+                      if (isAgentSubTab) {
                         return (
-                          <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
-                            <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
-                              <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
-                              <span>
-                                {item.matching_vessels_count ? `${item.matching_vessels_count} ${Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}` : 'Flota disponible'}
-                                {(item.matching_dwt_min || item.matching_dwt_max) && (
-                                  <span className="font-semibold text-slate-600">
-                                    {' · '}
-                                    {item.matching_dwt_min && item.matching_dwt_max
-                                      ? `${Number(item.matching_dwt_min).toLocaleString('de-DE')}–${Number(item.matching_dwt_max).toLocaleString('de-DE')} DWT`
-                                      : `${Number(item.matching_dwt_min || item.matching_dwt_max).toLocaleString('de-DE')} DWT`}
-                                  </span>
-                                )}
-                              </span>
-
-                              {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
-                                <div className="flex items-center gap-1 flex-wrap ml-1">
-                                  {item.match_reasons.map((reason, rIdx) => (
-                                    <span
-                                      key={rIdx}
-                                      className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
-                                    >
-                                      {reason}
+                          <div
+                            key={item.company_id || item.id || idx}
+                            className="py-3 px-4 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-3 flex-wrap"
+                          >
+                            {/* Izquierda: Checkbox + Nombre + Código País + Email */}
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <input
+                                type="checkbox"
+                                checked={isSelectedForBcc}
+                                onChange={() => handleTogglePartySelection(item)}
+                                disabled={!item.effective_email}
+                                title={item.effective_email ? 'Seleccionar para solicitud múltiple (BCC)' : 'Sin correo registrado'}
+                                className="w-4 h-4 rounded text-sky-600 border-slate-300 cursor-pointer disabled:opacity-30 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h3 className="font-extrabold text-xs text-slate-900 leading-snug truncate">
+                                    {item.company_name}
+                                  </h3>
+                                  {item.country_code && (
+                                    <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
+                                      {item.country_code}
                                     </span>
-                                  ))}
+                                  )}
+                                  {isDesk ? (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                      <span>DESK</span>
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
+                                      FALLBACK
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={pendingIds.has(String(item.company_id || item.id || item.company_name))}
+                                    aria-busy={pendingIds.has(String(item.company_id || item.id || item.company_name)) ? 'true' : undefined}
+                                    onClick={() => handleToggleFavoriteMatching({ ...item, is_favorite: isFavorite })}
+                                    className={`p-0.5 rounded hover:bg-slate-100 transition shrink-0 ${
+                                      pendingIds.has(String(item.company_id || item.id || item.company_name))
+                                        ? 'opacity-50 cursor-not-allowed'
+                                        : 'cursor-pointer'
+                                    }`}
+                                    title={isFavorite ? 'Quitar de Favoritos' : 'Marcar como Favorito (añade a Mi Cartera)'}
+                                  >
+                                    <i
+                                      className={`${
+                                        isFavorite
+                                          ? 'fa-solid fa-star text-amber-500'
+                                          : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
+                                      } text-xs transition-colors`}
+                                    ></i>
+                                  </button>
                                 </div>
+                                <div className="mt-0.5 flex items-center gap-2">
+                                  {item.effective_email ? (
+                                    <a
+                                      href={`mailto:${item.effective_email}`}
+                                      className="text-sky-700 hover:text-sky-900 font-medium text-xs flex items-center gap-1 truncate"
+                                      title={item.effective_email}
+                                    >
+                                      <i className="fa-regular fa-envelope text-[10px] text-slate-400"></i>
+                                      <span className="truncate">{item.effective_email}</span>
+                                    </a>
+                                  ) : (
+                                    <span className="text-slate-400 text-xs italic">Sin correo directo</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Derecha: Web + Botón Limpio Solicitar PDA */}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {item.website_url && (
+                                <a
+                                  href={item.website_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-slate-500 hover:text-slate-800 flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded hover:bg-slate-100 transition"
+                                >
+                                  <i className="fa-solid fa-globe text-[11px] text-slate-400"></i>
+                                  <span>Web</span>
+                                </a>
+                              )}
+                              {/* Solicitar PDA / Generar Circular condicionada */}
+                              {isAgentSubTab ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPdaRequestModal(item)}
+                                  className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                  title="Solicitar proforma de costes portuarios (PDA) a este agente consignatario"
+                                >
+                                  <i className="fa-solid fa-file-invoice-dollar text-teal-700 text-xs"></i>
+                                  <span>Solicitar PDA</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCircular(item)}
+                                  className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                                >
+                                  <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                                  <span>Generar Circular</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={item.company_id || item.id || idx}
+                          className="py-3 px-4 hover:bg-slate-50/70 transition-colors flex flex-col justify-between gap-2.5"
+                        >
+                          {/* Fila Superior: Checkbox BCC, Nombre, País, Insignia y Botón Estrella */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+                              {/* Checkbox discreto para multi-selección (BCC) */}
+                              <input
+                                type="checkbox"
+                                checked={isSelectedForBcc}
+                                onChange={() => handleTogglePartySelection(item)}
+                                disabled={!item.effective_email}
+                                title={item.effective_email ? 'Seleccionar para circular múltiple (BCC)' : 'Sin correo registrado'}
+                                className="w-3.5 h-3.5 rounded text-sky-600 border-slate-300 cursor-pointer disabled:opacity-30 shrink-0"
+                              />
+
+                              <h3 className="font-black text-xs text-slate-900 leading-snug">
+                                {item.company_name}
+                              </h3>
+
+                              {/* Insignia de afinidad {owner.match_score}% Match */}
+                              {matchingActiveSubTab === 'shipowners' && item.match_score != null && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[10px] font-black tracking-tight border ${
+                                    Number(item.match_score) >= 75
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                      : Number(item.match_score) >= 50
+                                      ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                      : 'bg-slate-100 text-slate-600 border-slate-300'
+                                  }`}
+                                >
+                                  {item.match_score}% Match
+                                </span>
+                              )}
+
+                              {/* Insignia Barco Open en Zona */}
+                              {matchingActiveSubTab === 'shipowners' && (() => {
+                                let backendOpen = null;
+                                if (Array.isArray(item.open_vessels) && item.open_vessels.length > 0) {
+                                  backendOpen = item.open_vessels[0];
+                                } else if (item.open_vessels && !Array.isArray(item.open_vessels) && typeof item.open_vessels === 'object') {
+                                  backendOpen = item.open_vessels;
+                                }
+
+                                const matchedFallback = (!backendOpen && (item.open_position || openPositions.find((op) => {
+                                  const opOwner = (op.shipowner_name || op.shipownerName || '').toLowerCase().trim();
+                                  const cName = (item.company_name || item.name || '').toLowerCase().trim();
+                                  return opOwner && cName && (opOwner.includes(cName) || cName.includes(opOwner));
+                                }))) || null;
+
+                                const activeOpen = backendOpen || matchedFallback;
+                                const hasOpen = Boolean(activeOpen || item.has_open_position || item.open_position_text);
+                                if (!hasOpen) return null;
+
+                                const vName = activeOpen?.vessel_name || activeOpen?.vesselName || activeOpen?.name || '';
+                                const oPort = activeOpen?.open_port || activeOpen?.openPort || activeOpen?.port || item.open_port || '';
+                                const rawODate = activeOpen?.open_date_from || activeOpen?.openDateFrom || activeOpen?.open_date || activeOpen?.openDate || activeOpen?.open_dates || item.open_date || '';
+
+                                const formatCompactDate = (dStr) => {
+                                  if (!dStr) return '';
+                                  const str = String(dStr).trim();
+                                  if (/^[A-Za-z]{3,}$/i.test(str) || /^\d{1,2}\s+[A-Za-z]{3,}/i.test(str)) return str;
+                                  try {
+                                    const d = new Date(str.includes('T') ? str : `${str.slice(0, 10)}T12:00:00Z`);
+                                    if (!isNaN(d.getTime())) {
+                                      const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                                      return `${d.getUTCDate()} ${months[d.getUTCMonth()]}`;
+                                    }
+                                  } catch (_) {}
+                                  return str.slice(0, 10);
+                                };
+
+                                const oDate = formatCompactDate(rawODate);
+                                const labelText = item.open_position_text || (
+                                  oPort || oDate
+                                    ? `Open ${oPort || 'en zona'}${oDate ? ` · ${oDate}` : ''}`
+                                    : 'Barco Open en zona'
+                                );
+
+                                return (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded text-[10px] font-black uppercase tracking-tight bg-teal-50 text-teal-800 border border-teal-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                                    title={vName ? `Buque: ${vName}` : (item.open_position_text || 'Buque Open en la zona')}
+                                  >
+                                    <i className="fa-solid fa-anchor text-[9px] text-teal-600"></i>
+                                    <span>{labelText}</span>
+                                  </span>
+                                );
+                              })()}
+
+                              {/* Insignia Proximidad AIS */}
+                              {matchingActiveSubTab === 'shipowners' && (() => {
+                                const aisVessel = item.ais_nearest_vessel;
+                                if (!aisVessel || typeof aisVessel !== 'object') return null;
+
+                                const vName = aisVessel.vessel_name || aisVessel.vesselName || aisVessel.name || '';
+                                const distNm = aisVessel.distance_nm ?? aisVessel.distanceNm ?? aisVessel.distance;
+                                const activeOrder = selectedCargo || brokerOrders[0] || null;
+                                const polClean = String(activeOrder?.polName || activeOrder?.load_port || '').trim().toUpperCase();
+
+                                const isHeadingToPol = Boolean(
+                                  aisVessel.destination_matches_pol ||
+                                  aisVessel.heading_to_pol ||
+                                  aisVessel.is_heading_to_pol ||
+                                  (aisVessel.destination && polClean && String(aisVessel.destination).toUpperCase().includes(polClean))
+                                );
+
+                                let distLabel = '';
+                                if (distNm != null && !isNaN(Number(distNm))) {
+                                  distLabel = `${Math.round(Number(distNm))} NM`;
+                                } else if (isHeadingToPol) {
+                                  distLabel = 'Rumbo a POL';
+                                } else if (aisVessel.status || aisVessel.navigational_status) {
+                                  distLabel = String(aisVessel.status || aisVessel.navigational_status);
+                                } else {
+                                  distLabel = 'En zona';
+                                }
+
+                                const aisLabel = `AIS: ${vName ? `${vName} · ` : ''}${distLabel}`;
+                                const lastSeenRaw = aisVessel.last_seen_at || aisVessel.lastSeenAt || aisVessel.updated_at || '';
+                                const relTime = formatAisRelativeTime(lastSeenRaw);
+                                let aisTooltip = `Posición AIS: ${vName || 'Buque cercano'}`;
+                                if (distLabel) aisTooltip += ` · ${distLabel}`;
+                                if (relTime) aisTooltip += ` · Visto ${relTime}`;
+                                if (lastSeenRaw && !isNaN(new Date(lastSeenRaw).getTime())) {
+                                  aisTooltip += ` (${new Date(lastSeenRaw).toISOString().replace('T', ' ').slice(0, 16)} UTC)`;
+                                }
+
+                                return (
+                                  <span
+                                    className="px-1.5 py-0.2 rounded text-[10px] font-bold tracking-tight bg-sky-50 text-sky-800 border border-sky-300 flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                                    title={aisTooltip}
+                                  >
+                                    <i className="fa-solid fa-satellite-dish text-[9px] text-sky-600"></i>
+                                    <span>{aisLabel}</span>
+                                  </span>
+                                );
+                              })()}
+
+                              {item.country_code && (
+                                <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[10px]">
+                                  {item.country_code}
+                                </span>
+                              )}
+
+                              {isDesk ? (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                  <span>DESK</span>
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
+                                  FALLBACK
+                                </span>
                               )}
                             </div>
 
-                            {/* Chips Compactos y Clicables de Sample Vessels / Flota Sugerida */}
-                            {selectableVessels.length > 0 && (
-                              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
-                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
-                                {selectableVessels.map((vessel, vIdx) => {
-                                  const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
-                                  const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
-                                  const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
-                                  const isCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
-                                  const isSelected = isCargoSelected || (!currentCargoSelectedVessel && Boolean(activeSelectedVessel && isSameVessel(vessel, activeSelectedVessel)));
-                                  const hasAisSignal = Boolean(vessel.has_ais || (aisV && isSameVessel(vessel, aisV)));
-                                  const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
-
-                                  return (
-                                    <button
-                                      key={vessel.imo || vessel.id || vIdx}
-                                      type="button"
-                                      onClick={() => {
-                                        const isAlreadyCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
-                                        if (isAlreadyCargoSelected) {
-                                          setSelectedVesselByCargo((prev) => ({
-                                            ...prev,
-                                            [activeCargoId]: null
-                                          }));
-                                          setSelectedVesselByOwner((prev) => {
-                                            const next = { ...prev };
-                                            delete next[ownerKey];
-                                            return next;
-                                          });
-                                        } else {
-                                          const specs = resolveVesselHydratedSpecs(vessel, pdaVesselHydrationCache.current);
-                                          const resolvedName = specs.name || vessel.vessel_name || vessel.vesselName || vessel.name || 'M/V BUQUE';
-                                          const resolvedImo = specs.imo || vessel.imo_number || vessel.imo || vessel.vessel_imo || vessel.vesselImo || '';
-                                          const resolvedDwt = specs.dwt || vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt || '';
-                                          // REGLA CRÍTICA: Detener estimaciones prematuras 0.6 * DWT al seleccionar chip en Armadores
-                                          // Se deja vacío hasta que lleguen los datos reales de BD mediante hydrateVesselSpecsByImo
-                                          const resolvedGt = specs.gt || vessel.gross_tonnage || vessel.gt || vessel.vessel_gt || vessel.vesselGt || '';
-                                          const resolvedNrt = specs.nrt || vessel.net_tonnage || vessel.nrt || vessel.vessel_nrt || vessel.vesselNrt || '';
-                                          const resolvedLoa = specs.loa != null && specs.loa !== '' ? specs.loa : (vessel.loa_meters != null && vessel.loa_meters !== '' ? vessel.loa_meters : (vessel.loa || vessel.vessel_loa || vessel.loa_m || vessel.length_overall || ''));
-                                          const resolvedBeam = specs.beam != null && specs.beam !== '' ? specs.beam : (vessel.beam_meters != null && vessel.beam_meters !== '' ? vessel.beam_meters : (vessel.beam || vessel.vessel_beam || vessel.beam_m || vessel.breadth || vessel.breadth_extreme || ''));
-                                          const resolvedDraft = specs.draft != null && specs.draft !== '' ? specs.draft : (vessel.draft_meters != null && vessel.draft_meters !== '' ? vessel.draft_meters : (vessel.draft || vessel.vessel_draft || ''));
-                                          const ownerName = item.company_name || item.custom_name || item.name || '';
-                                          const fixtureId = vessel.fixtureId || vessel.fixture_id || null;
-
-                                          const fullVesselData = {
-                                            vesselName: resolvedName,
-                                            vesselImo: resolvedImo ? String(resolvedImo) : '',
-                                            dwt: resolvedDwt ? Number(resolvedDwt) : '',
-                                            gt: resolvedGt ? Number(resolvedGt) : '',
-                                            nrt: resolvedNrt ? Number(resolvedNrt) : '',
-                                            loa: resolvedLoa != null && resolvedLoa !== '' ? Number(resolvedLoa) : '',
-                                            beam: resolvedBeam != null && resolvedBeam !== '' ? Number(resolvedBeam) : '',
-                                            draft: resolvedDraft != null && resolvedDraft !== '' ? Number(resolvedDraft) : '',
-                                            ownerName,
-                                            fixtureId,
-                                            id: vessel.id || (resolvedImo ? `IMO_${resolvedImo}` : `NAME_${resolvedName}`),
-                                            name: resolvedName,
-                                            imo: resolvedImo ? String(resolvedImo) : '',
-                                            sourceLabel: `${ownerName || 'Armador'} (Seleccionado)`,
-                                          };
-
-                                          setSelectedVesselByCargo((prev) => ({
-                                            ...prev,
-                                            [activeCargoId]: fullVesselData
-                                          }));
-                                          setSelectedVesselByOwner((prev) => ({
-                                            ...prev,
-                                            [ownerKey]: vessel
-                                          }));
-
-                                          // Auto-hidratación en segundo plano si faltan dimensiones técnicas o arqueo real teniendo IMO de 7 dígitos
-                                          if (resolvedImo && String(resolvedImo).length === 7 && (!resolvedLoa || !resolvedBeam || !resolvedDraft || !resolvedGt || !resolvedNrt)) {
-                                            hydrateVesselSpecsByImo(resolvedImo, activeCargoId, fullVesselData.id);
-                                          }
-                                        }
-                                      }}
-                                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition cursor-pointer shadow-2xs ${
-                                        isCargoSelected
-                                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-bold shadow-xs ring-1 ring-emerald-300'
-                                          : (isSelected
-                                            ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold shadow-xs ring-1 ring-indigo-300'
-                                            : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300')
-                                      }`}
-                                      title={`Seleccionar ${vName}${vImo ? ` (IMO ${vImo})` : ''} para operaciones`}
-                                    >
-                                      {isCargoSelected ? (
-                                        <i className="fa-solid fa-check text-[9px] text-emerald-600"></i>
-                                      ) : (isSelected ? (
-                                        <i className="fa-solid fa-check text-[9px] text-indigo-600"></i>
-                                      ) : (
-                                        <i className="fa-solid fa-anchor text-[9px] text-slate-400"></i>
-                                      ))}
-                                      <span>{chipLabel}</span>
-                                      {isCargoSelected && (
-                                        <span className="px-1 py-0.2 rounded text-[8px] font-black bg-emerald-600 text-white uppercase tracking-wider ml-0.5 shadow-2xs">
-                                          SELECCIONADO
-                                        </span>
-                                      )}
-                                      {hasAisSignal && !isCargoSelected && (
-                                        <span className="px-1 py-0.2 rounded text-[8px] font-black bg-sky-100 text-sky-800 border border-sky-300 uppercase tracking-wider ml-0.5">
-                                          AIS
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {/* Botones de Acción en 1 Clic */}
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
-
-                        {matchingActiveSubTab === 'shipowners' && (() => {
-                          const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                          const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                          const aisV = item.ais_nearest_vessel;
-                          const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                          const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                          const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                          const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                          const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                            [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                            { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
-                          );
-
-                          const selectedV = (
-                            selectedVesselByOwner[ownerKey] &&
-                            selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                          ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                            ...aisV,
-                            name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                            vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                            imo: aisV.imo || aisV.imo_number || '',
-                            dwt: aisV.dwt || 0,
-                            has_ais: true,
-                          } : (rawSampleVessels[0] || null)));
-
-                          const matchesAis = Boolean(item.ais_nearest_vessel && selectedV && isSameVessel(selectedV, item.ais_nearest_vessel));
-                          const aisSource = matchesAis ? item.ais_nearest_vessel : null;
-
-                          const lat = selectedV ? (selectedV.lat ?? selectedV.latitude ?? selectedV.ais_lat ?? selectedV.last_lat ?? selectedV.position?.lat
-                            ?? aisSource?.lat ?? aisSource?.latitude ?? aisSource?.ais_lat ?? aisSource?.last_lat ?? aisSource?.position?.lat) : undefined;
-                          const lng = selectedV ? (selectedV.lon ?? selectedV.lng ?? selectedV.longitude ?? selectedV.ais_lon ?? selectedV.ais_lng ?? selectedV.last_lon ?? selectedV.position?.lon
-                            ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude ?? aisSource?.ais_lon ?? aisSource?.ais_lng ?? aisSource?.last_lon ?? aisSource?.position?.lon) : undefined;
-                          const openPort = selectedV ? (selectedV.open_port || selectedV.openPort || '') : '';
-
-                          const hasCoords = lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0);
-                          const isLocatable = hasCoords || Boolean(openPort) || Boolean(selectedV?.has_ais) || matchesAis;
-
-                          return (
+                            {/* Botón Estrella Interactivo */}
                             <button
                               type="button"
-                              onClick={() => {
-                                if (!selectedV) {
-                                  showNotice('No hay ningún buque seleccionado para este armador', 'warning');
-                                  return;
-                                }
-                                const vName = selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'Buque';
-                                const vImo = selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number;
-
-                                if (!isLocatable) {
-                                  showNotice(`Posición AIS pendiente para "${vName}"`, 'warning');
-                                  return;
-                                }
-
-                                const activeOrder = selectedCargo || brokerOrders[0] || {};
-                                handleLocateVesselOnMap({
-                                  vesselName: vName,
-                                  imo: vImo,
-                                  lat,
-                                  lng,
-                                  openPort,
-                                  hasAis: Boolean(selectedV?.has_ais || matchesAis),
-                                  polName: activeOrder.polName || activeOrder.load_port || activeOrder.loadPort,
-                                  podName: activeOrder.podName || activeOrder.discharge_port || activeOrder.dischargePort,
-                                });
-                              }}
-                              className={`px-2 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs ${
-                                isLocatable ? 'opacity-100' : 'opacity-50'
+                              disabled={pendingIds.has(String(item.company_id || item.id || item.company_name))}
+                              aria-busy={pendingIds.has(String(item.company_id || item.id || item.company_name)) ? 'true' : undefined}
+                              onClick={() => handleToggleFavoriteMatching({ ...item, is_favorite: isFavorite })}
+                              className={`p-1 rounded hover:bg-slate-100 transition shrink-0 ${
+                                pendingIds.has(String(item.company_id || item.id || item.company_name))
+                              ? 'opacity-50 cursor-not-allowed'
+                              : 'cursor-pointer'
                               }`}
-                              title={isLocatable ? 'Localizar buque en el Mapa y trazar derrota hasta POL' : 'Este buque no tiene señal AIS registrada'}
+                              title={isFavorite ? 'Quitar de Favoritos' : 'Marcar como Favorito (añade a Mi Cartera)'}
                             >
-                              <i className="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i>
-                              <span>Localizar</span>
+                              <i
+                                className={`${
+                                  isFavorite
+                                    ? 'fa-solid fa-star text-amber-500'
+                                    : 'fa-regular fa-star text-slate-300 hover:text-amber-500'
+                                } text-xs transition-colors`}
+                              ></i>
                             </button>
-                          );
-                        })()}
+                          </div>
 
-                        {!isAgentSubTab && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const activeOrder = selectedCargo || brokerOrders[0] || {};
+                          {/* Contacto: Email & Web */}
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 flex-wrap gap-2">
+                            {item.effective_email ? (
+                              <a
+                                href={`mailto:${item.effective_email}`}
+                                className="text-sky-700 hover:text-sky-900 font-semibold flex items-center gap-1 truncate max-w-[210px]"
+                                title={item.effective_email}
+                              >
+                                <i className="fa-regular fa-envelope text-[10px]"></i>
+                                <span className="truncate">{item.effective_email}</span>
+                              </a>
+                            ) : (
+                              <span className="text-slate-400 italic">Sin correo directo</span>
+                            )}
+
+                            {item.website_url && (
+                              <a
+                                href={item.website_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-slate-500 hover:text-slate-800 flex items-center gap-1 text-[10px]"
+                              >
+                                <i className="fa-solid fa-globe"></i>
+                                <span>Web</span>
+                              </a>
+                            )}
+                          </div>
+
+                          {/* Notas Privadas si existen en resultado */}
+                          {item.private_notes && (
+                            <div
+                              className="flex items-center gap-1 text-[10px] text-amber-800 bg-amber-50/80 border border-amber-200/80 rounded px-2 py-0.5 truncate"
+                              title={item.private_notes}
+                            >
+                              <i className="fa-regular fa-note-sticky text-amber-600 shrink-0"></i>
+                              <span className="truncate italic">&ldquo;{item.private_notes}&rdquo;</span>
+                            </div>
+                          )}
+
+                          {/* Flota Compatible, Match Reasons y Buques Ejemplo (Armadores) */}
+                          {matchingActiveSubTab === 'shipowners' && (() => {
+                            const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                            const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                            const aisV = item.ais_nearest_vessel;
+
+                            const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                            const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                            const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                            const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+
+                            // Flota sugerida con corte estricto [minDwt, maxDwt] y ordenación DWT óptimo + AIS
+                            const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                              [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                              {
+                                cargoQtyMt: activeQ,
+                                minDwt,
+                                maxDwt,
+                                idealDwt,
+                              }
+                            );
+
+                            // Sincronizar buque activo: el primer buque compatible / AIS o el seleccionado explícitamente
+                            const activeSelectedVessel = (
+                              selectedVesselByOwner[ownerKey] &&
+                              selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                            ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                              ...aisV,
+                              name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                              imo: aisV.imo || aisV.imo_number || '',
+                              dwt: aisV.dwt || 0,
+                              has_ais: true,
+                              lat: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
+                              lng: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                              lon: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                              latitude: aisV.lat ?? aisV.latitude ?? aisV.ais_lat ?? aisV.last_lat ?? aisV.position?.lat,
+                              longitude: aisV.lon ?? aisV.lng ?? aisV.longitude ?? aisV.ais_lon ?? aisV.ais_lng ?? aisV.last_lon ?? aisV.position?.lon,
+                            } : null));
+
+                            if (selectableVessels.length === 0 && Number(item.matching_vessels_count) <= 0) {
+                              return null;
+                            }
+
+                            return (
+                              <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
+                                <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
+                                  <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
+                                  <span>
+                                    {item.matching_vessels_count ? `${item.matching_vessels_count} ${Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}` : 'Flota disponible'}
+                                    {(item.matching_dwt_min || item.matching_dwt_max) && (
+                                      <span className="font-semibold text-slate-600">
+                                        {' · '}
+                                        {item.matching_dwt_min && item.matching_dwt_max
+                                          ? `${Number(item.matching_dwt_min).toLocaleString('de-DE')}–${Number(item.matching_dwt_max).toLocaleString('de-DE')} DWT`
+                                          : `${Number(item.matching_dwt_min || item.matching_dwt_max).toLocaleString('de-DE')} DWT`}
+                                      </span>
+                                    )}
+                                  </span>
+
+                                  {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
+                                    <div className="flex items-center gap-1 flex-wrap ml-1">
+                                      {item.match_reasons.map((reason, rIdx) => (
+                                        <span
+                                          key={rIdx}
+                                          className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
+                                        >
+                                          {reason}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Chips Compactos y Clicables de Sample Vessels / Flota Sugerida */}
+                                {selectableVessels.length > 0 && (
+                                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
+                                    {selectableVessels.map((vessel, vIdx) => {
+                                      const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
+                                      const vDwt = vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt;
+                                      const vImo = vessel.imo || vessel.vessel_imo || vessel.imo_number || '';
+                                      const isCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
+                                      const isSelected = isCargoSelected || (!currentCargoSelectedVessel && Boolean(activeSelectedVessel && isSameVessel(vessel, activeSelectedVessel)));
+                                      const hasAisSignal = Boolean(vessel.has_ais || (aisV && isSameVessel(vessel, aisV)));
+                                      const chipLabel = `${vName}${vDwt ? ` · ${Number(vDwt).toLocaleString('de-DE')} DWT` : ''}`;
+
+                                      return (
+                                        <button
+                                          key={vessel.imo || vessel.id || vIdx}
+                                          type="button"
+                                          onClick={() => {
+                                            const isAlreadyCargoSelected = Boolean(currentCargoSelectedVessel && isSameVessel(vessel, currentCargoSelectedVessel));
+                                            if (isAlreadyCargoSelected) {
+                                              setSelectedVesselByCargo((prev) => ({
+                                                ...prev,
+                                                [activeCargoId]: null
+                                              }));
+                                              setSelectedVesselByOwner((prev) => {
+                                                const next = { ...prev };
+                                                delete next[ownerKey];
+                                                return next;
+                                              });
+                                            } else {
+                                              const specs = resolveVesselHydratedSpecs(vessel, pdaVesselHydrationCache.current);
+                                              const resolvedName = specs.name || vessel.vessel_name || vessel.vesselName || vessel.name || 'M/V BUQUE';
+                                              const resolvedImo = specs.imo || vessel.imo_number || vessel.imo || vessel.vessel_imo || vessel.vesselImo || '';
+                                              const resolvedDwt = specs.dwt || vessel.dwt || vessel.vessel_dwt || vessel.vesselDwt || '';
+                                              const resolvedGt = specs.gt || vessel.gross_tonnage || vessel.gt || vessel.vessel_gt || vessel.vesselGt || '';
+                                              const resolvedNrt = specs.nrt || vessel.net_tonnage || vessel.nrt || vessel.vessel_nrt || vessel.vesselNrt || '';
+                                              const resolvedLoa = specs.loa != null && specs.loa !== '' ? specs.loa : (vessel.loa_meters != null && vessel.loa_meters !== '' ? vessel.loa_meters : (vessel.loa || vessel.vessel_loa || vessel.loa_m || vessel.length_overall || ''));
+                                              const resolvedBeam = specs.beam != null && specs.beam !== '' ? specs.beam : (vessel.beam_meters != null && vessel.beam_meters !== '' ? vessel.beam_meters : (vessel.beam || vessel.vessel_beam || vessel.beam_m || vessel.breadth || vessel.breadth_extreme || ''));
+                                              const resolvedDraft = specs.draft != null && specs.draft !== '' ? specs.draft : (vessel.draft_meters != null && vessel.draft_meters !== '' ? vessel.draft_meters : (vessel.draft || vessel.vessel_draft || ''));
+                                              const ownerName = item.company_name || item.custom_name || item.name || '';
+                                              const fixtureId = vessel.fixtureId || vessel.fixture_id || null;
+
+                                              const fullVesselData = {
+                                                vesselName: resolvedName,
+                                                vesselImo: resolvedImo ? String(resolvedImo) : '',
+                                                dwt: resolvedDwt ? Number(resolvedDwt) : '',
+                                                gt: resolvedGt ? Number(resolvedGt) : '',
+                                                nrt: resolvedNrt ? Number(resolvedNrt) : '',
+                                                loa: resolvedLoa != null && resolvedLoa !== '' ? Number(resolvedLoa) : '',
+                                                beam: resolvedBeam != null && resolvedBeam !== '' ? Number(resolvedBeam) : '',
+                                                draft: resolvedDraft != null && resolvedDraft !== '' ? Number(resolvedDraft) : '',
+                                                ownerName,
+                                                fixtureId,
+                                                id: vessel.id || (resolvedImo ? `IMO_${resolvedImo}` : `NAME_${resolvedName}`),
+                                                name: resolvedName,
+                                                imo: resolvedImo ? String(resolvedImo) : '',
+                                                sourceLabel: `${ownerName || 'Armador'} (Seleccionado)`,
+                                              };
+
+                                              setSelectedVesselByCargo((prev) => ({
+                                                ...prev,
+                                                [activeCargoId]: fullVesselData
+                                              }));
+                                              setSelectedVesselByOwner((prev) => ({
+                                                ...prev,
+                                                [ownerKey]: vessel
+                                              }));
+
+                                              // Auto-hidratación en segundo plano si faltan dimensiones técnicas o arqueo real teniendo IMO de 7 dígitos
+                                              if (resolvedImo && String(resolvedImo).length === 7 && (!resolvedLoa || !resolvedBeam || !resolvedDraft || !resolvedGt || !resolvedNrt)) {
+                                                hydrateVesselSpecsByImo(resolvedImo, activeCargoId, fullVesselData.id);
+                                              }
+                                            }
+                                          }}
+                                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-semibold transition cursor-pointer shadow-2xs ${
+                                            isCargoSelected
+                                              ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-bold shadow-xs ring-1 ring-emerald-300'
+                                              : (isSelected
+                                                ? 'bg-indigo-50 border-indigo-400 text-indigo-900 font-bold shadow-xs ring-1 ring-indigo-300'
+                                                : 'bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border-slate-200 hover:border-slate-300')
+                                          }`}
+                                          title={`Seleccionar ${vName}${vImo ? ` (IMO ${vImo})` : ''} para operaciones`}
+                                        >
+                                          {isCargoSelected ? (
+                                            <i className="fa-solid fa-check text-[9px] text-emerald-600"></i>
+                                          ) : (isSelected ? (
+                                            <i className="fa-solid fa-check text-[9px] text-indigo-600"></i>
+                                          ) : (
+                                            <i className="fa-solid fa-anchor text-[9px] text-slate-400"></i>
+                                          ))}
+                                          <span>{chipLabel}</span>
+                                          {isCargoSelected && (
+                                            <span className="px-1 py-0.2 rounded text-[8px] font-black bg-emerald-600 text-white uppercase tracking-wider ml-0.5 shadow-2xs">
+                                              SELECCIONADO
+                                            </span>
+                                          )}
+                                          {hasAisSignal && !isCargoSelected && (
+                                            <span className="px-1 py-0.2 rounded text-[8px] font-black bg-sky-100 text-sky-800 border border-sky-300 uppercase tracking-wider ml-0.5">
+                                              AIS
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {/* Botones de Acción en 1 Clic */}
+                          <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
+
+                            {matchingActiveSubTab === 'shipowners' && (() => {
                               const ownerKey = item.company_name || item.id || `owner_${idx}`;
                               const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
                               const aisV = item.ais_nearest_vessel;
@@ -14108,152 +14124,234 @@ export default function BrokerDeskWorkspace() {
                                 has_ais: true,
                               } : (rawSampleVessels[0] || null)));
 
-                              const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
-                              const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
-                              const vDwt = selectedV ? (selectedV.dwt || selectedV.vessel_dwt || selectedV.vesselDwt || 0) : 0;
-
-                              const matchesAis = Boolean(selectedV && item.ais_nearest_vessel && isSameVessel(selectedV, item.ais_nearest_vessel));
+                              const matchesAis = Boolean(item.ais_nearest_vessel && selectedV && isSameVessel(selectedV, item.ais_nearest_vessel));
                               const aisSource = matchesAis ? item.ais_nearest_vessel : null;
 
-                              const ownDist = selectedV?.distance_nm ?? selectedV?.distanceNm ?? selectedV?.ballast_distance_nm;
-                              const aisDist = aisSource?.distance_nm ?? aisSource?.distanceNm ?? aisSource?.distance;
-                              const effectiveDist = (ownDist != null && !isNaN(Number(ownDist)) && Number(ownDist) > 0)
-                                ? Number(ownDist)
-                                : ((aisDist != null && !isNaN(Number(aisDist)) && Number(aisDist) > 0) ? Number(aisDist) : 0);
+                              const lat = selectedV ? (selectedV.lat ?? selectedV.latitude ?? selectedV.ais_lat ?? selectedV.last_lat ?? selectedV.position?.lat
+                                ?? aisSource?.lat ?? aisSource?.latitude ?? aisSource?.ais_lat ?? aisSource?.last_lat ?? aisSource?.position?.lat) : undefined;
+                              const lng = selectedV ? (selectedV.lon ?? selectedV.lng ?? selectedV.longitude ?? selectedV.ais_lon ?? selectedV.ais_lng ?? selectedV.last_lon ?? selectedV.position?.lon
+                                ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude ?? aisSource?.ais_lon ?? aisSource?.ais_lng ?? aisSource?.last_lon ?? aisSource?.position?.lon) : undefined;
+                              const openPort = selectedV ? (selectedV.open_port || selectedV.openPort || '') : '';
 
-                              const ownSpeed = selectedV?.speed_knots ?? selectedV?.ballast_speed;
-                              const aisSpeed = Number(aisSource?.speed_knots);
-                              const effectiveSpeed = (ownSpeed != null && Number(ownSpeed) > 0)
-                                ? Number(ownSpeed)
-                                : ((aisSpeed > 5) ? aisSpeed : 11.5);
+                              const hasCoords = lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng)) && (Number(lat) !== 0 || Number(lng) !== 0);
+                              const isLocatable = hasCoords || Boolean(openPort) || Boolean(selectedV?.has_ais) || matchesAis;
 
-                              const effectiveLat = selectedV?.lat ?? selectedV?.latitude ?? aisSource?.lat ?? aisSource?.latitude;
-                              const effectiveLng = selectedV?.lon ?? selectedV?.lng ?? selectedV?.longitude ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!selectedV) {
+                                      showNotice('No hay ningún buque seleccionado para este armador', 'warning');
+                                      return;
+                                    }
+                                    const vName = selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'Buque';
+                                    const vImo = selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number;
 
-                              handleSimularViaje({
-                                ...activeOrder,
-                                counterparty: item.company_name,
-                                vessel_name: vName,
-                                imo: vImo,
-                                dwt: vDwt,
-                                ballast_distance_nm: effectiveDist > 0 ? effectiveDist : 0,
-                                ...(effectiveDist > 0 ? {
-                                  ballast_speed_knots: effectiveSpeed,
-                                  ballast_vessel_label: vName,
-                                  ballast_port_name: selectedV?.open_port || selectedV?.openPort || '',
-                                  ballast_lat: effectiveLat != null ? Number(effectiveLat) : undefined,
-                                  ballast_lng: effectiveLng != null ? Number(effectiveLng) : undefined,
-                                } : {
-                                  ballast_port_name: '',
-                                  ballast_vessel_label: vName,
-                                })
-                              });
-                            }}
-                            className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
-                            title="Precargar puertos y tonelaje en el Estimador con el buque seleccionado"
-                          >
-                            <i className="fa-solid fa-calculator text-slate-500"></i>
-                            <span>Simular Viaje</span>
-                          </button>
-                        )}
+                                    if (!isLocatable) {
+                                      showNotice(`Posición AIS pendiente para "${vName}"`, 'warning');
+                                      return;
+                                    }
 
-                        {isAgentSubTab ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPdaRequestModal(item)}
-                            className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                            title="Solicitar proforma de costes portuarios (PDA) a este agente consignatario"
-                          >
-                            <i className="fa-solid fa-file-invoice-dollar text-teal-700 text-xs"></i>
-                            <span>Solicitar PDA</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                              const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                              const aisV = item.ais_nearest_vessel;
-                              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                              const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                              const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                                [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                                { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                                    const activeOrder = selectedCargo || brokerOrders[0] || {};
+                                    handleLocateVesselOnMap({
+                                      vesselName: vName,
+                                      imo: vImo,
+                                      lat,
+                                      lng,
+                                      openPort,
+                                      hasAis: Boolean(selectedV?.has_ais || matchesAis),
+                                      polName: activeOrder.polName || activeOrder.load_port || activeOrder.loadPort,
+                                      podName: activeOrder.podName || activeOrder.discharge_port || activeOrder.dischargePort,
+                                    });
+                                  }}
+                                  className={`px-2 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs ${
+                                    isLocatable ? 'opacity-100' : 'opacity-50'
+                                  }`}
+                                  title={isLocatable ? 'Localizar buque en el Mapa y trazar derrota hasta POL' : 'Este buque no tiene señal AIS registrada'}
+                                >
+                                  <i className="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i>
+                                  <span>Localizar</span>
+                                </button>
                               );
-                              const selectedV = (
-                                selectedVesselByOwner[ownerKey] &&
-                                selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                              ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                                ...aisV,
-                                name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                                vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                                imo: aisV.imo || aisV.imo_number || '',
-                                dwt: aisV.dwt || 0,
-                                has_ais: true,
-                              } : (rawSampleVessels[0] || null)));
+                            })()}
 
-                              handleOpenCircular({
-                                ...item,
-                                vessel_name: selectedV?.name || selectedV?.vessel_name,
-                                vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
-                                dwt: selectedV?.dwt,
-                              });
-                            }}
-                            className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
-                            title="Generar circular marítima para copiar o enviar"
-                          >
-                            <i className="fa-solid fa-bullhorn text-teal-600"></i>
-                            <span>Generar Circular</span>
-                          </button>
-                        )}
+                            {!isAgentSubTab && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const activeOrder = selectedCargo || brokerOrders[0] || {};
+                                  const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                                  const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                                  const aisV = item.ais_nearest_vessel;
+                                  const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                                  const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                                  const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                                  const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                                  const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                    [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                    { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                                  );
 
-                        {!isAgentSubTab && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const ownerKey = item.company_name || item.id || `owner_${idx}`;
-                              const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
-                              const aisV = item.ais_nearest_vessel;
-                              const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
-                              const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
-                              const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
-                              const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
-                              const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
-                                [...(aisV ? [aisV] : []), ...rawSampleVessels],
-                                { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
-                              );
-                              const selectedV = (
-                                selectedVesselByOwner[ownerKey] &&
-                                selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
-                              ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
-                                ...aisV,
-                                name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                                vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
-                                imo: aisV.imo || aisV.imo_number || '',
-                                dwt: aisV.dwt || 0,
-                                has_ais: true,
-                              } : (rawSampleVessels[0] || null)));
+                                  const selectedV = (
+                                    selectedVesselByOwner[ownerKey] &&
+                                    selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                                  ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                    ...aisV,
+                                    name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    imo: aisV.imo || aisV.imo_number || '',
+                                    dwt: aisV.dwt || 0,
+                                    has_ais: true,
+                                  } : (rawSampleVessels[0] || null)));
 
-                              handleOpenAddToPipeline({
-                                ...item,
-                                vessel_name: selectedV?.name || selectedV?.vessel_name,
-                                vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
-                                dwt: selectedV?.dwt,
-                              });
-                            }}
-                            className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
-                            title="Añadir a Pipeline de Fixtures"
-                          >
-                            <i className="fa-solid fa-plus"></i>
-                            <span>A Pipeline</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                });
+                                  const vName = selectedV ? (selectedV.name || selectedV.vessel_name || selectedV.vesselName || 'TBN') : 'TBN';
+                                  const vImo = selectedV ? (selectedV.imo || selectedV.vessel_imo || selectedV.vesselImo || selectedV.imo_number || '') : '';
+                                  const vDwt = selectedV ? (selectedV.dwt || selectedV.vessel_dwt || selectedV.vesselDwt || 0) : 0;
+
+                                  const matchesAis = Boolean(selectedV && item.ais_nearest_vessel && isSameVessel(selectedV, item.ais_nearest_vessel));
+                                  const aisSource = matchesAis ? item.ais_nearest_vessel : null;
+
+                                  const ownDist = selectedV?.distance_nm ?? selectedV?.distanceNm ?? selectedV?.ballast_distance_nm;
+                                  const aisDist = aisSource?.distance_nm ?? aisSource?.distanceNm ?? aisSource?.distance;
+                                  const effectiveDist = (ownDist != null && !isNaN(Number(ownDist)) && Number(ownDist) > 0)
+                                    ? Number(ownDist)
+                                    : ((aisDist != null && !isNaN(Number(aisDist)) && Number(aisDist) > 0) ? Number(aisDist) : 0);
+
+                                  const ownSpeed = selectedV?.speed_knots ?? selectedV?.ballast_speed;
+                                  const aisSpeed = Number(aisSource?.speed_knots);
+                                  const effectiveSpeed = (ownSpeed != null && Number(ownSpeed) > 0)
+                                    ? Number(ownSpeed)
+                                    : ((aisSpeed > 5) ? aisSpeed : 11.5);
+
+                                  const effectiveLat = selectedV?.lat ?? selectedV?.latitude ?? aisSource?.lat ?? aisSource?.latitude;
+                                  const effectiveLng = selectedV?.lon ?? selectedV?.lng ?? selectedV?.longitude ?? aisSource?.lon ?? aisSource?.lng ?? aisSource?.longitude;
+
+                                  handleSimularViaje({
+                                    ...activeOrder,
+                                    counterparty: item.company_name,
+                                    vessel_name: vName,
+                                    imo: vImo,
+                                    dwt: vDwt,
+                                    ballast_distance_nm: effectiveDist > 0 ? effectiveDist : 0,
+                                    ...(effectiveDist > 0 ? {
+                                      ballast_speed_knots: effectiveSpeed,
+                                      ballast_vessel_label: vName,
+                                      ballast_port_name: selectedV?.open_port || selectedV?.openPort || '',
+                                      ballast_lat: effectiveLat != null ? Number(effectiveLat) : undefined,
+                                      ballast_lng: effectiveLng != null ? Number(effectiveLng) : undefined,
+                                    } : {
+                                      ballast_port_name: '',
+                                      ballast_vessel_label: vName,
+                                    })
+                                  });
+                                }}
+                                className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                                title="Precargar puertos y tonelaje en el Estimador con el buque seleccionado"
+                              >
+                                <i className="fa-solid fa-calculator text-slate-500"></i>
+                                <span>Simular Viaje</span>
+                              </button>
+                            )}
+
+                            {isAgentSubTab ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPdaRequestModal(item)}
+                                className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                title="Solicitar proforma de costes portuarios (PDA) a este agente consignatario"
+                              >
+                                <i className="fa-solid fa-file-invoice-dollar text-teal-700 text-xs"></i>
+                                <span>Solicitar PDA</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                                  const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                                  const aisV = item.ais_nearest_vessel;
+                                  const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                                  const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                                  const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                                  const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                                  const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                    [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                    { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                                  );
+                                  const selectedV = (
+                                    selectedVesselByOwner[ownerKey] &&
+                                    selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                                  ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                    ...aisV,
+                                    name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    imo: aisV.imo || aisV.imo_number || '',
+                                    dwt: aisV.dwt || 0,
+                                    has_ais: true,
+                                  } : (rawSampleVessels[0] || null)));
+
+                                  handleOpenCircular({
+                                    ...item,
+                                    vessel_name: selectedV?.name || selectedV?.vessel_name,
+                                    vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                                    dwt: selectedV?.dwt,
+                                  });
+                                }}
+                                className="px-2 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-[10px] transition cursor-pointer flex items-center gap-1"
+                                title="Generar circular marítima para copiar o enviar"
+                              >
+                                <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                                <span>Generar Circular</span>
+                              </button>
+                            )}
+
+                            {!isAgentSubTab && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const ownerKey = item.company_name || item.id || `owner_${idx}`;
+                                  const rawSampleVessels = Array.isArray(item.sample_vessels) ? item.sample_vessels : [];
+                                  const aisV = item.ais_nearest_vessel;
+                                  const activeQ = Number(selectedCargo?.cargoQtyMt ?? selectedCargo?.quantity_mt ?? selectedCargo?.quantity ?? 0);
+                                  const minDwt = matchingResults.matchMeta?.targetDwtMin ?? (activeQ > 0 ? Math.round(activeQ * 1.05) : null);
+                                  const maxDwt = matchingResults.matchMeta?.targetDwtIdealMax ?? (activeQ > 0 ? Math.round(activeQ * 1.80) : null);
+                                  const idealDwt = activeQ > 0 ? Math.round(activeQ * 1.15) : null;
+                                  const selectableVessels = item.selectable_vessels || filterAndRankSuggestedFleet(
+                                    [...(aisV ? [aisV] : []), ...rawSampleVessels],
+                                    { cargoQtyMt: activeQ, minDwt, maxDwt, idealDwt }
+                                  );
+                                  const selectedV = (
+                                    selectedVesselByOwner[ownerKey] &&
+                                    selectableVessels.some((v) => isSameVessel(v, selectedVesselByOwner[ownerKey]))
+                                  ) ? selectedVesselByOwner[ownerKey] : (selectableVessels[0] || (aisV ? {
+                                    ...aisV,
+                                    name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    vessel_name: aisV.vessel_name || aisV.vesselName || aisV.name,
+                                    imo: aisV.imo || aisV.imo_number || '',
+                                    dwt: aisV.dwt || 0,
+                                    has_ais: true,
+                                  } : (rawSampleVessels[0] || null)));
+
+                                  handleOpenAddToPipeline({
+                                    ...item,
+                                    vessel_name: selectedV?.name || selectedV?.vessel_name,
+                                    vessel_imo: selectedV?.imo || selectedV?.vessel_imo,
+                                    dwt: selectedV?.dwt,
+                                  });
+                                }}
+                                className="px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px] transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                title="Añadir a Pipeline de Fixtures"
+                              >
+                                <i className="fa-solid fa-plus"></i>
+                                <span>A Pipeline</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
               })()
             )}
           </div>
