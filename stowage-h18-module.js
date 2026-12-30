@@ -19,6 +19,7 @@ import {
 } from './stowage-calculator.js';
 import { Vessel3DViewer } from './vessel-3d-viewer.js';
 import { classifyCargoAndVesselMode } from './src/cargo-mode-classifier.mjs';
+import { publishMadreModuleSnapshot } from './src/utils/madreModuleSnapshot.js';
 
 export const BULK_TEMPLATES_H18 = {
   cement_pneumatic: {
@@ -624,12 +625,25 @@ class StowageH18Manager {
     const objetivoMT = Number(el('h18-bulk-input-target')?.value) || Number(el('h18-input-target')?.value) || 8000;
 
     const isCementCarrier = tmpl.mode === 'cement_carrier'
-      || vessel.isCementCarrier === true
-      || vessel.is_cement_carrier === true
-      || /cement|pneumatic|silo|cementero/i.test(`${vessel.vessel_name} ${vessel.vessel_type || ''} ${vessel.specialty || ''} ${vessel.operationalProfile || ''}`);
+      || ((vessel.isCementCarrier === true || vessel.is_cement_carrier === true) && tmpl.mode !== 'dry_bulk_general');
     const isTimberDeck = tmpl.mode === 'timber_deck_breakbulk';
     const isBulk = !isTimberDeck;
     const renderType = isTimberDeck ? 'timber_stowage' : (isCementCarrier ? 'bulk_silo_level' : 'bulk_trimmed');
+
+    const isTbn = !vessel?.isLoaded || !vessel?.vessel_name || /tbn/i.test(vessel.vessel_name) || !vessel?.imo_number || vessel?.imo_number === '-';
+    const buqueCargadoReal = Boolean(vessel?.isLoaded && !isTbn);
+    const buqueReferencia = buqueCargadoReal
+      ? `${vessel.vessel_name} (IMO ${vessel.imo_number || 'N/A'} · DWT ${vessel.dwt || 0} MT)`
+      : 'TBN · Handysize referencia 32.000 DWT';
+
+    const perfilOperativo = (tmpl.mode === 'cement_carrier' || (isCementCarrier && tmpl.mode !== 'dry_bulk_general'))
+      ? 'Neumático / Cement Carrier'
+      : (isTimberDeck ? 'Madera / Timber Deck' : 'Granel Seco Convencional');
+
+    const selectedOptionText = templateSelect?.selectedOptions?.[0]?.text;
+    const plantillaSeleccionada = selectedOptionText
+      ? selectedOptionText.trim()
+      : `${tmpl.name} · SF ${sf.toFixed(2)}`;
 
     const dwt = Number(vessel.dwt) || 8698;
     const realDwcc = Number(vessel.dwcc || 0);
@@ -788,6 +802,36 @@ class StowageH18Manager {
     if (this.vessel3dViewer) {
       this.vessel3dViewer.loadStowageData(result);
     }
+
+    // Publicar snapshot ligero de Densidad y Estiba 3D para MADRE
+    try {
+      const limitacionCarga = fillPercentage > 100
+        ? 'volumen'
+        : (dwcc < (grainCapacityM3 / (sf * (1 + bsPct / 100))) ? 'peso' : 'volumen');
+      
+      const bulkSnapshotData = {
+        mercancia: cargoName,
+        perfilOperativo,
+        plantillaSeleccionada,
+        buqueCargadoReal,
+        buqueReferencia,
+        objetivoMT,
+        brokenStowagePct: bsPct,
+        volumenRequeridoM3: volRequerido,
+        toneladasMaximasCargablesMT: estibaMaximaMT,
+        stowageFactor: Number(sf.toFixed(3)),
+        densidad: Number((1 / sf).toFixed(2)),
+        capacidadBodegasGrainM3: grainCapacityM3,
+        limitacionCarga,
+        fillPercentage,
+        bodegasUsadas: holdsCount,
+        toneladasEstibadas: objetivoMT,
+        ocupacionVolumetricaPct: Math.round(fillPercentage * 10) / 10
+      };
+
+      publishMadreModuleSnapshot('density', bulkSnapshotData);
+      publishMadreModuleSnapshot('stowage_3d', bulkSnapshotData);
+    } catch (_) {}
   }
 
   /**
@@ -1192,6 +1236,41 @@ class StowageH18Manager {
 
     this.ensureButtonContrast();
 
+    // Publicar snapshot ligero de Estiba 3D para MADRE (sin mallas ni vértices)
+    try {
+      const isTbn = !vessel?.isLoaded || !vessel?.vessel_name || /tbn/i.test(vessel.vessel_name) || !vessel?.imo_number || vessel?.imo_number === '-';
+      const buqueCargadoReal = Boolean(vessel?.isLoaded && !isTbn);
+      const buqueReferencia = buqueCargadoReal
+        ? `${vessel.vessel_name} (IMO ${vessel.imo_number || 'N/A'} · DWT ${vessel.dwt || 0} MT)`
+        : 'TBN · Handysize referencia 32.000 DWT';
+
+      const bodegasUsadas = Array.isArray(result.holdsDetail)
+        ? result.holdsDetail.length
+        : (Array.isArray(result.holds) ? result.holds.length : Number(vessel.holds_count || 2));
+      const tonsEstibadas = Number(result.results?.realistic?.weightMT || result.finalMT || inputData.targetCargoMT || 0);
+      const pctOcupacion = Number(result.holdVolumeUtilizationPct || result.fillPercentage || 0);
+      const alertas = Array.isArray(result.alerts)
+        ? result.alerts.map(a => a.title || a.message || String(a)).slice(0, 5)
+        : [];
+
+      publishMadreModuleSnapshot('stowage_3d', {
+        buque: result.vessel?.vessel_name || vessel.vessel_name || 'Buque General Cargo',
+        buqueCargadoReal,
+        buqueReferencia,
+        mercancia: result.package?.cargoName || inputData.cargoName || 'Mercancía General',
+        perfilOperativo: 'Carga General / Breakbulk Multibodega',
+        plantillaSeleccionada: inputData.cargoName || 'Big Bags 1.5 MT',
+        objetivoMT: inputData.targetCargoMT || 0,
+        brokenStowagePct: inputData.brokenStowagePct || 0,
+        volumenRequeridoM3: Number((result.volumetricRealisticMT ? result.volumetricRealisticMT * 1.3 : 0).toFixed(1)),
+        toneladasMaximasCargablesMT: Number(result.results?.theoretical?.weightMT || result.geometry?.dwccEstimatedMT || 0),
+        bodegasUsadas,
+        toneladasEstibadas: Math.round(tonsEstibadas),
+        ocupacionVolumetricaPct: Math.round(pctOcupacion * 10) / 10,
+        alertasEstabilidadTrim: alertas
+      });
+    } catch (_) {}
+
     // Enviar en background a DataBridge H18 sin bloquear ÚNICAMENTE cuando syncTelemetry === true
     if (syncTelemetry) {
       sendH18SimulationToDataBridge({
@@ -1349,6 +1428,24 @@ class StowageH18Manager {
     if (this.vessel3dViewer) {
       this.vessel3dViewer.loadStowageData(result);
     }
+
+    // Publicar snapshot ligero de Estiba 3D para MADRE (Project Cargo)
+    try {
+      const summary = result.summary || {};
+      const tonsEstibadas = Number(summary.total_weight_mt || 0);
+      const bodegasUsadas = Array.isArray(result.holds) ? result.holds.length : 2;
+      const pctOcupacion = Number(summary.placed_pct ?? 100);
+
+      publishMadreModuleSnapshot('stowage_3d', {
+        buque: result.vessel?.vessel_name || this.activeVessel?.vessel_name || 'Project Cargo Vessel',
+        mercancia: 'Project Cargo / Bultos Especiales',
+        bodegasUsadas,
+        toneladasEstibadas: Math.round(tonsEstibadas),
+        ocupacionVolumetricaPct: Math.round(pctOcupacion * 10) / 10,
+        alertasEstabilidadTrim: [summary.lashing_status, summary.clearance_status].filter(Boolean).slice(0, 5)
+      });
+    } catch (_) {}
+
     return result;
   }
 

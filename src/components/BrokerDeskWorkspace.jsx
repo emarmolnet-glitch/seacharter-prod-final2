@@ -11440,7 +11440,7 @@ export default function BrokerDeskWorkspace() {
         </div>
 
         {/* Derecha: Píldoras de KPIs + Checklist & Decisión + Refrescar alineados en la misma línea */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 shrink-0" aria-label="KPIs del Broker">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 shrink-0 min-w-0 flex-1 justify-end" aria-label="KPIs del Broker">
           {/* KPI 1: Operaciones Activas */}
           <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Operaciones en negociación activa">
             <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center text-[10px]">
@@ -16287,7 +16287,7 @@ export default function BrokerDeskWorkspace() {
                                     title="Registrar manualmente una proforma PDA recibida por email o fuera de plataforma"
                                   >
                                     <i className="fa-solid fa-plus text-[9px]"></i>
-                                    <span>{isAddingPda ? 'Cerrar registro' : '+ Registrar PDA manual'}</span>
+                                    <span>{isAddingPda ? 'Cerrar registro' : 'Registrar PDA manual'}</span>
                                   </button>
                                 </div>
                               </div>
@@ -16307,7 +16307,7 @@ export default function BrokerDeskWorkspace() {
                                   }`}
                                 >
                                   <i className="fa-solid fa-anchor text-[10px] text-sky-600"></i>
-                                  <span>Origen · POL ({f.load_port || 'POL'})</span>
+                                  <span>Origen · POL ({drawerRouteInfo.loadPort || 'POL'})</span>
                                   <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
                                     {allCombinedPdas.filter((p) => p.leg === 'ORIGIN').length}
                                   </span>
@@ -16326,7 +16326,7 @@ export default function BrokerDeskWorkspace() {
                                   }`}
                                 >
                                   <i className="fa-solid fa-anchor text-[10px] text-teal-600"></i>
-                                  <span>Destino · POD ({f.discharge_port || 'POD'})</span>
+                                  <span>Destino · POD ({drawerRouteInfo.dischargePort || 'POD'})</span>
                                   <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
                                     {allCombinedPdas.filter((p) => p.leg === 'DESTINATION').length}
                                   </span>
@@ -16458,8 +16458,8 @@ export default function BrokerDeskWorkspace() {
                                       }}
                                       className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-bold focus:ring-1 focus:ring-blue-500"
                                     >
-                                      <option value="POL">POL: {f.load_port || 'Origen'}</option>
-                                      <option value="POD">POD: {f.discharge_port || 'Destino'}</option>
+                                      <option value="POL">POL: {drawerRouteInfo.loadPort || 'Origen'}</option>
+                                      <option value="POD">POD: {drawerRouteInfo.dischargePort || 'Destino'}</option>
                                     </select>
                                   </div>
                                   <div>
