@@ -381,3 +381,142 @@ test('9. No mezclar métricas de demoras/laytime de Calculadora vacía en Estiba
   );
 });
 
+test('10. Evitar arrastre de snapshot al cambiar a Calculadora o Mesa Bróker en madreModuleSnapshot.js', async () => {
+  clearMadreModuleSnapshots();
+
+  // Publicar snapshot reciente de stowage_3d
+  publishMadreModuleSnapshot('stowage_3d', {
+    buque: 'M/V UNITIZED CARGO',
+    totalTeoricoMT: 10000,
+    estibaRealistaMT: 6828,
+    toneladasMaximasCargablesMT: 6828,
+    margenVsObjetivoMT: -3172,
+    margenVsObjetivoPct: -31.7
+  });
+
+  // Verificar que getActiveMadreModuleSnapshot() sin parámetros sigue devolviendo el más reciente
+  const recent = getActiveMadreModuleSnapshot();
+  assert.ok(recent, 'Snapshot reciente existe');
+  assert.equal(recent.moduleId, 'stowage_3d');
+
+  // getActiveMadreModuleSnapshot('calculadora') y getActiveMadreModuleSnapshot('broker')
+  // DEBEN devolver null estrictamente, sin arrastrar el snapshot de stowage_3d
+  assert.equal(getActiveMadreModuleSnapshot('calculadora'), null, 'calculadora devuelve null aunque haya snapshot reciente de stowage_3d');
+  assert.equal(getActiveMadreModuleSnapshot('broker'), null, 'broker devuelve null aunque haya snapshot reciente de stowage_3d');
+  assert.equal(getActiveMadreModuleSnapshot('dossiers'), null, 'dossiers devuelve null');
+  assert.equal(getActiveMadreModuleSnapshot('mapa'), null, 'mapa devuelve null');
+  assert.equal(getActiveMadreModuleSnapshot('auditoria'), null, 'auditoria devuelve null');
+
+  // Módulos especializados o sus alias SÍ deben resolver si tienen snapshot
+  assert.ok(getActiveMadreModuleSnapshot('stowage_3d'), 'stowage_3d resuelve');
+  assert.ok(getActiveMadreModuleSnapshot('estiba'), 'alias estiba resuelve stowage_3d');
+
+  // Si activeModuleId viene vacío o nulo, hace fallback al más reciente de los 5 minutos
+  assert.ok(getActiveMadreModuleSnapshot(null), 'Fallback activo si activeModuleId es null');
+  assert.ok(getActiveMadreModuleSnapshot(''), 'Fallback activo si activeModuleId es cadena vacía');
+
+  // Si se solicita un módulo especializado que no tiene snapshot propio, hace fallback a los 5 minutos
+  clearMadreModuleSnapshots();
+  publishMadreModuleSnapshot('density', { sf: 0.8 });
+  const fallbackSpecialized = getActiveMadreModuleSnapshot('stowage_3d');
+  assert.ok(fallbackSpecialized, 'Módulo especializado sin snapshot propio hace fallback al más reciente');
+  assert.equal(fallbackSpecialized.moduleId, 'density');
+});
+
+test('11. Precisión de estiba realista y DWT de referencia dinámico en stowage-h18-module.js', async () => {
+  // 1. Verificación en código fuente de stowage-h18-module.js
+  assert.match(stowageSource, /totalTeoricoMT/, 'stowage-h18-module expone totalTeoricoMT');
+  assert.match(stowageSource, /estibaRealistaMT/, 'stowage-h18-module expone estibaRealistaMT');
+  assert.match(stowageSource, /margenVsObjetivoMT/, 'stowage-h18-module expone margenVsObjetivoMT');
+  assert.match(stowageSource, /margenVsObjetivoPct/, 'stowage-h18-module expone margenVsObjetivoPct');
+  assert.match(stowageSource, /toneladasMaximasCargablesMT:\s*estibaRealistaMT/, 'toneladasMaximasCargablesMT usa estibaRealistaMT');
+  assert.match(stowageSource, /TBN · Buque referencia/, 'buqueReferencia se construye dinámicamente con DWT');
+
+  // 2. Verificación de cálculo dinámico de buqueReferencia con vessel.dwt
+  // Simular vessel unitizada con 15.800 DWT
+  const vesselDwt15800 = { dwt: 15800, isLoaded: false };
+  const numDwt = Number(vesselDwt15800?.dwt || 0);
+  const ref15800 = numDwt > 0
+    ? `TBN · Buque referencia ${Math.round(numDwt).toLocaleString('de-DE')} DWT`
+    : 'TBN · Handysize referencia 32.000 DWT';
+  assert.equal(ref15800, 'TBN · Buque referencia 15.800 DWT');
+
+  // Simular vessel con dwt vacío o 0 -> fallback a 32.000 DWT
+  const vesselDwt0 = { dwt: 0, isLoaded: false };
+  const numDwt0 = Number(vesselDwt0?.dwt || 0);
+  const ref0 = numDwt0 > 0
+    ? `TBN · Buque referencia ${Math.round(numDwt0).toLocaleString('de-DE')} DWT`
+    : 'TBN · Handysize referencia 32.000 DWT';
+  assert.equal(ref0, 'TBN · Handysize referencia 32.000 DWT');
+
+  // 3. Verificación de publicación real del snapshot de stowage_3d con métricas realistas
+  clearMadreModuleSnapshots();
+  const mockStowagePayload = {
+    buque: 'TBN',
+    buqueCargadoReal: false,
+    buqueReferencia: ref15800,
+    totalTeoricoMT: 10000,
+    estibaRealistaMT: 6828,
+    toneladasMaximasCargablesMT: 6828,
+    margenVsObjetivoMT: -3172,
+    margenVsObjetivoPct: -31.7,
+    bodegasUsadas: 2,
+    toneladasEstibadas: 6828,
+    ocupacionVolumetricaPct: 74.2
+  };
+
+  const snap = publishMadreModuleSnapshot('stowage_3d', mockStowagePayload);
+  assert.equal(snap.buqueReferencia, 'TBN · Buque referencia 15.800 DWT');
+  assert.equal(snap.totalTeoricoMT, 10000);
+  assert.equal(snap.estibaRealistaMT, 6828);
+  assert.equal(snap.toneladasMaximasCargablesMT, 6828);
+  assert.equal(snap.margenVsObjetivoMT, -3172);
+  assert.equal(snap.margenVsObjetivoPct, -31.7);
+
+  // 4. Verificación funcional con ejecución real de stowageH18Manager si DOM mockeado
+  const originalDoc = globalThis.document;
+  const originalWin = globalThis.window;
+  try {
+    globalThis.window = {
+      ...(originalWin || {}),
+      State: {},
+      cargoVisualAnalysis: {}
+    };
+    globalThis.document = {
+      getElementById: (id) => {
+        if (id === 'h18-input-name') return { value: 'Big Bags 1.5 MT' };
+        if (id === 'h18-input-target') return { value: '10000' };
+        if (id === 'h18-input-broken') return { value: '5' };
+        if (id === 'h18-input-length') return { value: '1.0' };
+        if (id === 'h18-input-width') return { value: '1.0' };
+        if (id === 'h18-input-height') return { value: '1.3' };
+        if (id === 'h18-input-weight') return { value: '1.5' };
+        if (id === 'h18-input-tiers') return { value: '4' };
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+
+    const { stowageH18Manager } = await import('../stowage-h18-module.js');
+    clearMadreModuleSnapshots();
+    stowageH18Manager.activeVessel = {
+      vessel_name: 'TBN',
+      dwt: 15800,
+      isLoaded: false
+    };
+    stowageH18Manager.calculateStowage();
+    const liveSnap = getActiveMadreModuleSnapshot('stowage_3d');
+    assert.ok(liveSnap, 'Snapshot en vivo publicado');
+    assert.equal(liveSnap.buqueReferencia, 'TBN · Buque referencia 15.800 DWT');
+    assert.ok(typeof liveSnap.totalTeoricoMT === 'number' && liveSnap.totalTeoricoMT > 0);
+    assert.ok(typeof liveSnap.estibaRealistaMT === 'number' && liveSnap.estibaRealistaMT > 0);
+    assert.equal(liveSnap.toneladasMaximasCargablesMT, liveSnap.estibaRealistaMT);
+    assert.equal(liveSnap.margenVsObjetivoMT, liveSnap.estibaRealistaMT - 10000);
+    assert.ok(typeof liveSnap.margenVsObjetivoPct === 'number');
+  } finally {
+    globalThis.document = originalDoc;
+    globalThis.window = originalWin;
+  }
+});
+

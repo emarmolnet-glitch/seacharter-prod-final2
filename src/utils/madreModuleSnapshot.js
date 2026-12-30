@@ -160,6 +160,25 @@ function resolveModuleAliases(moduleId) {
 }
 
 /**
+ * Determina si un moduleId corresponde a uno de los 5 módulos especializados
+ * con soporte de snapshot ('tracking', 'decisions', 'compatibility', 'density', 'stowage_3d')
+ * o cualquiera de sus alias registrados en MODULE_ALIASES.
+ * 
+ * @param {string} moduleId 
+ * @returns {boolean}
+ */
+export function isKnownSnapshotModule(moduleId) {
+  if (!moduleId || typeof moduleId !== 'string') return false;
+  const clean = moduleId.trim().toLowerCase();
+  for (const [canonical, aliases] of Object.entries(MODULE_ALIASES)) {
+    if (clean === canonical || (Array.isArray(aliases) && aliases.includes(clean))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Devuelve el snapshot del módulo activo (o el más reciente publicado en los últimos 5 minutos)
  * listo para inyectar en contexto_ui.moduloSnapshot y contexto_ui.moduloActivo
  * 
@@ -170,8 +189,19 @@ export function getActiveMadreModuleSnapshot(activeModuleId) {
   const registry = getSnapshotsRegistry();
   const now = Date.now();
 
+  const isExplicit = typeof activeModuleId === 'string'
+    ? activeModuleId.trim().length > 0
+    : Boolean(activeModuleId);
+
+  // Si el llamador pasa un activeModuleId explícito que NO pertenece a los 5 módulos especializados
+  // ni sus alias (por ejemplo 'calculadora', 'broker', 'dossiers', 'mapa' o 'auditoria'),
+  // devuelve null directamente en lugar de hacer fallback al último snapshot publicado en los últimos 5 minutos.
+  if (isExplicit && !isKnownSnapshotModule(activeModuleId)) {
+    return null;
+  }
+
   // 1. Intentar buscar por el módulo activo solicitado o sus alias
-  if (activeModuleId) {
+  if (isExplicit) {
     const candidateIds = resolveModuleAliases(activeModuleId);
     for (const id of candidateIds) {
       const snap = registry[id];
@@ -183,7 +213,8 @@ export function getActiveMadreModuleSnapshot(activeModuleId) {
     }
   }
 
-  // 2. Si no se encontró por ID activo, buscar el más reciente publicado en los últimos 5 minutos
+  // 2. Si no se encontró por ID activo (o si activeModuleId viene vacío/nulo o es uno de los 5 módulos especializados),
+  // buscar el más reciente publicado en los últimos 5 minutos
   let mostRecent = null;
   let maxTime = 0;
 
@@ -219,5 +250,6 @@ const globalScope = getGlobalScope();
 if (globalScope) {
   globalScope.publishMadreModuleSnapshot = publishMadreModuleSnapshot;
   globalScope.getActiveMadreModuleSnapshot = getActiveMadreModuleSnapshot;
+  globalScope.isKnownSnapshotModule = isKnownSnapshotModule;
   globalScope.clearMadreModuleSnapshots = clearMadreModuleSnapshots;
 }
