@@ -4800,6 +4800,88 @@ test('59. Sincronización de PDAs Reales del Backend y Disparo Fiable del Radar 
   assert.match(unreadState.badgeLabel, /Nueva PDA\s*·\s*\$20[,.]000/);
 });
 
+test('60. Simplificación Visual de Mercado & Matching: Filtro Con actividad, Resumen Unificado y Acceso Directo a Fixture', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+
+  // 1. Verificación del filtro rápido "Con actividad" con data-action="filter-active-cargoes"
+  assert.match(
+    brokerDeskSource,
+    /data-action=['"]filter-active-cargoes['"]/,
+    'Debe existir un botón/píldora con data-action="filter-active-cargoes"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Con actividad/,
+    'La píldora de filtro rápido debe indicar "Con actividad"'
+  );
+
+  // 2. Verificación del acceso directo "Abrir Fixture #" desde el resumen unificado de Matching
+  assert.match(
+    brokerDeskSource,
+    /Abrir Fixture\s*#/,
+    'El resumen unificado de Matching debe incluir el botón de acceso directo "Abrir Fixture #"'
+  );
+
+  // 3. Verificación de que BrokerDeskWorkspace sigue montando limpio sin ReferenceError (Prevención TDZ)
+  const React = (await import('react')).default;
+
+  const mockDispatcher = {
+    useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+    useRef: (initial) => ({ current: initial }),
+    useContext: () => ({ lang: 'es' }),
+  };
+
+  if (React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
+    React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = mockDispatcher;
+  }
+  if (React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED) {
+    React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher = { current: mockDispatcher };
+  }
+
+  const prevWindow = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevStorage = globalThis.sessionStorage;
+
+  try {
+    globalThis.window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      requestAnimationFrame: (cb) => setTimeout(cb, 0),
+      cancelAnimationFrame: () => {},
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+      localStorage: { getItem: () => null, setItem: () => {} },
+    };
+    globalThis.document = {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => ({ setAttribute: () => {}, style: {}, appendChild: () => {} }),
+      body: { appendChild: () => {} },
+    };
+    globalThis.sessionStorage = globalThis.window.sessionStorage;
+    globalThis.localStorage = globalThis.window.localStorage;
+
+    const mod = await import('../src/components/BrokerDeskWorkspace.jsx');
+    const BrokerDeskWorkspace = mod.default;
+
+    let renderedElement = null;
+    assert.doesNotThrow(() => {
+      renderedElement = BrokerDeskWorkspace();
+    }, ReferenceError, 'BrokerDeskWorkspace no debe lanzar ReferenceError al invocarse/montarse');
+
+    assert.ok(renderedElement !== null && typeof renderedElement === 'object', 'BrokerDeskWorkspace debe devolver un elemento React');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDoc;
+    globalThis.sessionStorage = prevStorage;
+  }
+});
+
 
 
 
