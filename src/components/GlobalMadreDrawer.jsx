@@ -14,6 +14,7 @@ import {
   PENDING_OPERATION_MESSAGE,
   ejecutarEscaneoCompleto
 } from '../utils/coreProScanner.js';
+import { getActiveMadreModuleSnapshot, publishMadreModuleSnapshot } from '../utils/madreModuleSnapshot.js';
 
 export const SEACHARTER_DOM_DICTIONARY = {
   "cuartel_general": { "contenedor": "#view-ais", "inputs": ["#header-vessel-search-input", "#tracking-input-vessel", "#tracking-input-pol", "#tracking-input-pod", "#tracking-input-laydays", "#tracking-input-cancelling", "#tracking-input-cargo", "#ais-vessel-class-select", "#ais-radius-select", "#ais-ballast-filter"], "metricas": ["#ais-radar-status-badge", "#ais-kpi-total-vessels", "#ais-kpi-ballast-count", "#ais-kpi-laden-count", "#ais-kpi-fair-freight", "#ais-kpi-avg-dwt", "#ais-kpi-avg-speed", "#tracking-live-connection", "#tracking-live-last-sync", "#vessel-master-preview-card"] },
@@ -23,8 +24,47 @@ export const SEACHARTER_DOM_DICTIONARY = {
   "dossiers": { "contenedor": "#view-dossiers", "inputs": ["#dossiers-search", "#quick-ref"], "metricas": ["#dossiers-count", "#dossiers-table-body"] },
   "decisiones": { "contenedor": "#view-decisiones", "inputs": ["#input-jwlaPremiumUSD", "#input-ballastDays", "#input-freight-all-in", "#input-sim-speed", "#input-sim-loadrate", "#input-sim-bunker-price"], "metricas": ["#badge-jwc-risk", "#section-flete-all-in-gross", "#card-laycan", "#card-loadrate", "#card-financial", "#madre-offcanvas-veredicto-val"] },
   "agenda": { "contenedor": "#market-directory-shell", "inputs": ["#market-directory-search", "#market-contact-company", "#market-contact-name", "#market-contact-role", "#market-contact-country", "#market-contact-imo-input"], "metricas": ["#market-directory-summary", "#market-directory-list"] },
-  "auditoria": { "contenedor": "#view-auditor", "inputs": ["#fileUpload", "#recapInput", "#carrier-offer-name"], "metricas": ["#doc-badge", "#audit-report-ref-id", "#resProforma", "#resRiesgos", "#resEstrategia"] }
+  "auditoria": { "contenedor": "#view-auditor", "inputs": ["#fileUpload", "#recapInput", "#carrier-offer-name"], "metricas": ["#doc-badge", "#audit-report-ref-id", "#resProforma", "#resRiesgos", "#resEstrategia"] },
+  "compatibilidad": { "contenedor": "#view-compatibilidad", "inputs": ["#btn-run-matching"], "metricas": ["#compatibility-cargo-header-section", "#panel-radar-densidad"] },
+  "stowage_3d": { "contenedor": "#view-stowage-h18", "inputs": ["#h18-input-name", "#h18-input-target", "#h18-input-tiers"], "metricas": ["#h18-res-realistic-weight", "#h18-res-theoretical-weight", "#h18-res-fill-pct"] },
+  "density": { "contenedor": "#view-stowage-h18", "inputs": ["#h18-bulk-input-name", "#h18-bulk-input-sf", "#h18-bulk-input-target"], "metricas": ["#h18-bulk-res-vol", "#h18-bulk-res-max-stowage", "#h18-bulk-res-fill-pct", "#h18-bulk-res-density"] },
+  "tracking": { "contenedor": "#tracking-live-overlay", "inputs": ["#tracking-input-vessel", "#tracking-input-pol", "#tracking-input-pod"], "metricas": ["#tracking-live-connection", "#tracking-live-last-sync"] }
 };
+
+/**
+ * Comprueba de forma rigurosa si un elemento del DOM es realmente visible para el usuario,
+ * descartando elementos con clase hidden, style.display none, visibility hidden, opacity 0,
+ * o dimensiones colapsadas (offsetWidth/offsetHeight === 0).
+ */
+export function isElementActuallyVisible(el) {
+  if (!el) return false;
+  if (el.classList && el.classList.contains('hidden')) return false;
+  if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+  if (el.hasAttribute && el.hasAttribute('hidden')) return false;
+  if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs) {
+        if (cs.display === 'none') return false;
+        if (cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
+        const opacity = parseFloat(cs.opacity);
+        if (Number.isFinite(opacity) && opacity <= 0) return false;
+      }
+      if (typeof el.offsetWidth === 'number' && typeof el.offsetHeight === 'number') {
+        if (el.offsetWidth <= 0 && el.offsetHeight <= 0) return false;
+      }
+    } catch (_) {}
+  } else if (typeof el.offsetWidth === 'number' && typeof el.offsetHeight === 'number') {
+    if (el.offsetWidth <= 0 && el.offsetHeight <= 0) return false;
+  }
+  return true;
+}
+
+if (typeof window !== 'undefined') {
+  window.isElementActuallyVisible = isElementActuallyVisible;
+}
 
 /**
  * Detecta el identificador del módulo activo en el DOM de SeaCharter Core PRO
@@ -32,69 +72,146 @@ export const SEACHARTER_DOM_DICTIONARY = {
 export function detectarModuloActual() {
   if (typeof document === 'undefined') return 'calculadora';
 
+  // 0. Priorizar pestaña activa explícita en window / sessionStorage antes de overlays en background
+  if (typeof window !== 'undefined') {
+    const rawTab = window.activeTab || window.currentTab || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('seacharter_active_tab') : null);
+    if (rawTab) {
+      const cleanTab = String(rawTab).toLowerCase().trim();
+      const priorityTabs = {
+        stowage: 'stowage_3d',
+        'stowage-h18': 'stowage_3d',
+        stowage_3d: 'stowage_3d',
+        density: 'density',
+        densidad: 'density',
+        compatibility: 'compatibilidad',
+        compatibilidad: 'compatibilidad',
+        decisions: 'decisiones',
+        decisiones: 'decisiones',
+        tracking: 'tracking',
+        broker: 'broker',
+        broker_desk: 'broker',
+        'broker-desk': 'broker'
+      };
+      if (priorityTabs[cleanTab]) {
+        const viewIdMap = {
+          stowage_3d: '#view-stowage-h18',
+          density: '#view-stowage-h18',
+          compatibilidad: '#view-compatibilidad',
+          decisiones: '#view-decisiones',
+          broker: '#view-broker'
+        };
+        const viewSelector = viewIdMap[priorityTabs[cleanTab]];
+        if (!viewSelector) {
+          return priorityTabs[cleanTab];
+        }
+        const targetEl = document.querySelector(viewSelector);
+        if (targetEl && isElementActuallyVisible(targetEl)) {
+          if (priorityTabs[cleanTab] === 'stowage_3d') {
+            const isBulk = Boolean(document.querySelector('#h18-panel-bulk:not(.hidden)')) || (window.stowageH18Manager?.currentMode === 'bulk');
+            return isBulk ? 'density' : 'stowage_3d';
+          }
+          return priorityTabs[cleanTab];
+        }
+      }
+    }
+  }
+
   // 1. Auditoría IA activa (#view-auditor, #view-auditoria, #auditoria)
   try {
     const viewAuditor = document.querySelector('#view-auditor, #view-auditoria, #auditoria');
-    if (viewAuditor && (!viewAuditor.classList.contains('hidden') || viewAuditor.classList.contains('active-block') || viewAuditor.classList.contains('active-flex') || viewAuditor.style.display === 'block' || viewAuditor.style.display === 'flex')) {
+    if (isElementActuallyVisible(viewAuditor)) {
       return 'auditoria';
     }
   } catch (_) {}
 
-  // 2. Mapa activo (¡Subido al principio para evitar falsos positivos con decisiones!)
+  // 2. Estiba H18 / 3D activa (#view-stowage-h18)
   try {
-    const viewMap = document.querySelector('#view-map');
-    if (viewMap && (!viewMap.classList.contains('hidden') || viewMap.classList.contains('active-block') || viewMap.classList.contains('active-flex'))) {
-      return 'mapa';
+    const viewStowage = document.querySelector('#view-stowage-h18');
+    if (isElementActuallyVisible(viewStowage)) {
+      const isBulk = Boolean(document.querySelector('#h18-panel-bulk:not(.hidden)')) || (typeof window !== 'undefined' && window.stowageH18Manager?.currentMode === 'bulk');
+      return isBulk ? 'density' : 'stowage_3d';
     }
   } catch (_) {}
 
-  // 3. Estimador / Calculadora activo
+  // 3. Compatibilidad técnica activa (#view-compatibilidad)
   try {
-    const viewEstimator = document.querySelector('#view-estimator');
-    if (viewEstimator && (!viewEstimator.classList.contains('hidden') || viewEstimator.classList.contains('active-block') || viewEstimator.classList.contains('active-flex'))) {
-      return 'calculadora';
+    const viewCompat = document.querySelector('#view-compatibilidad');
+    if (isElementActuallyVisible(viewCompat)) {
+      return 'compatibilidad';
     }
   } catch (_) {}
 
-  // 4. Agenda de Brokers abierta (modal/drawer)
-  try {
-    const agendaShell = document.querySelector('#market-directory-shell');
-    if (agendaShell && !agendaShell.hasAttribute('hidden') && agendaShell.getAttribute('aria-hidden') !== 'true' && agendaShell.style.display !== 'none') {
-      return 'agenda';
-    }
-  } catch (_) {}
-
-  // 5. Decisiones DSS activo
+  // 4. Decisiones DSS activo (#view-decisiones)
   try {
     const viewDecisiones = document.querySelector('#view-decisiones');
-    if (viewDecisiones && (!viewDecisiones.classList.contains('hidden') || viewDecisiones.classList.contains('active-block') || viewDecisiones.classList.contains('active-flex'))) {
+    if (isElementActuallyVisible(viewDecisiones)) {
       return 'decisiones';
     }
   } catch (_) {}
 
-  // 6. Dossiers activo
+  // 5. Mapa activo (#view-map)
+  try {
+    const viewMap = document.querySelector('#view-map');
+    if (isElementActuallyVisible(viewMap)) {
+      return 'mapa';
+    }
+  } catch (_) {}
+
+  // 6. Estimador / Calculadora activo (#view-estimator)
+  try {
+    const viewEstimator = document.querySelector('#view-estimator');
+    if (isElementActuallyVisible(viewEstimator)) {
+      return 'calculadora';
+    }
+  } catch (_) {}
+
+  // 7. Agenda de Brokers abierta (modal/drawer #market-directory-shell)
+  try {
+    const agendaShell = document.querySelector('#market-directory-shell');
+    if (isElementActuallyVisible(agendaShell)) {
+      return 'agenda';
+    }
+  } catch (_) {}
+
+  // 8. Dossiers activo (#view-dossiers)
   try {
     const viewDossiers = document.querySelector('#view-dossiers');
-    if (viewDossiers && !viewDossiers.classList.contains('hidden')) {
+    if (isElementActuallyVisible(viewDossiers)) {
       return 'dossiers';
     }
   } catch (_) {}
 
-  // 7. Cuartel General / Radar AIS activo
+  // 9. Cuartel General / Radar AIS activo (#view-ais)
   try {
     const viewAis = document.querySelector('#view-ais');
-    if (viewAis && (!viewAis.classList.contains('hidden') || viewAis.classList.contains('active-block') || viewAis.classList.contains('active-flex'))) {
+    if (isElementActuallyVisible(viewAis)) {
       return 'cuartel_general';
     }
   } catch (_) {}
 
-  // 8. Market Intel activo
+  // 10. Tracking live overlay activo (SOLO si realmente está abierto con clase is-open y visible)
+  try {
+    const trackingOverlay = document.querySelector('#tracking-live-overlay');
+    if (trackingOverlay && trackingOverlay.classList.contains('is-open') && isElementActuallyVisible(trackingOverlay)) {
+      return 'tracking';
+    }
+  } catch (_) {}
+
+  // 11. Mesa Broker activa (#view-broker)
+  try {
+    const viewBroker = document.querySelector('#view-broker');
+    if (isElementActuallyVisible(viewBroker)) {
+      return 'broker';
+    }
+  } catch (_) {}
+
+  // 12. Market Intel activo
   try {
     const currentTab = typeof window !== 'undefined' ? (window.currentTab || window.activeTab) : null;
     if (currentTab === 'market_intel') return 'market_intel';
   } catch (_) {}
 
-  // 9. Chequeo por tab global si existe
+  // 13. Chequeo por tab global general si existe
   if (typeof window !== 'undefined') {
     const tab = window.currentTab || window.activeTab;
     const tabMap = {
@@ -104,10 +221,21 @@ export function detectarModuloActual() {
       calc: 'calculadora',
       dossiers: 'dossiers',
       decisiones: 'decisiones',
+      decisions: 'decisiones',
       agenda: 'agenda',
       market_intel: 'market_intel',
       auditor: 'auditoria',
-      auditoria: 'auditoria'
+      auditoria: 'auditoria',
+      compatibilidad: 'compatibilidad',
+      compatibility: 'compatibilidad',
+      stowage: 'stowage_3d',
+      stowage_3d: 'stowage_3d',
+      'stowage-h18': 'stowage_3d',
+      density: 'density',
+      densidad: 'density',
+      tracking: 'tracking',
+      broker: 'broker',
+      'broker-desk': 'broker'
     };
     if (tab && tabMap[tab]) return tabMap[tab];
     if (tab && SEACHARTER_DOM_DICTIONARY[tab]) return tab;
@@ -144,7 +272,15 @@ export function capturarDomModuloActivo(moduloIdOpcional) {
           contacts: 'agenda',
           directory: 'agenda',
           auditor: 'auditoria',
-          auditoria: 'auditoria'
+          auditoria: 'auditoria',
+          stowage: 'stowage_3d',
+          'stowage-h18': 'stowage_3d',
+          stowage_3d: 'stowage_3d',
+          density: 'density',
+          densidad: 'density',
+          tracking: 'tracking',
+          compatibility: 'compatibilidad',
+          compatibilidad: 'compatibilidad'
         };
         if (aliasMap[moduloKey]) moduloKey = aliasMap[moduloKey];
       }
@@ -578,6 +714,7 @@ export function getCoreProUIContext() {
 
   const moduloActual = detectarModuloActual();
   const capturaDOM = capturarDomModuloActivo(moduloActual);
+  const isStowageOrDensity = moduloActual === 'stowage_3d' || moduloActual === 'density';
 
   const getSafeVal = (sel) => {
     if (typeof document === 'undefined') return '';
@@ -688,11 +825,11 @@ export function getCoreProUIContext() {
     0
   );
 
-  const cleanDemurrageRate = Number(
+  const cleanDemurrageRate = isStowageOrDensity ? 0 : Number(
     params.demurrageRate ||
     getSafeNum('#demurrage-rate') ||
     (typeof window !== 'undefined' ? (window.State?.demurrageRate || window.State?.demurrage_rate) : 0) ||
-    12000
+    0
   );
 
   const rawTce = Number(
@@ -820,18 +957,34 @@ export function getCoreProUIContext() {
     portRestrictions: resolvedPortRestrictions,
     breakEvenUnitario: escaneoCompacto?.bloques?.bloque_6_resumen_operacion_costes?.break_even_usd_mt || params.breakEven || 0,
     fleteUnitario: escaneoCompacto?.bloques?.bloque_10_simulador_negociacion_contraofertas?.flete_venta_fletador_mt || escaneoCompacto?.bloques?.bloque_7_analisis_fletes_riesgos?.flete_venta_sugerido_mt || 0,
-    loadRate: cleanLoadRate,
-    loading_rate: cleanLoadRate,
-    ratePOL: cleanLoadRate,
-    ritmo_carga: cleanLoadRate,
-    ritmo_carga_tpd: cleanLoadRate,
-    dischargeRate: cleanDischargeRate,
-    discharge_rate: cleanDischargeRate,
-    ratePOD: cleanDischargeRate,
-    ritmo_descarga: cleanDischargeRate,
-    ritmo_descarga_tpd: cleanDischargeRate,
-    tceDiario: validatedTceUsdDay
+    loadRate: isStowageOrDensity ? 0 : cleanLoadRate,
+    loading_rate: isStowageOrDensity ? 0 : cleanLoadRate,
+    ratePOL: isStowageOrDensity ? 0 : cleanLoadRate,
+    ritmo_carga: isStowageOrDensity ? 0 : cleanLoadRate,
+    ritmo_carga_tpd: isStowageOrDensity ? 0 : cleanLoadRate,
+    dischargeRate: isStowageOrDensity ? 0 : cleanDischargeRate,
+    discharge_rate: isStowageOrDensity ? 0 : cleanDischargeRate,
+    ratePOD: isStowageOrDensity ? 0 : cleanDischargeRate,
+    ritmo_descarga: isStowageOrDensity ? 0 : cleanDischargeRate,
+    ritmo_descarga_tpd: isStowageOrDensity ? 0 : cleanDischargeRate,
+    tceDiario: isStowageOrDensity ? 0 : validatedTceUsdDay
   };
+
+  if (isStowageOrDensity) {
+    contextResult.recommendedDemurrageUsdDay = 0;
+    delete contextResult.demurrageRate;
+    if (contextResult.parametros_activos) {
+      delete contextResult.parametros_activos.demurrageRate;
+      delete contextResult.parametros_activos.breakEven;
+    }
+    const viewEstimatorVisible = isElementActuallyVisible(typeof document !== 'undefined' ? document.querySelector('#view-estimator') : null);
+    if (!viewEstimatorVisible) {
+      contextResult.breakEvenUnitario = 0;
+      contextResult.fleteUnitario = 0;
+      contextResult.tceUsdDay = 0;
+      contextResult.tceDiario = 0;
+    }
+  }
 
   // TAREA 5: Contexto de Vetting al abrir MADRE
   let isVettingActive = false;
@@ -887,6 +1040,14 @@ export function getCoreProUIContext() {
     contextResult.estado_documentacion = estadoDoc;
     contextResult.estado_vetting = estadoVetting;
     contextResult.kyc_level = kycLvl;
+  }
+
+  const moduloSnapshot = typeof getActiveMadreModuleSnapshot === 'function'
+    ? getActiveMadreModuleSnapshot(moduloActual)
+    : null;
+  if (moduloSnapshot) {
+    contextResult.moduloSnapshot = moduloSnapshot;
+    contextResult.moduloActivo = moduloSnapshot.moduleId || moduloActual;
   }
 
   return contextResult;
@@ -2169,6 +2330,29 @@ function buildMadreMessagePayload(options = {}) {
     isGreeting: greetingFlag
   };
 
+  const activeSnap = typeof getActiveMadreModuleSnapshot === 'function'
+    ? getActiveMadreModuleSnapshot(moduloActualDetectado)
+    : null;
+  if (activeSnap && payload.contexto_ui) {
+    if (!payload.contexto_ui.moduloSnapshot) {
+      payload.contexto_ui.moduloSnapshot = activeSnap;
+    }
+    if (!payload.contexto_ui.moduloActivo) {
+      payload.contexto_ui.moduloActivo = activeSnap.moduleId || moduloActualDetectado;
+    }
+  } else if (payload.contexto_ui) {
+    payload.contexto_ui.moduloActivo = moduloActualDetectado;
+  }
+
+  if (moduloActualDetectado === 'stowage_3d' || moduloActualDetectado === 'density') {
+    payload.modulo_actual = moduloActualDetectado;
+    if (payload.contexto_ui) {
+      payload.contexto_ui.modulo_actual = moduloActualDetectado;
+      payload.contexto_ui.moduloActivo = moduloActualDetectado;
+      payload.contexto_ui.recommendedDemurrageUsdDay = 0;
+    }
+  }
+
   if (hasCriticalAudit && effectiveAudit) {
     payload.scanMode = "audit_critical";
     const auditCopy = typeof safeCloneForJson === 'function' ? safeCloneForJson(effectiveAudit) : { ...effectiveAudit };
@@ -2953,6 +3137,29 @@ export function GlobalMadreDrawer({
       wake_word: false,
       isGreeting: isGreeting
     };
+
+    const activeSubmitSnap = typeof getActiveMadreModuleSnapshot === 'function'
+      ? getActiveMadreModuleSnapshot(moduloActualDetectado)
+      : null;
+    if (activeSubmitSnap && payload.contexto_ui) {
+      if (!payload.contexto_ui.moduloSnapshot) {
+        payload.contexto_ui.moduloSnapshot = activeSubmitSnap;
+      }
+      if (!payload.contexto_ui.moduloActivo) {
+        payload.contexto_ui.moduloActivo = activeSubmitSnap.moduleId || moduloActualDetectado;
+      }
+    } else if (payload.contexto_ui) {
+      payload.contexto_ui.moduloActivo = moduloActualDetectado;
+    }
+
+    if (moduloActualDetectado === 'stowage_3d' || moduloActualDetectado === 'density') {
+      payload.modulo_actual = moduloActualDetectado;
+      if (payload.contexto_ui) {
+        payload.contexto_ui.modulo_actual = moduloActualDetectado;
+        payload.contexto_ui.moduloActivo = moduloActualDetectado;
+        payload.contexto_ui.recommendedDemurrageUsdDay = 0;
+      }
+    }
 
     if (hasCriticalAudit && effectiveAudit) {
       payload.scanMode = "audit_critical";

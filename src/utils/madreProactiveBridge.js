@@ -19,6 +19,8 @@ export const MADRE_VOICE_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/
 export const MADRE_EVENTS_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/api/madre-events";
 export const MADRE_EVENTS_FALLBACK_ENDPOINT = "/.netlify/functions/madre-events";
 
+import { getActiveMadreModuleSnapshot } from './madreModuleSnapshot.js';
+
 // Estado interno del puente proactivo
 let lastEvaluatedHash = "";
 let lastAlertTimestamp = 0;
@@ -383,6 +385,15 @@ export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActi
     if (parametrosActivos?.pol) contextoUi.pol = parametrosActivos.pol;
     if (parametrosActivos?.pod) contextoUi.pod = parametrosActivos.pod;
     if (parametrosActivos?.cargoQty !== undefined) contextoUi.cargoQty = parametrosActivos.cargoQty;
+
+    const activeModule = parametrosActivos?.modulo_actual || contextoUi.modulo_actual || "seacharter";
+    const moduloSnapshot = typeof getActiveMadreModuleSnapshot === 'function'
+      ? getActiveMadreModuleSnapshot(activeModule)
+      : null;
+    if (moduloSnapshot) {
+      contextoUi.moduloSnapshot = moduloSnapshot;
+      contextoUi.moduloActivo = moduloSnapshot.moduleId || activeModule;
+    }
 
     const payload = {
       evento_proactivo: eventoProactivo,

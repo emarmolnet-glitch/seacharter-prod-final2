@@ -11,6 +11,7 @@
 import { toIsoAlpha2Flag } from '../db/flag-country-codes.mjs';
 import { isDwtWithinCommercialBand, resolveCommercialDwtBounds, resolveVesselDwt } from '../cargo-taxonomy.mjs';
 import { SPOT_PROXIMITY_NM, classifyVesselOpenness } from '../vessel-openness-engine.mjs';
+import { publishMadreModuleSnapshot } from './utils/madreModuleSnapshot.js';
 
 const DEFAULT_ACTIVE_OPERATION = Object.freeze({
     cargoName: "Cement in Bulk (Clinker)",
@@ -1169,6 +1170,44 @@ class CompatibilityModuleManager {
                 try { window.applyStaticEnglishToDom(this.container); } catch (_) {}
             }
         }
+
+        // Publicar snapshot ligero de compatibilidad para MADRE
+        try {
+            if (activeCandidate) {
+                const master = activeCandidate.neonDbMaster || {};
+                const dwt = Number(master.dwt || activeCandidate.dwt || 0);
+                const loa = Number(master.loaMeters || activeCandidate.loa || 0);
+                const calado = Number(master.draftMeters || activeCandidate.currentDraftMeters || activeCandidate.draft || 0);
+                const manga = Number(master.beamMeters || activeCandidate.beam || 0);
+
+                const restricciones = [];
+                if (activeCandidate.commercialStatus) restricciones.push(activeCandidate.commercialStatus);
+                if (activeCandidate.technicalJustification && activeCandidate.technicalJustification.includes('Incompatibilidad')) {
+                    restricciones.push('Incompatibilidad de tipo de buque');
+                }
+                if (calado > 0 && op?.polMaxDraft && calado > op.polMaxDraft) {
+                    restricciones.push(`Calado (${calado.toFixed(2)}m) excede calado POL (${op.polMaxDraft}m)`);
+                }
+
+                const resultadoGlobal = activeCandidate.compatibilityScore >= 85
+                    ? 'apto'
+                    : (activeCandidate.compatibilityScore > 0 ? 'con restricciones' : 'no apto');
+
+                publishMadreModuleSnapshot('compatibility', {
+                    buqueEvaluado: {
+                        nombre: activeCandidate.name,
+                        imo: activeCandidate.imo,
+                        dwt,
+                        loa,
+                        calado,
+                        manga
+                    },
+                    puertosEvaluados: [op?.polName, op?.podName].filter(Boolean),
+                    resultadoGlobal,
+                    restriccionesDetectadas: restricciones.slice(0, 5)
+                });
+            }
+        } catch (_) {}
     }
 
     async mount(container) {

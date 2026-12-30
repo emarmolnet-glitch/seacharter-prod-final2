@@ -1,6 +1,7 @@
 import './dss-panel.css';
 import { initializeDssPanel } from './dss-panel-toggle.js';
 import { formatMadreStrategicReportEnglish } from './madre-report-translator.mjs';
+import { publishMadreModuleSnapshot } from './utils/madreModuleSnapshot.js';
 import {
     calculateScenario,
     calculateAllScenarios,
@@ -1209,6 +1210,34 @@ function renderizarTarjetasComparativas(resScenario, resActual) {
             if (simIcon) simIcon.className = 'fa-solid fa-circle-dot';
         }
     }
+
+    // Publicar snapshot ligero para MADRE
+    try {
+        const pol = resActual.params?.pol || (typeof window !== 'undefined' ? (window.State?.pol || window.dssFormState?.pol) : '') || '';
+        const pod = resActual.params?.pod || (typeof window !== 'undefined' ? (window.State?.pod || window.dssFormState?.pod) : '') || '';
+        const rutaActiva = (pol && pod) ? `${pol} ➔ ${pod}` : (pol || pod || 'Ruta activa');
+        const veredicto = resScenario.viabilidad?.label || (simM.marginPct > 0 ? '🟢 RECOMENDADO' : '🔴 INVIABLE');
+        
+        const alertas = [];
+        if (d && d.netProfitUSD < 0) alertas.push(`Beneficio neto reducido en $${Math.round(Math.abs(d.netProfitUSD)).toLocaleString('en-US')}`);
+        if (simM.marginPct < 0) alertas.push(`Margen negativo de ${simM.marginPct.toFixed(1)}%`);
+        if (resScenario.directivas?.demurrage?.exposureDays > 0) alertas.push(`Demurrage: ${resScenario.directivas.demurrage.exposureDays.toFixed(1)}d exp.`);
+        if (resScenario.directivas?.seguridad?.spreadOverActual > 0) alertas.push(`Flete de seguridad +$${resScenario.directivas.seguridad.spreadOverActual.toFixed(2)}/MT`);
+
+        publishMadreModuleSnapshot('decisions', {
+            rutaActiva,
+            tceNeto: Math.round(simM.tce),
+            fleteRequeridoVsOfertado: {
+                fleteRequerido: Number(simM.breakEvenUnitario.toFixed(2)),
+                fleteOfertado: Number(simM.fleteUnitario.toFixed(2)),
+                spreadUnitario: Number((simM.fleteUnitario - simM.breakEvenUnitario).toFixed(2))
+            },
+            diasViaje: Number(simM.seaDays.toFixed(1)),
+            diasPuerto: Number(simM.portDays.toFixed(1)),
+            veredicto,
+            alertasVisibles: alertas.slice(0, 5)
+        });
+    } catch (_) {}
 }
 
 function renderizarTablaComparativaIndividual(resScenario, resActual) {
