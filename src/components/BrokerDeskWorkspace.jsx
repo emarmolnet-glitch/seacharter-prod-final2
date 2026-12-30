@@ -1267,6 +1267,163 @@ export function computeRecommendedNextAction(f = {}, polPdaStatus = '', podPdaSt
   };
 }
 
+/**
+ * Auto-selección inteligente de pestaña al abrir un fixture en el Drawer.
+ * Devuelve: 'recap', 'pdas', 'blind_offer', 'owners', o 'details' (si FAILED).
+ */
+export function computeInitialFixtureStep(f = {}, polPdaStatus = '', podPdaStatus = '', workflow = null) {
+  if (!f || f.status === 'FAILED') {
+    return f?.status === 'FAILED' ? 'details' : 'owners';
+  }
+
+  // 1. Aceptado por cargador / ON_SUBS / FIXED -> 'recap'
+  const isAcceptedByCharterer =
+    f.blind_status === 'accepted_by_charterer' ||
+    f.blind_status === 'charterer_accepted' ||
+    f.client_response_status === 'ACCEPTED_ON_SUBS' ||
+    f.status === 'ON_SUBS' ||
+    f.status === 'FIXED' ||
+    workflow?.workflow_stage === 'CP_FINAL_ISSUED' ||
+    workflow?.workflow_stage === 'RECAP_ACCEPTED_BY_CHARTERER' ||
+    workflow?.workflow_stage === 'CP_DRAFT_READY' ||
+    workflow?.workflow_stage === 'CP_SENT_FOR_VERIFICATION';
+
+  if (isAcceptedByCharterer) {
+    return 'recap';
+  }
+
+  // 2. PDA recibida (POL o POD) -> 'pdas'
+  const isPdaReceived =
+    polPdaStatus === 'RECEIVED' ||
+    podPdaStatus === 'RECEIVED' ||
+    f.pda_status === 'RECEIVED';
+
+  if (isPdaReceived) {
+    return 'pdas';
+  }
+
+  // 3. Armador ya cotizó (owner_quoted / QUOTED_TO_BROKER) sin oferta ciega enviada -> 'blind_offer'
+  const hasOwnerQuoted =
+    f.blind_status === 'owner_quoted' ||
+    f.owner_confirmation_status === 'OWNER_QUOTED' ||
+    f.status === 'QUOTED_TO_BROKER' ||
+    Boolean(
+      f.ownerQuote ||
+      f.owner_quote ||
+      f.owner_quoted_rate_usd ||
+      f.owner_quoted_freight ||
+      f.owner_quoted_at
+    );
+
+  const isSentBlind =
+    Boolean(f.client_offer_sent_at) ||
+    f.blind_status === 'sent_blind' ||
+    f.blind_status === 'sent_to_charterer';
+
+  if (hasOwnerQuoted && !isSentBlind) {
+    return 'blind_offer';
+  }
+
+  // 4. Esperando cotización de armadores por defecto -> 'owners'
+  return 'owners';
+}
+
+/**
+ * Resuelve la ruta real de un fixture buscando en openCargoes y brokerOrders
+ * si discharge_port o load_port es TBN o vacío.
+ */
+export function resolveFixtureDisplayRoute(f = {}, openCargoes = [], brokerOrders = []) {
+  if (!f) return { loadPort: 'POL', dischargePort: 'POD', displayRoute: 'POL ➔ POD' };
+
+  let loadPort = f.load_port || f.loadPort || f.pol || f.polName || '';
+  let dischargePort = f.discharge_port || f.dischargePort || f.pod || f.podName || '';
+
+  const isTbn = (p) => String(p || '').trim().toUpperCase() === 'TBN';
+  const isEmpty = (p) => !p || String(p).trim() === '';
+  const isTbnOrEmpty = (p) => isEmpty(p) || isTbn(p);
+
+  if (isTbnOrEmpty(loadPort) || isTbnOrEmpty(dischargePort)) {
+    const allCargoes = [
+      ...(Array.isArray(openCargoes) ? openCargoes : []),
+      ...(Array.isArray(brokerOrders) ? brokerOrders : []),
+    ];
+
+    // Primer intento: coincidencia estricta por ID / referencia de fixture o carga
+    let matchedCargo = allCargoes.find((c) => isCargoMatchingFixture(c, f));
+
+    // Segundo intento: si no hay match por ID/ruta exacta porque uno de los puertos es TBN,
+    // buscar por puerto conocido + cantidad aproximada (+/-10%) + mercancía
+    if (!matchedCargo) {
+      const fQty = Number(f.quantity_mt || f.cargo_qty_mt || f.quantity || 0);
+      const fType = String(f.cargo_type || f.cargoType || f.cargoProduct || f.commodity || '').trim().toLowerCase();
+      const knownPol = !isTbnOrEmpty(loadPort) ? String(loadPort).trim().toLowerCase() : null;
+      const knownPod = !isTbnOrEmpty(dischargePort) ? String(dischargePort).trim().toLowerCase() : null;
+
+      matchedCargo = allCargoes.find((c) => {
+        if (!c) return false;
+        const cPol = String(c.load_port || c.loadPort || c.pol || c.polName || '').trim().toLowerCase();
+        const cPod = String(c.discharge_port || c.dischargePort || c.pod || c.podName || '').trim().toLowerCase();
+        const cQty = Number(c.quantity_mt || c.cargoQtyMt || c.quantity || 0);
+        const cType = String(c.cargo_type || c.cargoType || c.cargoProduct || c.commodity || '').trim().toLowerCase();
+
+        let portMatches = false;
+        if (knownPol && cPol && (cPol.includes(knownPol) || knownPol.includes(cPol))) {
+          portMatches = true;
+        } else if (knownPod && cPod && (cPod.includes(knownPod) || knownPod.includes(cPod))) {
+          portMatches = true;
+        }
+        if (!portMatches) return false;
+
+        let qtyMatches = true;
+        if (fQty > 0 && cQty > 0) {
+          const diff = Math.abs(fQty - cQty);
+          qtyMatches = diff <= fQty * 0.10;
+        }
+        if (!qtyMatches) return false;
+
+        let typeMatches = true;
+        if (fType && cType) {
+          typeMatches = cType.includes(fType) || fType.includes(cType);
+        }
+        return typeMatches;
+      });
+    }
+
+    if (matchedCargo) {
+      const cPol = matchedCargo.load_port || matchedCargo.loadPort || matchedCargo.pol || matchedCargo.polName || '';
+      const cPod = matchedCargo.discharge_port || matchedCargo.dischargePort || matchedCargo.pod || matchedCargo.podName || '';
+
+      if (isTbnOrEmpty(loadPort) && !isTbnOrEmpty(cPol)) {
+        loadPort = cPol;
+      }
+      if (isTbnOrEmpty(dischargePort) && !isTbnOrEmpty(cPod)) {
+        dischargePort = cPod;
+      }
+    }
+  }
+
+  // Conservar 'TBN' si fue especificado y no se pudo resolver con ninguna carga vinculada
+  let finalPol = loadPort;
+  if (isEmpty(finalPol)) {
+    finalPol = 'POL';
+  } else if (isTbn(finalPol)) {
+    finalPol = 'TBN';
+  }
+
+  let finalPod = dischargePort;
+  if (isEmpty(finalPod)) {
+    finalPod = 'TBN';
+  } else if (isTbn(finalPod)) {
+    finalPod = 'TBN';
+  }
+
+  return {
+    loadPort: finalPol,
+    dischargePort: finalPod,
+    displayRoute: `${finalPol} ➔ ${finalPod}`,
+  };
+}
+
 export function saveFixturePda(fixtureId, pdaData, userId) {
   const all = loadAllFixturePdas(userId);
   const fixKey = String(fixtureId);
@@ -2538,6 +2695,8 @@ export default function BrokerDeskWorkspace() {
   const [isMarketFiltersDropdownOpen, setIsMarketFiltersDropdownOpen] = useState(false);
   const [drawerFixtureId, setDrawerFixtureId] = useState(null);
   const [drawerNotes, setDrawerNotes] = useState('');
+  const [drawerActiveTab, setDrawerActiveTab] = useState('owners');
+  const [isChecklistExpanded, setIsChecklistExpanded] = useState(false);
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
 
   // Fixture activo en el Drawer derecho
@@ -2568,10 +2727,26 @@ export default function BrokerDeskWorkspace() {
     });
   }, []);
 
-  const handleOpenFixtureDrawer = useCallback((fixtureId, notes = '') => {
+  const handleMarkAllFixturesAsRead = useCallback(() => {
+    const now = Date.now();
+    setLastOpenedByFixture((prev) => {
+      const next = { ...prev };
+      fixtures.forEach((f) => {
+        if (f?.id) next[String(f.id)] = now;
+      });
+      saveBrokerFixtureLastOpened(next);
+      return next;
+    });
+    setRadarUnreadEvents({});
+  }, [fixtures]);
+
+  const handleOpenFixtureDrawer = useCallback((fixtureId, notes = '', targetTab = null) => {
     setDrawerFixtureId(fixtureId);
     setDrawerNotes(notes || '');
     markFixtureAsRead(fixtureId);
+    if (targetTab) {
+      setDrawerActiveTab(targetTab);
+    }
   }, [markFixtureAsRead]);
 
   // Escuchar eventos en tiempo real desde el radar de MADRE
@@ -3454,6 +3629,18 @@ export default function BrokerDeskWorkspace() {
 
   // State: Circuito Cerrado Fixture Recap & Charter Party
   const [pipelineWorkflowsMap, setPipelineWorkflowsMap] = useState({});
+
+  // Auto-selección inteligente de pestaña al abrir o cambiar de fixture en el Drawer
+  useEffect(() => {
+    if (drawerFixture) {
+      const pSummary = backendPdasByFixture[String(drawerFixture.id)] || null;
+      const polStatus = getFixturePdaStatus(drawerFixture.id, 'ORIGIN', brokerUserId, pSummary);
+      const podStatus = getFixturePdaStatus(drawerFixture.id, 'DESTINATION', brokerUserId, pSummary);
+      const wf = pipelineWorkflowsMap[drawerFixture.id];
+      const initialTab = computeInitialFixtureStep(drawerFixture, polStatus, podStatus, wf);
+      setDrawerActiveTab(initialTab);
+    }
+  }, [drawerFixture?.id]);
   const [brokerDraftRecapModalOpen, setBrokerDraftRecapModalOpen] = useState(false);
   const [brokerDraftFormData, setBrokerDraftFormData] = useState({
     freightRateUsd: '',
@@ -11195,24 +11382,16 @@ export default function BrokerDeskWorkspace() {
       )}
 
       {/* =========================================================================
-          CABECERA & BARRA SUPERIOR DE KPIS COMPACTA (1 SOLA FRANJA)
+          CABECERA & BARRA SUPERIOR DE KPIS COMPACTA (1 SOLA FRANJA EN UNA ÚNICA LÍNEA)
           ========================================================================= */}
-      <header className="shrink-0 bg-white border-b border-slate-200 px-2 xl:px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs" aria-label="Cabecera y KPIs del Broker">
-        {/* Lado Izquierdo: Branding & Selector de 2 Pestañas de Trabajo */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-sky-700 text-white flex items-center justify-center font-black text-xs shadow-xs shrink-0">
-            <i className="fa-solid fa-compass"></i>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <h1 className="font-black text-xs sm:text-sm text-slate-900 tracking-tight whitespace-nowrap shrink-0">Broker Desk</h1>
-            <span className="hidden md:inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 items-center gap-1 whitespace-nowrap shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>DataBridge Live</span>
-            </span>
-          </div>
-
-          {/* Navegación en 2 Pestañas de Trabajo */}
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 shadow-2xs ml-1 sm:ml-2 shrink-0">
+      <header
+        className="shrink-0 bg-white border-b border-slate-200 px-2 xl:px-3 py-1.5 flex items-center justify-between gap-2 shadow-2xs"
+        aria-label="Broker Desk · DataBridge Live · Cabecera y KPIs del Broker"
+        title="Broker Desk · DataBridge Live"
+      >
+        {/* Izquierda: Selector Limpio Mercado & Matching | Pipeline Fixtures */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 shadow-2xs shrink-0">
             <button
               type="button"
               onClick={() => setWorkspaceTab('market_matching')}
@@ -11260,8 +11439,8 @@ export default function BrokerDeskWorkspace() {
           </div>
         </div>
 
-        {/* Centro: KPIs Compactos en Franja Estilizada */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5" aria-label="KPIs del Broker">
+        {/* Derecha: Píldoras de KPIs + Checklist & Decisión + Refrescar alineados en la misma línea */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 shrink-0" aria-label="KPIs del Broker">
           {/* KPI 1: Operaciones Activas */}
           <div className="flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 shrink-0 shadow-2xs" title="Operaciones en negociación activa">
             <div className="w-5 h-5 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center text-[10px]">
@@ -13956,11 +14135,18 @@ export default function BrokerDeskWorkspace() {
                               return null;
                             }
 
+                            const matchReasonsTooltip = Array.isArray(item.match_reasons) && item.match_reasons.length > 0
+                              ? `Criterios de matching: ${item.match_reasons.join(' · ')}`
+                              : undefined;
+
                             return (
-                              <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-slate-50/90 border border-slate-200/80 text-[11px]">
-                                <div className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap">
+                              <div className="flex flex-col gap-1 text-[11px] py-0.5">
+                                <div
+                                  className="flex items-center gap-1.5 text-slate-800 font-bold flex-wrap"
+                                  title={matchReasonsTooltip}
+                                >
                                   <i className="fa-solid fa-ship text-sky-700 text-[10px] shrink-0"></i>
-                                  <span>
+                                  <span className={matchReasonsTooltip ? 'cursor-help' : undefined}>
                                     {item.matching_vessels_count ? `${item.matching_vessels_count} ${Number(item.matching_vessels_count) === 1 ? 'buque compatible' : 'buques compatibles'}` : 'Flota disponible'}
                                     {(item.matching_dwt_min || item.matching_dwt_max) && (
                                       <span className="font-semibold text-slate-600">
@@ -13971,24 +14157,11 @@ export default function BrokerDeskWorkspace() {
                                       </span>
                                     )}
                                   </span>
-
-                                  {Array.isArray(item.match_reasons) && item.match_reasons.length > 0 && (
-                                    <div className="flex items-center gap-1 flex-wrap ml-1">
-                                      {item.match_reasons.map((reason, rIdx) => (
-                                        <span
-                                          key={rIdx}
-                                          className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-white text-slate-600 border border-slate-200"
-                                        >
-                                          {reason}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
                                 </div>
 
                                 {/* Chips Compactos y Clicables de Sample Vessels / Flota Sugerida */}
                                 {selectableVessels.length > 0 && (
-                                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-200/60">
+                                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Flota sugerida:</span>
                                     {selectableVessels.map((vessel, vIdx) => {
                                       const vName = vessel.name || vessel.vessel_name || vessel.vesselName || 'M/V BUQUE';
@@ -14464,6 +14637,20 @@ export default function BrokerDeskWorkspace() {
                     </span>
                   )}
                 </button>
+
+                {/* Botón Marcar todo como leído visible cuando unreadFixturesCount > 0 */}
+                {unreadFixturesCount > 0 && (
+                  <button
+                    type="button"
+                    data-action="mark-all-read"
+                    onClick={handleMarkAllFixturesAsRead}
+                    className="px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 shadow-2xs flex items-center gap-1.5 shrink-0"
+                    title="Marcar todas las operaciones del pipeline como leídas"
+                  >
+                    <i className="fa-solid fa-check-double text-[9px] text-emerald-600"></i>
+                    <span>Marcar todo como leído</span>
+                  </button>
+                )}
               </div>
 
               {/* Aviso en barra superior de Pipeline sobre PDAs pendientes */}
@@ -14658,11 +14845,16 @@ export default function BrokerDeskWorkspace() {
                                   </span>
                                 </div>
                               )}
-                              <div className="font-black text-xs text-slate-900 flex items-center gap-1.5 flex-wrap">
-                                <span>{f.load_port || 'POL'}</span>
-                                <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
-                                <span>{f.discharge_port || 'POD'}</span>
-                              </div>
+                              {(() => {
+                                const routeInfo = resolveFixtureDisplayRoute(f, openCargoes, brokerOrders);
+                                return (
+                                  <div className="font-black text-xs text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                    <span>{routeInfo.loadPort}</span>
+                                    <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
+                                    <span>{routeInfo.dischargePort}</span>
+                                  </div>
+                                );
+                              })()}
                               <div className="text-[11px] text-slate-600 mt-0.5">
                                 {f.cargo_type ? `${f.cargo_type} · ` : ''}
                                 <span className="font-bold text-slate-800">{Number(qty).toLocaleString()} MT</span>
@@ -15064,19 +15256,50 @@ export default function BrokerDeskWorkspace() {
 
             const statusBadge = getFixtureStatusBadge(f.status);
 
+            const drawerRouteInfo = resolveFixtureDisplayRoute(f, openCargoes, brokerOrders);
+
+            let drawerStepNumber = 'Paso 1/6';
+            if (f.status === 'FIXED' || currentWorkflow?.workflow_stage === 'CP_FINAL_ISSUED') {
+              drawerStepNumber = 'Paso 6/6';
+            } else if (currentWorkflow?.workflow_stage && ['CP_DRAFT_READY', 'CP_SENT_FOR_VERIFICATION', 'RECAP_ACCEPTED_BY_CHARTERER'].includes(currentWorkflow.workflow_stage)) {
+              drawerStepNumber = 'Paso 5/6';
+            } else if (f.status === 'ON_SUBS' || isAcceptedByCharterer) {
+              drawerStepNumber = 'Paso 4/6';
+            } else if (f.client_offer_sent_at || isSentBlind || isClientCounter) {
+              drawerStepNumber = 'Paso 3/6';
+            } else if (hasOwnerQuoted) {
+              drawerStepNumber = 'Paso 2/6';
+            }
+
+            let timelineEvents = [];
+            try {
+              timelineEvents = Array.isArray(f.timeline_events_json)
+                ? f.timeline_events_json
+                : (typeof f.timeline_events_json === 'string' ? JSON.parse(f.timeline_events_json || '[]') : []);
+            } catch (_) {}
+
+            const pdaQuotesReceived = timelineEvents.filter((ev) => ev && (ev.type === 'PDA_QUOTE_SUBMITTED' || ev.event_type === 'PDA_QUOTE_SUBMITTED'));
+            const totalPdasCount = (pdaQuotesReceived.length || 0) + (drawerPdasList.length || 0);
+
+            const allPdaAmounts = [
+              ...pdaQuotesReceived.map((p) => Number(p.total_pda_usd || p.amount || 0)),
+              ...drawerPdasList.map((p) => Number(p.amount || p.total_amount_usd || 0)),
+            ].filter((n) => n > 0);
+            const bestPdaAmount = allPdaAmounts.length > 0 ? Math.min(...allPdaAmounts) : 0;
+
             return (
               <aside
                 className="relative w-full max-w-none flex-1 min-w-0 flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg shrink-0 z-20 min-h-full overflow-x-hidden"
                 data-drawer-spec="w-full max-w-4xl lg:max-w-5xl"
                 aria-label="Panel de Gestión de Fixture"
               >
-                {/* Cabecera del Drawer */}
-                <div className="p-3 px-4 md:px-6 border-b border-slate-200 bg-slate-50/90 shrink-0 flex items-center justify-between">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs shrink-0 font-bold">
+                {/* Cabecera Compacta del Drawer */}
+                <div className="p-2.5 px-4 md:px-6 border-b border-slate-200 bg-slate-50/90 shrink-0 flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs shrink-0 font-bold shadow-2xs">
                       <i className="fa-solid fa-sliders"></i>
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex items-center gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5">
                         <h3 className="font-black text-xs text-slate-900 truncate">
                           Gestionar Fixture
@@ -15085,13 +15308,17 @@ export default function BrokerDeskWorkspace() {
                           #{f.id}
                         </span>
                       </div>
-                      <p className="text-[10px] text-slate-500 truncate font-semibold">
-                        {f.load_port} ➔ {f.discharge_port}
+                      <span className="text-slate-300">·</span>
+                      <p className="text-[11px] text-slate-700 font-bold truncate">
+                        {drawerRouteInfo.displayRoute}
                       </p>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black uppercase tracking-wider bg-slate-200 text-slate-700 border border-slate-300 shadow-2xs">
+                        {drawerStepNumber}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {isFixtureArchived(f) ? (
                       <button
                         type="button"
@@ -15115,6 +15342,19 @@ export default function BrokerDeskWorkspace() {
                     )}
                     <button
                       type="button"
+                      onClick={() => {
+                        loadFixturesData();
+                        fetchWorkflowForDrawerFixture(f);
+                        showNotice('Datos del expediente actualizados', 'success');
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                      title="Refrescar datos del expediente y ofertas en tiempo real"
+                    >
+                      <i className="fa-solid fa-arrows-rotate text-[10px] text-indigo-600"></i>
+                      <span>Refrescar</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setDrawerFixtureId(null)}
                       className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-2xs whitespace-nowrap"
                       title="Volver a tabla Pipeline"
@@ -15132,23 +15372,543 @@ export default function BrokerDeskWorkspace() {
                   </div>
                 </div>
 
+                {/* Barra horizontal de 5 pestañas clicables con estilo unificado de alto contraste */}
+                <div className="px-4 md:px-6 py-2 bg-slate-100/90 border-b border-slate-200 flex items-center gap-2 overflow-x-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDrawerActiveTab('owners')}
+                    style={drawerActiveTab === 'owners' ? { backgroundColor: '#4338ca', color: '#ffffff' } : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+                      drawerActiveTab === 'owners'
+                        ? 'bg-indigo-700 text-white shadow-xs font-black ring-1 ring-indigo-800'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    <i className="fa-solid fa-ship text-[11px]"></i>
+                    <span>1. Armadores & Magic Links</span>
+                    {drawerStackedOffers.length > 0 && (
+                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold ${
+                        drawerActiveTab === 'owners' ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-800'
+                      }`}>
+                        {drawerStackedOffers.length}
+                      </span>
+                    )}
+                    {(hasOwnerQuoted || drawerStackedOffers.length > 0) && (
+                      <i className={`fa-solid fa-circle-check text-[10px] ${drawerActiveTab === 'owners' ? 'text-emerald-300' : 'text-emerald-600'}`}></i>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawerActiveTab('blind_offer')}
+                    style={drawerActiveTab === 'blind_offer' ? { backgroundColor: '#4338ca', color: '#ffffff' } : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+                      drawerActiveTab === 'blind_offer'
+                        ? 'bg-indigo-700 text-white shadow-xs font-black ring-1 ring-indigo-800'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    <i className="fa-solid fa-paper-plane text-[11px]"></i>
+                    <span>2. Oferta Ciega al Cargador</span>
+                    {(f.client_offer_sent_at || isAcceptedByCharterer) && (
+                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
+                        drawerActiveTab === 'blind_offer' ? 'bg-indigo-900 text-indigo-100' : 'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        {isAcceptedByCharterer ? 'Aceptada' : 'Enviada'}
+                      </span>
+                    )}
+                    {(isAcceptedByCharterer || Boolean(f.client_offer_sent_at)) && (
+                      <i className={`fa-solid fa-circle-check text-[10px] ${drawerActiveTab === 'blind_offer' ? 'text-emerald-300' : 'text-emerald-600'}`}></i>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawerActiveTab('pdas')}
+                    style={drawerActiveTab === 'pdas' ? { backgroundColor: '#4338ca', color: '#ffffff' } : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+                      drawerActiveTab === 'pdas'
+                        ? 'bg-indigo-700 text-white shadow-xs font-black ring-1 ring-indigo-800'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    <i className="fa-solid fa-file-invoice-dollar text-[11px]"></i>
+                    <span>3. PDAs ({totalPdasCount})</span>
+                    {bestPdaAmount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        ${Math.round(bestPdaAmount).toLocaleString('es-ES')}
+                      </span>
+                    )}
+                    {totalPdasCount > 0 && (
+                      <i className={`fa-solid fa-circle-check text-[10px] ${drawerActiveTab === 'pdas' ? 'text-emerald-300' : 'text-emerald-600'}`}></i>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawerActiveTab('recap')}
+                    style={drawerActiveTab === 'recap' ? { backgroundColor: '#4338ca', color: '#ffffff' } : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+                      drawerActiveTab === 'recap'
+                        ? 'bg-indigo-700 text-white shadow-xs font-black ring-1 ring-indigo-800'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    <i className="fa-solid fa-file-contract text-[11px]"></i>
+                    <span>4. Recap & C/P</span>
+                    {f.status === 'FIXED' && (
+                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
+                        drawerActiveTab === 'recap' ? 'bg-indigo-900 text-indigo-100' : 'bg-emerald-100 text-emerald-800'
+                      }`}>
+                        Fixed
+                      </span>
+                    )}
+                    {(f.status === 'FIXED' || isAcceptedByCharterer) && (
+                      <i className={`fa-solid fa-circle-check text-[10px] ${drawerActiveTab === 'recap' ? 'text-emerald-300' : 'text-emerald-600'}`}></i>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDrawerActiveTab('details')}
+                    style={drawerActiveTab === 'details' ? { backgroundColor: '#4338ca', color: '#ffffff' } : undefined}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
+                      drawerActiveTab === 'details'
+                        ? 'bg-indigo-700 text-white shadow-xs font-black ring-1 ring-indigo-800'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    <i className="fa-solid fa-sliders text-[11px]"></i>
+                    <span>5. Ficha & Notas</span>
+                    {drawerNotes && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${drawerActiveTab === 'details' ? 'bg-amber-300' : 'bg-amber-500'}`}></span>
+                    )}
+                  </button>
+                </div>
+
                 {/* Cuerpo del Drawer (Scrollable en 2 columnas en desktop) */}
                 <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
-                  {/* Checklist de Estado del Expediente Comercial (Doble Ciego & C/P) */}
-                  <NegotiationStatusChecklist
-                    role="BROKER"
-                    fixture={f}
-                    inquiry={linkedCargoInq}
-                    workflow={currentWorkflow}
-                    mandateProof={f.mandateProof || linkedCargoInq?.mandateProof}
-                    onDownloadMandate={() => handleDownloadBrokerMandate({ id: f.charterer_cargo_id || linkedCargoInq?.id })}
-                    compact={true}
-                    className="mb-4"
-                  />
+                  {/* Acordeón Compacto: Checklist de Estado y Siguiente Acción (Plegado por Defecto) */}
+                  <div className="mb-4 rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+                    <div
+                      onClick={() => setIsChecklistExpanded((prev) => !prev)}
+                      className="px-3.5 py-2 bg-slate-50/90 hover:bg-slate-100/80 transition flex items-center justify-between gap-2 cursor-pointer select-none text-xs"
+                      title={isChecklistExpanded ? 'Plegar checklist' : 'Desplegar checklist completo de negociación'}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-black uppercase tracking-wider bg-indigo-100 text-indigo-900 border border-indigo-200">
+                          {drawerStepNumber}
+                        </span>
+                        <div className="flex items-center gap-1.5 truncate">
+                          <span className="text-[11px] font-bold text-slate-500 uppercase">Siguiente Acción:</span>
+                          {(() => {
+                            const pSummary = backendPdasByFixture[String(f.id)] || null;
+                            const polSt = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId, pSummary);
+                            const podSt = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId, pSummary);
+                            const nextAction = computeRecommendedNextAction(f, polSt, podSt, currentWorkflow);
+                            return (
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border shadow-2xs ${nextAction.style}`}>
+                                <i className={`fa-solid ${nextAction.icon} text-[8px]`}></i>
+                                <span>{nextAction.label}</span>
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsChecklistExpanded((prev) => !prev);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
+                      >
+                        <span>{isChecklistExpanded ? 'Ocultar progreso ▲' : 'Ver progreso completo ▼'}</span>
+                      </button>
+                    </div>
+
+                    {isChecklistExpanded && (
+                      <div className="p-3 border-t border-slate-200 bg-white">
+                        <NegotiationStatusChecklist
+                          role="BROKER"
+                          fixture={f}
+                          inquiry={linkedCargoInq}
+                          workflow={currentWorkflow}
+                          mandateProof={f.mandateProof || linkedCargoInq?.mandateProof}
+                          onDownloadMandate={() => handleDownloadBrokerMandate({ id: f.charterer_cargo_id || linkedCargoInq?.id })}
+                          compact={true}
+                        />
+                      </div>
+                    )}
+                  </div>
+
 
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                    {/* Columna Izquierda (xl:col-span-5 space-y-4): Banners, Resumen Comercial, Armador & Buque, Cambio de Fase, Acciones Operativas, Notas Privadas */}
-                    <div className="xl:col-span-5 space-y-4">
+                    {/* Columna Izquierda (~65% contenido de pestaña activa): xl:col-span-8 space-y-4 */}
+                    <div className="xl:col-span-8 space-y-4">
+                      {/* PESTAÑA 1: ARMADORES & MAGIC LINKS */}
+                      {drawerActiveTab === 'owners' && (
+                        <div className="space-y-4">
+                  {/* Banner: Consulta enviada al Armador / Cotización del Armador */}
+                  {hasOwnerQuoted ? (
+                    <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-400 shadow-xs space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs shadow-2xs">
+                            <i className="fa-solid fa-handshake"></i>
+                          </div>
+                          <div>
+                            <h4 className="font-black text-xs text-emerald-950 uppercase tracking-wide">
+                              OFERTA RECIBIDA DEL ARMADOR
+                            </h4>
+                            <p className="text-[10px] text-emerald-800 font-medium">
+                              Cotización formal emitida bajo doble ciego en SeaCharter
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900 border border-emerald-300">
+                          QUOTED_TO_BROKER
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-white/90 rounded-lg border border-emerald-200 text-xs space-y-1.5">
+                        <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Flete Ofertado:</span>
+                            <span className="text-base font-black text-emerald-700 font-mono block">
+                              ${Number(ownerQuotedRate || 0).toFixed(2)} <span className="text-xs text-slate-600 font-bold">/ MT</span>
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Buque Propuesto:</span>
+                            <span className="font-black text-slate-900 text-xs block truncate" title={ownerQuotedVessel}>
+                              M/V {ownerQuotedVessel}
+                            </span>
+                            {ownerQuotedImo && (
+                              <span className="text-[10px] text-slate-500 font-mono font-bold block">
+                                IMO {ownerQuotedImo}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {ownerQuotedNotes && (
+                          <div className="pt-1.5 border-t border-slate-100 text-[11px]">
+                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Condiciones / Notas:</span>
+                            <p className="text-slate-700 italic">{ownerQuotedNotes}</p>
+                          </div>
+                        )}
+
+                        {ownerQuotedAt && (
+                          <div className="text-[10px] text-slate-400 text-right">
+                            Recibida: {new Date(ownerQuotedAt).toLocaleString()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap pt-1">
+                        {ownerQuotedRate && Number(ownerQuotedRate) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleQuickUpdateFreightRate(f.id, ownerQuotedRate);
+                              showNotice(`Tarifa del armador ($${Number(ownerQuotedRate).toFixed(2)}/MT) aplicada al fixture`, 'success');
+                            }}
+                            className="py-1.5 px-2.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-[11px] border border-emerald-300 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                          >
+                            <i className="fa-solid fa-check text-[10px] text-emerald-700"></i>
+                            <span>Aplicar Tarifa (${Number(ownerQuotedRate).toFixed(2)}/MT)</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSendBlindOfferToCharterer(f)}
+                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <i className="fa-solid fa-paper-plane text-xs"></i>
+                          <span>Enviar Oferta Ciega al Cargador</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs text-amber-900 uppercase">
+                          <i className="fa-solid fa-clock text-amber-600"></i>
+                          <span>Consulta Enviada al Armador</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">
+                          {hasOwnerQuoted ? 'Cotización Recibida' : 'Pendiente Cotización'}
+                        </span>
+                      </div>
+                      {hasOwnerQuoted ? (
+                        <div className="p-2 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 font-bold text-xs space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <i className="fa-solid fa-circle-check text-emerald-600"></i>
+                            <span>🟢 Armador Cotizó · ${ownerQuotedRate}/MT · M/V {ownerQuotedVessel}</span>
+                          </div>
+                          {ownerQuotedNotes && (
+                            <p className="text-[10px] text-slate-600 italic pl-5">{ownerQuotedNotes}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-amber-800 leading-tight">
+                          El armador ha recibido esta solicitud bajo doble ciego. Puedes esperar su respuesta o disparar la oferta ciega hacia el cargador.
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSendBlindOfferToCharterer(f)}
+                        className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <i className="fa-solid fa-paper-plane text-xs"></i>
+                        <span>Enviar Oferta Ciega al Cargador</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {!isClosedOrFailed && isSentBlind && !isAcceptedByCharterer && (
+                    <div className="p-2.5 rounded-lg bg-amber-500 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-paper-plane text-xs"></i>
+                        <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold bg-amber-600 px-2 py-0.5 rounded">
+                        {countdownLabel}
+                      </span>
+                    </div>
+                  )}
+
+                  {f.status === 'FIXED' || currentWorkflow?.workflow_stage === 'CP_FINAL_ISSUED' ? (
+                    <div className="p-2.5 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-file-contract text-xs"></i>
+                        <span>OPERACIÓN FIJADA · CHARTER PARTY EMITIDA</span>
+                      </div>
+                      <span className="text-[10px] font-bold bg-emerald-700 px-2 py-0.5 rounded">
+                        Fixed
+                      </span>
+                    </div>
+                  ) : isUnlocked && !isAcceptedByCharterer ? (
+                    <div className="p-2.5 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                        <i className="fa-solid fa-lock-open text-xs"></i>
+                        <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
+                      </div>
+                      <span className="text-[10px] font-bold bg-indigo-700 px-2 py-0.5 rounded">
+                        NDA Confirmado
+                      </span>
+                    </div>
+                  ) : null}
+
+
+                  {/* TARJETA COMPACTA: COMPARATIVA APILADA DE TODAS LAS OFERTAS DEL EMBARQUE (PARTE SUPERIOR VISIBLE) */}
+                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-xs font-bold">
+                          <i className="fa-solid fa-tags"></i>
+                        </div>
+                        <div>
+                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                            <span>Ofertas de Armadores del Embarque</span>
+                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-teal-100 text-teal-800 font-mono">
+                              {drawerStackedOffers.length}
+                            </span>
+                          </h4>
+                          <p className="text-[10px] text-slate-500 font-medium">
+                            Comparativa apilada de todas las ofertas y decisión manual del bróker
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCircular(f)}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          title="Enviar Circular Marítima para generar Magic Links únicos para armadores"
+                        >
+                          <i className="fa-solid fa-bullhorn text-teal-600 text-[9px]"></i>
+                          <span>Enviar Circular (Magic Links)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setManualOfferModalOpen(true)}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                          title="Registrar oferta recibida por email o WhatsApp"
+                        >
+                          <i className="fa-solid fa-plus text-slate-500 text-[9px]"></i>
+                          <span>+ Oferta Manual</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (drawerFixture?.id) {
+                              setIsLoadingCircularOffers(true);
+                              fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
+                                headers: { 'x-role': 'BROKER', 'x-user-id': brokerUserId || 'broker' },
+                              })
+                                .then((r) => r.json())
+                                .then((d) => {
+                                  if (d.ok && Array.isArray(d.offers)) setCircularOffers(d.offers);
+                                })
+                                .catch(() => {})
+                                .finally(() => {
+                                  setIsLoadingCircularOffers(false);
+                                  loadAllCircularOffers();
+                                });
+                            }
+                          }}
+                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition cursor-pointer"
+                          title="Recargar ofertas recibidas"
+                        >
+                          <i className={`fa-solid fa-arrows-rotate text-[9px] ${isLoadingCircularOffers ? 'fa-spin' : ''}`}></i>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Lista apilada de ofertas (ordenada por tarifa ascendente) o estado vacío */}
+                    {isLoadingCircularOffers ? (
+                      <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                        <i className="fa-solid fa-spinner fa-spin text-teal-600"></i>
+                        <span>Cargando ofertas del embarque...</span>
+                      </div>
+                    ) : drawerStackedOffers.length === 0 ? (
+                      <div className="p-3 bg-slate-50 rounded-lg border border-dashed border-slate-200 text-center space-y-1">
+                        <p className="text-[11px] font-semibold text-slate-600">
+                          Sin ofertas de armadores registradas aún para este embarque
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          Envíe una Circular Marítima para emitir Magic Links únicos o registre una oferta manual.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {drawerStackedOffers.map((off, idx) => {
+                          const rateNum = Number(off.freight_rate || 0);
+                          const isLump = String(off.freight_basis || 'USD_MT').toUpperCase() === 'LUMPSUM';
+                          const rateStr = isLump
+                            ? `USD ${rateNum.toLocaleString('en-US', { minimumFractionDigits: 2 })} Lump`
+                            : `USD ${rateNum.toFixed(2)}/MT`;
+
+                          const isBestRate = idx === 0 && drawerStackedOffers.length >= 2 && rateNum > 0;
+                          const isActiveOnFixture = Boolean(off.isActiveOnFixture);
+
+                          return (
+                            <div
+                              key={off.uid || off.id}
+                              className={`p-2.5 rounded-lg border transition space-y-1.5 shadow-2xs ${
+                                isActiveOnFixture
+                                  ? 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200'
+                                  : isBestRate
+                                  ? 'bg-amber-50/30 border-amber-300'
+                                  : 'bg-white border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-slate-900 text-xs">
+                                    {off.shipowner_name}
+                                  </span>
+                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                    off.originType === 'CIRCULAR'
+                                      ? (off.sourceLabel === 'Magic Link' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700')
+                                      : 'bg-blue-100 text-blue-800'
+                                  }`}>
+                                    {off.sourceLabel}
+                                  </span>
+                                  {isBestRate && (
+                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                      ✦ Mejor tarifa
+                                    </span>
+                                  )}
+                                  {isActiveOnFixture && (
+                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                      Activa en expediente
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="font-mono font-black text-xs text-teal-800">
+                                  {rateStr}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between text-[11px] text-slate-600 flex-wrap gap-1">
+                                <span className="font-semibold text-slate-800 flex items-center gap-1">
+                                  <i className="fa-solid fa-ship text-[10px] text-slate-400"></i>
+                                  <span>{off.vessel_name}</span>
+                                  {off.vessel_imo ? <span className="text-slate-400 font-mono">({off.vessel_imo})</span> : null}
+                                  {off.vessel_dwt ? <span className="text-slate-500 font-mono">· {Number(off.vessel_dwt).toLocaleString()} DWT</span> : null}
+                                </span>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500">
+                                  {off.proposed_laycan && (
+                                    <span>
+                                      Laycan: <strong className="text-slate-700">{off.proposed_laycan}</strong>
+                                    </span>
+                                  )}
+                                  {off.offer_validity && (
+                                    <span>
+                                      Validez: <strong className="text-slate-700">{off.offer_validity}</strong>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {off.shipowner_notes && (
+                                <p className="text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100 truncate">
+                                  {off.shipowner_notes}
+                                </p>
+                              )}
+
+                              <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
+                                <span className="text-slate-400 font-mono">
+                                  {off.submitted_at ? new Date(off.submitted_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recibida'}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {off.shipowner_email && (
+                                    <a
+                                      href={`mailto:${encodeURIComponent(off.shipowner_email)}?subject=${encodeURIComponent(`RE: Oferta Buque ${off.vessel_name} · Flete ${rateStr} · Ref ${off.reference || ''}`)}`}
+                                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition flex items-center gap-1"
+                                      title="Responder o contraofertar directamente al armador por correo"
+                                    >
+                                      <i className="fa-solid fa-reply text-[8px]"></i>
+                                      <span>Contraofertar</span>
+                                    </a>
+                                  )}
+                                  {isActiveOnFixture ? (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                      <i className="fa-solid fa-circle-check text-[9px]"></i>
+                                      <span>Activa</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApplyOfferToFixture(off)}
+                                      className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold border border-teal-200 transition flex items-center gap-1 cursor-pointer"
+                                      title="Aplicar explícitamente esta oferta como la activa en el expediente (armador, buque y tarifa)"
+                                    >
+                                      <i className="fa-solid fa-check text-[8px]"></i>
+                                      <span>Usar esta oferta</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+
+                        </div>
+                      )}
+
+                      {/* PESTAÑA 2: OFERTA CIEGA AL CARGADOR */}
+                      {drawerActiveTab === 'blind_offer' && (
+                        <div className="space-y-4">
                   {/* Banners de Doble Ciego y Respuestas del Cliente */}
                   {isAcceptedByCharterer && !isUnlocked && (
                     <div className="p-2.5 rounded-lg bg-emerald-500 text-white shadow-2xs space-y-2">
@@ -15215,6 +15975,7 @@ export default function BrokerDeskWorkspace() {
                       </p>
                     </div>
                   )}
+
 
                   {/* TARJETA OPERATIVA: ENVIAR OFERTA CIEGA AL CLIENTE (EMAIL AUTOMÁTICO VIA RESEND) */}
                   <div className={`p-3.5 rounded-xl border shadow-xs space-y-3 ${
@@ -15433,1485 +16194,579 @@ export default function BrokerDeskWorkspace() {
                     )}
                   </div>
 
-                  {/* Banner: Consulta enviada al Armador / Cotización del Armador */}
-                  {hasOwnerQuoted ? (
-                    <div className="p-3.5 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-400 shadow-xs space-y-2.5">
-                      <div className="flex items-center justify-between flex-wrap gap-1.5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs shadow-2xs">
-                            <i className="fa-solid fa-handshake"></i>
-                          </div>
-                          <div>
-                            <h4 className="font-black text-xs text-emerald-950 uppercase tracking-wide">
-                              OFERTA RECIBIDA DEL ARMADOR
-                            </h4>
-                            <p className="text-[10px] text-emerald-800 font-medium">
-                              Cotización formal emitida bajo doble ciego en SeaCharter
-                            </p>
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900 border border-emerald-300">
-                          QUOTED_TO_BROKER
-                        </span>
-                      </div>
 
-                      <div className="p-2.5 bg-white/90 rounded-lg border border-emerald-200 text-xs space-y-1.5">
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div>
-                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Flete Ofertado:</span>
-                            <span className="text-base font-black text-emerald-700 font-mono block">
-                              ${Number(ownerQuotedRate || 0).toFixed(2)} <span className="text-xs text-slate-600 font-bold">/ MT</span>
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Buque Propuesto:</span>
-                            <span className="font-black text-slate-900 text-xs block truncate" title={ownerQuotedVessel}>
-                              M/V {ownerQuotedVessel}
-                            </span>
-                            {ownerQuotedImo && (
-                              <span className="text-[10px] text-slate-500 font-mono font-bold block">
-                                IMO {ownerQuotedImo}
-                              </span>
-                            )}
-                          </div>
                         </div>
-
-                        {ownerQuotedNotes && (
-                          <div className="pt-1.5 border-t border-slate-100 text-[11px]">
-                            <span className="text-slate-500 block text-[10px] font-semibold uppercase">Condiciones / Notas:</span>
-                            <p className="text-slate-700 italic">{ownerQuotedNotes}</p>
-                          </div>
-                        )}
-
-                        {ownerQuotedAt && (
-                          <div className="text-[10px] text-slate-400 text-right">
-                            Recibida: {new Date(ownerQuotedAt).toLocaleString()}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 flex-wrap pt-1">
-                        {ownerQuotedRate && Number(ownerQuotedRate) > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleQuickUpdateFreightRate(f.id, ownerQuotedRate);
-                              showNotice(`Tarifa del armador ($${Number(ownerQuotedRate).toFixed(2)}/MT) aplicada al fixture`, 'success');
-                            }}
-                            className="py-1.5 px-2.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-[11px] border border-emerald-300 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                          >
-                            <i className="fa-solid fa-check text-[10px] text-emerald-700"></i>
-                            <span>Aplicar Tarifa (${Number(ownerQuotedRate).toFixed(2)}/MT)</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleSendBlindOfferToCharterer(f)}
-                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <i className="fa-solid fa-paper-plane text-xs"></i>
-                          <span>Enviar Oferta Ciega al Cargador</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : ['awaiting_owner_quote', 'owner_quoted'].includes(f.blind_status) && (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 font-black text-xs text-amber-900 uppercase">
-                          <i className="fa-solid fa-clock text-amber-600"></i>
-                          <span>Consulta Enviada al Armador</span>
-                        </div>
-                        <span className="text-[9px] font-bold bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">
-                          {hasOwnerQuoted ? 'Cotización Recibida' : 'Pendiente Cotización'}
-                        </span>
-                      </div>
-                      {hasOwnerQuoted ? (
-                        <div className="p-2 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 font-bold text-xs space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <i className="fa-solid fa-circle-check text-emerald-600"></i>
-                            <span>🟢 Armador Cotizó · ${ownerQuotedRate}/MT · M/V {ownerQuotedVessel}</span>
-                          </div>
-                          {ownerQuotedNotes && (
-                            <p className="text-[10px] text-slate-600 italic pl-5">{ownerQuotedNotes}</p>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-[10px] text-amber-800 leading-tight">
-                          El armador ha recibido esta solicitud bajo doble ciego. Puedes esperar su respuesta o disparar la oferta ciega hacia el cargador.
-                        </p>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleSendBlindOfferToCharterer(f)}
-                        className="w-full py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <i className="fa-solid fa-paper-plane text-xs"></i>
-                        <span>Enviar Oferta Ciega al Cargador</span>
-                      </button>
-                    </div>
-                  )}
 
-                  {!isClosedOrFailed && isSentBlind && !isAcceptedByCharterer && (
-                    <div className="p-2.5 rounded-lg bg-amber-500 text-white shadow-2xs flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
-                        <i className="fa-solid fa-paper-plane text-xs"></i>
-                        <span>OFERTA ENVIADA (Pendiente de Cargador)</span>
-                      </div>
-                      <span className="text-[10px] font-mono font-bold bg-amber-600 px-2 py-0.5 rounded">
-                        {countdownLabel}
-                      </span>
-                    </div>
-                  )}
+                      {/* PESTAÑA 3: PDAS */}
+                      {drawerActiveTab === 'pdas' && (
+                        <div className="space-y-4">
+                        {/* BLOQUE UNIFICADO: COSTES PORTUARIOS, SOLICITUD DE PDA Y PROFORMAS RECIBIDAS */}
+                        {(() => {
+                          let timelineEvents = [];
+                          try {
+                            timelineEvents = Array.isArray(f.timeline_events_json)
+                              ? f.timeline_events_json
+                              : (typeof f.timeline_events_json === 'string' ? JSON.parse(f.timeline_events_json || '[]') : []);
+                          } catch (_) {}
 
-                  {f.status === 'FIXED' || currentWorkflow?.workflow_stage === 'CP_FINAL_ISSUED' ? (
-                    <div className="p-2.5 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
-                        <i className="fa-solid fa-file-contract text-xs"></i>
-                        <span>OPERACIÓN FIJADA · CHARTER PARTY EMITIDA</span>
-                      </div>
-                      <span className="text-[10px] font-bold bg-emerald-700 px-2 py-0.5 rounded">
-                        Fixed
-                      </span>
-                    </div>
-                  ) : isUnlocked && !isAcceptedByCharterer ? (
-                    <div className="p-2.5 rounded-lg bg-indigo-600 text-white shadow-2xs flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
-                        <i className="fa-solid fa-lock-open text-xs"></i>
-                        <span>DOBLE CIEGO DESBLOQUEADO · EN SUBS</span>
-                      </div>
-                      <span className="text-[10px] font-bold bg-indigo-700 px-2 py-0.5 rounded">
-                        NDA Confirmado
-                      </span>
-                    </div>
-                  ) : null}
+                          const pdaQuotesReceived = timelineEvents.filter((ev) => ev && (ev.type === 'PDA_QUOTE_SUBMITTED' || ev.event_type === 'PDA_QUOTE_SUBMITTED'));
 
-                  {/* TARJETA COMPACTA: COMPARATIVA APILADA DE TODAS LAS OFERTAS DEL EMBARQUE (PARTE SUPERIOR VISIBLE) */}
-                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-3 shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-md bg-teal-700 text-white flex items-center justify-center text-xs font-bold">
-                          <i className="fa-solid fa-tags"></i>
-                        </div>
-                        <div>
-                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                            <span>Ofertas de Armadores del Embarque</span>
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-teal-100 text-teal-800 font-mono">
-                              {drawerStackedOffers.length}
-                            </span>
-                          </h4>
-                          <p className="text-[10px] text-slate-500 font-medium">
-                            Comparativa apilada de todas las ofertas y decisión manual del bróker
-                          </p>
-                        </div>
-                      </div>
+                          // Unificar proformas del timeline y de drawerPdasList
+                          const allCombinedPdas = [
+                            ...pdaQuotesReceived.map((p, idx) => ({
+                              ...p,
+                              id: p.id || `tl_${p.submitted_at || idx}`,
+                              agencyName: p.agency_name || p.agencyName || 'Agencia Consignataria',
+                              agencyEmail: p.agency_email || p.agencyEmail || '',
+                              amount: Number(p.total_pda_usd || p.amount || 0),
+                              currency: p.currency || 'USD',
+                              leg: (p.port_role === 'POL' || p.port_role === 'ORIGIN') ? 'ORIGIN' : 'DESTINATION',
+                              port: p.port || (p.port_role === 'POL' ? f.load_port : f.discharge_port),
+                              hasPdf: Boolean(p.has_pdf || p.pdf_data_url),
+                              pdfUrl: p.pdf_data_url,
+                              pdfName: p.pdf_file_name,
+                              isTimeline: true,
+                            })),
+                            ...drawerPdasList.map((p) => ({
+                              ...p,
+                              agencyName: p.agentName || p.agencyName || 'Agencia',
+                              agencyEmail: p.agentEmail || p.agencyEmail || '',
+                              amount: Number(p.amount || 0),
+                              currency: p.currency || 'USD',
+                              leg: (p.leg || 'ORIGIN').toUpperCase(),
+                              port: p.leg === 'ORIGIN' ? (f.load_port || 'POL') : (f.discharge_port || 'POD'),
+                              hasPdf: Boolean(p.fileData || p.pdf_data_url),
+                              pdfUrl: p.fileData || p.pdf_data_url,
+                              pdfName: p.fileName || p.pdf_file_name,
+                              isTimeline: false,
+                            }))
+                          ];
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setManualOfferModalOpen(true)}
-                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
-                          title="Registrar oferta recibida por email o WhatsApp"
-                        >
-                          <i className="fa-solid fa-plus text-slate-500 text-[9px]"></i>
-                          <span>+ Oferta Manual</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (drawerFixture?.id) {
-                              setIsLoadingCircularOffers(true);
-                              fetch(`/api/guest-circular-offer?scope=broker&fixtureId=${encodeURIComponent(drawerFixture.id)}`, {
-                                headers: { 'x-role': 'BROKER', 'x-user-id': brokerUserId || 'broker' },
-                              })
-                                .then((r) => r.json())
-                                .then((d) => {
-                                  if (d.ok && Array.isArray(d.offers)) setCircularOffers(d.offers);
-                                })
-                                .catch(() => {})
-                                .finally(() => {
-                                  setIsLoadingCircularOffers(false);
-                                  loadAllCircularOffers();
-                                });
-                            }
-                          }}
-                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 transition cursor-pointer"
-                          title="Recargar ofertas recibidas"
-                        >
-                          <i className={`fa-solid fa-arrows-rotate text-[9px] ${isLoadingCircularOffers ? 'fa-spin' : ''}`}></i>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Lista apilada de ofertas (ordenada por tarifa ascendente) o estado vacío */}
-                    {isLoadingCircularOffers ? (
-                      <div className="p-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                        <i className="fa-solid fa-spinner fa-spin text-teal-600"></i>
-                        <span>Cargando ofertas del embarque...</span>
-                      </div>
-                    ) : drawerStackedOffers.length === 0 ? (
-                      <div className="p-3 bg-slate-50 rounded-lg border border-dashed border-slate-200 text-center space-y-1">
-                        <p className="text-[11px] font-semibold text-slate-600">
-                          Sin ofertas de armadores registradas aún para este embarque
-                        </p>
-                        <p className="text-[10px] text-slate-400">
-                          Envíe una Circular Marítima para emitir Magic Links únicos o registre una oferta manual.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {drawerStackedOffers.map((off, idx) => {
-                          const rateNum = Number(off.freight_rate || 0);
-                          const isLump = String(off.freight_basis || 'USD_MT').toUpperCase() === 'LUMPSUM';
-                          const rateStr = isLump
-                            ? `USD ${rateNum.toLocaleString('en-US', { minimumFractionDigits: 2 })} Lump`
-                            : `USD ${rateNum.toFixed(2)}/MT`;
-
-                          const isBestRate = idx === 0 && drawerStackedOffers.length >= 2 && rateNum > 0;
-                          const isActiveOnFixture = Boolean(off.isActiveOnFixture);
+                          const activeLegPdas = allCombinedPdas.filter((p) => p.leg === activePdaLeg);
 
                           return (
-                            <div
-                              key={off.uid || off.id}
-                              className={`p-2.5 rounded-lg border transition space-y-1.5 shadow-2xs ${
-                                isActiveOnFixture
-                                  ? 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200'
-                                  : isBestRate
-                                  ? 'bg-amber-50/30 border-amber-300'
-                                  : 'bg-white border-slate-200 hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-bold text-slate-900 text-xs">
-                                    {off.shipowner_name}
-                                  </span>
-                                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
-                                    off.originType === 'CIRCULAR'
-                                      ? (off.sourceLabel === 'Magic Link' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700')
-                                      : 'bg-blue-100 text-blue-800'
-                                  }`}>
-                                    {off.sourceLabel}
-                                  </span>
-                                  {isBestRate && (
-                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
-                                      ✦ Mejor tarifa
-                                    </span>
-                                  )}
-                                  {isActiveOnFixture && (
-                                    <span className="px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                      Activa en expediente
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="font-mono font-black text-xs text-teal-800">
-                                  {rateStr}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-[11px] text-slate-600 flex-wrap gap-1">
-                                <span className="font-semibold text-slate-800 flex items-center gap-1">
-                                  <i className="fa-solid fa-ship text-[10px] text-slate-400"></i>
-                                  <span>{off.vessel_name}</span>
-                                  {off.vessel_imo ? <span className="text-slate-400 font-mono">({off.vessel_imo})</span> : null}
-                                  {off.vessel_dwt ? <span className="text-slate-500 font-mono">· {Number(off.vessel_dwt).toLocaleString()} DWT</span> : null}
-                                </span>
-                                <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                                  {off.proposed_laycan && (
-                                    <span>
-                                      Laycan: <strong className="text-slate-700">{off.proposed_laycan}</strong>
-                                    </span>
-                                  )}
-                                  {off.offer_validity && (
-                                    <span>
-                                      Validez: <strong className="text-slate-700">{off.offer_validity}</strong>
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {off.shipowner_notes && (
-                                <p className="text-[10px] text-slate-500 italic bg-slate-50 p-1.5 rounded border border-slate-100 truncate">
-                                  {off.shipowner_notes}
-                                </p>
-                              )}
-
-                              <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10px]">
-                                <span className="text-slate-400 font-mono">
-                                  {off.submitted_at ? new Date(off.submitted_at).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recibida'}
-                                </span>
-                                <div className="flex items-center gap-1.5">
-                                  {off.shipowner_email && (
-                                    <a
-                                      href={`mailto:${encodeURIComponent(off.shipowner_email)}?subject=${encodeURIComponent(`RE: Oferta Buque ${off.vessel_name} · Flete ${rateStr} · Ref ${off.reference || ''}`)}`}
-                                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition flex items-center gap-1"
-                                      title="Responder o contraofertar directamente al armador por correo"
-                                    >
-                                      <i className="fa-solid fa-reply text-[8px]"></i>
-                                      <span>Contraofertar</span>
-                                    </a>
-                                  )}
-                                  {isActiveOnFixture ? (
-                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                      <i className="fa-solid fa-circle-check text-[9px]"></i>
-                                      <span>Activa</span>
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleApplyOfferToFixture(off)}
-                                      className="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold border border-teal-200 transition flex items-center gap-1 cursor-pointer"
-                                      title="Aplicar explícitamente esta oferta como la activa en el expediente (armador, buque y tarifa)"
-                                    >
-                                      <i className="fa-solid fa-check text-[8px]"></i>
-                                      <span>Usar esta oferta</span>
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Banner de Aviso de Ausencia de Mandato Verificado */}
-                  {f.mandate_verified === false && (
-                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-amber-900 text-xs flex flex-col gap-2 shadow-2xs">
-                      <div className="flex items-start gap-2">
-                        <i className="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0 text-sm"></i>
-                        <div className="leading-snug">
-                          <span className="font-bold block text-[11px] text-amber-950 uppercase tracking-wide">
-                            Aviso de Mandato
-                          </span>
-                          <span>
-                            Sin mandato de carga verificado: avanzar en esta operación es decisión exclusiva de quien solicitó la cotización. El armador podrá rechazar la operativa o el acuerdo incluso en el último momento.
-                          </span>
-                        </div>
-                      </div>
-                      <div className="pt-0.5 flex items-center justify-end">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenBrokerMandateUpload(f)}
-                          disabled={isUploadingBrokerMandate}
-                          className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] flex items-center gap-1.5 transition shadow-2xs cursor-pointer disabled:opacity-50"
-                        >
-                          <i className="fa-solid fa-file-arrow-up text-xs"></i>
-                          <span>{isUploadingBrokerMandate && mandateUploadFixture?.id === f.id ? 'Subiendo...' : 'Subir Mandato a Bóveda'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Ficha de Contactos Mutuos Desbloqueados (Bóveda NDA) */}
-                  {isUnlocked && (
-                    <div className="p-3 rounded-xl bg-gradient-to-br from-indigo-50 to-emerald-50 border border-indigo-200 shadow-2xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wide text-indigo-950">
-                          <i className="fa-solid fa-lock-open text-emerald-600 text-xs"></i>
-                          <span>Contactos Mutuos Desbloqueados (NDA)</span>
-                        </div>
-                        <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 rounded">
-                          Bóveda Abierta
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-0.5">
-                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
-                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Cargador Directo:</span>
-                          <p className="font-bold text-slate-900 truncate">
-                            {f.client_name || f.charterer_company_name || (f.cargo_source === 'GUEST_INVITE' ? 'Cargador Directo' : f.counterparty_name)}
-                          </p>
-                          {(f.client_email || f.charterer_email || (f.cargo_source !== 'GUEST_INVITE' && f.counterparty_email)) && (
-                            <p className="text-[10px] text-indigo-700 font-mono font-semibold truncate">
-                              {f.client_email || f.charterer_email || f.counterparty_email}
-                            </p>
-                          )}
-                          {(f.charterer_phone || f.counterparty_phone) && (
-                            <p className="text-[10px] text-slate-500 font-mono">
-                              {f.charterer_phone || f.counterparty_phone}
-                            </p>
-                          )}
-                        </div>
-                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
-                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Armador & Buque:</span>
-                          <p className="font-bold text-slate-900 truncate">
-                            {f.linked_owner_name || f.owner_name || (f.cargo_source === 'GUEST_INVITE' ? f.counterparty_name : 'Armador')}
-                          </p>
-                          <p className="text-[10px] text-indigo-800 font-mono font-bold truncate">
-                            {formatVesselDisplayName(f.linked_vessel_name || f.vessel_name || 'TBN')}
-                            {(f.linked_vessel_imo || f.vessel_imo) && !f.is_tbn ? ` (IMO ${f.linked_vessel_imo || f.vessel_imo})` : ''}
-                          </p>
-                          {(f.owner_email || (f.cargo_source === 'GUEST_INVITE' && f.counterparty_email)) && (
-                            <p className="text-[10px] text-slate-600 font-mono truncate">
-                              {f.owner_email || f.counterparty_email}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Ficha Resumen de la Operación */}
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                        Resumen Comercial
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
-                        {statusBadge.label}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block">Mercancía</span>
-                        <span className="font-bold text-slate-900">{f.cargo_type || 'N/D'}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block">Cantidad</span>
-                        <span className="font-mono font-bold text-slate-900">{Number(f.quantity_mt || 0).toLocaleString()} MT</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block">Tarifa Flete</span>
-                        <span className="font-mono font-bold text-sky-800">${rate > 0 ? rate : (f.freight_rate_usd || ownerQuotedRate || 0)} {f.rate_basis || 'USD/MT'}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block">Comisión Bruta ({pct}%)</span>
-                        <span className="font-mono font-black text-emerald-700">{formatCurrency(commUsd)}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Ficha Armador / Buque Vinculado */}
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
-                        Armador & Buque Nominado
-                      </span>
-                      {isOwnerConfirmed ? (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
-                          <i className="fa-solid fa-circle-check text-[8px] text-emerald-600"></i>
-                          <span>Armador Confirmado</span>
-                        </span>
-                      ) : (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
-                          <i className="fa-solid fa-clock text-[8px] text-amber-600"></i>
-                          <span>Pendiente Confirmación Armador</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="space-y-1 text-xs">
-                      <div>
-                        <span className="text-slate-500 text-[10px] uppercase font-bold">Armador:</span>{' '}
-                        <span className="font-bold text-slate-900">{linkedOwnerDisplay}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 text-[10px] uppercase font-bold">Buque:</span>{' '}
-                        <span className="font-mono text-indigo-800 font-bold bg-indigo-50 px-1 py-0.2 rounded border border-indigo-200">
-                          {formatVesselDisplayName(linkedVesselDisplay) /* M/V {linkedVesselDisplay} */}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
-                        </span>
-                      </div>
-                      {hasOwnerQuoted && (
-                        <div className="p-1.5 bg-emerald-50 border border-emerald-200 rounded text-emerald-900 font-bold text-[11px] flex items-center gap-1">
-                          <i className="fa-solid fa-circle-check text-emerald-600 text-[10px]"></i>
-                          <span>🟢 Armador Cotizó · ${ownerQuotedRate}/MT · M/V {ownerQuotedVessel}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Botón Acción Rápida: Confirmar Armador (Oculto si ya está confirmado) */}
-                    {!isOwnerConfirmed && (
-                      <div className="pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleOwnerConfirmation(f)}
-                          className="w-full py-1.5 px-2.5 rounded-lg font-bold text-xs transition border flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs bg-amber-500 hover:bg-amber-600 text-white border-amber-600 font-black shadow-xs"
-                          title="Confirmar formalmente oferta con el armador"
-                        >
-                          <i className="fa-solid fa-circle-check"></i>
-                          <span>Confirmar Armador</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Cambio de Fase del Pipeline */}
-                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
-                        Cambio de Fase
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-semibold">Estado actual: {statusBadge.label}</span>
-                    </div>
-
-                    {/* Selector de Fase */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold text-slate-500">Fase:</span>
-                      <select
-                        value={f.status}
-                        onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
-                        className="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                      >
-                        {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL' && s.id !== 'ARCHIVED').map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Botones de Transición Rápida */}
-                    <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-                      {f.status === 'INDICATION' && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
-                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center justify-center gap-1"
-                          title="Avanzar a Oferta Firme"
-                        >
-                          <span>&rarr; Firme</span>
-                        </button>
-                      )}
-
-                      {f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
-                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center justify-center gap-1"
-                          title="Avanzar a On Subs"
-                        >
-                          <span>&rarr; On Subs</span>
-                        </button>
-                      )}
-
-                      {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
-                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center justify-center gap-1"
-                          title="Marcar como Fixed (Operación cerrada)"
-                        >
-                          <i className="fa-solid fa-check text-[9px]"></i>
-                          <span>Fixed</span>
-                        </button>
-                      )}
-
-                      {isUnlocked && f.status !== 'FIXED' && (
-                        currentWorkflow && currentWorkflow.workflow_stage !== 'CP_FINAL_ISSUED' ? (
-                          <div className="w-full mt-1 p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[10px] leading-tight flex items-center gap-1.5">
-                            <i className="fa-solid fa-shield-halved text-indigo-600 text-xs shrink-0"></i>
-                            <span>El cierre en FIXED se ejecuta desde "Emitir Charter Party Definitiva (Sistema)" en Circuito Cerrado</span>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
-                            className="py-1 px-2 rounded-lg text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
-                            title="Confirmar Fixture y fijar operación"
-                          >
-                            <i className="fa-solid fa-check text-[9px]"></i>
-                            <span>Confirmar Fixture</span>
-                          </button>
-                        )
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Acciones del Fixture: Recap, Circular, Editar, Eliminar */}
-                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
-                      Acciones Operativas
-                    </span>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      {/* Fixture Recap */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRecapModal(f)}
-                        className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                        title="Abrir y emitir Fixture Recap (On Subs / Final Clean)"
-                      >
-                        <i className="fa-solid fa-file-contract text-indigo-600"></i>
-                        <span>Fixture Recap</span>
-                      </button>
-
-                      {/* Circular */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCircular(f)}
-                        className="py-1.5 px-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                        title="Generar circular marítima desde este fixture"
-                      >
-                        <i className="fa-solid fa-bullhorn text-teal-600"></i>
-                        <span>Circular</span>
-                      </button>
-
-                      {/* Editar */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditFixture(f)}
-                        className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                        title="Editar detalles de la orden"
-                      >
-                        <i className="fa-regular fa-pen-to-square text-slate-600"></i>
-                        <span>Editar</span>
-                      </button>
-
-                      {/* Eliminar o Archivar si es FIXED */}
-                      {f.status === 'FIXED' ? (
-                        <button
-                          type="button"
-                          onClick={(e) => isFixtureArchived(f) ? handleRestoreFixture(f.id, e) : handleArchiveFixture(f.id, e)}
-                          className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                          title={isFixtureArchived(f) ? "Restaurar expediente a Pipeline activo" : "Archivar expediente"}
-                        >
-                          <i className={`fa-solid ${isFixtureArchived(f) ? 'fa-rotate-left text-indigo-600' : 'fa-box-archive text-slate-600'}`}></i>
-                          <span>{isFixtureArchived(f) ? 'Restaurar' : 'Archivar'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteFixture(f)}
-                          className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
-                          title="Eliminar fixture"
-                        >
-                          <i className="fa-regular fa-trash-can text-rose-600"></i>
-                          <span>Eliminar</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Notas Privadas del Broker */}
-                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1">
-                        <i className="fa-solid fa-note-sticky text-amber-500"></i>
-                        <span>Notas Privadas (Seguimiento)</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleSaveDrawerNotes(f.id)}
-                        disabled={isSavingDrawerNotes}
-                        className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition cursor-pointer disabled:opacity-50"
-                      >
-                        {isSavingDrawerNotes ? 'Guardando...' : 'Guardar Notas'}
-                      </button>
-                    </div>
-                    <textarea
-                      rows={3}
-                      value={drawerNotes}
-                      onChange={(e) => setDrawerNotes(e.target.value)}
-                      placeholder="Escribe notas de negociación privadas, acuerdos telefónicos, subjects..."
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    />
-                  </div>
-
-                  {/* TARJETA COMPACTA: COSTES PORTUARIOS / PDAS (ORIGEN & DESTINO) */}
-                  <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-3 shadow-2xs">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-md bg-sky-700 text-white flex items-center justify-center text-xs font-bold">
-                          <i className="fa-solid fa-file-invoice-dollar"></i>
-                        </div>
-                        <div>
-                          <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                            <span>Costes Portuarios / PDAs (Origen & Destino)</span>
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-slate-100 text-slate-700">
-                              {drawerPdasList.length}
-                            </span>
-                          </h4>
-                          <p className="text-[10px] text-slate-500 font-medium">
-                            Bóveda de cotizaciones por agente y conexión directa a la Calculadora
-                          </p>
-                        </div>
-                      </div>
-
-                      {(drawerPdaOverrides?.pol || drawerPdaOverrides?.pod) && (
-                        <button
-                          type="button"
-                          onClick={handleRevertPdaFromDrawer}
-                          className="px-2 py-1 rounded-md text-[10px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
-                          title="Revertir la Calculadora a la estimación algorítmica sin borrar los PDFs del expediente"
-                        >
-                          <i className="fa-solid fa-rotate-left text-amber-600 text-[9px]"></i>
-                          <span>Revertir a estimación</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Selector de Tramo: Origen (POL) vs Destino (POD) */}
-                    <div className="flex border-b border-slate-200 bg-slate-50/50 rounded-lg p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setActivePdaLeg('ORIGIN')}
-                        className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                          activePdaLeg === 'ORIGIN'
-                            ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <i className="fa-solid fa-anchor text-[10px] text-sky-600"></i>
-                        <span>Origen · POL ({f.load_port || 'POL'})</span>
-                        <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
-                          {drawerPdasList.filter((p) => p.leg === 'ORIGIN').length}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setActivePdaLeg('DESTINATION')}
-                        className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                          activePdaLeg === 'DESTINATION'
-                            ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <i className="fa-solid fa-anchor text-[10px] text-teal-600"></i>
-                        <span>Destino · POD ({f.discharge_port || 'POD'})</span>
-                        <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
-                          {drawerPdasList.filter((p) => p.leg === 'DESTINATION').length}
-                        </span>
-                      </button>
-                    </div>
-
-                    {/* Cabecera del Tramo Activo & Botón Añadir */}
-                    <div className="flex items-center justify-between text-xs flex-wrap gap-2">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11px] font-bold text-slate-700">
-                          {activePdaLeg === 'ORIGIN' ? 'Tramo de Carga (POL)' : 'Tramo de Descarga (POD)'}:
-                        </span>
-                        {(() => {
-                          const legStatus = getFixturePdaStatus(f.id, activePdaLeg, brokerUserId);
-                          let badgeStyle = 'bg-slate-100 text-slate-600 border-slate-200';
-                          let badgeText = 'Pendiente';
-                          if (legStatus === 'REQUESTED') {
-                            badgeStyle = 'bg-amber-100 text-amber-800 border-amber-300';
-                            badgeText = 'Solicitada';
-                          } else if (legStatus === 'RECEIVED') {
-                            badgeStyle = 'bg-sky-100 text-sky-800 border-sky-300';
-                            badgeText = 'Recibida';
-                          } else if (legStatus === 'APPLIED') {
-                            badgeStyle = 'bg-emerald-100 text-emerald-800 border-emerald-300';
-                            badgeText = 'Aplicada';
-                          }
-                          return (
-                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${badgeStyle}`}>
-                              {badgeText}
-                            </span>
-                          );
-                        })()}
-                        {(() => {
-                          const legKey = activePdaLeg === 'ORIGIN' ? 'pol' : 'pod';
-                          const override = drawerPdaOverrides?.[legKey];
-                          if (override && override.appliedPdaId) {
-                            return (
-                              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                Override: ${parsePdaAmount(override.amountUsd).toLocaleString('en-US')} ({override.sourceLabel || 'PDA Agente'})
-                              </span>
-                            );
-                          }
-                          return (
-                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                              Estimación algorítmica activa
-                            </span>
-                          );
-                        })()}
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {(() => {
-                          const legStatus = getFixturePdaStatus(f.id, activePdaLeg, brokerUserId);
-                          if (legStatus === 'PENDING') {
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  updateFixturePdaStatus(f.id, activePdaLeg, 'REQUESTED', { agentName: 'Agente Portuario', date: new Date().toISOString() }, brokerUserId);
-                                  setDrawerPdasList((prev) => [...prev]);
-                                  showNotice(`Tramo ${activePdaLeg === 'ORIGIN' ? 'POL' : 'POD'} marcado como SOLICITADA`, 'success');
-                                }}
-                                className="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                                title="Marcar manualmente como Solicitada a agentes"
-                              >
-                                <i className="fa-solid fa-paper-plane text-[9px] text-amber-600"></i>
-                                <span>Marcar Solicitada</span>
-                              </button>
-                            );
-                          }
-                          if (legStatus === 'REQUESTED') {
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  updateFixturePdaStatus(f.id, activePdaLeg, 'PENDING', {}, brokerUserId);
-                                  setDrawerPdasList((prev) => [...prev]);
-                                  showNotice(`Tramo ${activePdaLeg === 'ORIGIN' ? 'POL' : 'POD'} marcado como PENDIENTE`, 'success');
-                                }}
-                                className="px-2 py-1 rounded-md bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                                title="Revertir a Pendiente"
-                              >
-                                <i className="fa-solid fa-rotate-left text-[9px]"></i>
-                                <span>Marcar Pendiente</span>
-                              </button>
-                            );
-                          }
-                          return null;
-                        })()}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAddingPda(false);
-                            const currentRole = activePdaLeg === 'ORIGIN' ? 'POL' : 'POD';
-                            setPdaInvitePortRoleMap((prev) => ({ ...prev, [f.id]: currentRole }));
-                            const targetPort = currentRole === 'POL' ? f.load_port : f.discharge_port;
-                            const otherPort = currentRole === 'POL' ? f.discharge_port : f.load_port;
-                            loadDataBridgeAgentsForPort(targetPort, currentRole, otherPort);
-                            setIsInvitingAgentPda((prev) => !prev);
-                          }}
-                          className={`px-2 py-1 rounded-md font-bold text-[10px] transition cursor-pointer flex items-center gap-1 shadow-2xs border ${
-                            isInvitingAgentPda
-                              ? 'bg-blue-600 text-white border-blue-700'
-                              : 'bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200'
-                          }`}
-                          title="Invitar consignatario a cotizar PDA mediante enlace mágico Zero-Leak"
-                        >
-                          <i className="fa-solid fa-paper-plane text-[9px]"></i>
-                          <span>Invitar Consignatario (Enlace PDA)</span>
-                        </button>
-
-                        {!isAddingPda && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAddingPda(true);
-                              setIsInvitingAgentPda(false);
-                            }}
-                            className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-[11px] transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                          >
-                            <i className="fa-solid fa-plus text-[9px]"></i>
-                            <span>Añadir PDA</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Mini-Formulario Invitar Consignatario (Enlace PDA) */}
-                    {isInvitingAgentPda && (() => {
-                      const currentRole = pdaInvitePortRoleMap[f.id] || (activePdaLeg === 'ORIGIN' ? 'POL' : 'POD');
-                      const currentPortName = String(currentRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD')).trim();
-                      const secondaryPortName = String(currentRole === 'POL' ? (f.discharge_port || 'POD') : (f.load_port || 'POL')).trim();
-
-                      // Grupo 1: Agencias del puerto activo del tramo (POL o POD)
-                      const fallbackActive = currentRole === 'POL' ? (matchingResults.loadAgents || []) : (matchingResults.dischargeAgents || []);
-                      const loadedActive = pdaPortAgentsMap[currentPortName] || [];
-                      const rawActiveAgents = (loadedActive.length > 0 ? loadedActive : fallbackActive).map((ag) => ({
-                        ...ag,
-                        port_name: ag.port_name || ag.port || currentPortName,
-                      }));
-
-                      const activeKeys = new Set(
-                        rawActiveAgents.map((ag) => String(ag.company_id || ag.id || ag.company_name).toLowerCase().trim())
-                      );
-
-                      // Grupo 2: Resto de agencias consignatarias disponibles en DataBridge que coincidan con el filtro
-                      const otherPortAgents = (pdaPortAgentsMap[secondaryPortName] || (currentRole === 'POL' ? (matchingResults.dischargeAgents || []) : (matchingResults.loadAgents || []))).map((ag) => ({
-                        ...ag,
-                        port_name: ag.port_name || ag.port || secondaryPortName,
-                      }));
-
-                      const rawContactsAgents = Array.isArray(contacts) ? contacts.filter((c) =>
-                        ['PORT_AGENT', 'AGENT_ORIGIN', 'AGENT_DESTINATION', 'LOAD_AGENT', 'DISCHARGE_AGENT'].includes(c.contact_role)
-                      ).map((c) => ({
-                        company_id: c.company_id || c.id,
-                        company_name: c.custom_name,
-                        effective_email: c.resolved_email || c.email,
-                        email: c.resolved_email || c.email,
-                        databridge_trust_rating: c.is_favorite ? 5.0 : null,
-                        port_name: c.city || c.port || c.country_code || 'Nacional',
-                      })) : [];
-
-                      const rawOtherAgents = [];
-                      const otherKeys = new Set();
-
-                      [...otherPortAgents, ...rawContactsAgents].forEach((ag) => {
-                        const key = String(ag.company_id || ag.id || ag.company_name).toLowerCase().trim();
-                        if (!activeKeys.has(key) && !otherKeys.has(key)) {
-                          otherKeys.add(key);
-                          rawOtherAgents.push(ag);
-                        }
-                      });
-
-                      // Filtro rápido de búsqueda por nombre, puerto o email
-                      const filterQ = String(pdaInviteAgentFilterMap[f.id] || '').trim().toLowerCase();
-                      const matchesFilter = (ag) => {
-                        if (!filterQ) return true;
-                        const name = String(ag.company_name || ag.custom_name || ag.name || '').toLowerCase();
-                        const port = String(ag.port_name || ag.port || '').toLowerCase();
-                        const email = String(ag.effective_email || ag.resolved_email || ag.counterparty_email || ag.email || '').toLowerCase();
-                        return name.includes(filterQ) || port.includes(filterQ) || email.includes(filterQ);
-                      };
-
-                      const filteredActiveAgents = rawActiveAgents.filter(matchesFilter);
-                      const filteredOtherAgents = rawOtherAgents.filter(matchesFilter);
-                      const allAvailableAgents = [...rawActiveAgents, ...rawOtherAgents];
-
-                      const isLoadingPortAgents = Boolean(isLoadingPdaPortAgentsMap[currentPortName]);
-
-                      const formatAgentOptionText = (ag, defaultPort) => {
-                        const name = (ag.company_name || ag.custom_name || ag.name || 'Agencia').trim();
-                        const port = (ag.port_name || ag.port || defaultPort || 'Nacional').trim();
-                        const email = (ag.effective_email || ag.resolved_email || ag.counterparty_email || ag.email || 'Sin email').trim();
-                        const ratingVal = ag.databridge_trust_rating ?? ag.trust_rating ?? ag.rating;
-                        const ratingStr = (ratingVal != null && Number(ratingVal) > 0) ? ` ★ ${Number(ratingVal).toFixed(1)}/5` : '';
-                        return `${name} · ${port} · ${email}${ratingStr}`;
-                      };
-
-                      return (
-                        <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 space-y-2.5 text-xs animate-in fade-in">
-                          <div className="flex items-center justify-between border-b border-blue-200 pb-1.5">
-                            <span className="font-bold text-blue-950 text-[11px] flex items-center gap-1.5">
-                              <i className="fa-solid fa-paper-plane text-blue-600"></i>
-                              Solicitud de PDA a Consignatario (Portal Seguro Zero-Leak)
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setIsInvitingAgentPda(false)}
-                              className="text-[10px] text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
-                            >
-                              Cerrar
-                            </button>
-                          </div>
-
-                          {/* Fila Superior Completa: Selector / Buscador Híbrido de Consignatarios DataBridge */}
-                          <div className="bg-white p-2.5 rounded-lg border border-blue-200 space-y-1.5 shadow-2xs">
-                            <div className="flex items-center justify-between flex-wrap gap-1">
-                              <label className="text-[11px] font-black text-blue-950 flex items-center gap-1.5">
-                                <i className="fa-solid fa-building-circle-check text-blue-600"></i>
-                                <span>Seleccionar Consignatario (DataBridge)</span>
-                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
-                                  {currentPortName} ({currentRole})
-                                </span>
-                              </label>
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {isLoadingPortAgents ? (
-                                  <span className="text-blue-600 font-bold flex items-center gap-1">
-                                    <i className="fa-solid fa-spinner fa-spin"></i>
-                                    <span>Cargando de DataBridge...</span>
-                                  </span>
-                                ) : (
-                                  <span>{filteredActiveAgents.length + filteredOtherAgents.length} agencias disponibles</span>
-                                )}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                              <div className="flex-1 min-w-0">
-                                <select
-                                  value={pdaInviteSelectedAgentKeyMap[f.id] || 'MANUAL'}
-                                  onChange={(e) => handleSelectDataBridgeAgent(f.id, e.target.value, allAvailableAgents)}
-                                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-medium focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-2xs truncate"
-                                >
-                                  <option value="MANUAL">— Escribir consignatario manualmente (no registrado) —</option>
-
-                                  {filteredActiveAgents.length > 0 && (
-                                    <optgroup label={`Agencias en ${currentPortName} (${currentRole})`}>
-                                      {filteredActiveAgents.map((ag) => {
-                                        const keyVal = String(ag.company_id || ag.id || ag.company_name);
-                                        return (
-                                          <option key={`act_${keyVal}`} value={keyVal}>
-                                            {formatAgentOptionText(ag, currentPortName)}
-                                          </option>
-                                        );
-                                      })}
-                                    </optgroup>
-                                  )}
-
-                                  {filteredOtherAgents.length > 0 && (
-                                    <optgroup label="Otras agencias consignatarias disponibles (DataBridge)">
-                                      {filteredOtherAgents.map((ag) => {
-                                        const keyVal = String(ag.company_id || ag.id || ag.company_name);
-                                        return (
-                                          <option key={`oth_${keyVal}`} value={keyVal}>
-                                            {formatAgentOptionText(ag, 'Nacional')}
-                                          </option>
-                                        );
-                                      })}
-                                    </optgroup>
-                                  )}
-                                </select>
-                              </div>
-
-                              <div className="sm:w-64 shrink-0 relative">
-                                <input
-                                  type="text"
-                                  value={pdaInviteAgentFilterMap[f.id] || ''}
-                                  onChange={(e) => setPdaInviteAgentFilterMap({ ...pdaInviteAgentFilterMap, [f.id]: e.target.value })}
-                                  placeholder="Buscar por nombre, puerto o email..."
-                                  className="w-full pl-7 pr-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-800 bg-white placeholder:text-slate-400 focus:ring-1 focus:ring-blue-500 shadow-2xs"
-                                />
-                                <i className="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Fila del Grid con anchos ajustados: POL/POD 5/12, Nombre 3/12, Email 4/12 */}
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-                            <div className="sm:col-span-5">
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Tramo / Puerto *</label>
-                              <select
-                                value={currentRole}
-                                onChange={(e) => {
-                                  const nextRole = e.target.value;
-                                  setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: nextRole });
-                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
-                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
-                                  const nextPort = nextRole === 'POL' ? f.load_port : f.discharge_port;
-                                  const nextSecondary = nextRole === 'POL' ? f.discharge_port : f.load_port;
-                                  loadDataBridgeAgentsForPort(nextPort, nextRole, nextSecondary);
-                                }}
-                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-bold focus:ring-1 focus:ring-blue-500"
-                              >
-                                <option value="POL">POL: {f.load_port || 'Origen'}</option>
-                                <option value="POD">POD: {f.discharge_port || 'Destino'}</option>
-                              </select>
-                            </div>
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Agencia</label>
-                              <input
-                                type="text"
-                                value={pdaInviteAgencyNameMap[f.id] || ''}
-                                onChange={(e) => {
-                                  setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value });
-                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
-                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
-                                }}
-                                placeholder="ej. Marítima Portuaria S.L."
-                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
-                              />
-                            </div>
-                            <div className="sm:col-span-4">
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email Consignatario *</label>
-                              <input
-                                type="email"
-                                value={pdaInviteAgencyEmailMap[f.id] || ''}
-                                onChange={(e) => {
-                                  setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value });
-                                  setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
-                                  setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
-                                }}
-                                placeholder="agencia@puerto.com"
-                                className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                            <div className="flex items-center gap-2.5 flex-wrap">
-                              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(pdaInviteProtectMap[f.id])}
-                                  onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
-                                  className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                />
-                                <span className="text-[11px] font-medium text-slate-700">Protección de Nominación de Agencia en CP</span>
-                              </label>
-
-                              <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-[11px]">
-                                <button
-                                  type="button"
-                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'en' }))}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                    (pdaInviteLangMap[f.id] || 'en') === 'en'
-                                      ? 'bg-sky-700 text-white shadow-2xs'
-                                      : 'text-slate-600 hover:text-slate-900'
-                                  }`}
-                                >
-                                  English (Default)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'es' }))}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                    pdaInviteLangMap[f.id] === 'es'
-                                      ? 'bg-sky-700 text-white shadow-2xs'
-                                      : 'text-slate-600 hover:text-slate-900'
-                                  }`}
-                                >
-                                  Español
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'fr' }))}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                    pdaInviteLangMap[f.id] === 'fr'
-                                      ? 'bg-sky-700 text-white shadow-2xs'
-                                      : 'text-slate-600 hover:text-slate-900'
-                                  }`}
-                                >
-                                  FR - Français
-                                </button>
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleSendPdaInvite(f)}
-                              disabled={isSendingPdaInviteMap[f.id]}
-                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
-                              <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
-                            </button>
-                          </div>
-
-                        {/* Resultado Inmediato del Envío de Solicitud de PDA */}
-                        {pdaInviteResultMap[f.id] && (
-                          <div className={`p-2.5 rounded-md text-xs space-y-2 mt-2 ${pdaInviteResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold flex items-center gap-1.5">
-                                <i className={`fa-solid ${pdaInviteResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
-                                {pdaInviteResultMap[f.id].email_sent ? 'Solicitud PDA enviada con éxito vía Resend' : 'Solicitud Registrada (Enlace Disponible)'}
-                              </span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
-                                Token Activo (15d)
-                              </span>
-                            </div>
-                            {(pdaInviteResultMap[f.id].warning || pdaInviteResultMap[f.id].email_error) && (
-                              <p className="text-[11px] text-amber-800 font-mono">{pdaInviteResultMap[f.id].warning || pdaInviteResultMap[f.id].email_error}</p>
-                            )}
-                            {(pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url) && (() => {
-                              const shareUrl = pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url;
-                              const selectedRole = pdaInvitePortRoleMap[f.id] || (activePdaLeg === 'ORIGIN' ? 'POL' : 'POD');
-                              const selectedPort = selectedRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD');
-                              const waMessage = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala prevista en ${selectedPort} (${selectedRole}) a través del siguiente enlace seguro de SeaCharter Core PRO: ${shareUrl}`;
-
-                              return (
-                                <div className="space-y-1.5 pt-1">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="text"
-                                      readOnly
-                                      value={shareUrl}
-                                      className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(shareUrl);
-                                        setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
-                                        setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
-                                      }}
-                                      className="px-2.5 py-1 rounded bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                                    >
-                                      <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                                      <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMessage)}`, '_blank');
-                                      }}
-                                      className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
-                                    >
-                                      <i className="fa-brands fa-whatsapp"></i>
-                                      <span>Enviar por WhatsApp</span>
-                                    </button>
+                            <div className="p-3.5 bg-white rounded-xl border border-blue-300 space-y-3 shadow-2xs">
+                              {/* Cabecera Unificada con Botones de Acción */}
+                              <div className="flex items-center justify-between flex-wrap gap-2 border-b border-slate-100 pb-2.5">
+                                <div className="flex items-center gap-2">
+                                  <div className="w-6 h-6 rounded-md bg-blue-700 text-white flex items-center justify-center text-xs font-bold shadow-2xs">
+                                    <i className="fa-solid fa-file-invoice-dollar"></i>
+                                  </div>
+                                  <div>
+                                    <h4 className="font-black text-xs text-blue-950 uppercase tracking-wider flex items-center gap-1.5">
+                                      <span>Costes Portuarios / PDAs (Origen & Destino)</span>
+                                      {allCombinedPdas.length > 0 && (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                          {allCombinedPdas.length} PDA(s) Recibida(s)
+                                        </span>
+                                      )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-500 font-medium">
+                                      Bóveda de cotizaciones por agente, solicitud digital y conexión directa a la Calculadora
+                                    </p>
                                   </div>
                                 </div>
-                              );
-                            })()}
-                          </div>
-                        )}
-                      </div>
-                    ); })()}
 
-                    {/* Formulario Añadir PDA */}
-                    {isAddingPda && (
-                      <div className="p-3 bg-sky-50/50 rounded-xl border border-sky-200 space-y-2.5 text-xs animate-in fade-in">
-                        <div className="flex items-center justify-between border-b border-sky-200 pb-1.5">
-                          <span className="font-bold text-sky-900 text-[11px] flex items-center gap-1">
-                            <i className="fa-solid fa-file-circle-plus text-sky-600"></i>
-                            Nueva Cotización PDA ({activePdaLeg === 'ORIGIN' ? 'Origen / POL' : 'Destino / POD'})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAddingPda(false);
-                              setPdaFileError('');
-                            }}
-                            className="text-[10px] text-slate-500 hover:text-slate-800 font-bold underline cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre del Agente *</label>
-                            <input
-                              type="text"
-                              value={pdaFormAgentName}
-                              onChange={(e) => setPdaFormAgentName(e.target.value)}
-                              placeholder="Ej: Marmedsa Valencia Agency"
-                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email del Agente</label>
-                            <input
-                              type="email"
-                              value={pdaFormAgentEmail}
-                              onChange={(e) => setPdaFormAgentEmail(e.target.value)}
-                              placeholder="agency@example.com"
-                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Importe Total PDA *</label>
-                            <input
-                              type="number"
-                              value={pdaFormAmount}
-                              onChange={(e) => setPdaFormAmount(e.target.value)}
-                              placeholder="Ej: 14500"
-                              className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Moneda</label>
-                              <select
-                                value={pdaFormCurrency}
-                                onChange={(e) => setPdaFormCurrency(e.target.value)}
-                                className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
-                              >
-                                <option value="USD">USD ($)</option>
-                                <option value="EUR">EUR (€)</option>
-                              </select>
-                            </div>
-
-                            <div>
-                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Canal</label>
-                              <select
-                                value={pdaFormSource}
-                                onChange={(e) => setPdaFormSource(e.target.value)}
-                                className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
-                              >
-                                <option value="EMAIL">Email</option>
-                                <option value="PORTAL">Portal</option>
-                              </select>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Adjuntar Archivo */}
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
-                            Archivo Adjunto (PDF, Excel, Imagen · Máx. 5 MB)
-                          </label>
-                          <input
-                            type="file"
-                            accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg"
-                            onChange={handleFileChangeForPda}
-                            className="w-full bg-white border border-slate-300 rounded-md p-1 text-[11px] text-slate-700 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-sky-100 file:text-sky-800 cursor-pointer"
-                          />
-                          {pdaFormFile && (
-                            <div className="mt-1 text-[10px] text-emerald-700 font-medium flex items-center gap-1">
-                              <i className="fa-solid fa-circle-check"></i>
-                              <span>{pdaFormFile.name} ({formatFileSize(pdaFormFile.size)})</span>
-                            </div>
-                          )}
-                          {pdaFileError && (
-                            <div className="mt-1 text-[10px] text-rose-600 font-bold">
-                              {pdaFileError}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Notas */}
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Notas / Desglose de Gastos</label>
-                          <textarea
-                            rows={2}
-                            value={pdaFormNotes}
-                            onChange={(e) => setPdaFormNotes(e.target.value)}
-                            placeholder="Desglose: Prácticos, remolques, amarre, agency fee, recargo nocturno..."
-                            className="w-full bg-white border border-slate-300 rounded-md p-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-end gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsAddingPda(false);
-                              setPdaFileError('');
-                            }}
-                            className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-bold text-[11px] hover:bg-slate-100 transition cursor-pointer"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleSavePdaFromDrawer}
-                            className="px-3 py-1 rounded-md bg-sky-700 hover:bg-sky-800 text-white font-bold text-[11px] transition shadow-2xs cursor-pointer flex items-center gap-1"
-                          >
-                            <i className="fa-solid fa-floppy-disk text-[10px]"></i>
-                            <span>Guardar PDA</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Lista de PDAs Guardadas para este Tramo */}
-                    <div className="space-y-2">
-                      {(() => {
-                        const legPdas = drawerPdasList.filter((p) => p.leg === activePdaLeg);
-                        if (legPdas.length === 0) {
-                          return (
-                            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center text-slate-500 text-[11px]">
-                              No hay cotizaciones de PDA archivadas para este tramo.
-                            </div>
-                          );
-                        }
-
-                        return legPdas.map((pda) => {
-                          const isApplied = Boolean(pda.appliedToCalc);
-                          return (
-                            <div
-                              key={pda.id}
-                              className={`p-2.5 rounded-lg border text-xs transition space-y-1.5 ${
-                                isApplied
-                                  ? 'bg-emerald-50/70 border-emerald-300 shadow-2xs'
-                                  : 'bg-white border-slate-200 hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-black text-slate-900 text-xs">
-                                    {pda.agentName}
-                                  </span>
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                    {pda.source}
-                                  </span>
-                                  {pda.agentEmail && (
-                                    <span className="text-[10px] text-slate-500 font-mono">
-                                      {pda.agentEmail}
-                                    </span>
+                                  {(drawerPdaOverrides?.pol || drawerPdaOverrides?.pod) && (
+                                    <button
+                                      type="button"
+                                      onClick={handleRevertPdaFromDrawer}
+                                      className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                      title="Revertir la Calculadora a la estimación algorítmica sin borrar los PDFs del expediente"
+                                    >
+                                      <i className="fa-solid fa-rotate-left text-amber-600 text-[9px]"></i>
+                                      <span>Revertir a estimación</span>
+                                    </button>
                                   )}
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono font-black text-xs text-sky-900 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
-                                    ${Number(pda.amount).toLocaleString()} {pda.currency}
-                                  </span>
                                   <button
                                     type="button"
-                                    onClick={() => handleDeletePdaFromDrawer(pda.id)}
-                                    className="text-slate-400 hover:text-rose-600 transition p-0.5 cursor-pointer"
-                                    title="Eliminar cotización"
+                                    onClick={() => setIsAddingPda((prev) => !prev)}
+                                    className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-300 transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                    title="Registrar manualmente una proforma PDA recibida por email o fuera de plataforma"
                                   >
-                                    <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                    <i className="fa-solid fa-plus text-[9px]"></i>
+                                    <span>{isAddingPda ? 'Cerrar registro' : '+ Registrar PDA manual'}</span>
                                   </button>
                                 </div>
                               </div>
 
-                              {/* Archivo y Notas */}
-                              <div className="flex items-center justify-between text-[11px] text-slate-600 gap-2 flex-wrap">
-                                {pda.fileName ? (
-                                  <a
-                                    href={pda.fileData || '#'}
-                                    download={pda.fileName}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="font-bold text-sky-700 hover:text-sky-900 underline flex items-center gap-1"
-                                    title="Descargar o previsualizar archivo adjunto"
-                                  >
-                                    <i className={getFileIcon(pda.fileName)}></i>
-                                    <span>{pda.fileName}</span>
-                                    <span className="text-[10px] text-slate-400">
-                                      ({formatFileSize(pda.fileSize)})
-                                    </span>
-                                  </a>
-                                ) : (
-                                  <span className="text-slate-400 italic">Sin archivo adjunto</span>
-                                )}
+                              {/* Selector de Tramo: Origen (POL) vs Destino (POD) */}
+                              <div className="flex border-b border-slate-200 bg-slate-50/50 rounded-lg p-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePdaLeg('ORIGIN');
+                                    setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: 'POL' });
+                                  }}
+                                  className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                                    activePdaLeg === 'ORIGIN'
+                                      ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  <i className="fa-solid fa-anchor text-[10px] text-sky-600"></i>
+                                  <span>Origen · POL ({f.load_port || 'POL'})</span>
+                                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
+                                    {allCombinedPdas.filter((p) => p.leg === 'ORIGIN').length}
+                                  </span>
+                                </button>
 
-                                <span className="text-[10px] text-slate-400">
-                                  {pda.receivedAt ? String(pda.receivedAt).slice(0, 10) : ''}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePdaLeg('DESTINATION');
+                                    setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: 'POD' });
+                                  }}
+                                  className={`flex-1 py-1.5 px-2 rounded-md text-center text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                                    activePdaLeg === 'DESTINATION'
+                                      ? 'bg-white text-sky-800 shadow-2xs border border-slate-200'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  <i className="fa-solid fa-anchor text-[10px] text-teal-600"></i>
+                                  <span>Destino · POD ({f.discharge_port || 'POD'})</span>
+                                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-slate-200 text-slate-700">
+                                    {allCombinedPdas.filter((p) => p.leg === 'DESTINATION').length}
+                                  </span>
+                                </button>
                               </div>
 
-                              {pda.notes && (
-                                <p className="text-[10px] text-slate-600 bg-slate-50/80 p-1.5 rounded border border-slate-200">
-                                  {pda.notes}
-                                </p>
-                              )}
-
-                              {/* Botón de Aplicar / Estado & Enviar al Armador */}
-                              <div className="pt-1 flex items-center justify-between flex-wrap gap-1.5 border-t border-slate-100 mt-1">
-                                {(() => {
-                                  const shareBadge = getPdaShareBadge(pda, f);
-                                  return (
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      {shareBadge.shared && (
-                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
-                                          shareBadge.mode === 'BLIND_ZERO_LEAK'
-                                            ? 'bg-sky-50 text-sky-800 border-sky-300'
-                                            : 'bg-purple-50 text-purple-800 border-purple-300'
-                                        }`}>
-                                          <i className={`fa-solid ${shareBadge.mode === 'BLIND_ZERO_LEAK' ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
-                                          <span>{shareBadge.label}</span>
-                                        </span>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenSharePdaModal(pda, f)}
-                                        className="px-2 py-1 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
-                                        title="Enviar esta PDA al Armador con control manual de visibilidad"
-                                      >
-                                        <i className="fa-solid fa-paper-plane text-[9px]"></i>
-                                        <span>Enviar al Armador</span>
-                                      </button>
-                                    </div>
-                                  );
-                                })()}
-
-                                <div>
-                                  {isApplied ? (
-                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
-                                      <i className="fa-solid fa-check text-[9px]"></i>
-                                      <span>Aplicado a Calculadora</span>
+                              {/* Formulario Opcional: Añadir PDA Manual */}
+                              {isAddingPda && (
+                                <div className="p-3 bg-sky-50/70 border border-sky-200 rounded-lg space-y-2.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-bold text-xs text-sky-950 uppercase">
+                                      Formulario Añadir PDA Manual ({activePdaLeg === 'ORIGIN' ? 'POL' : 'POD'})
                                     </span>
-                                  ) : (
                                     <button
                                       type="button"
-                                      onClick={() => handleApplyPdaFromDrawer(pda)}
-                                      className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-sky-700 hover:bg-sky-800 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
-                                      title="Inyectar este importe en la Calculadora de viaje"
+                                      onClick={() => setIsAddingPda(false)}
+                                      className="text-slate-400 hover:text-slate-700 text-xs font-bold"
                                     >
-                                      <i className="fa-solid fa-calculator text-[9px]"></i>
-                                      <span>Aplicar a Calculadora</span>
+                                      ✕
                                     </button>
-                                  )}
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Agencia / Consignatario *</label>
+                                      <input
+                                        type="text"
+                                        value={pdaFormAgentName}
+                                        onChange={(e) => setPdaFormAgentName(e.target.value)}
+                                        placeholder="ej. Marítima Algeciras"
+                                        className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs bg-white text-slate-900"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Importe Total ($ USD) *</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={pdaFormAmount}
+                                        onChange={(e) => setPdaFormAmount(e.target.value)}
+                                        placeholder="12500"
+                                        className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs font-mono bg-white text-slate-900"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Adjuntar Proforma (PDF / Imagen)</label>
+                                      <input
+                                        type="file"
+                                        accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg"
+                                        onChange={handleFileChangeForPda}
+                                        className="w-full text-[10px] text-slate-500"
+                                      />
+                                      {pdaFormFile && (
+                                        <div className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                                          <i className="fa-solid fa-file-check"></i>
+                                          <span className="truncate max-w-[150px]">{pdaFormFile.name}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setPdaFormFile(null)}
+                                            className="text-slate-400 hover:text-rose-600 ml-1 text-xs cursor-pointer"
+                                            title="Quitar archivo adjunto"
+                                          >
+                                            ✕
+                                          </button>
+                                        </div>
+                                      )}
+                                      {pdaFileError && (
+                                        <p className="text-[10px] text-rose-600 font-semibold mt-0.5">{pdaFileError}</p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Notas / Desglose</label>
+                                    <input
+                                      type="text"
+                                      value={pdaFormNotes}
+                                      onChange={(e) => setPdaFormNotes(e.target.value)}
+                                      placeholder="ej. Incluye práctico, remolcadores y tasas T3"
+                                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs bg-white text-slate-900"
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-end gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={handleSavePdaFromDrawer}
+                                      className="px-3 py-1.5 rounded-md bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs shadow-2xs cursor-pointer"
+                                    >
+                                      Guardar Proforma
+                                    </button>
+                                  </div>
                                 </div>
+                              )}
+
+                              {/* Formulario Ligero de Envío de Solicitud de PDA (Consignatario) */}
+                              <div className="p-3 bg-slate-50/70 border border-slate-200 rounded-lg space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-bold text-slate-700 uppercase">
+                                    Solicitar Proforma a Consignatario ({activePdaLeg === 'ORIGIN' ? 'Tramo Carga POL' : 'Tramo Descarga POD'})
+                                  </span>
+                                  {(() => {
+                                    const legStatus = getFixturePdaStatus(f.id, activePdaLeg, brokerUserId);
+                                    let badgeStyle = 'bg-slate-100 text-slate-600 border-slate-200';
+                                    let badgeText = 'Pendiente';
+                                    if (legStatus === 'REQUESTED') {
+                                      badgeStyle = 'bg-amber-100 text-amber-800 border-amber-300';
+                                      badgeText = 'Solicitada';
+                                    } else if (legStatus === 'RECEIVED') {
+                                      badgeStyle = 'bg-sky-100 text-sky-800 border-sky-300';
+                                      badgeText = 'Recibida';
+                                    } else if (legStatus === 'APPLIED') {
+                                      badgeStyle = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                                      badgeText = 'Aplicada';
+                                    }
+                                    return (
+                                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${badgeStyle}`}>
+                                        {badgeText}
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Puerto / Escala *</label>
+                                    <select
+                                      value={pdaInvitePortRoleMap[f.id] || (activePdaLeg === 'ORIGIN' ? 'POL' : 'POD')}
+                                      onChange={(e) => {
+                                        setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: e.target.value });
+                                        setActivePdaLeg(e.target.value === 'POL' ? 'ORIGIN' : 'DESTINATION');
+                                      }}
+                                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-bold focus:ring-1 focus:ring-blue-500"
+                                    >
+                                      <option value="POL">POL: {f.load_port || 'Origen'}</option>
+                                      <option value="POD">POD: {f.discharge_port || 'Destino'}</option>
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Agencia</label>
+                                    <input
+                                      type="text"
+                                      value={pdaInviteAgencyNameMap[f.id] || ''}
+                                      onChange={(e) => {
+                                        setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value });
+                                        setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                        setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                      }}
+                                      placeholder="ej. Marítima Portuaria"
+                                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email Consignatario *</label>
+                                    <input
+                                      type="email"
+                                      value={pdaInviteAgencyEmailMap[f.id] || ''}
+                                      onChange={(e) => {
+                                        setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value });
+                                        setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
+                                        setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
+                                      }}
+                                      placeholder="agencia@puerto.com"
+                                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white focus:ring-1 focus:ring-blue-500"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                  <div className="flex items-center gap-2.5 flex-wrap">
+                                    <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(pdaInviteProtectMap[f.id])}
+                                        onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
+                                        className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+                                      />
+                                      <span className="text-[11px] font-medium text-slate-600">Proteger nominación de agencia en CP</span>
+                                    </label>
+
+                                    <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-[11px]">
+                                      <button
+                                        type="button"
+                                        onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'en' }))}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                          (pdaInviteLangMap[f.id] || 'en') === 'en'
+                                            ? 'bg-sky-700 text-white shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        English (Default)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'es' }))}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                          pdaInviteLangMap[f.id] === 'es'
+                                            ? 'bg-sky-700 text-white shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        Español
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'fr' }))}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                          pdaInviteLangMap[f.id] === 'fr'
+                                            ? 'bg-sky-700 text-white shadow-2xs'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                      >
+                                        FR - Français
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendPdaInvite(f)}
+                                    disabled={isSendingPdaInviteMap[f.id]}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
+                                    <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
+                                  </button>
+                                </div>
+
+                                {/* Resultado del Envío de Solicitud de PDA */}
+                                {pdaInviteResultMap[f.id] && (
+                                  <div className={`p-2.5 rounded-md text-xs space-y-1.5 ${pdaInviteResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-bold flex items-center gap-1">
+                                        <i className={`fa-solid ${pdaInviteResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
+                                        {pdaInviteResultMap[f.id].email_sent ? 'Solicitud PDA enviada vía Resend' : 'Solicitud Registrada'}
+                                      </span>
+                                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
+                                        Token Activo
+                                      </span>
+                                    </div>
+                                    {pdaInviteResultMap[f.id].email_error && (
+                                      <p className="text-[11px] text-amber-800 font-mono">{pdaInviteResultMap[f.id].email_error}</p>
+                                    )}
+                                    {(pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url) && (() => {
+                                      const shareUrl = pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url;
+                                      const selectedRole = pdaInvitePortRoleMap[f.id] || 'POL';
+                                      const selectedPort = selectedRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD');
+                                      const waMsg = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala en ${selectedPort} (${selectedRole}) a través del enlace seguro de SeaCharter Core PRO: ${shareUrl}`;
+
+                                      return (
+                                        <div className="flex items-center gap-2 pt-1">
+                                          <input
+                                            type="text"
+                                            readOnly
+                                            value={shareUrl}
+                                            className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              navigator.clipboard.writeText(shareUrl);
+                                              setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
+                                              setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
+                                            }}
+                                            className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                                          >
+                                            <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                                            <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Solicitud PDA'}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMsg)}`, '_blank');
+                                            }}
+                                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
+                                          >
+                                            <i className="fa-brands fa-whatsapp"></i>
+                                            <span>Enviar por WhatsApp</span>
+                                          </button>
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                )}
                               </div>
+
+                              {/* LISTADO DE PROFORMAS DE ESCALA RECIBIDAS EN EL EXPEDIENTE */}
+                              {allCombinedPdas.length > 0 && (
+                                <div className="space-y-2 pt-1 border-t border-slate-200">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                                      <i className="fa-solid fa-file-invoice text-emerald-600"></i>
+                                      <span>Proformas de Escala Recibidas ({allCombinedPdas.length})</span>
+                                    </span>
+                                    {drawerPdaOverrides?.[activePdaLeg === 'ORIGIN' ? 'pol' : 'pod'] && (
+                                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                        Override Activo: ${parsePdaAmount(drawerPdaOverrides[activePdaLeg === 'ORIGIN' ? 'pol' : 'pod'].amountUsd).toLocaleString('en-US')}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-1 gap-2">
+                                    {allCombinedPdas.map((pda, idx) => {
+                                      const isApplied = Boolean(
+                                        pda.appliedToCalc ||
+                                        (drawerPdaOverrides?.[pda.leg === 'ORIGIN' ? 'pol' : 'pod']?.appliedPdaId === pda.id)
+                                      );
+
+                                      return (
+                                        <div
+                                          key={pda.id || pda.submitted_at || idx}
+                                          className={`p-2.5 rounded-lg border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition ${
+                                            isApplied
+                                              ? 'bg-emerald-50/80 border-emerald-300 ring-1 ring-emerald-300'
+                                              : 'bg-slate-50/70 border-slate-200 hover:border-slate-300'
+                                          }`}
+                                        >
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                              <span className="font-bold text-slate-900">{pda.agencyName}</span>
+                                              {pda.databridge_trust_rating != null && (
+                                                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                                  ★ {Number(pda.databridge_trust_rating).toFixed(1)}/5
+                                                </span>
+                                              )}
+                                              <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                                pda.leg === 'ORIGIN' ? 'bg-blue-100 text-blue-800' : 'bg-teal-100 text-teal-800'
+                                              }`}>
+                                                {pda.leg === 'ORIGIN' ? 'POL' : 'POD'}: {pda.port}
+                                              </span>
+                                              {pda.response_hours != null && (
+                                                <span className="text-[10px] text-slate-500 font-mono">
+                                                  ⏱ {pda.response_hours}h resp.
+                                                </span>
+                                              )}
+                                              {isApplied && (
+                                                <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-600 text-white shadow-2xs">
+                                                  Aplicada en Calculadora
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                              {pda.agencyEmail && <span>Email: <strong className="text-slate-800">{pda.agencyEmail}</strong></span>}
+                                              {pda.contact_phone && <span>Tel: <span className="font-mono">{pda.contact_phone}</span></span>}
+                                              {pda.estimated_turnaround_days && <span>Días en muelle: <strong className="font-mono">{pda.estimated_turnaround_days} d</strong></span>}
+                                            </div>
+                                            {pda.notes && (
+                                              <p className="text-[10px] text-slate-500 italic">Notas: {pda.notes}</p>
+                                            )}
+                                          </div>
+
+                                          <div className="flex sm:flex-col items-end justify-between sm:justify-center shrink-0 gap-1.5 text-right">
+                                            <span className="font-mono font-black text-emerald-800 text-sm">
+                                              ${Number(pda.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {pda.currency || 'USD'}
+                                            </span>
+
+                                            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                              {pda.hasPdf && pda.pdfUrl && (
+                                                <a
+                                                  href={pda.pdfUrl}
+                                                  download={pda.pdfName || `PDA_${pda.agencyName}.pdf`}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900 underline"
+                                                >
+                                                  <i className="fa-solid fa-file-pdf text-red-600"></i>
+                                                  <span>{pda.pdfName || 'Ver PDF'}</span>
+                                                </a>
+                                              )}
+
+                                              {(() => {
+                                                const shareBadge = getPdaShareBadge(pda, f);
+                                                return (
+                                                  <>
+                                                    {shareBadge.shared && (
+                                                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
+                                                        shareBadge.mode === 'BLIND_ZERO_LEAK'
+                                                          ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                                          : 'bg-purple-50 text-purple-800 border-purple-300'
+                                                      }`}>
+                                                        <i className={`fa-solid ${shareBadge.mode === 'BLIND_ZERO_LEAK' ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
+                                                        <span>{shareBadge.label}</span>
+                                                      </span>
+                                                    )}
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleOpenSharePdaModal(pda, f)}
+                                                      className="px-2 py-1 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                                      title="Enviar esta PDA al Armador con control manual de visibilidad"
+                                                    >
+                                                      <i className="fa-solid fa-paper-plane text-[9px]"></i>
+                                                      <span>Enviar al Armador</span>
+                                                    </button>
+                                                  </>
+                                                );
+                                              })()}
+
+                                              {/* Botón Aplicar a Calculadora */}
+                                              {isApplied ? (
+                                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shadow-2xs">
+                                                  <i className="fa-solid fa-check text-[9px]"></i>
+                                                  <span>Aplicada</span>
+                                                </span>
+                                              ) : (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleApplyPdaFromDrawer(pda)}
+                                                  className="px-2 py-1 rounded-md text-[10px] font-bold bg-sky-700 hover:bg-sky-800 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
+                                                  title="Inyectar este importe en la Calculadora de viaje"
+                                                >
+                                                  <i className="fa-solid fa-calculator text-[9px]"></i>
+                                                  <span>Aplicar a Calculadora</span>
+                                                </button>
+                                              )}
+
+                                              {/* Botón Eliminar para PDAs manuales */}
+                                              {!pda.isTimeline && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleDeletePdaFromDrawer(pda.id)}
+                                                  className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                                  title="Eliminar proforma de PDA manual"
+                                                >
+                                                  <i className="fa-regular fa-trash-can text-[11px]"></i>
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           );
-                        });
-                      })()}
-                    </div>
-                  </div>
-                </div>
+                        })()}
+                        </div>
+                      )}
 
-                    {/* Columna Derecha (xl:col-span-7 space-y-4): Sección Circuito Cerrado */}
-                    <div className="xl:col-span-7 space-y-4">                  {/* SECCIÓN CIRCUITO CERRADO: FIXTURE RECAP & CHARTER PARTY */}
+                      {/* PESTAÑA 4: RECAP & C/P */}
+                      {drawerActiveTab === 'recap' && (
+                        <div className="space-y-4">
                   {(() => {
                     const stage = currentWorkflow?.workflow_stage || 'PENDING';
                     const isStep1to2 = stage === 'CHARTERER_DETAILS_SUBMITTED';
@@ -17223,278 +17078,6 @@ export default function BrokerDeskWorkspace() {
                           )}
                         </div>
 
-                        {/* BLOQUE: SOLICITUD DE PDA A CONSIGNATARIO + PDAS RECIBIDAS */}
-                        {(() => {
-                          let timelineEvents = [];
-                          try {
-                            timelineEvents = Array.isArray(f.timeline_events_json)
-                              ? f.timeline_events_json
-                              : (typeof f.timeline_events_json === 'string' ? JSON.parse(f.timeline_events_json || '[]') : []);
-                          } catch (_) {}
-
-                          const pdaQuotesReceived = timelineEvents.filter((ev) => ev.type === 'PDA_QUOTE_SUBMITTED');
-
-                          return (
-                            <div className="p-3 bg-white rounded-lg border border-blue-300 space-y-3 shadow-2xs">
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-blue-950 text-xs flex items-center gap-1.5">
-                                  <i className="fa-solid fa-file-invoice-dollar text-blue-600"></i>
-                                  Costes Portuarios y Solicitud de PDA (Consignatario)
-                                </span>
-                                {pdaQuotesReceived.length > 0 && (
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                                    {pdaQuotesReceived.length} PDA(s) Recibida(s)
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Formulario Ligero de Envío de Solicitud de PDA */}
-                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Puerto / Escala *</label>
-                                  <select
-                                    value={pdaInvitePortRoleMap[f.id] || 'POL'}
-                                    onChange={(e) => setPdaInvitePortRoleMap({ ...pdaInvitePortRoleMap, [f.id]: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-slate-50 font-bold focus:ring-1 focus:ring-blue-500"
-                                  >
-                                    <option value="POL">POL: {f.load_port || 'Origen'}</option>
-                                    <option value="POD">POD: {f.discharge_port || 'Destino'}</option>
-                                  </select>
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Nombre Agencia</label>
-                                  <input
-                                    type="text"
-                                    value={pdaInviteAgencyNameMap[f.id] || ''}
-                                    onChange={(e) => {
-                                      setPdaInviteAgencyNameMap({ ...pdaInviteAgencyNameMap, [f.id]: e.target.value });
-                                      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
-                                      setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
-                                    }}
-                                    placeholder="ej. Marítima Portuaria"
-                                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-blue-500"
-                                  />
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Email Consignatario *</label>
-                                  <input
-                                    type="email"
-                                    value={pdaInviteAgencyEmailMap[f.id] || ''}
-                                    onChange={(e) => {
-                                      setPdaInviteAgencyEmailMap({ ...pdaInviteAgencyEmailMap, [f.id]: e.target.value });
-                                      setPdaInviteCompanyIdMap((prev) => ({ ...prev, [f.id]: null }));
-                                      setPdaInviteSelectedAgentKeyMap((prev) => ({ ...prev, [f.id]: 'MANUAL' }));
-                                    }}
-                                    placeholder="agencia@puerto.com"
-                                    className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 focus:ring-1 focus:ring-blue-500"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                                <div className="flex items-center gap-2.5 flex-wrap">
-                                  <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer select-none">
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(pdaInviteProtectMap[f.id])}
-                                      onChange={(e) => setPdaInviteProtectMap({ ...pdaInviteProtectMap, [f.id]: e.target.checked })}
-                                      className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
-                                    />
-                                    <span className="text-[11px] font-medium text-slate-600">Proteger nominación de agencia en CP</span>
-                                  </label>
-
-                                  <div className="inline-flex rounded-md border border-slate-300 bg-slate-50 p-0.5 text-[11px]">
-                                    <button
-                                      type="button"
-                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'en' }))}
-                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                        (pdaInviteLangMap[f.id] || 'en') === 'en'
-                                          ? 'bg-sky-700 text-white shadow-2xs'
-                                          : 'text-slate-600 hover:text-slate-900'
-                                      }`}
-                                    >
-                                      English (Default)
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'es' }))}
-                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                        pdaInviteLangMap[f.id] === 'es'
-                                          ? 'bg-sky-700 text-white shadow-2xs'
-                                          : 'text-slate-600 hover:text-slate-900'
-                                      }`}
-                                    >
-                                      Español
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setPdaInviteLangMap((prev) => ({ ...prev, [f.id]: 'fr' }))}
-                                      className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
-                                        pdaInviteLangMap[f.id] === 'fr'
-                                          ? 'bg-sky-700 text-white shadow-2xs'
-                                          : 'text-slate-600 hover:text-slate-900'
-                                      }`}
-                                    >
-                                      FR - Français
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleSendPdaInvite(f)}
-                                  disabled={isSendingPdaInviteMap[f.id]}
-                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                                >
-                                  <i className={`fa-solid ${isSendingPdaInviteMap[f.id] ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`}></i>
-                                  <span>{isSendingPdaInviteMap[f.id] ? 'Enviando...' : 'Solicitar PDA (Consignatario)'}</span>
-                                </button>
-                              </div>
-
-                              {/* Resultado del Envío de Solicitud de PDA */}
-                              {pdaInviteResultMap[f.id] && (
-                                <div className={`p-2.5 rounded-md text-xs space-y-1.5 ${pdaInviteResultMap[f.id].email_sent ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}>
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold flex items-center gap-1">
-                                      <i className={`fa-solid ${pdaInviteResultMap[f.id].email_sent ? 'fa-circle-check text-emerald-600' : 'fa-triangle-exclamation text-amber-600'}`}></i>
-                                      {pdaInviteResultMap[f.id].email_sent ? 'Solicitud PDA enviada vía Resend' : 'Solicitud Registrada'}
-                                    </span>
-                                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/80 border border-slate-200">
-                                      Token Activo
-                                    </span>
-                                  </div>
-                                  {pdaInviteResultMap[f.id].email_error && (
-                                    <p className="text-[11px] text-amber-800 font-mono">{pdaInviteResultMap[f.id].email_error}</p>
-                                  )}
-                                  {(pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url) && (() => {
-                                    const shareUrl = pdaInviteResultMap[f.id].invite_url || pdaInviteResultMap[f.id].pda_cta_url;
-                                    const selectedRole = pdaInvitePortRoleMap[f.id] || 'POL';
-                                    const selectedPort = selectedRole === 'POL' ? (f.load_port || 'POL') : (f.discharge_port || 'POD');
-                                    const waMsg = `Estimados Sres., solicitamos su proforma de costes portuarios (PDA) para la escala en ${selectedPort} (${selectedRole}) a través del enlace seguro de SeaCharter Core PRO: ${shareUrl}`;
-
-                                    return (
-                                      <div className="flex items-center gap-2 pt-1">
-                                        <input
-                                          type="text"
-                                          readOnly
-                                          value={shareUrl}
-                                          className="flex-1 px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-mono text-slate-700 select-all"
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            navigator.clipboard.writeText(shareUrl);
-                                            setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: true }));
-                                            setTimeout(() => setCopiedPdaInviteMap((prev) => ({ ...prev, [f.id]: false })), 2500);
-                                          }}
-                                          className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
-                                        >
-                                          <i className={`fa-solid ${copiedPdaInviteMap[f.id] ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                                          <span>{copiedPdaInviteMap[f.id] ? '¡Copiado!' : 'Copiar Enlace Solicitud PDA'}</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(waMsg)}`, '_blank');
-                                          }}
-                                          className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs"
-                                        >
-                                          <i className="fa-brands fa-whatsapp"></i>
-                                          <span>Enviar por WhatsApp</span>
-                                        </button>
-                                      </div>
-                                    );
-                                  })()}
-                                </div>
-                              )}
-
-                              {/* LISTADO DE PDAS RECIBIDAS EN EL EXPEDIENTE */}
-                              {pdaQuotesReceived.length > 0 && (
-                                <div className="space-y-2 pt-1 border-t border-slate-200">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                                    <i className="fa-solid fa-file-invoice text-emerald-600"></i>
-                                    <span>Proformas de Escala Recibidas ({pdaQuotesReceived.length})</span>
-                                  </span>
-                                  <div className="grid grid-cols-1 gap-2">
-                                    {pdaQuotesReceived.map((pda, idx) => (
-                                      <div key={pda.submitted_at || idx} className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <div className="space-y-0.5">
-                                          <div className="flex items-center gap-2">
-                                            <span className="font-bold text-slate-900">{pda.agency_name || 'Agencia'}</span>
-                                            {pda.databridge_trust_rating != null && (
-                                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                                ★ {Number(pda.databridge_trust_rating).toFixed(1)}/5
-                                              </span>
-                                            )}
-                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-100 text-blue-800 uppercase">
-                                              {pda.port_role}: {pda.port}
-                                            </span>
-                                            {pda.response_hours != null && (
-                                              <span className="text-[10px] text-slate-500 font-mono">
-                                                ⏱ {pda.response_hours}h resp.
-                                              </span>
-                                            )}
-                                          </div>
-                                          <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                                            <span>Email: <strong className="text-slate-800">{pda.agency_email}</strong></span>
-                                            {pda.contact_phone && <span>Tel: <span className="font-mono">{pda.contact_phone}</span></span>}
-                                            {pda.estimated_turnaround_days && <span>Días en muelle: <strong className="font-mono">{pda.estimated_turnaround_days} d</strong></span>}
-                                          </div>
-                                          {pda.notes && (
-                                            <p className="text-[10px] text-slate-500 italic">Notas: {pda.notes}</p>
-                                          )}
-                                        </div>
-                                        <div className="flex sm:flex-col items-end justify-between sm:justify-center shrink-0 gap-1 text-right">
-                                          <span className="font-mono font-black text-emerald-800 text-sm">
-                                            ${Number(pda.total_pda_usd || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {pda.currency || 'USD'}
-                                          </span>
-                                          {pda.has_pdf && pda.pdf_data_url && (
-                                            <a
-                                              href={pda.pdf_data_url}
-                                              download={pda.pdf_file_name || `PDA_${pda.agency_name || 'Agencia'}.pdf`}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900 underline"
-                                            >
-                                              <i className="fa-solid fa-file-pdf text-red-600"></i>
-                                              <span>{pda.pdf_file_name || 'Descargar Proforma'}</span>
-                                            </a>
-                                          )}
-                                          {(() => {
-                                            const shareBadge = getPdaShareBadge(pda, f);
-                                            return (
-                                              <div className="flex items-center gap-1.5 pt-1">
-                                                {shareBadge.shared && (
-                                                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
-                                                    shareBadge.mode === 'BLIND_ZERO_LEAK'
-                                                      ? 'bg-sky-50 text-sky-800 border-sky-300'
-                                                      : 'bg-purple-50 text-purple-800 border-purple-300'
-                                                  }`}>
-                                                    <i className={`fa-solid ${shareBadge.mode === 'BLIND_ZERO_LEAK' ? 'fa-shield-halved text-sky-600' : 'fa-building-circle-check text-purple-600'}`}></i>
-                                                    <span>{shareBadge.label}</span>
-                                                  </span>
-                                                )}
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleOpenSharePdaModal(pda, f)}
-                                                  className="px-2.5 py-1 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-2xs cursor-pointer flex items-center gap-1"
-                                                  title="Enviar esta PDA al Armador con control manual de visibilidad"
-                                                >
-                                                  <i className="fa-solid fa-paper-plane text-[9px]"></i>
-                                                  <span>Enviar al Armador</span>
-                                                </button>
-                                              </div>
-                                            );
-                                          })()}
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()}
 
                         {!currentWorkflow ? (
                           <div className="p-3 bg-white rounded-lg border border-slate-200 text-center space-y-2 text-xs">
@@ -17769,6 +17352,465 @@ export default function BrokerDeskWorkspace() {
                     );
                   })()}
 
+                        </div>
+                      )}
+
+                      {/* PESTAÑA 5: FICHA & NOTAS */}
+                      {drawerActiveTab === 'details' && (
+                        <div className="space-y-4">
+                  {/* Ficha de Contactos Mutuos Desbloqueados (Bóveda NDA) */}
+                  {isUnlocked && (
+                    <div className="p-3 rounded-xl bg-gradient-to-br from-indigo-50 to-emerald-50 border border-indigo-200 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wide text-indigo-950">
+                          <i className="fa-solid fa-lock-open text-emerald-600 text-xs"></i>
+                          <span>Contactos Mutuos Desbloqueados (NDA)</span>
+                        </div>
+                        <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.2 rounded">
+                          Bóveda Abierta
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-0.5">
+                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
+                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Cargador Directo:</span>
+                          <p className="font-bold text-slate-900 truncate">
+                            {f.client_name || f.charterer_company_name || (f.cargo_source === 'GUEST_INVITE' ? 'Cargador Directo' : f.counterparty_name)}
+                          </p>
+                          {(f.client_email || f.charterer_email || (f.cargo_source !== 'GUEST_INVITE' && f.counterparty_email)) && (
+                            <p className="text-[10px] text-indigo-700 font-mono font-semibold truncate">
+                              {f.client_email || f.charterer_email || f.counterparty_email}
+                            </p>
+                          )}
+                          {(f.charterer_phone || f.counterparty_phone) && (
+                            <p className="text-[10px] text-slate-500 font-mono">
+                              {f.charterer_phone || f.counterparty_phone}
+                            </p>
+                          )}
+                        </div>
+                        <div className="p-2 bg-white/95 rounded-lg border border-indigo-100 space-y-0.5">
+                          <span className="text-[10px] font-bold text-indigo-600 uppercase block">Armador & Buque:</span>
+                          <p className="font-bold text-slate-900 truncate">
+                            {f.linked_owner_name || f.owner_name || (f.cargo_source === 'GUEST_INVITE' ? f.counterparty_name : 'Armador')}
+                          </p>
+                          <p className="text-[10px] text-indigo-800 font-mono font-bold truncate">
+                            {formatVesselDisplayName(f.linked_vessel_name || f.vessel_name || 'TBN')}
+                            {(f.linked_vessel_imo || f.vessel_imo) && !f.is_tbn ? ` (IMO ${f.linked_vessel_imo || f.vessel_imo})` : ''}
+                          </p>
+                          {(f.owner_email || (f.cargo_source === 'GUEST_INVITE' && f.counterparty_email)) && (
+                            <p className="text-[10px] text-slate-600 font-mono truncate">
+                              {f.owner_email || f.counterparty_email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+
+                  {/* Ficha Resumen de la Operación */}
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Resumen Comercial
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
+                        {statusBadge.label}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Mercancía</span>
+                        <span className="font-bold text-slate-900">{f.cargo_type || 'N/D'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Cantidad</span>
+                        <span className="font-mono font-bold text-slate-900">{Number(f.quantity_mt || 0).toLocaleString()} MT</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Tarifa Flete</span>
+                        <span className="font-mono font-bold text-sky-800">${rate > 0 ? rate : (f.freight_rate_usd || ownerQuotedRate || 0)} {f.rate_basis || 'USD/MT'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-bold block">Comisión Bruta ({pct}%)</span>
+                        <span className="font-mono font-black text-emerald-700">{formatCurrency(commUsd)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+
+                  {/* Cambio de Fase del Pipeline */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                        Cambio de Fase
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-semibold">Estado actual: {statusBadge.label}</span>
+                    </div>
+
+                    {/* Selector de Fase */}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold text-slate-500">Fase:</span>
+                      <select
+                        value={f.status}
+                        onChange={(e) => handleQuickStatusChange(f.id, e.target.value)}
+                        className="flex-1 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                      >
+                        {FIXTURE_STATUSES.filter((s) => s.id !== 'ALL' && s.id !== 'ARCHIVED').map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Botones de Transición Rápida */}
+                    <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                      {f.status === 'INDICATION' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Avanzar a Oferta Firme"
+                        >
+                          <span>&rarr; Firme</span>
+                        </button>
+                      )}
+
+                      {f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Avanzar a On Subs"
+                        >
+                          <span>&rarr; On Subs</span>
+                        </button>
+                      )}
+
+                      {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                          className="flex-1 py-1 px-2 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 cursor-pointer transition flex items-center justify-center gap-1"
+                          title="Marcar como Fixed (Operación cerrada)"
+                        >
+                          <i className="fa-solid fa-check text-[9px]"></i>
+                          <span>Fixed</span>
+                        </button>
+                      )}
+
+                      {isUnlocked && f.status !== 'FIXED' && (
+                        currentWorkflow && currentWorkflow.workflow_stage !== 'CP_FINAL_ISSUED' ? (
+                          <div className="w-full mt-1 p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-[10px] leading-tight flex items-center gap-1.5">
+                            <i className="fa-solid fa-shield-halved text-indigo-600 text-xs shrink-0"></i>
+                            <span>El cierre en FIXED se ejecuta desde "Emitir Charter Party Definitiva (Sistema)" en Circuito Cerrado</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                            className="py-1 px-2 rounded-lg text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center gap-1"
+                            title="Confirmar Fixture y fijar operación"
+                          >
+                            <i className="fa-solid fa-check text-[9px]"></i>
+                            <span>Confirmar Fixture</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+
+                  {/* Acciones del Fixture: Recap, Circular, Editar, Eliminar */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 block">
+                      Acciones Operativas
+                    </span>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Fixture Recap */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRecapModal(f)}
+                        className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Abrir y emitir Fixture Recap (On Subs / Final Clean)"
+                      >
+                        <i className="fa-solid fa-file-contract text-indigo-600"></i>
+                        <span>Fixture Recap</span>
+                      </button>
+
+                      {/* Circular */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCircular(f)}
+                        className="py-1.5 px-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Generar circular marítima desde este fixture"
+                      >
+                        <i className="fa-solid fa-bullhorn text-teal-600"></i>
+                        <span>Circular</span>
+                      </button>
+
+                      {/* Editar */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditFixture(f)}
+                        className="py-1.5 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                        title="Editar detalles de la orden"
+                      >
+                        <i className="fa-regular fa-pen-to-square text-slate-600"></i>
+                        <span>Editar</span>
+                      </button>
+
+                      {/* Eliminar o Archivar si es FIXED */}
+                      {f.status === 'FIXED' ? (
+                        <button
+                          type="button"
+                          onClick={(e) => isFixtureArchived(f) ? handleRestoreFixture(f.id, e) : handleArchiveFixture(f.id, e)}
+                          className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                          title={isFixtureArchived(f) ? "Restaurar expediente a Pipeline activo" : "Archivar expediente"}
+                        >
+                          <i className={`fa-solid ${isFixtureArchived(f) ? 'fa-rotate-left text-indigo-600' : 'fa-box-archive text-slate-600'}`}></i>
+                          <span>{isFixtureArchived(f) ? 'Restaurar' : 'Archivar'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFixture(f)}
+                          className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                          title="Eliminar fixture"
+                        >
+                          <i className="fa-regular fa-trash-can text-rose-600"></i>
+                          <span>Eliminar</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+
+                  {/* Notas Privadas del Broker */}
+                  <div className="p-3 bg-white rounded-xl border border-slate-200 space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1">
+                        <i className="fa-solid fa-note-sticky text-amber-500"></i>
+                        <span>Notas Privadas (Seguimiento)</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveDrawerNotes(f.id)}
+                        disabled={isSavingDrawerNotes}
+                        className="text-[10px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition cursor-pointer disabled:opacity-50"
+                      >
+                        {isSavingDrawerNotes ? 'Guardando...' : 'Guardar Notas'}
+                      </button>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={drawerNotes}
+                      onChange={(e) => setDrawerNotes(e.target.value)}
+                      placeholder="Escribe notas de negociación privadas, acuerdos telefónicos, subjects..."
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                  </div>
+
+
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Columna Derecha (~35% fijo a la derecha): Resumen del Expediente */}
+                    <div className="xl:col-span-4 space-y-4">
+                      <div className="p-4 bg-slate-50/90 rounded-xl border border-slate-200/90 space-y-3.5 shadow-2xs sticky top-2">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                          <div className="flex items-center gap-1.5">
+                            <i className="fa-solid fa-folder-closed text-indigo-600 text-xs"></i>
+                            <h4 className="font-black text-xs text-slate-900 uppercase tracking-wider">
+                              Resumen del Expediente
+                            </h4>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
+                            {statusBadge.label}
+                          </span>
+                        </div>
+
+                        {/* 1. Fase actual + botón directo de avance */}
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Fase Actual</span>
+                            <span className="font-bold text-slate-800">{statusBadge.label}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 pt-0.5">
+                            {f.status === 'INDICATION' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(f.id, 'FIRM_OFFER')}
+                                className="w-full py-1.5 px-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-2xs cursor-pointer transition flex items-center justify-center gap-1"
+                                title="Avanzar a Oferta Firme"
+                              >
+                                <span>&rarr; Firme</span>
+                              </button>
+                            )}
+                            {f.status === 'FIRM_OFFER' && f.blind_status !== 'sent_blind' && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(f.id, 'ON_SUBS')}
+                                className="w-full py-1.5 px-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer transition flex items-center justify-center gap-1"
+                                title="Avanzar a On Subs"
+                              >
+                                <span>&rarr; On Subs</span>
+                              </button>
+                            )}
+                            {(f.status === 'ON_SUBS' || f.status === 'COUNTER') && (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStatusChange(f.id, 'FIXED')}
+                                className="w-full py-1.5 px-2 rounded-lg text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs cursor-pointer transition flex items-center justify-center gap-1"
+                                title="Marcar como Fixed (Operación cerrada)"
+                              >
+                                <i className="fa-solid fa-check text-[9px]"></i>
+                                <span>Fixed</span>
+                              </button>
+                            )}
+                            {f.status === 'FIXED' && (
+                              <div className="w-full py-1 px-2 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[11px] text-center">
+                                <i className="fa-solid fa-circle-check text-emerald-600 mr-1"></i>
+                                <span>Operación Cerrada en Firme</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 2. Armador & Buque + Confirmar Armador */}
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Armador & Buque</span>
+                            {isOwnerConfirmed ? (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                                <i className="fa-solid fa-circle-check text-[8px] text-emerald-600"></i>
+                                <span>Confirmado</span>
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                Pendiente
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-bold text-slate-900 truncate" title={linkedOwnerDisplay}>
+                            {linkedOwnerDisplay}
+                          </p>
+                          <p className="font-mono text-indigo-800 font-bold text-[11px] truncate">
+                            {formatVesselDisplayName(linkedVesselDisplay) /* M/V {linkedVesselDisplay} */}{linkedImoDisplay && !f.is_tbn ? ` (IMO ${linkedImoDisplay})` : ''}
+                          </p>
+                          {!isOwnerConfirmed && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOwnerConfirmation(f)}
+                              className="w-full mt-1 py-1 px-2 rounded-md font-bold text-[11px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <i className="fa-solid fa-circle-check text-amber-600"></i>
+                              <span>Confirmar Armador</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* 3. Mandato + Subir a Bóveda (o Mandato OK) */}
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Mandato de Carga</span>
+                            {f.mandate_verified !== false ? (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                Mandato OK
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                Sin Mandato
+                              </span>
+                            )}
+                          </div>
+                          {f.mandate_verified === false ? (
+                            <div className="space-y-1">
+                              <p className="text-[10px] text-amber-800 leading-tight">
+                                Sin mandato verificado en bóveda.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenBrokerMandateUpload(f)}
+                                disabled={isUploadingBrokerMandate}
+                                className="w-full py-1 px-2 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-bold text-[10px] flex items-center justify-center gap-1 transition cursor-pointer"
+                              >
+                                <i className="fa-solid fa-file-arrow-up"></i>
+                                <span>{isUploadingBrokerMandate && mandateUploadFixture?.id === f.id ? 'Subiendo...' : 'Subir a Bóveda'}</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-600">
+                              Mandato de corretaje formal en custodia SHA-256.
+                            </p>
+                          )}
+                        </div>
+
+                        {/* 4. Resumen de PDAs con enlace rápido Ver en pestaña PDAs */}
+                        <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Costes Portuarios (PDAs)</span>
+                            <span className="font-mono font-black text-emerald-700 text-[11px]">
+                              {bestPdaAmount > 0 ? `$${Math.round(bestPdaAmount).toLocaleString('es-ES')}` : '0 PDAs'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-600 pt-0.5">
+                            <span>{totalPdasCount} proforma(s) en expediente</span>
+                            <button
+                              type="button"
+                              onClick={() => setDrawerActiveTab('pdas')}
+                              className="font-bold text-sky-700 hover:text-sky-900 flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>Ver en pestaña PDAs</span>
+                              <i className="fa-solid fa-arrow-right text-[9px]"></i>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 5. Pie con botones discretos: Editar, Notas Privadas y Eliminar */}
+                        <div className="pt-1 flex items-center justify-between gap-1.5 border-t border-slate-200 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditFixture(f)}
+                            className="flex-1 py-1 px-2 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1"
+                            title="Editar detalles de la orden"
+                          >
+                            <i className="fa-regular fa-pen-to-square text-slate-500"></i>
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDrawerActiveTab('details')}
+                            className="flex-1 py-1 px-2 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] transition cursor-pointer flex items-center justify-center gap-1"
+                            title="Ver y editar notas privadas del bróker"
+                          >
+                            <i className="fa-solid fa-note-sticky text-amber-500"></i>
+                            <span>Notas Privadas</span>
+                          </button>
+                          {f.status === 'FIXED' ? (
+                            <button
+                              type="button"
+                              onClick={(e) => isFixtureArchived(f) ? handleRestoreFixture(f.id, e) : handleArchiveFixture(f.id, e)}
+                              className="py-1 px-2 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] transition cursor-pointer"
+                              title={isFixtureArchived(f) ? "Restaurar" : "Archivar"}
+                            >
+                              <i className={`fa-solid ${isFixtureArchived(f) ? 'fa-rotate-left' : 'fa-box-archive'}`}></i>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteFixture(f)}
+                              className="py-1 px-2 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] transition cursor-pointer"
+                              title="Eliminar fixture"
+                            >
+                              <i className="fa-regular fa-trash-can"></i>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
